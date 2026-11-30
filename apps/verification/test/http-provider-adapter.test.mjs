@@ -141,3 +141,55 @@ test('requires fixed endpoint and non-empty capability declarations', () => {
     capabilities: { countryCodes: [], verificationKinds: ['government_id'] },
   })), TypeError);
 });
+
+test('propagates cancellation through request encoding and stops before auth or network', async () => {
+  const controller = new AbortController();
+  const encoded = new TextEncoder().encode('synthetic-cancelled-request');
+  let encoderSignal;
+  let headerCalls = 0;
+  let networkCalls = 0;
+  const adapter = createHttpProviderAdapter(options({
+    encodeRequest: async (_request, _context, signal) => {
+      encoderSignal = signal;
+      controller.abort();
+      return encoded;
+    },
+    getHeaders: async () => { headerCalls += 1; return { authorization: 'Bearer synthetic' }; },
+    fetcher: async () => { networkCalls += 1; return response({ outcome: 'verified' }); },
+  }));
+
+  await assert.rejects(
+    executeProviderCheck(adapter, request, context, 10_000, controller.signal),
+    error => error.name === 'OperationAbortedError',
+  );
+  assert.ok(encoderSignal instanceof AbortSignal);
+  assert.equal(encoderSignal.aborted, true);
+  assert.equal(headerCalls, 0);
+  assert.equal(networkCalls, 0);
+  assert.deepEqual([...encoded], Array(encoded.length).fill(0));
+});
+
+test('propagates cancellation through authentication-header resolution and stops before network', async () => {
+  const controller = new AbortController();
+  const encoded = new TextEncoder().encode('synthetic-auth-cancelled-request');
+  let headerSignal;
+  let networkCalls = 0;
+  const adapter = createHttpProviderAdapter(options({
+    encodeRequest: async () => encoded,
+    getHeaders: async signal => {
+      headerSignal = signal;
+      controller.abort();
+      return { authorization: 'Bearer synthetic' };
+    },
+    fetcher: async () => { networkCalls += 1; return response({ outcome: 'verified' }); },
+  }));
+
+  await assert.rejects(
+    executeProviderCheck(adapter, request, context, 10_000, controller.signal),
+    error => error.name === 'OperationAbortedError',
+  );
+  assert.ok(headerSignal instanceof AbortSignal);
+  assert.equal(headerSignal.aborted, true);
+  assert.equal(networkCalls, 0);
+  assert.deepEqual([...encoded], Array(encoded.length).fill(0));
+});
