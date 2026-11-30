@@ -53,7 +53,8 @@ jobs:
                   f"rule={finding.get('RuleID', 'unknown')} "
                   f"file={finding.get('File', 'unknown')} "
                   f"line={finding.get('StartLine', 'unknown')} "
-                  f"commit={finding.get('Commit', 'unknown')}"
+                  f"commit={finding.get('Commit', 'unknown')} "
+                  f"fingerprint={finding.get('Fingerprint', 'unknown')}"
               )
           PY
           fi
