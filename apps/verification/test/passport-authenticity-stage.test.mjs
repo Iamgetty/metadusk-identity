@@ -10,7 +10,17 @@ const checks = [
 ];
 
 const passed = () => checks.map(check => ({ check, status: 'passed' }));
-const request = { kind: 'face_match', countryCode: 'NG', evidence: [] };
+const request = {
+  kind: 'face_match',
+  countryCode: 'NG',
+  evidence: [],
+  passportChip: {
+    standard: 'icao9303',
+    readAt: '2026-12-01T11:59:00.000Z',
+    sodBase64: Buffer.from('synthetic-sod').toString('base64'),
+    dataGroups: [{ number: 1, dataBase64: Buffer.from('synthetic-dg1').toString('base64') }],
+  },
+};
 
 test('requires every passive-authentication check before reporting a verified passport', async () => {
   const stage = createPassportAuthenticityStage({ verify: async () => passed() });
@@ -75,4 +85,14 @@ test('propagates caller cancellation and rejects a late verifier result', async 
 
 test('requires an injected verifier and never creates an implicit permissive implementation', () => {
   assert.throws(() => createPassportAuthenticityStage(null), /verifier is required/);
+});
+
+test('does not invoke the cryptographic verifier when no NFC chip bundle is present', async () => {
+  let invoked = false;
+  const stage = createPassportAuthenticityStage({
+    verify: async () => { invoked = true; return passed(); },
+  });
+  const result = await stage.run({ ...request, passportChip: undefined });
+  assert.equal(invoked, false);
+  assert.deepEqual(result, { outcome: 'inconclusive', reasonCodes: ['INSUFFICIENT_EVIDENCE'] });
 });
