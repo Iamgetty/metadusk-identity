@@ -19,7 +19,7 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 
 const API_VERSION = 'v1';
-const MAX_REQUEST_BYTES = 14 * 1024 * 1024;
+// Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.\nconst MAX_REQUEST_BYTES = 26 * 1024 * 1024;
 const CATALOG_URL = new URL('../../../packages/verification-cli/catalog/products.json', import.meta.url);
 
 interface CatalogueRelease { version: string; status: string }
