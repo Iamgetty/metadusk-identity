@@ -172,11 +172,15 @@ export function createProviderHttpTransport(
       const headers = validateHeaders(request.headers);
       headers.set('content-type', request.contentType);
       let response: Response;
+      // A standalone ArrayBuffer satisfies the Node fetch BodyInit contract and
+      // gives this transport a writable copy to scrub once the request settles.
+      const requestBody = new ArrayBuffer(request.body.byteLength);
+      new Uint8Array(requestBody).set(request.body);
       try {
         response = await fetcher(endpoint, {
           method: 'POST',
           headers,
-          body: request.body,
+          body: requestBody,
           redirect: 'manual',
           cache: 'no-store',
           credentials: 'omit',
@@ -185,6 +189,8 @@ export function createProviderHttpTransport(
         });
       } catch {
         throw new ProviderTransportError();
+      } finally {
+        new Uint8Array(requestBody).fill(0);
       }
 
       // Redirects are rejected, never followed to an unreviewed destination.
