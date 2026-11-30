@@ -184,3 +184,23 @@ test('rejects invalid configured byte limits', () => {
     }), TypeError);
   }
 });
+
+test('cancels a response stream when its declared content length exceeds the limit', async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('{}')); },
+    cancel() { cancelled = true; },
+  });
+  const transport = createProviderHttpTransport({
+    endpoint, allowedHosts, maxResponseBytes: 4,
+    fetcher: async () => new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'application/json', 'content-length': '100' },
+    }),
+  });
+  await assert.rejects(
+    transport.post({ body: bytes, contentType: 'application/json' }),
+    ProviderTransportError,
+  );
+  assert.equal(cancelled, true);
+});
