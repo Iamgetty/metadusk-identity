@@ -10,12 +10,26 @@ export interface VerificationEvidence {
   mediaType: VerificationEvidenceMediaType;
   data: string;
 }
+export interface PassportChipDataGroup {
+  number: number;
+  /** Base64-encoded raw EF.DG file bytes read from the passport chip. */
+  dataBase64: string;
+}
+export interface PassportChipBundle {
+  standard: 'icao9303';
+  readAt: string;
+  /** Base64-encoded raw EF.SOD CMS object. */
+  sodBase64: string;
+  dataGroups: readonly PassportChipDataGroup[];
+}
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
   evidence: readonly VerificationEvidence[];
+  /** Optional NFC chip capture; access-control secrets must never be included. */
+  passportChip?: PassportChipBundle;
 }
 export interface VerificationCheck {
   check: VerificationKind;
