@@ -83,3 +83,13 @@ This helper is not an egress firewall and does not by itself qualify DNS resolut
 The factory wires those callbacks to the fixed-destination bounded transport, clears its encoded request buffer after the call, and best-effort scrubs the raw parsed provider response immediately after mapping. The normal `executeProviderCheck` boundary remains responsible for validating and rebuilding the returned result.
 
 The factory does not provide a default provider, endpoint, credential, request schema, or outcome mapping. Do not fill those in with assumptions. A provider-specific implementation must not be registered in the coverage registry until the approval record and activation authorization described above exist.
+
+
+Cancellation requirements for HTTP adapter callbacks:
+
+- `encodeRequest` and `getHeaders` receive the operation's `AbortSignal`. Implementations must pass it to any cancellable work and stop promptly when aborted.
+- The adapter checks cancellation again after each asynchronous preparation step, so an encoder or credential resolver that completes after cancellation cannot start the provider request.
+- The encoded request buffer is scrubbed in the adapter's `finally` path even when preparation or transport fails.
+- Declared oversized response bodies are cancelled before parsing, just like streamed responses that exceed the configured byte cap.
+
+Cancellation is cooperative. A callback that ignores its signal may continue internal work after the service has timed out; this is why adapters must be reviewed and tested, not treated as a sandbox.
