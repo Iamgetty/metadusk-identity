@@ -22,9 +22,10 @@ export interface HttpProviderAdapterOptions extends ProviderHttpTransportOptions
   encodeRequest(
     request: CreateVerificationRequest,
     context: ProviderVerificationContext,
+    signal?: AbortSignal,
   ): Uint8Array | Promise<Uint8Array>;
   /** Supply short-lived provider authentication headers; never capture/log them. */
-  getHeaders?(): Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>;
+  getHeaders?(signal?: AbortSignal): Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>;
   contentType?: string;
   /** Map the provider payload to the fixed Metadusk result vocabulary. */
   mapResponse(
@@ -70,11 +71,13 @@ export function createHttpProviderAdapter(options: HttpProviderAdapterOptions): 
       let requestBody: Uint8Array | undefined;
       let providerPayload: unknown;
       try {
-        requestBody = await options.encodeRequest(request, context);
+        requestBody = await options.encodeRequest(request, context, signal);
+        if (signal?.aborted) throw new Error('Provider operation cancelled.');
         if (!(requestBody instanceof Uint8Array)) {
           throw new TypeError('Provider request encoding failed.');
         }
-        const headers = await options.getHeaders?.();
+        const headers = await options.getHeaders?.(signal);
+        if (signal?.aborted) throw new Error('Provider operation cancelled.');
         providerPayload = await transport.post({
           body: requestBody,
           contentType,
