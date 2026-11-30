@@ -129,3 +129,45 @@ test('rejects service URL paths and oversized API responses', async () => {
     error.status === 200 &&
     error.code === 'invalid_response');
 });
+
+
+test('exposes liveness and readiness, including expected 503 not-ready states', async () => {
+  const paths = [];
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url) => {
+      paths.push(url.pathname);
+      if (url.pathname === '/health/live') {
+        return Response.json({ status: 'ok', service: 'metadusk-identity', requestId: 'live-1' });
+      }
+      if (url.pathname === '/health/ready') {
+        return Response.json({
+          status: 'ready',
+          checks: { productCatalogue: 'ok' },
+          verificationRuntime: 'disabled',
+          requestId: 'ready-1',
+        });
+      }
+      if (url.pathname === '/health/verification-ready') {
+        return Response.json({
+          status: 'not_ready',
+          checks: {
+            runtime: 'disabled',
+            approvedLiveRoutes: 0,
+            releasePolicy: 'blocked_no_persistence',
+          },
+          requestId: 'verification-ready-1',
+        }, { status: 503 });
+      }
+      throw new Error('Unexpected endpoint');
+    },
+  });
+
+  assert.equal((await client.getLiveness()).status, 'ok');
+  assert.equal((await client.getReadiness()).verificationRuntime, 'disabled');
+  const verificationReadiness = await client.getVerificationReadiness();
+  assert.equal(verificationReadiness.status, 'not_ready');
+  assert.equal(verificationReadiness.checks.approvedLiveRoutes, 0);
+  assert.deepEqual(paths, ['/health/live', '/health/ready', '/health/verification-ready']);
+});
