@@ -14,6 +14,9 @@ The current codebase includes:
 - Stateless request orchestration and evidence preflight.
 - An execution boundary that validates capabilities, enforces timeouts/cancellation, and rebuilds results from a fixed allowlist.
 - A normalized outcome and reason-code vocabulary.
+- A first-party passport passive-authenticity decision boundary that requires four explicit results: SOD signature validation, document-signer trust-chain validation, data-group hash validation, and MRZ-to-DG1 consistency.
+
+The passport authenticity boundary is deliberately an enforcement adapter, not a cryptographic implementation. The injected verifier must implement the CMS/SOD, certificate-chain/CSCA trust, data-group hash and DG1 consistency checks. Missing, duplicate, unknown or unavailable checks cannot produce a pass; a failed check produces a negative result. Chip authentication is not inferred from passive authentication and remains a separate capability. The new tests use synthetic assessments only. No production authenticity engine, CSCA trust store or qualified passport corpus is claimed by this code.
 - SDK and CLI integration surfaces.
 - Readiness endpoints that expose the existing disabled verification state.
 
