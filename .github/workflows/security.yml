@@ -37,7 +37,27 @@ jobs:
           curl --fail --location --retry 3 --output /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum --check
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks git --log-opts="--all" --redact --exit-code 1 --no-banner .
+          if /tmp/gitleaks git --log-opts="--all" --report-format json --report-path /tmp/gitleaks-report.json --redact --exit-code 1 --no-banner .; then
+            scan_status=0
+          else
+            scan_status=$?
+          fi
+          if [ -s /tmp/gitleaks-report.json ]; then
+            python3 - <<'PY'
+          import json
+          with open("/tmp/gitleaks-report.json", encoding="utf-8") as report:
+              findings = json.load(report)
+          for finding in findings:
+              print(
+                  "Gitleaks finding: "
+                  f"rule={finding.get('RuleID', 'unknown')} "
+                  f"file={finding.get('File', 'unknown')} "
+                  f"line={finding.get('StartLine', 'unknown')} "
+                  f"commit={finding.get('Commit', 'unknown')}"
+              )
+          PY
+          fi
+          exit "$scan_status"
       - name: Audit service dependencies
         working-directory: apps/verification
         run: npm audit --package-lock-only --audit-level=high
