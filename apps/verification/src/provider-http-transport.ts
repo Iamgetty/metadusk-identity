@@ -106,6 +106,7 @@ async function readBoundedJson(response: Response, maxBytes: number): Promise<un
   }
   const declaredLength = response.headers.get('content-length');
   if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
+    try { await response.body?.cancel(); } catch { /* best effort */ }
     throw new ProviderTransportError();
   }
   if (!response.body) throw new ProviderTransportError();
