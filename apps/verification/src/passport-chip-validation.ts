@@ -13,6 +13,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+function isStrictUtcTimestamp(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/.exec(value);
+  if (!match) return false;
+  const [, year, month, day, hour, minute, second] = match;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) &&
+    parsed.getUTCFullYear() === Number(year) &&
+    parsed.getUTCMonth() + 1 === Number(month) &&
+    parsed.getUTCDate() === Number(day) &&
+    parsed.getUTCHours() === Number(hour) &&
+    parsed.getUTCMinutes() === Number(minute) &&
+    parsed.getUTCSeconds() === Number(second);
+}
+
 function decodedLength(value: unknown, maxBytes: number): number | null {
   if (typeof value !== 'string' || value.length < 4 || value.length % 4 !== 0 ||
       value.length > Math.ceil(maxBytes / 3) * 4) return null;
@@ -39,7 +53,7 @@ function decodedLength(value: unknown, maxBytes: number): number | null {
 export function validatePassportChipBundle(value: unknown, now: Date = new Date()): PassportChipBundle | null {
   if (!isRecord(value) || Object.keys(value).some((key) => !['standard', 'readAt', 'sodBase64', 'dataGroups'].includes(key)) ||
       value.standard !== 'icao9303' || typeof value.readAt !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value.readAt) ||
+      !isStrictUtcTimestamp(value.readAt) ||
       !Number.isFinite(Date.parse(value.readAt)) || !Number.isFinite(now.getTime()) ||
       Date.parse(value.readAt) > now.getTime() + MAX_FUTURE_SKEW_MS ||
       Date.parse(value.readAt) < now.getTime() - MIN_READ_AGE_MS ||
