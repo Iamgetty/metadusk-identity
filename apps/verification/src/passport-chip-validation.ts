@@ -39,7 +39,7 @@ function decodedLength(value: unknown, maxBytes: number): number | null {
 export function validatePassportChipBundle(value: unknown, now: Date = new Date()): PassportChipBundle | null {
   if (!isRecord(value) || Object.keys(value).some((key) => !['standard', 'readAt', 'sodBase64', 'dataGroups'].includes(key)) ||
       value.standard !== 'icao9303' || typeof value.readAt !== 'string' ||
-      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(value.readAt) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value.readAt) ||
       !Number.isFinite(Date.parse(value.readAt)) || !Number.isFinite(now.getTime()) ||
       Date.parse(value.readAt) > now.getTime() + MAX_FUTURE_SKEW_MS ||
       Date.parse(value.readAt) < now.getTime() - MIN_READ_AGE_MS ||
