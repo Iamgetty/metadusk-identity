@@ -62,6 +62,10 @@ export function createPassportAuthenticityStage(
     key: 'document_authenticity',
     async run(request, signal): Promise<NativeVerificationStageResult> {
       if (signal?.aborted) throw new OperationAbortedError();
+      // A verifier must never claim passport authenticity without the raw chip files.
+      if (!request.passportChip) {
+        return { outcome: 'inconclusive', reasonCodes: ['INSUFFICIENT_EVIDENCE'] };
+      }
       let assessments: readonly PassportAuthenticityAssessment[] | undefined;
       try {
         let onAbort: (() => void) | undefined;
