@@ -101,6 +101,7 @@ function validateHeaders(headers: Readonly<Record<string, string>> | undefined):
 async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
   const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
   if (!contentType || !(contentType === 'application/json' || contentType.endsWith('+json'))) {
+    try { await response.body?.cancel(); } catch { /* best effort */ }
     throw new ProviderTransportError();
   }
   const declaredLength = response.headers.get('content-length');
@@ -191,7 +192,12 @@ export function createProviderHttpTransport(
         try { await response.body?.cancel(); } catch { /* best effort */ }
         throw new ProviderTransportError();
       }
-      return readBoundedJson(response, maxResponseBytes);
+      try {
+        return await readBoundedJson(response, maxResponseBytes);
+      } catch (error) {
+        if (error instanceof ProviderTransportError) throw error;
+        throw new ProviderTransportError();
+      }
     },
   };
 }
