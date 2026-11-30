@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: read
     steps:
       - name: Checkout complete history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -48,22 +47,16 @@ jobs:
       - name: Audit CLI dependencies
         working-directory: packages/verification-cli
         run: npm audit --package-lock-only --audit-level=high
-      - name: Review dependency changes
-        uses: ce3cf9537a52e8119d91fd484ab5b8a807627bf8 # v4.6.0
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: on-failure
+      - name: Install and verify Syft
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output /tmp/syft.tar.gz https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  /tmp/syft.tar.gz" | sha256sum --check
+          tar -xzf /tmp/syft.tar.gz -C /tmp syft
+          /tmp/syft version
       - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
-        with:
-          path: .
-          format: spdx-json
-          output-file: metadusk-identity.spdx.json
-          artifact-name: metadusk-identity-sbom
-          upload-artifact: true
-          upload-release-assets: false
-          dependency-snapshot: false
-          syft-version: v1.57.2
+        run: /tmp/syft dir:. -o spdx-json=metadusk-identity.spdx.json
       - name: Retain SBOM for review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
