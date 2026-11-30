@@ -66,6 +66,8 @@ export interface CreateVerificationRequest {
     noticeVersion: string;
   };
   evidence: readonly VerificationEvidence[];
+  /** Optional first-party NFC chip capture; validated and processed in-memory only. */
+  passportChip?: PassportChipBundle;
 }
 
 export interface VerificationCheckResult {
