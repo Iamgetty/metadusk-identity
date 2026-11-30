@@ -107,3 +107,21 @@ test('rejects impossible birth calendar dates even when all MRZ checksums are va
   assert.equal(parsed.birthDateCalendarValid, false);
   assert.equal(parsed.valid, false);
 });
+
+
+test('rejects a TD3 name field without the mandatory surname/given-name separator', () => {
+  const malformed = validSample.replace('ERIKSSON<<ANNA', 'ERIKSSON<ANNA');
+  assert.equal(malformed.length, validSample.length);
+  assert.equal(parseTd3PassportMrz(malformed), null);
+});
+
+test('rejects document-number filler characters embedded within the value', () => {
+  const lines = validSample.split('\\n');
+  const second = lines[1].split('');
+  second.splice(0, 9, ...'L89<902C3');
+  second[9] = mrzCheck(second.slice(0, 9).join(''));
+  second[43] = mrzCheck(
+    second.slice(0, 10).join('') + second.slice(13, 20).join('') + second.slice(21, 43).join(''),
+  );
+  assert.equal(parseTd3PassportMrz(lines[0] + '\\n' + second.join('')), null);
+});
