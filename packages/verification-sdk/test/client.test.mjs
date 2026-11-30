@@ -43,10 +43,18 @@ test('gets versions and submits verification requests without retrying or storin
     subject: { reference: 'customer-ref', type: 'individual' },
     consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
     evidence: [{ type: 'government_id_front', mediaType: 'image/jpeg', data: 'aGVsbG8=' }],
+    passportChip: {
+      standard: 'icao9303',
+      readAt: '2026-11-29T09:59:30.000Z',
+      sodBase64: 'c29k',
+      dataGroups: [{ number: 1, dataBase64: 'ZGcx' }],
+    },
   });
   assert.equal(result.id, 'ephemeral-1');
   assert.equal(requestMethod, 'POST');
   assert.equal(requestBody.evidence[0].data, 'aGVsbG8=');
+  assert.equal(requestBody.passportChip.standard, 'icao9303');
+  assert.equal(requestBody.passportChip.dataGroups[0].number, 1);
   assert.equal(tokenCalls, 2);
 });
 
