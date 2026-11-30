@@ -99,11 +99,6 @@ export function parseTd3PassportMrz(input: string, referenceDate: Date = new Dat
   const [line1, line2] = lines as [string, string];
   if (!line1.startsWith('P<') || !/^[A-Z]{3}$/.test(line1.slice(2, 5))) return null;
 
-  const nameField = line1.slice(5, 44);
-  // ICAO TD3 requires the surname/given-name separator. A missing separator
-  // must not be silently interpreted as a single surname.
-  if (!nameField.includes('<<')) return null;
-
   const docNumber = line2.slice(0, 9);
   // Filler characters are permitted only after the document-number value.
   if (!/^[A-Z0-9]+<*$/.test(docNumber)) return null;
