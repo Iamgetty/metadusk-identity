@@ -185,7 +185,7 @@ export function createProviderHttpTransport(
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
-          signal: request.signal,
+          ...(request.signal ? { signal: request.signal } : {}),
         });
       } catch {
         throw new ProviderTransportError();
