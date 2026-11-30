@@ -166,6 +166,7 @@ test('native verification inherits the approved country policy version', async (
     now: () => new Date(fixed),
   });
   assert.equal(calls(), 0);
+  assert.equal(result.countryCode, 'NG');
   assert.equal(result.policyVersion, 'ng-kyc-v1');
   assert.equal(result.outcome, 'inconclusive');
 });
