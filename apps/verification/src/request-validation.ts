@@ -1,5 +1,6 @@
 import type { CreateVerificationRequest, VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
+import { validatePassportChipBundle } from './passport-chip-validation.js';
 
 export class VerificationRequestValidationError extends Error {
   constructor() {
@@ -103,7 +104,7 @@ export async function validateCreateVerificationRequest(
   signal?: AbortSignal,
 ): Promise<CreateVerificationRequest> {
   if (!plainRecord(value) ||
-      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence']) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'passportChip']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
       (productId !== undefined && (!PRODUCT_KINDS[productId] || !PRODUCT_KINDS[productId]!.includes(value.kind))) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
@@ -128,6 +129,13 @@ export async function validateCreateVerificationRequest(
   }
 
   const evidence = value.evidence as VerificationEvidence[];
+  let passportChip: ReturnType<typeof validatePassportChipBundle> = null;
+  if (value.passportChip !== undefined) {
+    if (value.kind === 'liveness' || value.kind === 'business_registry' || value.kind === 'business_ownership' ||
+        value.subject.type !== 'individual') throw new VerificationRequestValidationError();
+    passportChip = validatePassportChipBundle(value.passportChip, now);
+    if (!passportChip) throw new VerificationRequestValidationError();
+  }
   if (!await validateEvidenceInIsolatedProcess(evidence, signal)) throw new VerificationRequestValidationError();
   const seen = new Set<string>();
   let totalBytes = 0;
@@ -161,5 +169,6 @@ export async function validateCreateVerificationRequest(
       noticeVersion: value.consent.noticeVersion,
     },
     evidence: evidence.map((item) => ({ type: item.type, mediaType: item.mediaType, data: item.data })),
+    ...(passportChip ? { passportChip } : {}),
   };
 }
