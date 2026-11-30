@@ -1,0 +1,20 @@
+# Security policy
+
+## Reporting
+
+Do not open a public issue or pull request containing exploit details, credentials, personal information, identity evidence, biometric data or provider payloads.
+
+Use GitHub's private vulnerability reporting feature for this repository when available. Otherwise, request a private reporting route through a verified channel associated with the repository owner. Do not send identity evidence, bearer tokens, provider secrets or production customer data.
+
+Include only the affected component/version/commit, concise impact, reproducible steps using synthetic data, required preconditions and a proposed mitigation.
+
+## Safe testing
+
+- Test only systems and accounts you own or have explicit written authorization to assess.
+- Use synthetic identity evidence only.
+- Do not perform denial-of-service, destructive, social-engineering or production testing without explicit written authorization.
+- Do not bypass provider or jurisdiction restrictions.
+
+## Product security boundary
+
+Metadusk Identity is not production-ready solely because code or CI tests pass. Production verification remains disabled until issuer, provider, legal/privacy, runtime-isolation, document/biometric assurance and independent security gates are approved.

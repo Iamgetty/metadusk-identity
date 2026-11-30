@@ -1,0 +1,84 @@
+name: Verification platform CI
+
+on:
+  push:
+    branches: [main, "extraction/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-platform-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  service:
+    name: Service typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/verification/package-lock.json
+      - name: Install locked dependencies
+        working-directory: apps/verification
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: apps/verification
+        run: npm run typecheck
+      - name: Test
+        working-directory: apps/verification
+        run: npm test
+
+  sdk:
+    name: SDK build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/verification-sdk/package-lock.json
+      - name: Install locked dependencies
+        working-directory: packages/verification-sdk
+        run: npm ci --no-audit --no-fund
+      - name: Build and test
+        working-directory: packages/verification-sdk
+        run: npm test
+
+  cli:
+    name: CLI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test
+        working-directory: packages/verification-cli
+        run: npm test
+
+  release-boundary:
+    name: Verify production release remains gated
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install SDK build dependencies
+        working-directory: packages/verification-sdk
+        run: npm ci --no-audit --no-fund
+      - name: Verify release boundary
+        working-directory: apps/verification
+        run: node scripts/verify-release-boundary.mjs

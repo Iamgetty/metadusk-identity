@@ -1,0 +1,8 @@
+# Reference only for a dedicated Metadusk host.
+# This is host-wide: never install on a shared TradeMate host.
+[Journal]
+Storage=none
+ForwardToSyslog=no
+ForwardToKMsg=no
+ForwardToConsole=no
+ForwardToWall=no

@@ -1,0 +1,17 @@
+# Reference only: install and qualify on a dedicated, approved AWS host.
+# This socket is AF_UNIX; it does not expose a TCP/UDP listener.
+[Unit]
+Description=Metadusk Identity isolated evidence parser socket
+
+[Socket]
+ListenStream=/run/metadusk-evidence-parser/parser.sock
+SocketUser=metadusk-api
+SocketGroup=metadusk-api
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

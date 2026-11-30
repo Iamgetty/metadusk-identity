@@ -1,0 +1,48 @@
+# Reference only: do not install on the shared TradeMate staging host.
+# systemd creates one transient service instance per AF_UNIX connection.
+[Unit]
+Description=Metadusk Identity one-shot evidence parser (%I)
+BindsTo=metadusk-evidence-parser.socket
+After=metadusk-evidence-parser.socket
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+User=metadusk-parser
+Group=metadusk-parser
+WorkingDirectory=/
+ExecStart=/opt/metadusk/identity/bin/evidence-parser-launcher /opt/metadusk/identity/bin/node --max-old-space-size=128 /opt/metadusk/identity/apps/verification/dist/evidence-validation-child.js
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+RestrictNamespaces=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TemporaryFileSystem=/run:ro
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0
+LimitNOFILE=64
+MemoryMax=512M
+MemorySwapMax=0
+CPUQuota=100%
+TasksMax=16
+RuntimeMaxSec=4s
+TimeoutStopSec=1s
+KillMode=control-group
+SendSIGKILL=yes
+UMask=0077
+LogLevelMax=emerg

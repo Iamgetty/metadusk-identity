@@ -1,0 +1,26 @@
+{
+  "name": "@metadusk/identity-service",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Metadusk Identity provider-neutral verification infrastructure service",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test --test-timeout=30000 --test-concurrency=1 --test-reporter=spec",
+    "package:ocr-assets": "node scripts/package-tesseract-assets.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "@tesseract.js-data/eng": "1.0.0"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "tesseract.js": "7.0.0",
+    "pdfjs-dist": "6.5.438"
+  }
+}

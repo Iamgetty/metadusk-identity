@@ -1,0 +1,165 @@
+import type { CreateVerificationRequest, VerificationEvidence } from './contracts.js';
+import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
+
+export class VerificationRequestValidationError extends Error {
+  constructor() {
+    super('The verification request is invalid.');
+    this.name = 'VerificationRequestValidationError';
+  }
+}
+
+const MAX_EVIDENCE_ITEMS = 4;
+const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024;
+const MAX_EVIDENCE_BASE64_LENGTH = Math.ceil(MAX_EVIDENCE_BYTES / 3) * 4;
+const MAX_TOTAL_EVIDENCE_BYTES = 10 * 1024 * 1024;
+const MAX_SUBJECT_REFERENCE = 128;
+const MAX_NOTICE_VERSION = 64;
+const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
+const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership']);
+const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
+const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
+const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  kyc: ['individual_identity', 'government_id', 'face_match', 'liveness'],
+  kyb: ['business_registry', 'business_ownership'],
+  biometric: ['face_match', 'liveness'],
+});
+
+/** Whether a verification kind is part of a product's implemented request contract. */
+export function isVerificationKindSupportedByProduct(productId: string, kind: string): boolean {
+  return PRODUCT_KINDS[productId]?.includes(kind) ?? false;
+}
+
+function plainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+function isBase64Character(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) || code === 43 || code === 47;
+}
+
+function base64Value(code: number): number {
+  if (code >= 65 && code <= 90) return code - 65;
+  if (code >= 97 && code <= 122) return code - 97 + 26;
+  if (code >= 48 && code <= 57) return code - 48 + 52;
+  return code === 43 ? 62 : 63;
+}
+
+function decodedBase64Length(value: string): number | null {
+  if (!value || value.length > MAX_EVIDENCE_BASE64_LENGTH || value.length % 4 !== 0) return null;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const dataEnd = value.length - padding;
+  if (dataEnd < 2) return null;
+  for (let index = 0; index < dataEnd; index += 1) {
+    if (!isBase64Character(value.charCodeAt(index))) return null;
+  }
+  if (padding === 2 && (base64Value(value.charCodeAt(dataEnd - 1)) & 15) !== 0) return null;
+  if (padding === 1 && (base64Value(value.charCodeAt(dataEnd - 1)) & 3) !== 0) return null;
+  return (value.length / 4) * 3 - padding;
+}
+
+
+function hasDeclaredFileSignature(value: string, mediaType: string): boolean {
+  const decodedLength = decodedBase64Length(value);
+  if (decodedLength === null || decodedLength < 1 || decodedLength > MAX_EVIDENCE_BYTES) return false;
+  // Cheap signature screening only. All structural image checks and bounded
+  // decompression run in a disposable child process, never on the API event loop.
+  const prefix = Buffer.from(value.slice(0, 24), 'base64');
+  if (mediaType === 'image/png') {
+    return prefix.length >= 8 && prefix.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (mediaType === 'image/jpeg') return prefix.length >= 3 && prefix[0] === 0xff && prefix[1] === 0xd8 && prefix[2] === 0xff;
+  if (mediaType === 'application/pdf') return prefix.length >= 5 && prefix.subarray(0, 5).toString('ascii') === '%PDF-';
+  return false;
+}
+
+function validEvidence(value: unknown): value is VerificationEvidence {
+  if (!plainRecord(value) || !hasOnlyKeys(value, ['type', 'mediaType', 'data']) ||
+      typeof value.type !== 'string' || !EVIDENCE_TYPES.has(value.type) ||
+      typeof value.mediaType !== 'string' || !MEDIA_TYPES.has(value.mediaType) ||
+      typeof value.data !== 'string') return false;
+  if (value.type === 'selfie' && value.mediaType === 'application/pdf') return false;
+  if (!hasDeclaredFileSignature(value.data, value.mediaType)) return false;
+  return true;
+}
+
+/**
+ * Validate a bounded evidence envelope and declared media-type signature before
+ * any provider is invoked. Signature sniffing is not a full file parser: each
+ * approved provider adapter must still perform strict format/content validation.
+ * Evidence stays as base64 text in the request lifecycle; this module never
+ * writes it to disk, logs it, or returns it as part of a verification result.
+ */
+export async function validateCreateVerificationRequest(
+  value: unknown,
+  now: Date = new Date(),
+  productId?: string,
+  signal?: AbortSignal,
+): Promise<CreateVerificationRequest> {
+  if (!plainRecord(value) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence']) ||
+      typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
+      (productId !== undefined && (!PRODUCT_KINDS[productId] || !PRODUCT_KINDS[productId]!.includes(value.kind))) ||
+      typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
+      !plainRecord(value.subject) ||
+      !hasOnlyKeys(value.subject, ['reference', 'type']) ||
+      typeof value.subject.reference !== 'string' ||
+      value.subject.reference.length < 1 || value.subject.reference.length > MAX_SUBJECT_REFERENCE ||
+      /[\u0000-\u001f\u007f]/.test(value.subject.reference) ||
+      (value.subject.type !== 'individual' && value.subject.type !== 'business') ||
+      !plainRecord(value.consent) ||
+      !hasOnlyKeys(value.consent, ['captured', 'capturedAt', 'noticeVersion']) ||
+      value.consent.captured !== true ||
+      typeof value.consent.capturedAt !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value.consent.capturedAt) ||
+      !Number.isFinite(Date.parse(value.consent.capturedAt)) ||
+      Date.parse(value.consent.capturedAt) > now.getTime() + MAX_FUTURE_CONSENT_SKEW_MS ||
+      typeof value.consent.noticeVersion !== 'string' ||
+      value.consent.noticeVersion.length < 1 || value.consent.noticeVersion.length > MAX_NOTICE_VERSION ||
+      !Array.isArray(value.evidence) || value.evidence.length < 1 ||
+      value.evidence.length > MAX_EVIDENCE_ITEMS || !value.evidence.every(validEvidence)) {
+    throw new VerificationRequestValidationError();
+  }
+
+  const evidence = value.evidence as VerificationEvidence[];
+  if (!await validateEvidenceInIsolatedProcess(evidence, signal)) throw new VerificationRequestValidationError();
+  const seen = new Set<string>();
+  let totalBytes = 0;
+  for (const item of evidence) {
+    if (seen.has(item.type)) throw new VerificationRequestValidationError();
+    seen.add(item.type);
+    const bytes = decodedBase64Length(item.data);
+    if (bytes === null || bytes < 1 || bytes > MAX_EVIDENCE_BYTES) throw new VerificationRequestValidationError();
+    totalBytes += bytes;
+    if (totalBytes > MAX_TOTAL_EVIDENCE_BYTES) throw new VerificationRequestValidationError();
+  }
+
+  const requiresFront = value.kind === 'individual_identity' || value.kind === 'government_id' || value.kind === 'face_match';
+  const requiresSelfie = value.kind === 'face_match' || value.kind === 'liveness';
+  const requiresBusinessDocument = value.kind === 'business_registry' || value.kind === 'business_ownership';
+  if ((requiresFront && !seen.has('government_id_front')) ||
+      (requiresSelfie && !seen.has('selfie')) ||
+      (requiresBusinessDocument && !seen.has('business_registration')) ||
+      (value.subject.type === 'business' && !requiresBusinessDocument) ||
+      (value.subject.type === 'individual' && requiresBusinessDocument)) {
+    throw new VerificationRequestValidationError();
+  }
+
+  return {
+    kind: value.kind as CreateVerificationRequest['kind'],
+    countryCode: value.countryCode,
+    subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' },
+    consent: {
+      captured: true,
+      capturedAt: value.consent.capturedAt,
+      noticeVersion: value.consent.noticeVersion,
+    },
+    evidence: evidence.map((item) => ({ type: item.type, mediaType: item.mediaType, data: item.data })),
+  };
+}
