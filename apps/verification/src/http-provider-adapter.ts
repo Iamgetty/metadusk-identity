@@ -12,7 +12,7 @@ import type {
   ProviderVerificationContext,
 } from './provider-adapter.js';
 
-export interface HttpProviderAdapterOptions extends Omit<ProviderHttpTransportOptions, 'fetcher'> {
+export interface HttpProviderAdapterOptions extends ProviderHttpTransportOptions {
   /** Stable internal key; must match the separately approved coverage registry entry. */
   key: string;
   capabilities: ProviderCapabilities;
