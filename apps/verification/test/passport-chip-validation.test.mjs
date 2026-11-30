@@ -53,3 +53,12 @@ test('rejects unknown fields and oversized SOD payloads', () => {
     ...valid, sodBase64: Buffer.alloc(2 * 1024 * 1024 + 1).toString('base64'),
   }, now), null);
 });
+
+test('rejects impossible calendar dates rather than accepting Date.parse normalization', () => {
+  assert.equal(validatePassportChipBundle({
+    ...valid, readAt: '2026-02-31T11:59:00.000Z',
+  }, now), null);
+  assert.equal(validatePassportChipBundle({
+    ...valid, readAt: '2026-13-01T11:59:00.000Z',
+  }, now), null);
+});
