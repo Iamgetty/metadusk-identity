@@ -1,0 +1,298 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCustomerIdentityServices, customerIdentityId, validateCustomerIdentityProvider, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION } from '../src/customer-identity-provider.mjs';
+
+function fixture() {
+  const identities = new Map([['customer-user-1', {
+    subject: 'customer-user-1', email: 'person@example.com', displayName: 'Customer User', status: 'active',
+  }]]);
+  const sessions = new Map();
+  const calls = [];
+  const provider = {
+    contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
+    async authenticate(credentials, context) {
+      calls.push(['authenticate', context.tenantId]);
+      assert.equal(credentials.password, 'customer-owned-password');
+      const sessionToken = 'customer-session-token-'.padEnd(48, 'x');
+      sessions.set(sessionToken, 'customer-user-1');
+      return { subject: 'customer-user-1', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    },
+    async verifySession(token, context) {
+      calls.push(['verifySession', context.tenantId]);
+      const subject = sessions.get(token);
+      return subject ? { subject, expiresAt: new Date(Date.now() + 60_000).toISOString() } : null;
+    },
+    async revokeSession(token, context) {
+      calls.push(['revokeSession', context.tenantId]);
+      return sessions.delete(token);
+    },
+    async getIdentity(subject, context) {
+      calls.push(['getIdentity', context.tenantId]);
+      return identities.get(subject) ?? null;
+    },
+    async updateProfile(subject, patch, context) {
+      calls.push(['updateProfile', context.tenantId]);
+      const current = identities.get(subject);
+      if (!current) return null;
+      const updated = { ...current, ...patch };
+      identities.set(subject, updated);
+      return updated;
+    },
+  };
+  return { provider, identities, sessions, calls };
+}
+
+
+test('customer provider readiness fails closed when its data source is unavailable', async () => {
+  const { provider } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  assert.equal(await services.healthCheck(), true);
+  provider.healthCheck = async () => false;
+  assert.equal(await services.healthCheck(), false);
+  provider.healthCheck = async () => { throw new Error('private database connection detail'); };
+  await assert.rejects(services.healthCheck(), /private database connection detail/);
+});
+
+test('customer provider health check is optional and defaults to ready', async () => {
+  const { provider } = fixture();
+  delete provider.healthCheck;
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  assert.equal(await services.healthCheck(), true);
+});
+
+test('customer adapter delegates credential verification and session issuance', async () => {
+  const { provider, sessions } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ email: 'person@example.com', password: 'customer-owned-password' });
+  assert.equal(login.identity.email, 'person@example.com');
+  assert.equal(login.identity.id, customerIdentityId('tenant-a', 'customer-user-1'));
+  assert.equal(login.token, 'customer-session-token-'.padEnd(48, 'x'));
+  assert.equal(sessions.size, 1);
+  assert.equal(Object.hasOwn(login.identity, 'passwordHash'), false);
+});
+
+test('customer session validation and revocation remain with the customer provider', async () => {
+  const { provider, sessions } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+  assert.equal((await services.authenticationService.authenticate(login.token)).identity.id, login.identity.id);
+  assert.equal(await services.authenticationService.logout(login.token), true);
+  assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
+});
+
+test('customer registration and lifecycle mutations are explicitly delegated', async () => {
+  const { provider } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.identityService.register({ email: 'x@example.com' }), { code: 'IDENTITY_REGISTRATION_DELEGATED' });
+  await assert.rejects(services.identityService.setStatus('anything', 'suspended'), { code: 'IDENTITY_LIFECYCLE_DELEGATED' });
+});
+
+test('customer identity identifiers are tenant-scoped and cannot cross tenant boundaries', async () => {
+  const { provider } = fixture();
+  const first = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const second = createCustomerIdentityServices({ provider, tenantId: 'tenant-b' });
+  const login = await first.authenticationService.login({ password: 'customer-owned-password' });
+  assert.notEqual(login.identity.id, customerIdentityId('tenant-b', 'customer-user-1'));
+  assert.equal(await second.identityService.getById(login.identity.id), null);
+});
+
+test('inactive customer identities cannot authenticate and their delegated sessions are revoked', async () => {
+  const { provider, identities, sessions } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+  identities.get('customer-user-1').status = 'suspended';
+  assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
+});
+
+test('provider contract is validated before adapter use', () => {
+  assert.throws(() => createCustomerIdentityServices({ provider: { contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }, tenantId: 'tenant-a' }), /missing required methods: authenticate/);
+  assert.throws(() => createCustomerIdentityServices({ provider: { contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }, tenantId: 'invalid tenant' }), /tenant identifier/);
+});
+
+test('customer profile updates are delegated without creating a local identity record', async () => {
+  const { provider, calls } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const id = customerIdentityId('tenant-a', 'customer-user-1');
+  const updated = await services.identityService.updateProfile(id, { displayName: 'Updated by customer store' });
+  assert.equal(updated.displayName, 'Updated by customer store');
+  assert.ok(calls.some(([name]) => name === 'updateProfile'));
+});
+
+test('provider session tokens must be URL-safe and match the HTTP cookie contract', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({
+    subject: 'customer-user-1',
+    sessionToken: 'not a safe session token'.padEnd(48, 'x'),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_SESSION' });
+});
+
+test('provider session verification rejects expired and malformed results', async () => {
+  const { provider } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  provider.verifySession = async () => ({
+    subject: 'customer-user-1',
+    expiresAt: new Date(Date.now() - 1_000).toISOString(),
+  });
+  assert.equal(await services.authenticationService.authenticate('x'.repeat(48)), null);
+  provider.verifySession = async () => ({
+    subject: 'customer-user-1',
+    expiresAt: 'not-a-date',
+  });
+  assert.equal(await services.authenticationService.authenticate('x'.repeat(48)), null);
+});
+
+test('customer provider must explicitly report account status', async () => {
+  const { provider } = fixture();
+  provider.getIdentity = async () => ({ subject: 'customer-user-1', email: 'person@example.com' });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ password: 'customer-owned-password' }), { code: 'INVALID_CUSTOMER_IDENTITY' });
+});
+
+test('customer identity claims are allow-listed and never expose provider credential fields', async () => {
+  const { provider } = fixture();
+  provider.getIdentity = async () => ({
+    subject: 'customer-user-1', email: 'person@example.com', displayName: 'Customer User',
+    status: 'active', passwordHash: 'must-not-escape', recoverySecret: 'must-not-escape', mfaSeed: 'must-not-escape',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+  assert.deepEqual(Object.keys(login.identity).sort(), ['displayName', 'email', 'id', 'status']);
+  assert.equal(JSON.stringify(login.identity).includes('must-not-escape'), false);
+});
+
+
+test('customer profile adapter rejects credential and lifecycle field updates', async () => {
+  const { provider, calls } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const id = customerIdentityId('tenant-a', 'customer-user-1');
+  await assert.rejects(
+    services.identityService.updateProfile(id, { passwordHash: 'must-not-write' }),
+    { code: 'INVALID_PROFILE_PATCH' },
+  );
+  await assert.rejects(
+    services.identityService.updateProfile(id, { status: 'suspended' }),
+    { code: 'INVALID_PROFILE_PATCH' },
+  );
+  assert.equal(calls.some(([name]) => name === 'updateProfile'), false);
+});
+
+test('customer profile adapter rejects provider subject substitution', async () => {
+  const { provider } = fixture();
+  provider.updateProfile = async () => ({
+    subject: 'another-customer-user', email: 'person@example.com',
+    displayName: 'Substituted', status: 'active',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.identityService.updateProfile(customerIdentityId('tenant-a', 'customer-user-1'), { displayName: 'Updated' }),
+    { code: 'INVALID_CUSTOMER_IDENTITY' },
+  );
+});
+
+test('HTTP login passes through customer sessions with matching cookie expiry and token format', async (t) => {
+  const { createIdentityHttpServer } = await import('../src/http-server.mjs');
+  const token = 'customer.session-token'.padEnd(48, 'x');
+  const expiresAt = new Date(Date.now() + 120_000).toISOString();
+  const identity = { id: customerIdentityId('tenant-a', 'customer-user-1'), email: 'person@example.com', displayName: 'Customer User', status: 'active' };
+  const server = createIdentityHttpServer({
+    identityService: { async register() { throw Object.assign(new Error('delegated'), { code: 'IDENTITY_REGISTRATION_DELEGATED', status: 409 }); } },
+    authenticationService: {
+      async login() { return { token, expiresAt, identity }; },
+      async authenticate(received) { return received === token ? { identity, expiresAt, authTime: new Date().toISOString() } : null; },
+      async logout() { return true; },
+    },
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const login = await fetch(base + '/v1/sessions', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'customer-user-1' }),
+  });
+  assert.equal(login.status, 201);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /mdi_session=customer\.session-token/);
+  assert.match(cookie, /Max-Age=1[01][0-9]/);
+  const me = await fetch(base + '/v1/identities/me', { headers: { authorization: 'Bearer ' + token } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).identity.id, identity.id);
+  const registration = await fetch(base + '/v1/identities', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}),
+  });
+  assert.equal(registration.status, 409);
+});
+
+test('provider integration kit exposes a versioned contract and optional capabilities', () => {
+  const { provider } = fixture();
+  const contract = validateCustomerIdentityProvider(provider);
+  assert.equal(contract.contractVersion, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION);
+  assert.equal(contract.optionalCapabilities.healthCheck, false);
+  provider.healthCheck = async () => true;
+  assert.equal(validateCustomerIdentityProvider(provider).optionalCapabilities.healthCheck, true);
+  assert.throws(() => validateCustomerIdentityProvider({ contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }), /authenticate/);
+});
+
+
+test('invalid customer credentials are represented by a null provider result and map to 401', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => null;
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ password: 'wrong' }), { code: 'INVALID_CREDENTIALS' });
+});
+
+test('new sessions are revoked when the customer identity is inactive', async () => {
+  const { provider, identities, sessions } = fixture();
+  identities.get('customer-user-1').status = 'suspended';
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ password: 'customer-owned-password' }), { code: 'INVALID_CREDENTIALS' });
+  assert.equal(sessions.size, 0);
+});
+
+test('provider implementation errors are sanitized as service unavailable', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => { throw new Error('private database host and password'); };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), error =>
+    error.code === 'CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE' &&
+    error.message === 'Customer identity provider is unavailable.' &&
+    !error.message.includes('private database'));
+});
+
+test('request context is forwarded without forwarding credentials or authorization headers', async () => {
+  const { provider } = fixture();
+  const seen = [];
+  const originalAuthenticate = provider.authenticate;
+  const originalVerify = provider.verifySession;
+  const originalRevoke = provider.revokeSession;
+  provider.authenticate = async (credentials, context) => {
+    seen.push(context.request);
+    return originalAuthenticate(credentials, context);
+  };
+  provider.verifySession = async (token, context) => {
+    seen.push(context.request);
+    return originalVerify(token, context);
+  };
+  provider.revokeSession = async (token, context) => {
+    seen.push(context.request);
+    return originalRevoke(token, context);
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const request = { ipAddress: '127.0.0.1', userAgent: 'integration-test' };
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' }, request);
+  await services.authenticationService.authenticate(login.token, request);
+  await services.authenticationService.logout(login.token, request);
+  assert.deepEqual(seen, [request, request, request]);
+});
+
+
+test('customer identity provider rejects missing and unsupported contract versions', () => {
+  const { provider } = fixture();
+  delete provider.contractVersion;
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+  provider.contractVersion = '0.9.0';
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+});
