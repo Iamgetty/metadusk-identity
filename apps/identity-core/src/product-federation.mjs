@@ -118,11 +118,12 @@ export class ProductFederationService {
       token_type: 'Bearer', expires_in: this.ttl, scope: claims.scope };
   }
 
-  #verify(token, { audience, scope } = {}) {
+  #verify(token, { audience, scope, requireAudience = true } = {}) {
     this.#prune();
     if (typeof token !== 'string' || token.length > 16384) return null;
     const claims = this.keys.verifyToken(token), now = this.now();
-    if (typeof audience !== 'string' || !validAudience(audience) || !claims || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
+    if ((requireAudience && (typeof audience !== 'string' || !validAudience(audience))) ||
+        !claims || !validAudience(claims.aud) || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
         typeof claims.sub !== 'string' || typeof claims.client_id !== 'string' ||
         typeof claims.jti !== 'string' || !Number.isInteger(claims.iat) ||
         !Number.isInteger(claims.exp) || claims.iat > now + 30 || claims.exp <= now ||
@@ -144,7 +145,7 @@ export class ProductFederationService {
 
   revoke(token, clientId) {
     if (this.revocationStore) throw new Error('Use revokeAsync() when a durable revocation store is configured.');
-    const claims = this.#verify(token);
+    const claims = this.#verify(token, { requireAudience: false });
     if (!claims || claims.client_id !== clientId) return false;
     this.#revoked.set(claims.jti, claims.exp);
     return true;
