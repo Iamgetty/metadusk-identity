@@ -62,11 +62,18 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
   }
   let task: ReturnType<typeof getDocument> | undefined;
+  let pdfData: Uint8Array | undefined;
+  let workerData: Uint8Array | undefined;
   try {
+    pdfData = new Uint8Array(bytes);
+    // PDF.js may transfer its input typed array to the worker and detach it.
+    // Keep a separate mutable copy so the parent-side copy can still be wiped.
+    workerData = pdfData.slice();
     task = getDocument({
-      data: new Uint8Array(bytes),
+      data: workerData,
       useSystemFonts: false,
       disableFontFace: true,
+      enableXfa: false,
       stopAtErrors: true,
       maxImageSize: 1_000_000,
       verbosity: 0,
@@ -104,6 +111,8 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
     if (task) {
       try { await task.destroy(); } catch { /* best-effort worker teardown */ }
     }
+    try { workerData?.fill(0); } catch { /* PDF.js may have transferred and detached this buffer. */ }
+    pdfData?.fill(0);
   }
 }
 

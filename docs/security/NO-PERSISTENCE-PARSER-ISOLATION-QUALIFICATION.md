@@ -134,3 +134,15 @@ NP-07 can be closed only when:
 The source-level inline-parser bypass is addressed. NP-07 remains OPEN because socket trust, deployed systemd configuration, namespace isolation, inherited descriptor review and runtime seccomp evidence are not available.
 
 **Production remains NOT APPROVED.** No deployment, production host, customer data, provider activation, key, or trust-anchor change was performed.
+
+
+## Batch 04 candidate source-hardening update
+
+The Batch 04 candidate adds the following source-level controls:
+
+- The PNG validator now overwrites its temporary concatenated compressed-IDAT buffer after inflation, including when inflation throws. It also rejects indexed-color PNG pixels whose decoded palette index is outside the actual PLTE entry count.
+- The PDF.js parser now receives an explicitly retained input `Uint8Array`; after PDF.js document teardown, that copy is overwritten. XFA support is disabled for structural evidence parsing. The installed PDF.js 6.5 API no longer exposes the legacy `isEvalSupported` option in its typed document parameters, so the candidate does not pass an unsupported or ignored option. This remains best-effort JavaScript memory cleanup; PDF.js/native/runtime copies and kernel buffers cannot be proven zeroized by source inspection.
+- Before connecting to a configured parser socket, the API now requires a canonical absolute path, a real AF_UNIX socket (not a symlink), socket ownership by the API process UID, exact mode 0600, and a canonical immediate parent directory owned by root or the API UID with no group/world write permission. The reference systemd unit uses `SocketUser=metadusk-api`, `SocketMode=0600`, and a root-owned 0755 runtime directory, matching these checks.
+- Regression tests cover rejection of world-readable sockets, symlink socket paths and group/world-writable socket directories. Existing socket tests now create 0600 socket files.
+
+These changes reduce accidental socket substitution and some mutable-buffer retention, but they do not authenticate peer credentials through SO_PEERCRED, eliminate all path replacement races independently of trusted directory ownership, prove the effective host units, or establish deployed namespace/seccomp behavior. NP-07 remains OPEN pending dedicated-host evidence and independent review.

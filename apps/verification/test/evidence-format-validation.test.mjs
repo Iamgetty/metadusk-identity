@@ -172,3 +172,67 @@ test('rejects PNG scanlines with an out-of-range filter byte', () => {
   assert.equal(hasValidImageContainer(png, 'image/png'), false);
   png.fill(0);
 });
+
+function createIndexedPng(pixelIndex) {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 1;
+  header[9] = 3;
+  const palette = Buffer.from([0, 0, 0]);
+  const raw = Buffer.from([0, (pixelIndex & 1) << 7]);
+  const compressed = deflateSync(raw);
+  const png = Buffer.concat([
+    signature,
+    pngChunk('IHDR', header),
+    pngChunk('PLTE', palette),
+    pngChunk('IDAT', compressed),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+  header.fill(0);
+  palette.fill(0);
+  raw.fill(0);
+  compressed.fill(0);
+  return png;
+}
+
+test('rejects indexed PNG pixels that reference palette entries outside PLTE', () => {
+  const valid = createIndexedPng(0);
+  const invalid = createIndexedPng(1);
+  assert.equal(hasValidImageContainer(valid, 'image/png'), true);
+  assert.equal(hasValidImageContainer(invalid, 'image/png'), false);
+  valid.fill(0);
+  invalid.fill(0);
+});
+
+test('image container parsers remain total under deterministic malformed-input mutations', () => {
+  const png = createSyntheticMrzPng();
+  const rendered = spawnSync('convert', ['-size', '8x8', 'xc:white', '-quality', '80', 'jpeg:-'], {
+    encoding: null, maxBuffer: 1024 * 1024,
+  });
+  assert.equal(rendered.status, 0);
+  const jpeg = rendered.stdout;
+  let state = 0x5eed1234;
+  const next = limit => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state % limit;
+  };
+  try {
+    for (let index = 0; index < 128; index += 1) {
+      const mutatedPng = Buffer.from(png);
+      const mutatedJpeg = Buffer.from(jpeg);
+      mutatedPng[next(mutatedPng.length)] ^= 1 << next(8);
+      mutatedJpeg[next(mutatedJpeg.length)] ^= 1 << next(8);
+      assert.doesNotThrow(() => {
+        assert.equal(typeof hasValidImageContainer(mutatedPng, 'image/png'), 'boolean');
+        assert.equal(typeof hasValidImageContainer(mutatedJpeg, 'image/jpeg'), 'boolean');
+      });
+      mutatedPng.fill(0);
+      mutatedJpeg.fill(0);
+    }
+  } finally {
+    png.fill(0);
+    jpeg.fill(0);
+  }
+});

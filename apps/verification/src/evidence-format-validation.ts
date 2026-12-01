@@ -23,6 +23,7 @@ function validatePng(data: Buffer): boolean {
   let interlace = -1;
   let seenHeader = false;
   let seenPalette = false;
+  let paletteEntries = 0;
   let seenData = false;
   let endedData = false;
   let seenEnd = false;
@@ -59,6 +60,7 @@ function validatePng(data: Buffer): boolean {
       if (seenData || seenPalette || length === 0 || length > 768 || length % 3 !== 0 || colorType === 0 || colorType === 4 ||
           (colorType === 3 && length / 3 > 2 ** bitDepth)) return false;
       seenPalette = true;
+      paletteEntries = length / 3;
     } else if (type === 'IDAT') {
       if (endedData || (colorType === 3 && !seenPalette)) return false;
       seenData = true;
@@ -86,8 +88,17 @@ function validatePng(data: Buffer): boolean {
     const rowBytes = Math.ceil(width * channels * bitDepth / 8);
     const expectedBytes = height * (rowBytes + 1);
     if (expectedBytes > MAX_PNG_DECOMPRESSED_BYTES) return false;
-    const raw = inflateSync(Buffer.concat(compressed), { maxOutputLength: MAX_PNG_DECOMPRESSED_BYTES });
-    if (raw.length !== expectedBytes) return false;
+    const compressedData = Buffer.concat(compressed);
+    let raw: Buffer;
+    try {
+      raw = inflateSync(compressedData, { maxOutputLength: MAX_PNG_DECOMPRESSED_BYTES });
+    } finally {
+      compressedData.fill(0);
+    }
+    if (raw.length !== expectedBytes) {
+      raw.fill(0);
+      return false;
+    }
 
     // Reconstruct every scanline according to PNG filters. Merely checking the
     // filter byte accepts streams that inflate but are not valid PNG pixels.
@@ -120,6 +131,18 @@ function validatePng(data: Buffer): boolean {
         else if (filterType === 3) predictor = Math.floor((left + above) / 2);
         else if (filterType === 4) predictor = paeth(left, above, upperLeft);
         current[column] = (encoded + predictor) & 0xff;
+      }
+      if (colorType === 3) {
+        const mask = (1 << bitDepth) - 1;
+        for (let pixel = 0; pixel < width; pixel += 1) {
+          const bitOffset = pixel * bitDepth;
+          const packed = current[bitOffset >> 3]!;
+          const shift = 8 - bitDepth - (bitOffset & 7);
+          if (((packed >> shift) & mask) >= paletteEntries) {
+            valid = false;
+            break;
+          }
+        }
       }
       current.copy(previous);
     }

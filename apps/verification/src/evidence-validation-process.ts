@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { lstatSync, realpathSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VerificationEvidence } from './contracts.js';
 import { OperationAbortedError } from './operation-timeout.js';
@@ -18,6 +20,23 @@ function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
   current.fill(0);
   chunk.fill(0);
   return next;
+}
+
+/** Verify the configured parser socket is a private, owner-controlled AF_UNIX endpoint. */
+function isTrustedParserSocket(socketPath: string): boolean {
+  try {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+    if (uid < 0) return false;
+    const directoryPath = dirname(socketPath);
+    if (resolve(socketPath) !== socketPath || realpathSync(directoryPath) !== directoryPath) return false;
+    const socket = lstatSync(socketPath);
+    const directory = lstatSync(directoryPath);
+    return socket.isSocket() && socket.uid === uid && (socket.mode & 0o777) === 0o600 &&
+      !directory.isSymbolicLink() && directory.isDirectory() &&
+      (directory.uid === 0 || directory.uid === uid) && (directory.mode & 0o022) === 0;
+  } catch {
+    return false;
+  }
 }
 
 export class EvidenceParserUnavailableError extends Error {
@@ -129,7 +148,7 @@ export function validateEvidenceInIsolatedProcess(
   const parserSocket = process.env.METADUSK_PARSER_SOCKET;
   if (parserSocket !== undefined) {
     if (!parserSocket.startsWith('/') || Buffer.byteLength(parserSocket) > 107 || parserSocket.includes('\0') ||
-        parserSocket.trim() !== parserSocket) {
+        parserSocket.trim() !== parserSocket || !isTrustedParserSocket(parserSocket)) {
       payload.fill(0);
       activeParserProcesses -= 1;
       return Promise.reject(new EvidenceParserUnavailableError());
