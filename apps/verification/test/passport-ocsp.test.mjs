@@ -71,7 +71,7 @@ async function makeOcspResponse({ ca, caKeys, signer, statusTag = 0, thisUpdate 
   if (statusTag === 1) {
     single.certStatus = new asn1js.Constructed({
       idBlock: { tagClass: 3, tagNumber: 1 },
-      value: [new asn1js.GeneralizedTime({ value: new Date('2026-11-30T00:00:00.000Z') })],
+      value: [new asn1js.GeneralizedTime({ valueDate: new Date('2026-11-30T00:00:00.000Z') })],
     });
   } else {
     single.certStatus = new asn1js.Primitive({
