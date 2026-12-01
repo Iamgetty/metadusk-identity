@@ -69,6 +69,8 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
       data: pdfData,
       useSystemFonts: false,
       disableFontFace: true,
+      isEvalSupported: false,
+      enableXfa: false,
       stopAtErrors: true,
       maxImageSize: 1_000_000,
       verbosity: 0,
