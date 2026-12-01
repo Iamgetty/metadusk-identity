@@ -330,6 +330,8 @@ test('production verification remains disabled under strict no-persistence polic
   let server;
   try {
     server = createVerificationServer(runtime);
+    // Mutating the process environment after startup must not weaken the release policy.
+    process.env.NODE_ENV = 'test';
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
