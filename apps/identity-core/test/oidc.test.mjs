@@ -66,5 +66,6 @@ test('authorization requires a valid original authentication time',async()=>{
  const request={identityId:f.identity.id,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],scope:'openid',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:f.challenge,codeChallengeMethod:'S256'};
  await assert.rejects(f.oidc.beginAuthorization({...request}),{code:'INVALID_AUTH_TIME'});
  await assert.rejects(f.oidc.beginAuthorization({...request,authTime:new Date(Date.now()+60_000).toISOString()}),{code:'INVALID_AUTH_TIME'});
+ await assert.rejects(f.oidc.beginAuthorization({...request,authTime:'2026-12-01'}),{code:'INVALID_AUTH_TIME'});
  await assert.doesNotReject(f.oidc.beginAuthorization({...request,authTime:new Date().toISOString()}));
 });
