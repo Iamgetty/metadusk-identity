@@ -100,7 +100,7 @@ test('identity creation, login, profile lookup and logout work through the API',
     const mock = await mockIdentityServer();
     t.after(() => new Promise((resolveClose) => mock.server.close(resolveClose)));
     await run(cwd, ['init', '--url', mock.url]);
-    const created = await run(cwd, ['identity', 'create', '--email', 'dev@example.test', '--display-name', 'Developer', '--password-stdin'], { MDI_PASSWORD: 'correct horse battery' });
+    const created = await run(cwd, ['identity', 'create', '--email', 'dev@example.test', '--display-name', 'Developer', '--password-stdin'], {}, 'correct horse battery');
     assert.equal(created.code, 0, created.stderr);
     assert.match(created.stdout, /Identity created: mdi_test_/);
     const tokenFile = join(cwd, '.identity-session');
