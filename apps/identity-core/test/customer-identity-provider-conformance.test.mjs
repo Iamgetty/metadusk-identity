@@ -63,6 +63,7 @@ test('provider conformance runner verifies customer authentication, identity and
     'credential-authentication',
     'invalid-credential-rejection',
     'session-verification',
+    'session-tenant-isolation',
     'identity-lookup',
     'tenant-isolation',
     'invalid-session-rejection',
@@ -185,4 +186,24 @@ test('provider conformance refuses writes outside reserved synthetic tenants', a
   assert.equal(report.passed, false);
   assert.equal(report.checks[0].id, 'isolated-test-write-authorization');
   assert.equal(sessions.size, 0);
+});
+
+test('provider conformance detects session verification that ignores tenant context', async () => {
+  const { provider, sessions } = providerFixture();
+  provider.verifySession = async token => {
+    const session = sessions.get(token);
+    return session
+      ? { subject: session.subject, authTime: session.authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+      : null;
+  };
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'mdi-conformance-tenant',
+    credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+  });
+  assert.equal(report.checks.find(check => check.id === 'session-tenant-isolation').passed, false);
+  assert.equal(report.passed, false);
 });
