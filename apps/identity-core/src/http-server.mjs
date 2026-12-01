@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { ALL_PERMISSIONS } from './permissions.mjs';
-const MAX_BODY_BYTES=16*1024;
+const MAX_BODY_BYTES=2*1024*1024;
 const SESSION_TOKEN_PATTERN=/^[A-Za-z0-9._~-]{40,128}$/;
 function send(res,status,body){const payload=JSON.stringify(body);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(payload)});res.end(payload)}
 async function readBody(req){if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){const e=new Error('A JSON request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY_BYTES){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}if(!size){const e=new Error('Request body is required.');e.status=400;throw e}const body=Buffer.concat(chunks,size);try{const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value}catch{const e=new Error('Request body must be a valid JSON object.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
