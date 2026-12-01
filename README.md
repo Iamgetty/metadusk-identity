@@ -150,7 +150,7 @@ Batch 13 does not activate a production provider or remove the production releas
 
 ## Self-hosted installation and operations (Batch 14)
 
-A Linux/systemd staging reference, environment template, provider preflight, readiness aggregation and graceful SIGINT/SIGTERM shutdown are available under `apps/identity-core/deploy`. Start with [the self-hosted installation and operations guide](apps/identity-core/deploy/SELF-HOSTED.md). The reference service binds to loopback by default and uses a hardened non-root systemd unit. The PostgreSQL driver is now an optional dependency for delegated customer-provider deployments.
+A Linux/systemd staging reference, environment template, provider preflight, readiness aggregation, graceful SIGINT/SIGTERM shutdown and Nginx TLS reverse-proxy example are available under `apps/identity-core/deploy`. Start with [the self-hosted installation and operations guide](apps/identity-core/deploy/SELF-HOSTED.md). The reference service binds to loopback by default and uses a hardened non-root systemd unit. The PostgreSQL driver is now an optional dependency for delegated customer-provider deployments.
 
 The preflight command is `cd apps/identity-core && npm run preflight`. It requires Node.js 24+, staging mode, an HTTPS issuer, configured audiences, a tenant ID, customer identity and metadata adapters, a managed signing-key provider, a distributed rate limiter, and absolute readable provider-module paths that are not group-writable or world-writable, and stored beneath non-writable directories. It also requires explicit dependency health-check enforcement. It does not execute provider modules or prove remote health.
 
