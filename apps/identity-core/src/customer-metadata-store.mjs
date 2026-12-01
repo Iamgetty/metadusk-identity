@@ -50,7 +50,9 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   validateCustomerMetadataStore(provider);
   const context = Object.freeze({ tenantId });
   const oauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
+  const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
   return Object.freeze({
+    healthCheck,
     applicationRegistry: createDelegatedGroup(provider, 'applications', context),
     organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
     serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),
