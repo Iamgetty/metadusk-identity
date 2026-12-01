@@ -23,7 +23,14 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   if (env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK !== 'true') errors.push('Set IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true so every external dependency must expose a health check.');
   const port = Number(env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
-  if (!['127.0.0.1', '::1'].includes(env.HOST ?? '127.0.0.1')) errors.push('Self-hosted staging HOST must be loopback (127.0.0.1 or ::1).');
+  const networkMode = env.IDENTITY_SELF_HOSTED_NETWORK_MODE ?? 'systemd';
+  if (!['systemd', 'container'].includes(networkMode)) errors.push('IDENTITY_SELF_HOSTED_NETWORK_MODE must be systemd or container.');
+  const allowedHosts = networkMode === 'container' ? ['0.0.0.0', '::'] : ['127.0.0.1', '::1'];
+  if (!allowedHosts.includes(env.HOST ?? '127.0.0.1')) {
+    errors.push(networkMode === 'container'
+      ? 'Container profile HOST must bind to 0.0.0.0 or ::.'
+      : 'Systemd profile HOST must be loopback (127.0.0.1 or ::1).');
+  }
   try {
     const issuer = new URL(env.IDENTITY_ISSUER ?? '');
     if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
