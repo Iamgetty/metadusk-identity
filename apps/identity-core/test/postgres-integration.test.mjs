@@ -27,12 +27,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
 
     const identities=new PostgresIdentityRepository(pool);
     const owner=await identities.create({email:'owner@example.test',displayName:'Owner',passwordHash:'scrypt$test'});
+    await assert.rejects(pool.query("INSERT INTO identities(id,email,email_normalized,display_name,password_hash) VALUES('mdi_invalid','BAD@example.test','BAD@example.test','Bad','hash')"),{code:'23514'});
     const member=await identities.create({email:'member@example.test',displayName:'Member',passwordHash:'scrypt$test'});
     assert.equal((await identities.findByEmail('owner@example.test')).id,owner.id);
     await assert.rejects(identities.create({email:'owner@example.test',displayName:'Duplicate',passwordHash:'scrypt$test'}),{code:'IDENTITY_EXISTS'});
     assert.equal((await identities.updateProfile(owner.id,{displayName:'Owner Updated'})).displayName,'Owner Updated');
 
     const sessions=new PostgresSessionService(pool,{ttlSeconds:600});
+    await assert.rejects(pool.query('INSERT INTO identity_sessions(token_hash,identity_id,expires_at) VALUES($1,$2,now()+interval \'1 hour\')',[Buffer.alloc(1),owner.id]),{code:'23514'});
     const session=await sessions.create(owner.id);
     assert.equal((await sessions.get(session.token)).identityId,owner.id);
     assert.equal((await new PostgresSessionService(pool).get(session.token)).identityId,owner.id);
@@ -75,6 +77,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
 
 
     const signingKeyRepository=new PostgresSigningKeyRepository(pool),publicJwk=new Ed25519SigningKeyStore().jwks().keys[0];
+    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_private_test',JSON.stringify({...publicJwk,d:'not-a-real-private-key'}),'kms://metadusk/identity/test-key-private']),{code:'23514'});
     const keyA=await signingKeyRepository.create({kid:'mdi_kid_test_0001',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-a'});
     const keyB=await signingKeyRepository.create({kid:'mdi_kid_test_0002',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-b'});
     assert.equal(keyA.publicJwk.d,undefined);
@@ -84,6 +87,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await signingKeyRepository.revoke(keyA.kid)).status,'revoked');
 
     const audit=new PostgresAuditEventRepository(pool);
+    await assert.rejects(pool.query("INSERT INTO identity_audit_events(event_type,metadata) VALUES('identity.test','[]'::jsonb)"),{code:'23514'});
     const auditEvent=await audit.append({actorIdentityId:owner.id,eventType:'identity.profile.updated',subjectType:'identity',subjectId:owner.id,requestId:'req_test_1',metadata:{source:'integration-test'}});
     assert.equal((await audit.listForSubject('identity',owner.id,{limit:10}))[0].eventId,auditEvent.eventId);
     await assert.rejects(pool.query('UPDATE identity_audit_events SET event_type=$1 WHERE event_id=$2',['tampered',auditEvent.eventId]),{code:'55000'});
