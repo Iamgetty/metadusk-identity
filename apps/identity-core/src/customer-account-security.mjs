@@ -5,7 +5,7 @@ const ISO_TIME=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}
 function validTime(value){
  if(value===null||value===undefined)return true;
  if(typeof value!=='string'||value.length>64||!ISO_TIME.test(value))return false;
- const match=/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})/.exec(value);
+ const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(value);
  if(!match)return false;
  const [,yText,mText,dText,hText,minText,sText]=match;
  const y=Number(yText),m=Number(mText),d=Number(dText),h=Number(hText),min=Number(minText),sec=Number(sText);
