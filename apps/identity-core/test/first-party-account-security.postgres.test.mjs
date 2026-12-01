@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createPostgresPool, PostgresIdentityRepository, PostgresSessionService } from '../src/postgres-persistence.mjs';
 import { migrate } from '../src/migrations.mjs';
 import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
@@ -139,7 +139,7 @@ test('distributed account-security limits are atomic and persisted in PostgreSQL
   skip: !databaseUrl ? 'Set IDENTITY_ACCOUNT_SECURITY_TEST_DATABASE_URL to a disposable PostgreSQL database.' : false,
 }, async () => {
   const parsed = new URL(databaseUrl);
-  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
+  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   assert.match(databaseName, /(^|[_-])(test|testing)([_-]|$)/i,
     'Refusing to run rate-limit integration tests outside a clearly named test database.');
   const pool = await createPostgresPool({ connectionString: databaseUrl, max: 3 });
@@ -151,7 +151,7 @@ test('distributed account-security limits are atomic and persisted in PostgreSQL
     const request = { action: 'password_reset_request', subject, requestContext: { ipAddress } };
     for (let i = 0; i < 5; i++) assert.equal(await limiter(request), true);
     assert.equal(await limiter(request), false);
-    const key = createHash('sha256').update(['password_reset_request', 'subject', subject].join('\\0')).digest();
+    const key = createHash('sha256').update(['password_reset_request', 'subject', subject].join('\0')).digest();
     const stored = await pool.query(
       'SELECT attempts FROM identity_account_security_rate_limits WHERE bucket_key=$1',
       [key],
