@@ -4,7 +4,7 @@
 **Target baseline:** `feature/production-hardening-batch-15` at `a85945bdad58a7975dd2910fad0bbfcaf9116efa`
 **Run 1–2 source:** draft PR #22, head `7b51a933d949f862822c4f3e9ce3b20dca8fc21a`
 **Run 3 source:** `feature/audit-run-3-batches-11-15`, verified code head `5975f9eb107b1dc2e4198f1b70ba3a2e9e3c91ca`
-**Combined verification:** pending after final review correction to the HTTP/Nginx request-size limit.
+**Combined verification:** passed on final integration head `bac266555641845460af93da2a23223c3ae3028a`.
 
 ## Reconciliation method
 
@@ -36,7 +36,12 @@ The standalone Run 3 source code passed:
 - [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754301)
 - [Security scanning and SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754311) and [pull-request security scan](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608760493)
 
-The earlier combined branch passed CI and security scanning, but the final review correction changed the API/Nginx request-size limit and related tests/documentation. The new final branch head must pass exact-head Verification Platform CI and security scanning/SBOM before this integration can be considered ready for merge.
+The final combined integration head passed:
+- **Verification Platform CI:** [run 46616711367](https://github.com/Iamgetty/metadusk-identity/actions/runs/46616711367).
+- **Security scanning and SBOM:** [run 46616711378](https://github.com/Iamgetty/metadusk-identity/actions/runs/46616711378).
+- Identity Core/PostgreSQL, service typecheck/tests, SDK, CLI, self-hosted container/Compose and production-release gate all passed.
+
+The final review correction restored the 16 KiB JSON/Nginx limit because no verification-evidence endpoint exists; the evidence metadata used in the earlier test was silently ignored by registration.
 
 ## Safety
 
