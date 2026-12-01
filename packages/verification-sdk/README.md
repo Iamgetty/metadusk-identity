@@ -125,3 +125,29 @@ export function createCustomerIdentityProvider({ tenantId, env }): CustomerIdent
 ```
 
 The type contract documents that `healthCheck` is optional and that authentication may return `null` for invalid credentials. The customer remains the system of record for credentials, identity lifecycle and sessions.
+
+
+## Health and readiness helpers
+
+The SDK exposes three read-only operational checks:
+
+- `getLiveness()` checks whether the service process is responding.
+- `getReadiness()` reports whether the service can serve its read-only catalogue.
+- `getVerificationReadiness()` reports whether verification routes are configured and approved.
+
+The readiness methods return a typed `not_ready` response when the service responds with HTTP 503. They do not retry, enable verification, or bypass the production no-persistence gate.
+
+```ts
+const live = await client.getLiveness();
+const service = await client.getReadiness();
+const verification = await client.getVerificationReadiness();
+
+if (live.status !== 'ok') throw new Error('Identity service is not live');
+if (service.status !== 'ready') throw new Error('Identity service is not ready');
+if (verification.status !== 'ready') {
+  // Keep verification unavailable; never bypass this release gate.
+  console.info('Verification is not currently available');
+}
+```
+
+These methods are for trusted server-side integrators. Never expose service credentials in browser or mobile applications.
