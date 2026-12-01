@@ -27,7 +27,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     process.stderr.write('Health verification failed: invalid PORT.\n');
     process.exitCode = 1;
   } else {
-    verifySelfHostedHealth({ origin: 'http://127.0.0.1:' + port }).then(results => {
+    const host = process.env.HOST ?? '127.0.0.1';
+    const originHost = host === '::1' ? '[::1]' : host;
+    verifySelfHostedHealth({ origin: 'http://' + originHost + ':' + port }).then(results => {
       process.stdout.write(JSON.stringify({ service: 'metadusk-identity-core', results }) + '\n');
     }).catch(() => {
       process.stderr.write('Self-hosted health verification failed. Check service status and readiness.\n');
