@@ -83,17 +83,17 @@ function publicIdentity(record, tenantId) {
 }
 
 function validSession(result) {
-  if (!result || typeof result !== 'object' ||
+  if (!result || typeof result !== 'object' || Array.isArray(result) ||
       typeof result.sessionToken !== 'string' ||
       !SESSION_TOKEN_PATTERN.test(result.sessionToken) ||
       typeof result.subject !== 'string' || result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
       typeof result.expiresAt !== 'string' ||
       !Number.isFinite(Date.parse(result.expiresAt)) ||
-      Date.parse(result.expiresAt) <= Date.now()) {
+      Date.parse(result.expiresAt) <= Date.now() ||
+      typeof result.authTime !== 'string' ||
+      !Number.isFinite(Date.parse(result.authTime)) ||
+      Date.parse(result.authTime) > Date.now()) {
     throw fail('Customer identity provider returned an invalid session.', 'INVALID_CUSTOMER_SESSION');
-  }
-  if (result.authTime !== undefined && (typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)))) {
-    throw fail('Customer identity provider returned an invalid authentication time.', 'INVALID_CUSTOMER_SESSION');
   }
   return result;
 }
@@ -174,7 +174,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
           identity,
           token: result.sessionToken,
           expiresAt: result.expiresAt,
-          authTime: result.authTime ?? new Date().toISOString(),
+          authTime: result.authTime,
         };
       } catch (error) {
         try { await provider.revokeSession(result.sessionToken, context); } catch {}
