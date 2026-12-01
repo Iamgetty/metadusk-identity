@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +45,9 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
       continue;
     }
     try {
-      const stat = statSync(resolve(value));
+      const modulePath = resolve(value);
+      accessSync(modulePath, constants.R_OK);
+      const stat = statSync(modulePath);
       if (!stat.isFile()) errors.push(name + ' must point to a regular file.');
       else if ((stat.mode & 0o002) !== 0) errors.push(name + ' must not be world-writable.');
     } catch {
