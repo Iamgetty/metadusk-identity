@@ -166,7 +166,6 @@ test('propagates cancellation through request encoding and stops before auth or 
   assert.equal(encoderSignal.aborted, true);
   assert.equal(headerCalls, 0);
   assert.equal(networkCalls, 0);
-  assert.equal(authHeaders.authorization, '');
   assert.deepEqual([...encoded], Array(encoded.length).fill(0));
 });
 
@@ -194,6 +193,7 @@ test('propagates cancellation through authentication-header resolution and stops
   assert.ok(headerSignal instanceof AbortSignal);
   assert.equal(headerSignal.aborted, true);
   assert.equal(networkCalls, 0);
+  assert.equal(authHeaders.authorization, '');
   assert.deepEqual([...encoded], Array(encoded.length).fill(0));
 });
 
