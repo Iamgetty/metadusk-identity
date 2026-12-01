@@ -17,6 +17,7 @@ function providerFixture() {
   };
   create();
   return {
+    contractVersion: SIGNING_KEY_PROVIDER_CONTRACT_VERSION,
     keys,
     getActiveKey: () => ({ kid: activeKid, publicJwk: keys.get(activeKid).publicJwk }),
     getPublicKeys: () => [...keys].map(([kid, value]) => ({ kid, publicJwk: value.publicJwk })),
@@ -92,5 +93,36 @@ test('provider rotation cannot silently drop the newly active public key', async
   const provider = providerFixture();
   provider.rotate = async () => ({ kid: 'missing', publicJwk: provider.getActiveKey().publicJwk });
   const store = new ManagedEd25519SigningKeyStore(provider);
-  await assert.rejects(store.rotate(), /not available in the provider public-key set/);
+  await assert.rejects(store.rotate(), /does not match its published public-key record/);
+});
+
+
+test('managed signing provider rejects missing and unsupported contract versions', () => {
+  const provider = providerFixture();
+  delete provider.contractVersion;
+  assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /contractVersion must equal 1.0.0/);
+  provider.contractVersion = '0.9.0';
+  assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /contractVersion must equal 1.0.0/);
+});
+
+
+test('active signing key must match the public key published for its key ID', () => {
+  const provider = providerFixture();
+  const active = provider.getActiveKey();
+  const otherPair = generateKeyPairSync('ed25519');
+  const otherPublicJwk = otherPair.publicKey.export({ format: 'jwk' });
+  provider.getActiveKey = () => ({ kid: active.kid, publicJwk: otherPublicJwk });
+  assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /must match its published public-key record/);
+});
+
+test('rotation must publish the exact public key returned for the new active key', async () => {
+  const provider = providerFixture();
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  const originalRotate = provider.rotate;
+  provider.rotate = async () => {
+    const rotated = await originalRotate();
+    const otherPair = generateKeyPairSync('ed25519');
+    return { kid: rotated.kid, publicJwk: otherPair.publicKey.export({ format: 'jwk' }) };
+  };
+  await assert.rejects(store.rotate(), /does not match its published public-key record/);
 });
