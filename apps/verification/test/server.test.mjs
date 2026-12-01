@@ -61,6 +61,62 @@ function approvedRuntime(overrides = {}) {
   };
 }
 
+test('verification defaults to fail-closed outside explicit local test/development or approved staging', async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousStagingApproval = process.env.METADUSK_VERIFICATION_STAGING_APPROVED;
+  const modes = [undefined, 'staging', 'production'];
+  try {
+    for (const mode of modes) {
+      if (mode === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = mode;
+      delete process.env.METADUSK_VERIFICATION_STAGING_APPROVED;
+      const server = createVerificationServer(approvedRuntime());
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+      try {
+        const response = await fetch(`http://127.0.0.1:${address.port}/health/verification-ready`);
+        assert.equal(response.status, 503, String(mode));
+        const body = await response.json();
+        assert.equal(body.checks.releasePolicy, 'blocked_no_persistence');
+      } finally {
+        await new Promise(resolve => server.close(resolve));
+      }
+    }
+
+    process.env.NODE_ENV = 'staging';
+    process.env.METADUSK_VERIFICATION_STAGING_APPROVED = 'true';
+    const staging = createVerificationServer(approvedRuntime());
+    await new Promise(resolve => staging.listen(0, '127.0.0.1', resolve));
+    const stagingAddress = staging.address();
+    assert.ok(stagingAddress && typeof stagingAddress !== 'string');
+    try {
+      const response = await fetch(`http://127.0.0.1:${stagingAddress.port}/health/verification-ready`);
+      assert.equal(response.status, 200);
+    } finally {
+      await new Promise(resolve => staging.close(resolve));
+    }
+
+    process.env.NODE_ENV = 'development';
+    delete process.env.METADUSK_VERIFICATION_STAGING_APPROVED;
+    const development = createVerificationServer(approvedRuntime());
+    await new Promise(resolve => development.listen(0, '127.0.0.1', resolve));
+    const developmentAddress = development.address();
+    assert.ok(developmentAddress && typeof developmentAddress !== 'string');
+    try {
+      const response = await fetch(`http://127.0.0.1:${developmentAddress.port}/health/verification-ready`);
+      assert.equal(response.status, 200);
+    } finally {
+      await new Promise(resolve => development.close(resolve));
+    }
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousStagingApproval === undefined) delete process.env.METADUSK_VERIFICATION_STAGING_APPROVED;
+    else process.env.METADUSK_VERIFICATION_STAGING_APPROVED = previousStagingApproval;
+  }
+});
+
 test('verification readiness requires a currently effective approved route and compatible enabled adapter', async () => {
   const cases = [
     { name: 'fully approved route', runtime: approvedRuntime(), expected: 200 },
