@@ -374,6 +374,11 @@ async function route(
   sendJson(response, 404, { error: { code: 'not_found', message: 'The requested endpoint does not exist.', requestId: id } }, method === 'HEAD');
 }
 
+/** Force the executable service entrypoint into its fail-closed production policy. */
+export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.env): void {
+  env.NODE_ENV = 'production';
+}
+
 export function createVerificationServer(runtime?: VerificationServerRuntime): Server {
   // Process-local controls are defense-in-depth only and make no fleet-wide
   // quota, cross-instance concurrency or durable replay-prevention guarantee.
@@ -418,6 +423,9 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  // Do this before loading runtime configuration or constructing the server.
+  // The standalone service must never inherit a dev/test NODE_ENV and enable verification.
+  enforceProductionLaunchPolicy();
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
