@@ -1,0 +1,64 @@
+import { createHash } from 'node:crypto';
+
+const DEFAULT_POLICIES = Object.freeze({
+  password_reset_request: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  password_reset_complete: Object.freeze({ subject: { limit: 10, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  mfa_login: Object.freeze({ subject: { limit: 5, windowSeconds: 300 }, ip: { limit: 30, windowSeconds: 300 } }),
+});
+const digest = value => createHash('sha256').update(value, 'utf8').digest();
+
+export function createPostgresAccountSecurityRateLimiter({ pool, now = Date.now, policies = DEFAULT_POLICIES } = {}) {
+  if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
+    throw new TypeError('A PostgreSQL pool is required for the distributed account-security rate limiter.');
+  }
+  if (typeof now !== 'function') throw new TypeError('Rate-limiter clock must be a function.');
+
+  const limiter = async ({ action, subject = null, requestContext = {} } = {}) => {
+    const policy = policies[action];
+    if (!policy) throw new TypeError('Unsupported account-security rate-limit action.');
+    const ip = typeof requestContext.ipAddress === 'string' && requestContext.ipAddress.length <= 128
+      ? requestContext.ipAddress : null;
+    const keys = [];
+    if (subject) keys.push({ scope: 'subject', value: String(subject), ...policy.subject });
+    if (ip) keys.push({ scope: 'ip', value: ip, ...policy.ip });
+    if (!keys.length) return false;
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      let allowed = true;
+      for (const key of keys) {
+        const windowMs = key.windowSeconds * 1000;
+        const timestamp = now();
+        if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new TypeError('Rate-limiter clock returned an invalid timestamp.');
+        const windowStart = new Date(Math.floor(timestamp / windowMs) * windowMs);
+        const expiresAt = new Date(windowStart.getTime() + windowMs * 2);
+        const bucketKey = digest([action, key.scope, key.value].join('\0'));
+        const result = await client.query(
+          `INSERT INTO identity_account_security_rate_limits(bucket_key, window_started_at, attempts, expires_at)
+           VALUES($1,$2,1,$3)
+           ON CONFLICT(bucket_key) DO UPDATE SET
+             window_started_at=EXCLUDED.window_started_at,
+             attempts=CASE WHEN identity_account_security_rate_limits.window_started_at=EXCLUDED.window_started_at
+               THEN identity_account_security_rate_limits.attempts+1 ELSE 1 END,
+             expires_at=EXCLUDED.expires_at
+           RETURNING attempts`,
+          [bucketKey, windowStart, expiresAt],
+        );
+        if (result.rows[0].attempts > key.limit) allowed = false;
+      }
+      await client.query('COMMIT');
+      return allowed;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  limiter.healthCheck = async () => {
+    const result = await pool.query('SELECT 1');
+    return Array.isArray(result.rows) && result.rows.length === 1;
+  };
+  return limiter;
+}
