@@ -22,3 +22,16 @@ test('consent revocation invalidates outstanding authorization codes and pending
  await f.oidc.revokeConsent(f.identity.id,f.app.application.clientId);
  await assert.rejects(f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:pending.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});
 });
+
+
+test('identity suspension revokes pending consent, unused codes and issued OIDC access tokens',async()=>{
+ const f=await fixture(),pending=await f.start();
+ const approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:pending.consent_request_id,decision:'approve'});
+ const unusedCode=new URL(approved.redirect_url).searchParams.get('code');
+ const next=await f.start(),code=new URL(next.redirect_url).searchParams.get('code');
+ const token=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});
+ await f.oidc.revokeIdentity(f.identity.id);
+ await assert.rejects(f.oidc.exchangeCode({code:unusedCode,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier}),{code:'INVALID_GRANT'});
+ await assert.rejects(f.oidc.userInfo(token.access_token),{code:'INVALID_TOKEN'});
+ await assert.equal((await f.start()).consent_required,true);
+});
