@@ -35,7 +35,7 @@ A release must be rejected (and the trust provider return unavailable) unless al
 2. Envelope schema, release identifier, sequence and all timestamps are valid; timestamps are monotonic and release is currently effective.
 3. Release is not expired; clock validity is independently monitored.
 4. Sequence is at least the highest accepted sequence; rollback is rejected.
-5. Every anchor certificate parses as strict DER with no trailing bytes and is within byte/count limits.
+5. Every anchor certificate passes bounded definite-length DER framing checks (minimal tag/length framing and no trailing bytes), parses under the X.509 schema and is within byte/count limits. This framing check is not a substitute for full independent DER canonicality and certificate-profile test vectors.
 6. Certificate fingerprints exactly match the manifest values and are computed from the DER bytes.
 7. Certificates pass CA/basic-constraints and key-usage policy; CSCA constraints are checked against current ICAO normative guidance and country-specific policy.
 8. Country scoping is explicit. A trust anchor must not be used for countries outside its release scope without approved cross-country policy.
