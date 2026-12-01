@@ -123,6 +123,31 @@ test('fails closed in production when the isolated parser socket is not configur
   }
 });
 
+test('does not allow the inline-child override to bypass the production parser socket requirement', async () => {
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousInline = process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+  delete process.env.METADUSK_PARSER_SOCKET;
+  process.env.NODE_ENV = 'production';
+  process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = 'true';
+  try {
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousInline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
+  }
+});
+
+
 test('validates PNG containers in a disposable child process', async () => {
   const valid = await validateEvidenceInIsolatedProcess([
     { type: 'selfie', mediaType: 'image/png', data: validPng },
