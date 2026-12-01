@@ -8,6 +8,8 @@ import {
 import { migrate } from '../src/migrations.mjs';
 import { OpenIdConnectServer } from '../src/oidc-server.mjs';
 import { Ed25519SigningKeyStore } from '../src/oauth-signing-keys.mjs';
+import { OAuthAuthorizationServer } from '../src/oauth-server.mjs';
+import { ProductFederationService } from '../src/product-federation.mjs';
 import { IdentityService } from '../src/identity-service.mjs';
 
 const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
@@ -81,6 +83,18 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
     const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
+    const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
+    assert.equal(await oauth.revokeAsync(clientToken.access_token,created.application.clientId),true);
+    assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,false);
+    const federationForTokens=new PostgresFederationRegistry(pool);
+    const federationService=new ProductFederationService({registry:federationForTokens,applications,identities,oidcServer:oidcAfterRestart,signingKeys:keys,issuer:'https://identity.example.test',revocationStore:stateStore});
+    const tokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Durable test resource',audience:'https://durable-resource.example.test',clientIds:[created.application.clientId],scopes:['contracts:read']});
+    const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
+    assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
+    assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
     await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
     assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
