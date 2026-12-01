@@ -1,6 +1,11 @@
 version: 2
 updates:
   - package-ecosystem: npm
+    directory: /apps/identity-core
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
     directory: /apps/verification
     schedule:
       interval: weekly
@@ -12,6 +17,11 @@ updates:
     open-pull-requests-limit: 5
   - package-ecosystem: npm
     directory: /packages/verification-cli
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /apps/identity-core
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
