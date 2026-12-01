@@ -16,3 +16,15 @@ test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and re
  assert.equal((await(await introspect()).json()).active,false);
  const wrongGrant=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password'})});assert.equal(wrongGrant.status,400);
 });
+
+
+test('OAuth federation endpoint maps unsupported token type and untrusted target to client errors',async t=>{
+ const federationService={async exchange({subjectTokenType}){const code=subjectTokenType==='unsupported'?'INVALID_TOKEN_TYPE':'INVALID_TARGET';throw Object.assign(new Error('Rejected federation request.'),{code});}};
+ const server=createIdentityHttpServer({identityService:{},authenticationService:{},federationService});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port,authorization='Basic '+Buffer.from('mdi_client:client-secret').toString('base64');
+ for(const [subjectTokenType,expected] of [['unsupported',400],['urn:ietf:params:oauth:token-type:access_token',400]]){
+  const response=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',subject_token_type:subjectTokenType})});
+  assert.equal(response.status,expected);
+ }
+});

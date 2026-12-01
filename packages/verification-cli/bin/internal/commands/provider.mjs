@@ -25,6 +25,8 @@ export async function createCustomerIdentityProvider({ tenantId, env }) {
   // Do not migrate or copy customer identity records into Metadusk Identity.
 
   return {
+    contractVersion: '1.0.0',
+
     async authenticate(credentials, context) {
       // TODO: verify credentials using your existing authentication service.
       // Return null for invalid credentials.
@@ -110,6 +112,9 @@ export async function runProvider(action, args, io = {}) {
       throw safeFailure('Provider factory failed. Provider exception details were suppressed.', 'PROVIDER_FACTORY_FAILED');
     }
 
+    if (provider?.contractVersion !== CONTRACT_VERSION) {
+      throw safeFailure('Provider contractVersion must equal ' + CONTRACT_VERSION + '.', 'PROVIDER_CONTRACT_VERSION_MISMATCH');
+    }
     const missing = REQUIRED_METHODS.filter(name => typeof provider?.[name] !== 'function');
     if (missing.length) throw safeFailure('Provider is missing required methods: ' + missing.join(', '), 'PROVIDER_CONTRACT_INVALID');
 
