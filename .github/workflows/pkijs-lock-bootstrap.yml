@@ -1,0 +1,33 @@
+name: Generate pinned PKI dependency lock
+
+on:
+  push:
+    branches:
+      - extraction/provider-http-transport
+    paths:
+      - apps/verification/package.json
+      - .github/workflows/pkijs-lock-bootstrap.yml
+
+permissions:
+  contents: read
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/verification/package-lock.json
+      - name: Resolve exact dependency graph without running package scripts
+        working-directory: apps/verification
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Emit generated lockfile for review
+        run: |
+          echo LOCKFILE_BASE64_BEGIN
+          base64 -w0 apps/verification/package-lock.json
+          echo
+          echo LOCKFILE_BASE64_END
