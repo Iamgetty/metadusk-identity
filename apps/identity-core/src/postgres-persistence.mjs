@@ -141,6 +141,61 @@ export class PostgresAuditEventRepository {
  async listForActor(actorIdentityId,{limit=50,beforeEventId}={}){if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Audit page size must be 1 to 100.');const{rows}=await this.pool.query('SELECT * FROM identity_audit_events WHERE actor_identity_id=$1 AND ($2::bigint IS NULL OR event_id<$2::bigint) ORDER BY event_id DESC LIMIT $3',[actorIdentityId,beforeEventId??null,limit]);return rows.map(auditFromRow)}
 }
 
+const EXPIRED_STATE_PRUNE_TARGETS = Object.freeze([
+  ['identitySessions', 'identity_sessions', 'expires_at <= $1 OR revoked_at IS NOT NULL'],
+  ['pendingConsents', 'oauth_pending_consents', 'expires_at <= $1'],
+  ['authorizationCodes', 'oauth_authorization_codes', 'expires_at <= $1 OR redeemed_at IS NOT NULL'],
+  ['issuedTokens', 'oauth_issued_tokens', 'expires_at <= $1'],
+  ['oauthRevocations', 'oauth_token_revocations', 'expires_at <= $1'],
+  ['federationRevocations', 'federation_token_revocations', 'expires_at <= $1'],
+]);
+
+export class PostgresMaintenanceService {
+  constructor(pool, { now = () => new Date() } = {}) {
+    if (!pool || typeof pool.connect !== 'function') throw new TypeError('A PostgreSQL pool is required.');
+    if (typeof now !== 'function') throw new TypeError('Maintenance clock must be a function.');
+    this.pool = pool;
+    this.now = now;
+  }
+
+  async pruneExpiredState({ batchSize = 500 } = {}) {
+    if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 5_000) {
+      throw new TypeError('Maintenance batch size must be between 1 and 5000.');
+    }
+    const observedNow = this.now();
+    const now = observedNow instanceof Date ? observedNow : new Date(observedNow);
+    if (!Number.isFinite(now.getTime())) throw new TypeError('Maintenance clock returned an invalid date.');
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [724193082]);
+      const deleted = {};
+      for (const [name, table, predicate] of EXPIRED_STATE_PRUNE_TARGETS) {
+        const sql = `WITH doomed AS (
+          SELECT ctid FROM ${table}
+          WHERE ${predicate}
+          ORDER BY expires_at
+          FOR UPDATE SKIP LOCKED
+          LIMIT $2
+        )
+        DELETE FROM ${table} AS target
+        USING doomed
+        WHERE target.ctid = doomed.ctid`;
+        const result = await client.query(sql, [now, batchSize]);
+        deleted[name] = result.rowCount ?? 0;
+      }
+      await client.query('COMMIT');
+      return Object.freeze(deleted);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}
+
 export function createPostgresPersistence(pool) {
   if(!pool||typeof pool.query!=='function')throw new TypeError('A PostgreSQL pool is required.');
   const oauthStateStore=new PostgresOAuthStateStore(pool);
@@ -155,5 +210,6 @@ export function createPostgresPersistence(pool) {
     revocationStore:oauthStateStore,
     signingKeyRepository:new PostgresSigningKeyRepository(pool),
     auditEvents:new PostgresAuditEventRepository(pool),
+    maintenance:new PostgresMaintenanceService(pool),
   });
 }
