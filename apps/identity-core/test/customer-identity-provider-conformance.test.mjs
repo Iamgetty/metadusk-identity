@@ -87,7 +87,7 @@ test('provider conformance runner reports a failed optional health check without
     expectedSubject: 'conformance-user',
   });
   assert.equal(report.passed, false);
-  assert.equal(report.checks.find(check => check.name === 'optional-health-check').passed, false);
+  assert.equal(report.checks.find(check => check.id === 'provider-health').passed, false);
   assert.equal(JSON.stringify(report).includes('private database host'), false);
 });
 
