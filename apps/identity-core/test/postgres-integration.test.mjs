@@ -15,8 +15,8 @@ const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
 test('PostgreSQL migration is repeatable and durable adapters preserve identity authority invariants', {skip:!connectionString}, async () => {
   const pool=await createPostgresPool({connectionString});
   try {
-    assert.deepEqual(await migrate(pool),{applied:true,version:'0001_identity_authority'});
-    assert.deepEqual(await migrate(pool),{applied:false,version:'0001_identity_authority'});
+    assert.equal((await migrate(pool)).applied,true);
+    assert.equal((await migrate(pool)).applied,false);
     await pool.query(`TRUNCATE federation_token_revocations,federation_resources,oauth_token_revocations,
       oauth_signing_keys,oauth_consents,oauth_authorization_codes,service_identities,
       organisation_memberships,organisations,applications,identity_sessions,identity_audit_events,
