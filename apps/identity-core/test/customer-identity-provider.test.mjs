@@ -97,12 +97,13 @@ test('customer identity identifiers are tenant-scoped and cannot cross tenant bo
   assert.equal(await second.identityService.getById(login.identity.id), null);
 });
 
-test('inactive customer identities cannot authenticate or retain active sessions', async () => {
-  const { provider, identities } = fixture();
+test('inactive customer identities cannot authenticate and their delegated sessions are revoked', async () => {
+  const { provider, identities, sessions } = fixture();
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
   const login = await services.authenticationService.login({ password: 'customer-owned-password' });
   identities.get('customer-user-1').status = 'suspended';
   assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
 });
 
 test('provider contract is validated before adapter use', () => {
