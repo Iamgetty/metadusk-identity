@@ -10,6 +10,7 @@ import { AuthorizationService } from './authorization-service.mjs';
 import { createIdentityHttpServer } from './http-server.mjs';
 import { Ed25519SigningKeyStore } from './oauth-signing-keys.mjs';
 import { OAuthAuthorizationServer } from './oauth-server.mjs';
+import { OpenIdConnectServer } from './oidc-server.mjs';
 
 if (process.env.NODE_ENV === 'production') throw new Error('In-memory identity adapters are development-only. Configure approved durable repositories before production startup.');
 const identityRepository=new InMemoryIdentityRepository();
@@ -23,7 +24,8 @@ const serviceIdentityRegistry=new InMemoryServiceIdentityRegistry();
 const authorizationService=new AuthorizationService({organisationRegistry,serviceIdentityRegistry});
 const signingKeys=new Ed25519SigningKeyStore();
 const oauthServer=new OAuthAuthorizationServer({applicationRegistry,signingKeys,issuer:process.env.IDENTITY_ISSUER??'http://localhost:8788',audiences:(process.env.IDENTITY_TOKEN_AUDIENCES??'metadusk-platform').split(',').map(v=>v.trim()).filter(Boolean)});
-const server=createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer});
+const oidcServer=new OpenIdConnectServer({applicationRegistry,identityService,signingKeys,issuer:process.env.IDENTITY_ISSUER??'http://localhost:8788'});
+const server=createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer});
 const port=Number(process.env.PORT??8788);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT must be a valid TCP port.');
 server.listen(port,'0.0.0.0',()=>process.stdout.write(`Metadusk Identity Core listening on ${port}\n`));
