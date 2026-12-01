@@ -62,6 +62,10 @@ Use synthetic data only. Do not use real identity documents, biometrics, product
 - Inspect container runtime events, host logs, APM/EDR/crash tooling, snapshot and backup inventories for canary markers or memory artifacts.
 - Repeat after service restart and image rollback. Have an independent reviewer attest to the effective configuration and observed results.
 
+## Additional host coredump policy template
+
+Added `apps/verification/deploy/systemd/90-metadusk-no-coredump.conf.example` as a dedicated-host-only systemd-coredump profile. It sets `Storage=none`, disables processing of process and external dumps, disables journal dump storage, and sets the coredump disk-use limit to zero. A source test checks all directives. This is a configuration artifact and automated text assertion only; it does not prove the host has installed or loaded the drop-in, that systemd-coredump is the only dump path, or that kernel crash dumps, hypervisor snapshots, cloud-volume snapshots, swap, and external agents are disabled.
+
 ## Evidence register
 
 | Evidence | Current state |
