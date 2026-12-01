@@ -37,10 +37,10 @@ jobs:
       - name: Install isolated synthetic adapters with trusted file ownership
         run: |
           set -euo pipefail
-          sudo install -d -o root -g root -m 0755 /opt/metadusk-identity-github-staging
+          sudo install -d -o root -g root -m 0755 /etc/metadusk-identity-github-staging
           sudo install -o root -g root -m 0644 \
             apps/identity-core/test/fixtures/github-staging-providers.mjs \
-            /opt/metadusk-identity-github-staging/providers.mjs
+            /etc/metadusk-identity-github-staging/providers.mjs
       - name: Validate delegated staging preflight
         working-directory: apps/identity-core
         env:
@@ -54,10 +54,10 @@ jobs:
           IDENTITY_AUTO_MIGRATE: "false"
           IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
           IDENTITY_CUSTOMER_TENANT_ID: github-actions-synthetic-tenant
-          IDENTITY_CUSTOMER_PROVIDER_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
-          IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
-          IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
-          IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_CUSTOMER_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
         run: node scripts/self-hosted-preflight.mjs
       - name: Start isolated Identity Core staging runtime and exercise HTTP endpoints
         working-directory: apps/identity-core
@@ -72,10 +72,10 @@ jobs:
           IDENTITY_AUTO_MIGRATE: "false"
           IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
           IDENTITY_CUSTOMER_TENANT_ID: github-actions-synthetic-tenant
-          IDENTITY_CUSTOMER_PROVIDER_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
-          IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
-          IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
-          IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_CUSTOMER_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
         run: |
           set -euo pipefail
           node src/index.mjs > /tmp/metadusk-identity-staging.log 2>&1 &
