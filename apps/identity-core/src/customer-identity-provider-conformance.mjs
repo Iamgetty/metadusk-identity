@@ -104,7 +104,7 @@ export async function runCustomerIdentityProviderConformance({
 
   if (!sessionToken) {
     for (const name of [
-      'session-verification', 'identity-lookup', 'tenant-isolation',
+      'session-verification', 'session-tenant-isolation', 'identity-lookup', 'tenant-isolation',
       'invalid-session-rejection', 'profile-update-and-restore',
       'session-revocation', 'revocation-enforcement',
     ]) record(name, false, 'Skipped because test authentication did not produce a valid session.');
@@ -117,6 +117,15 @@ export async function runCustomerIdentityProviderConformance({
       'The customer provider verifies the issued session and preserves its tenant-scoped subject.');
   } catch {
     record('session-verification', false, 'The customer provider could not verify the issued session.');
+  }
+
+  try {
+    const foreignTenant = 'mdi-conformance-session-isolation-' + randomUUID();
+    const crossTenantSession = await provider.verifySession(sessionToken, Object.freeze({ tenantId: foreignTenant }));
+    record('session-tenant-isolation', crossTenantSession === null,
+      'A session issued in the test tenant is rejected when verified under a different tenant context.');
+  } catch {
+    record('session-tenant-isolation', false, 'Cross-tenant session verification could not be verified.');
   }
 
   let identity;
