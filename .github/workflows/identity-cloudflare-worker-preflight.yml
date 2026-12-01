@@ -8,6 +8,8 @@ on:
       - "apps/identity-core/wrangler.toml"
       - ".github/workflows/identity-cloudflare-worker-preflight.yml"
   workflow_dispatch:
+  push:
+    branches: ["cloudflare/**"]
 
 permissions:
   contents: read
