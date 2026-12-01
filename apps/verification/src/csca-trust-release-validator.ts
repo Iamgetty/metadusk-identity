@@ -94,7 +94,7 @@ export function validateCscaTrustRelease(input: {
   countryCode: string;
   validationTime: Date;
 }): CscaTrustReleaseValidation {
-  const unavailable = (): CscaTrustReleaseValidation => ({ status: 'unavailable', reasonCode: 'TRUST_RELEASE_INVALID' };
+  const unavailable = (): CscaTrustReleaseValidation => ({ status: 'unavailable', reasonCode: 'TRUST_RELEASE_INVALID' });
   if (!isRecord(input.envelope) ||
       !exactKeys(input.envelope, ['payloadBase64', 'signatureBase64']) ||
       !Number.isSafeInteger(input.highestAcceptedSequence) || input.highestAcceptedSequence < 0 ||
