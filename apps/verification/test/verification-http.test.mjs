@@ -8,6 +8,8 @@ import { StatelessTenantConcurrencyLimiter } from '../dist/stateless-concurrency
 
 process.env.NODE_ENV = 'test';
 
+process.env.NODE_ENV = 'test';
+
 const now = new Date('2026-11-29T10:00:00.000Z');
 const validJpeg = createSyntheticJpeg().toString('base64');
 const approvals = { legal: true, providerContract: true, security: true, operations: true, privacyAndTransfer: true };
