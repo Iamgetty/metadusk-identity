@@ -56,13 +56,13 @@ The same customer identity provider may implement these optional methods. Unsupp
 - `requestEmailVerification(subject, context)`
 - `completeEmailVerification({ token }, context)`
 - `listSessions(subject, context)`
-- `revokeSession(subject, sessionId, context)`
+- `revokeSession(subject, sessionId, context)`: this is an intentional overload of the required session-token revocation method above. The adapter calls the same provider method with `(sessionToken, context)` for current-session logout and `(subject, sessionId, context)` for revoking a listed session. Implementations must distinguish these call shapes unambiguously; do not treat the second argument as interchangeable.
 - `beginMfaEnrollment(subject, method, context)`
 - `confirmMfaEnrollment(subject, challengeId, proof, context)`
 - `beginMfaDisable(subject, method, context)`
-- `disableMfa(subject, method, proof, context)`
+- `disableMfa(subject, method, proofOrChallenge, context)`: for TOTP, `proofOrChallenge` is the one-time code string; for WebAuthn, it is `{ challengeId, response }`, where `response` is the credential assertion.
 
-The customer provider owns reset/verification token generation, delivery, purpose binding, expiry, single-use redemption, password policy and password-hash changes, MFA secrets/credentials, recovery codes, session revocation, and audit records. Password-reset requests must not disclose whether an account exists. Recovery and MFA challenge operations must be tenant- and subject-bound, expire, and be single-use under concurrent requests. WebAuthn verification must be performed by a trusted customer-side implementation; the adapter validates the shape of the proof but does not replace cryptographic verification.
+The customer provider owns reset/verification token generation, delivery, purpose binding, expiry, single-use redemption, password policy and password-hash changes, MFA secrets/credentials, recovery codes, session revocation, and audit records. `listSessions(subject, context)` returns an array of records with `id` plus optional ISO timestamps `createdAt`, `lastSeenAt`, `expiresAt`, and optional boolean `current`; the adapter exposes at most 100 records. `beginMfaEnrollment` returns `{ challengeId, provisioningUri }` for TOTP or `{ challengeId, publicOptions }` for WebAuthn. `beginMfaDisable` returns `{ challengeId, publicOptions }` for WebAuthn. `confirmMfaEnrollment` accepts a TOTP code or WebAuthn registration credential; `disableMfa` accepts a TOTP code or WebAuthn assertion wrapped with its challenge ID. Password-reset requests must not disclose whether an account exists. Recovery and MFA challenge operations must be tenant- and subject-bound, expire, and be single-use under concurrent requests. WebAuthn verification must be performed by a trusted customer-side implementation; the adapter validates the shape of the proof but does not replace cryptographic verification.
 
 The provider must not log passwords, tokens, MFA proofs, recovery codes, session cookies, or full credential payloads. Do not send credentials to an unrelated public endpoint. Use the customer's approved authentication service and protected transport.
 
