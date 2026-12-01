@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runCustomerMetadataStoreConformance } from '../src/customer-metadata-store-conformance.mjs';
 import { CUSTOMER_METADATA_STORE_CONTRACT_VERSION, CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } from '../src/customer-metadata-store.mjs';
 import { customerIdentityId } from '../src/customer-identity-provider.mjs';
@@ -128,4 +133,36 @@ test('metadata conformance runner rejects unsupported provider contract versions
   assert.equal(report.passed, false);
   assert.equal(report.checks[0].id, 'provider-contract');
   assert.equal(JSON.stringify(report).includes(identityId), false);
+});
+
+
+test('metadata conformance CLI is staging-only and requires explicit write authorization', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mdi-metadata-conformance-'));
+  const modulePath = join(directory, 'provider.mjs');
+  const scriptPath = fileURLToPath(new URL('../scripts/run-customer-metadata-conformance.mjs', import.meta.url));
+  try {
+    writeFileSync(modulePath, 'export async function createCustomerMetadataStore(){ return {}; }');
+    const baseEnv = {
+      ...process.env,
+      NODE_ENV: 'staging',
+      IDENTITY_CUSTOMER_METADATA_STORE_MODULE: modulePath,
+      IDENTITY_CUSTOMER_TENANT_ID: 'tenant-synthetic',
+      IDENTITY_CONFORMANCE_TEST_IDENTITY_ID: 'mdi_ext_synthetic',
+      IDENTITY_CONFORMANCE_TEST_CLIENT_ID: 'mdi_app_synthetic',
+      IDENTITY_ALLOW_CONFORMANCE_WRITES: 'false',
+    };
+    const denied = spawnSync(process.execPath, [scriptPath], { env: baseEnv, encoding: 'utf8' });
+    assert.equal(denied.status, 1);
+    assert.ok(denied.stdout.includes('isolated-test-write-authorization'));
+    assert.equal(denied.stdout.includes('tenant-synthetic'), false);
+    assert.equal(denied.stdout.includes('mdi_ext_synthetic'), false);
+    const production = spawnSync(process.execPath, [scriptPath], {
+      env: { ...baseEnv, NODE_ENV: 'production', IDENTITY_ALLOW_CONFORMANCE_WRITES: 'true' },
+      encoding: 'utf8',
+    });
+    assert.equal(production.status, 1);
+    assert.equal(production.stderr.includes('Provider conformance is restricted'), true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
