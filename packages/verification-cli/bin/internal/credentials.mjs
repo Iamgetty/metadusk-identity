@@ -6,15 +6,23 @@ export async function readPassword(args, env = process.env, input = process.stdi
   if (args.includes('--password-stdin')) {
     const chunks = [];
     let size = 0;
-    for await (const chunk of input) {
-      size += chunk.length;
-      if (size > 512) throw new IdentityCliError('Password input is too large.', 'INVALID_PASSWORD_INPUT');
-      chunks.push(Buffer.from(chunk));
+    try {
+      for await (const chunk of input) {
+        size += chunk.length;
+        if (size > 512) throw new IdentityCliError('Password input is too large.', 'INVALID_PASSWORD_INPUT');
+        chunks.push(Buffer.from(chunk));
+      }
+      const combined = Buffer.concat(chunks);
+      try {
+        const password = combined.toString('utf8').replace(/[\\r\\n]+$/, '');
+        if (!password) throw new IdentityCliError('Password input was empty.', 'INVALID_PASSWORD_INPUT');
+        return password;
+      } finally {
+        combined.fill(0);
+      }
+    } finally {
+      for (const chunk of chunks) chunk.fill(0);
     }
-    const password = Buffer.concat(chunks).toString('utf8').replace(/[\r\n]+$/, '');
-    for (const chunk of chunks) chunk.fill(0);
-    if (!password) throw new IdentityCliError('Password input was empty.', 'INVALID_PASSWORD_INPUT');
-    return password;
   }
   if (typeof env.MDI_PASSWORD === 'string' && env.MDI_PASSWORD.length) return env.MDI_PASSWORD;
   throw new IdentityCliError('Supply the password through --password-stdin or MDI_PASSWORD. Do not put passwords in command arguments.', 'PASSWORD_REQUIRED');
