@@ -19,7 +19,7 @@ async function listSourceFiles(directory) {
   for (const entry of entries) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) files.push(...await listSourceFiles(path));
-    else if (entry.isFile() && /\\.(?:[cm]?js|[cm]?ts|tsx)$/.test(path)) files.push(path);
+    else if (entry.isFile() && /\.(?:[cm]?js|[cm]?ts|tsx)$/.test(path)) files.push(path);
   }
   return files;
 }
