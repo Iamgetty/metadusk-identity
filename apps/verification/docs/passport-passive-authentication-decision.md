@@ -40,6 +40,16 @@ It:
 
 **Critical limitation:** this helper accepts LDS Security Object bytes only after a separate CMS/SOD signature and signer-trust verification has authenticated them. It does not parse EF.SOD, verify CMS signatures, build a CSCA chain, assess revocation, or compare DG1 with independently extracted document evidence. It is not wired into the production verification route. Never treat its result as passport authenticity by itself.
 
+### DG1 versus independent document MRZ consistency
+
+A separate comparison helper is implemented in `src/passport-dg1-consistency.ts`, with synthetic cases in `test/passport-dg1-consistency.test.mjs`.
+
+It parses raw chip DG1 through the existing ICAO DG1/TD3 parser, requires valid MRZ check digits and calendar fields on both sides, and compares the normalized MRZ fields against independently extracted document-image MRZ data. The comparison returns only a normalized assessment code; it does not return names, document numbers or other MRZ fields. Temporary comparison buffers are cleared in a `finally` block.
+
+Expiry is deliberately not treated as an authenticity mismatch; expiry belongs to a separate document-validity policy. Missing/invalid independent MRZ evidence is unavailable, malformed chip MRZ is failed, and a field mismatch is failed.
+
+**Critical limitation:** this helper is not yet composed into the authenticity stage. The independent MRZ input must come from the document-image extraction path, not from the chip data itself. It does not replace image authenticity, document classification, or other identity checks.
+
 ### Isolated EF.SOD CMS signature verifier
 
 A second isolated component is implemented in `src/passport-sod-cms.ts`, with synthetic CMS fixtures in `test/passport-sod-cms.test.mjs`.
