@@ -30,6 +30,7 @@ async function fixture() {
 
 test('resource registration validates canonical HTTPS audience, owner and unique scopes', async () => {
   const f=await fixture();
+  await assert.rejects(f.federation.createResource({ownerIdentityId:f.owner.id,name:'Non-canonical API',audience:'https://api.example.test',clientIds:[f.caller.application.clientId],scopes:['records:read']}),{code:'INVALID_RESOURCE_AUDIENCE'});
   await assert.rejects(f.federation.createResource({ownerIdentityId:f.owner.id,name:'Bad API',audience:'http://api.example.test/',clientIds:[f.caller.application.clientId],scopes:['records:read']}),{code:'INVALID_RESOURCE_AUDIENCE'});
   await assert.rejects(f.federation.createResource({ownerIdentityId:'mdi_missing',name:'Bad API',audience:'https://other.example.test/',clientIds:[f.caller.application.clientId],scopes:['records:read']}),{code:'INVALID_RESOURCE_OWNER'});
   await assert.rejects(f.federation.createResource({ownerIdentityId:f.owner.id,name:'Bad API',audience:'https://other.example.test/',clientIds:[f.caller.application.clientId],scopes:['bad scope']}),{code:'INVALID_RESOURCE_SCOPES'});
