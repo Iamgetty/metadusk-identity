@@ -118,3 +118,21 @@ jobs:
       - name: Verify release boundary
         working-directory: apps/verification
         run: node scripts/verify-release-boundary.mjs
+
+
+  self-hosted-container:
+    name: Self-hosted container build and Compose validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      METADUSK_IDENTITY_GID: "1000"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build delegated staging image
+        run: docker build --pull --tag metadusk-identity:ci apps/identity-core
+      - name: Prepare example environment file
+        run: |
+          sudo install -d -m 0750 /etc/metadusk-identity
+          sudo install -m 0600 apps/identity-core/deploy/identity.env.example /etc/metadusk-identity/identity.env
+      - name: Validate Docker Compose configuration
+        run: docker compose -f apps/identity-core/deploy/docker-compose.yml config --quiet
