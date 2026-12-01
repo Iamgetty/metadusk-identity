@@ -90,6 +90,8 @@ test('container profile is read-only, capability-free and published only on loop
     'read_only: true',
     'cap_drop:',
     'no-new-privileges:true',
+    'group_add:',
+    'METADUSK_IDENTITY_GID',
     'pids_limit: 128',
     'stop_grace_period: 30s',
     '/etc/metadusk-identity:/etc/metadusk-identity:ro',
