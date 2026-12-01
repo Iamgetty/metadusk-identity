@@ -26,15 +26,19 @@ test('PostgreSQL identity repository maps unique email conflicts to stable domai
 
 test('PostgreSQL session service persists only a SHA-256 token digest and returns opaque bearer token once', async () => {
   const calls=[];
-  const pool={query:async(sql,values)=>{calls.push({sql,values});return{rowCount:1,rows:[]};}};
+  const client={query:async(sql,values)=>{calls.push({sql,values});if(sql.includes('SELECT id FROM identities'))return{rows:[{id:'mdi_identity'}]};return{rowCount:1,rows:[]};},release(){}};
+  const pool={connect:async()=>client};
   const sessions=new PostgresSessionService(pool,{ttlSeconds:600,now:()=>Date.parse('2026-01-01T00:00:00Z')});
   const created=await sessions.create('mdi_identity');
+  const insert=calls.find(call=>call.sql.includes('INSERT INTO identity_sessions'));
   assert.equal(created.token.length,43);
-  assert.equal(calls[0].values[0].length,32);
-  assert.deepEqual(calls[0].values[0],createHash('sha256').update(created.token,'utf8').digest());
-  assert.equal(calls[0].values[1],'mdi_identity');
+  assert.equal(insert.values[0].length,32);
+  assert.deepEqual(insert.values[0],createHash('sha256').update(created.token,'utf8').digest());
+  assert.equal(insert.values[1],'mdi_identity');
   assert.equal(created.expiresAt,'2026-01-01T00:10:00.000Z');
-  assert.doesNotMatch(calls[0].sql,/token\s*\)/i);
+  assert.doesNotMatch(insert.sql,/token\\s*\\)/i);
+  assert.ok(calls.some(call=>call.sql.includes('FOR SHARE')));
+  assert.ok(calls.some(call=>call.sql==='COMMIT'));
 });
 
 test('PostgreSQL session lookup rejects malformed tokens and maps active session rows', async () => {
