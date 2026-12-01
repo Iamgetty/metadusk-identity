@@ -80,6 +80,31 @@ It:
 
 **Critical limitation:** this is not a complete document-signer trust policy. OCSP response processing is not implemented yet; full document-signer profile and key-usage policy, country/document-type rules, CSCA trust-store provenance and production-stage wiring are also outstanding. Its result cannot authorize a passport verification.
 
+### Document Signer certificate profile core checks
+
+A separate conservative profile helper is implemented in `src/passport-document-signer-profile.ts`, with synthetic profile fixtures in `test/passport-document-signer-profile.test.mjs`.
+
+It checks a bounded core of the ICAO eMRTD Document Signer profile:
+- Exactly one critical Key Usage extension with `digitalSignature` asserted and CA-signing/CRL-signing bits not asserted.
+- No Basic Constraints or Extended Key Usage extension on the Document Signer certificate.
+- Exactly one two-letter uppercase country attribute in both issuer and subject, with the country values matching.
+- Duplicate extensions and missing/unparseable country identity fail closed or return unavailable.
+
+**Critical limitation:** this is a core profile subset, not complete Doc 9303 or issuing-country policy validation. It does not yet validate every mandatory/forbidden extension, name encoding, signature/key algorithm strength, private-key usage period, country-specific policy, or the current normative appendix/supplements. The ICAO PKI guidance distinguishes CSCA and Document Signer profiles and specifies key usage and end-entity constraints; production policy must be checked against the current normative Doc 9303 edition and applicable country rules. This helper is not yet wired into the signer-chain result or authenticity stage. [ICAO PKI guidance](https://www.icao.int/Security/FAL/PKD/Documents/PKDTechnicalDocuments/GuidanceDocument-PKIforMachineReadableTravelDocuments.pdf)
+
+### Isolated OCSP response assessment
+
+An isolated OCSP helper is implemented in `src/passport-ocsp.ts`, with synthetic signed response cases in `test/passport-ocsp.test.mjs`.
+
+It:
+- Caps the OCSP response at 1 MiB and embedded responder certificates at 16; requires a successful OCSPResponse containing BasicOCSPResponse and exactly one SingleResponse.
+- Uses PKIjs to verify the BasicOCSPResponse signature, responder certificate path and responder authorization against the separately authenticated issuer certificate. It does not trust a responder merely because it is embedded in the response.
+- Checks the SingleResponse CertID against the exact target certificate and issuer after authenticating the response.
+- Requires producedAt/thisUpdate to be within a five-minute clock-skew allowance, thisUpdate to be no more than 24 hours old, and nextUpdate to be present and later than the validation time.
+- Returns passed only for an authenticated, fresh `good` status; `revoked` returns failed; unknown, unmatched, stale, malformed or unauthenticated responses remain unavailable.
+
+**Critical limitation:** the helper accepts an already obtained response; it does not fetch OCSP data from AIA URLs, qualify responder endpoints, manage nonce policy, or establish source provenance. It currently requires one SingleResponse and a strict nextUpdate freshness window. It is not composed with the CRL assessment, signer-chain helper or production authenticity stage. CRL/OCSP conflict resolution, fallback policy and trust-store operations remain to be specified. PKIjs documents that status extraction must follow successful response authentication, and its BasicOCSPResponse verification checks responder signature, chain and authorization. [PKIjs OCSPResponse API](https://pkijs.org/docs/api/classes/OCSPResponse/) [PKIjs BasicOCSPResponse API](https://pkijs.org/docs/api/classes/BasicOCSPResponse/)
+
 ## Qualification gates before connecting a production stage
 
 - Positive and negative vectors covering CMS SignedData, signed attributes, signer identifier forms, DER edge cases, supported signature/digest algorithms, and real EF.SOD structures.
