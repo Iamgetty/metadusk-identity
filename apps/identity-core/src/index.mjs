@@ -34,6 +34,17 @@ async function loadCustomerIdentityServices() {
   return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
 }
 
+async function loadAccountSecurityRateLimiter() {
+  const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE;
+  if (!modulePath) return undefined;
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createAccountSecurityRateLimiter ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
+  const limiter = await factory({ env: process.env });
+  if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
+  return limiter;
+}
+
 async function loadSigningKeyStore() {
   const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
   if (!modulePath) return new Ed25519SigningKeyStore();
@@ -75,7 +86,7 @@ async function main() {
   const organisationService = new OrganisationService(organisationRegistry, identityService);
   const serviceIdentityRegistry = persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
-  const signingKeys = await loadSigningKeyStore();
+  const signingKeys = await loadSigningKeyStore();\n  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: persistence?.revocationStore });
@@ -89,7 +100,7 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck: customerServices ? customerServices.healthCheck : async () => true,
-    accountSecurityService: customerServices?.accountSecurityService,
+    accountSecurityService: customerServices?.accountSecurityService, accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer,
   });
   const port = Number(process.env.PORT ?? 8788);
