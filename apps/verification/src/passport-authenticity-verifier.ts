@@ -138,7 +138,7 @@ export function createFirstPartyPassportAuthenticityVerifier(
             countryCode: request.countryCode,
             signerCertificate: sod.signerCertificate,
             validationTime,
-            signal,
+            ...(signal ? { signal } : {}),
           });
           if (signal?.aborted) throw new Error('Passport verification aborted.');
           if (trustMaterial &&
@@ -169,7 +169,10 @@ export function createFirstPartyPassportAuthenticityVerifier(
         const dg1 = groups.find(group => group.number === 1)?.data;
         if (dg1) {
           try {
-            const independentMrz = await options.independentMrzExtractor.extract({ request, signal });
+            const independentMrz = await options.independentMrzExtractor.extract({
+              request,
+              ...(signal ? { signal } : {}),
+            });
             if (signal?.aborted) throw new Error('Passport verification aborted.');
             const consistency = assessPassportDg1MrzConsistency(dg1, independentMrz, validationTime);
             mrzStatus = consistency.status;
