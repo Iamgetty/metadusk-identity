@@ -144,3 +144,35 @@ test('customer identity claims are allow-listed and never expose provider creden
   assert.deepEqual(Object.keys(login.identity).sort(), ['displayName', 'email', 'id', 'status']);
   assert.equal(JSON.stringify(login.identity).includes('must-not-escape'), false);
 });
+
+test('HTTP login passes through customer sessions with matching cookie expiry and token format', async (t) => {
+  const { createIdentityHttpServer } = await import('../src/http-server.mjs');
+  const token = 'customer.session-token'.padEnd(48, 'x');
+  const expiresAt = new Date(Date.now() + 120_000).toISOString();
+  const identity = { id: customerIdentityId('tenant-a', 'customer-user-1'), email: 'person@example.com', displayName: 'Customer User', status: 'active' };
+  const server = createIdentityHttpServer({
+    identityService: { async register() { throw Object.assign(new Error('delegated'), { code: 'IDENTITY_REGISTRATION_DELEGATED', status: 409 }); } },
+    authenticationService: {
+      async login() { return { token, expiresAt, identity }; },
+      async authenticate(received) { return received === token ? { identity, expiresAt, authTime: new Date().toISOString() } : null; },
+      async logout() { return true; },
+    },
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const login = await fetch(base + '/v1/sessions', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'customer-user-1' }),
+  });
+  assert.equal(login.status, 201);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /mdi_session=customer\.session-token/);
+  assert.match(cookie, /Max-Age=1[01][0-9]/);
+  const me = await fetch(base + '/v1/identities/me', { headers: { authorization: 'Bearer ' + token } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).identity.id, identity.id);
+  const registration = await fetch(base + '/v1/identities', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}),
+  });
+  assert.equal(registration.status, 409);
+});
