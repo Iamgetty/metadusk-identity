@@ -109,6 +109,12 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const stateStore=new PostgresOAuthStateStore(pool),keys=new Ed25519SigningKeyStore();
     const oidcA=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     const verifier='v'.repeat(43),challenge=(await import('node:crypto')).createHash('sha256').update(verifier).digest('base64url');
+    await identities.setStatus(owner.id,'suspended');
+    await assert.rejects(stateStore.saveConsent(owner.id,created.application.clientId,['openid']),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createPending(Buffer.alloc(32,0x91),{identityId:owner.id,clientId:created.application.clientId,createdAt:Math.floor(Date.now()/1000)},Math.floor(Date.now()/1000)+300),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createAuthorizationCode(Buffer.alloc(32,0x92),{clientId:created.application.clientId,identityId:owner.id,redirectUri:created.application.redirectUris[0],scopes:['openid'],codeChallenge:challenge,nonce:'inactive-identity-nonce',authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+300}),{code:'IDENTITY_NOT_ACTIVE'});
+    await identities.setStatus(owner.id,'active');
+
     const request=await oidcA.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
     assert.equal(request.consent_required,true);
     const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
