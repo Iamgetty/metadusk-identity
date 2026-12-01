@@ -13,11 +13,11 @@ Stacked on Batch 03 PR #44; this branch must not be merged independently of its 
 
 ### Evidence
 - The PNG validator concatenated compressed IDAT chunk views into a new mutable buffer for zlib inflation but did not explicitly overwrite that temporary concatenation after inflation.
-- The PDF parser passed a new Uint8Array copy directly into PDF.js without retaining a reference that could be overwritten after document teardown.
+- The PDF parser passed a new Uint8Array copy directly into PDF.js without retaining a separate wipeable copy. PDF.js may transfer and detach its input typed array.
 
 ### Candidate remediation
 - Retain the concatenated PNG compressed-data buffer and overwrite it in a finally block after inflation.
-- Retain the PDF.js input Uint8Array, destroy the PDF.js document task, then overwrite the retained copy.
+- Retain a wipeable source Uint8Array and pass a separate worker-transfer copy to PDF.js. Destroy the PDF.js document task, then overwrite both buffers where they remain attached.
 - Keep the existing raw decompression buffer and scanline working buffers cleanup.
 
 ### Limits
