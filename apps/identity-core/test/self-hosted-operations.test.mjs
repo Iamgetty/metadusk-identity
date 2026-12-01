@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const serviceUnit = await readFile(resolve(root, 'deploy/systemd/metadusk-identity.service'), 'utf8');
+const environmentExample = await readFile(resolve(root, 'deploy/identity.env.example'), 'utf8');
+const packageJson = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
+
+test('systemd unit uses a dedicated non-root account and hardened service controls', () => {
+  for (const line of [
+    'User=metadusk-identity',
+    'Group=metadusk-identity',
+    'EnvironmentFile=/etc/metadusk-identity/identity.env',
+    'ExecStartPre=/usr/bin/node scripts/self-hosted-preflight.mjs',
+    'ExecStart=/usr/bin/node src/index.mjs',
+    'Restart=on-failure',
+    'TimeoutStopSec=30',
+    'NoNewPrivileges=true',
+    'PrivateTmp=true',
+    'ProtectSystem=strict',
+    'ProtectHome=true',
+    'CapabilityBoundingSet=',
+    'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6',
+  ]) assert.ok(serviceUnit.includes(line), 'missing systemd directive: ' + line);
+  assert.equal(serviceUnit.includes('User=root'), false);
+});
+
+test('self-hosted environment example selects delegated staging and loopback', () => {
+  assert.ok(environmentExample.includes('NODE_ENV=staging'));
+  assert.ok(environmentExample.includes('HOST=127.0.0.1'));
+  for (const name of [
+    'IDENTITY_CUSTOMER_PROVIDER_MODULE',
+    'IDENTITY_CUSTOMER_METADATA_STORE_MODULE',
+    'IDENTITY_SIGNING_KEY_PROVIDER_MODULE',
+    'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
+  ]) assert.ok(environmentExample.includes(name + '='));
+  assert.equal(environmentExample.includes('NODE_ENV=production'), false);
+});
+
+test('PostgreSQL remains optional for delegated self-hosted runtime installs', () => {
+  assert.equal(packageJson.dependencies, undefined);
+  assert.equal(packageJson.optionalDependencies.pg, '8.16.3');
+  assert.equal(packageJson.scripts.preflight, 'node scripts/self-hosted-preflight.mjs');
+});
