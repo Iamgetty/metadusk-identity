@@ -19,9 +19,10 @@ function makeDg1(value = mrz) {
 }
 
 const referenceDate = new Date('2026-12-01T00:00:00.000Z');
+const mrzLines = mrz.slice(0, 44) + '\n' + mrz.slice(44);
 
 test('matches chip DG1 to independently extracted MRZ without returning identity fields', () => {
-  const documentMrz = parseTd3PassportMrz(mrz, referenceDate);
+  const documentMrz = parseTd3PassportMrz(mrzLines, referenceDate);
   assert.ok(documentMrz);
   const result = assessPassportDg1MrzConsistency(makeDg1(), documentMrz, referenceDate);
   assert.deepEqual(result, {
@@ -32,7 +33,7 @@ test('matches chip DG1 to independently extracted MRZ without returning identity
 
 test('rejects a valid but different document MRZ', () => {
   const otherLine1 = mrz.slice(0, 5) + 'SMITH<<<' + mrz.slice(13, 44);
-  const otherMrz = parseTd3PassportMrz(otherLine1 + mrz.slice(44), referenceDate);
+  const otherMrz = parseTd3PassportMrz(otherLine1 + '\n' + mrz.slice(44), referenceDate);
   assert.ok(otherMrz);
   assert.deepEqual(
     assessPassportDg1MrzConsistency(makeDg1(), otherMrz, referenceDate),
@@ -42,7 +43,7 @@ test('rejects a valid but different document MRZ', () => {
 
 test('does not treat expiry alone as an MRZ authenticity mismatch', () => {
   const expiredReference = new Date('2026-12-01T00:00:00.000Z');
-  const documentMrz = parseTd3PassportMrz(mrz, expiredReference);
+  const documentMrz = parseTd3PassportMrz(mrzLines, expiredReference);
   assert.ok(documentMrz);
   assert.equal(documentMrz.expired, true);
   assert.deepEqual(
@@ -52,7 +53,7 @@ test('does not treat expiry alone as an MRZ authenticity mismatch', () => {
 });
 
 test('fails on invalid chip MRZ check digits and is unavailable without independent MRZ evidence', () => {
-  const documentMrz = parseTd3PassportMrz(mrz, referenceDate);
+  const documentMrz = parseTd3PassportMrz(mrzLines, referenceDate);
   assert.ok(documentMrz);
   const badCheckDigit = mrz.slice(0, 63) + '3' + mrz.slice(64);
   assert.deepEqual(
