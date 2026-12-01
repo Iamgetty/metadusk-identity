@@ -9,3 +9,16 @@ test('exchange issues distinct signed ID and access tokens with OIDC claims',asy
 test('user access-token revocation and consent revocation invalidate userinfo',async()=>{const f=await fixture(),r=await f.start(),a=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:r.consent_request_id,decision:'approve'}),code=new URL(a.redirect_url).searchParams.get('code'),t=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});assert.equal(await f.oidc.revoke(t.access_token,f.app.application.clientId),true);await assert.rejects(f.oidc.userInfo(t.access_token),{code:'INVALID_TOKEN'})});
 test('consent revocation invalidates outstanding access tokens and requires new consent',async()=>{const f=await fixture(),r=await f.start(),a=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:r.consent_request_id,decision:'approve'}),code=new URL(a.redirect_url).searchParams.get('code'),t=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});assert.equal(await f.oidc.revokeConsent(f.identity.id,f.app.application.clientId),true);await assert.rejects(f.oidc.userInfo(t.access_token),{code:'INVALID_TOKEN'});assert.equal((await f.start()).consent_required,true)});
 test('discovery advertises implemented OIDC capabilities and only S256 PKCE',async()=>{const f=await fixture(),m=f.oidc.metadata();assert.deepEqual(m.response_types_supported,['code']);assert.deepEqual(m.code_challenge_methods_supported,['S256']);assert.ok(m.userinfo_endpoint.endsWith('/oauth2/userinfo'));assert.deepEqual(m.id_token_signing_alg_values_supported,['EdDSA'])});
+
+
+test('consent revocation invalidates outstanding authorization codes and pending consent',async()=>{
+ const f=await fixture(),first=await f.start();
+ const approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:first.consent_request_id,decision:'approve'});
+ const code=new URL(approved.redirect_url).searchParams.get('code');
+ assert.equal(await f.oidc.revokeConsent(f.identity.id,f.app.application.clientId),true);
+ await assert.rejects(f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier}),{code:'INVALID_GRANT'});
+ const pending=await f.start();
+ assert.equal(pending.consent_required,true);
+ await f.oidc.revokeConsent(f.identity.id,f.app.application.clientId);
+ await assert.rejects(f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:pending.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});
+});
