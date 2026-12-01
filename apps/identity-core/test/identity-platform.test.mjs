@@ -63,3 +63,22 @@ test('confidential application secret rotation and revocation invalidate credent
   assert.equal(await apps.revoke(created.application.clientId, 'mdi_owner'), true);
   assert.equal(await apps.authenticate(created.application.clientId, rotated.clientSecret), null);
 });
+
+
+test('RBAC denies human and service permissions when the organisation is inactive',async()=>{
+ const organisationId='mdi_org_0123456789abcdef0123456789abcdef';
+ const organisations={
+  async find(){return{id:organisationId,status:'suspended'}},
+  async membership(){return{identityId:'mdi_identity',role:'owner',status:'active'}},
+ };
+ const services={
+  async find(){return{id:'mdi_svc_0123456789abcdef0123456789abcdef',organisationId,scopes:['organisation:read'],status:'active'}},
+ };
+ const authz=new AuthorizationService({organisationRegistry:organisations,serviceIdentityRegistry:services});
+ const human=await authz.decide({identityId:'mdi_identity',organisationId,permission:'organisation:read'});
+ const service=await authz.decide({serviceIdentityId:'mdi_svc_0123456789abcdef0123456789abcdef',organisationId,permission:'organisation:read'});
+ assert.equal(human.allowed,false);
+ assert.equal(service.allowed,false);
+ assert.equal(human.reason,'organisation_inactive');
+ assert.equal(service.reason,'organisation_inactive');
+});
