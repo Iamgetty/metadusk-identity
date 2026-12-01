@@ -26,7 +26,7 @@ async function listSourceFiles(directory) {
 }
 
 async function listRuntimeSourceFiles() {
-  return [...await listRuntimeSourceFiles(), ...await listSourceFiles(scriptsRoot)];
+  return [...await listSourceFiles(sourceRoot), ...await listSourceFiles(scriptsRoot)];
 }
 
 test('verification service source has no database, cache or object-storage client dependencies', async () => {
