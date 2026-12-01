@@ -40,7 +40,7 @@ export interface OidcAuthorizationStart { consent_required:boolean; consent_requ
 export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
 export interface OidcUserInfo { sub:string; name?:string; email?:string; }
 export interface OpenIdConfiguration { issuer:string; authorization_endpoint:string; token_endpoint:string; userinfo_endpoint:string; jwks_uri:string; response_types_supported:string[]; code_challenge_methods_supported:string[]; id_token_signing_alg_values_supported:string[]; }
-export interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; exp:number; iat:number; nonce:string; auth_time:number; }
+export interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; azp?:string; exp:number; iat:number; nonce:string; auth_time:number; }
 
 export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
 export interface FederatedAccessToken { access_token:string; issued_token_type:string; token_type:'Bearer'; expires_in:number; scope:string; }
@@ -276,7 +276,8 @@ export class MetaduskIdentityClient {
     if(!key)throw new MetaduskIdentityError(401,'unknown_signing_key','The ID token signing key is not trusted.');
     let valid=false;try{const publicKey=createPublicKey({key:key as any,format:'jwk'});valid=verifySignature(null,Buffer.from(parts[0]!+'.'+parts[1]!),publicKey,Buffer.from(parts[2]!,'base64url'))}catch{valid=false}
     const aud=Array.isArray(claims?.aud)?claims.aud:[claims?.aud],now=Math.floor(Date.now()/1000);
-    if(!valid||claims.iss!==metadata.issuer||!aud.includes(input.clientId)||typeof claims.sub!=='string'||!Number.isInteger(claims.exp)||claims.exp<=now||!Number.isInteger(claims.iat)||claims.iat>now+30||claims.nonce!==input.expectedNonce||!Number.isInteger(claims.auth_time))throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signature or required claims are invalid.');
+    const audienceValid=aud.length>0&&aud.every(value=>typeof value==='string'&&value.length>0)&&aud.includes(input.clientId)&&(aud.length===1?(claims.azp===undefined||claims.azp===input.clientId):claims.azp===input.clientId);
+    if(!valid||claims.iss!==metadata.issuer||!audienceValid||typeof claims.sub!=='string'||!Number.isInteger(claims.exp)||claims.exp<=now||!Number.isInteger(claims.iat)||claims.iat>now+30||claims.nonce!==input.expectedNonce||!Number.isInteger(claims.auth_time))throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signature or required claims are invalid.');
     return claims;
   }
 

@@ -24,12 +24,13 @@ async function fixture() {
   const consent = await oidc.completeConsent({ identityId:owner.id, consentRequestId:start.consent_request_id, decision:'approve' });
   const code = new URL(consent.redirect_url).searchParams.get('code');
   const tokens = await oidc.exchangeCode({ code, clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], codeVerifier:verifier });
-  const resource = await federation.createResource({ ownerIdentityId:owner.id, name:'Target API', audience:'https://api.target.example.test/', clientIds:[caller.application.clientId], scopes:['records:read','records:write'] });
+  const resource = await federation.createResource({ ownerIdentityId:owner.id, name:'Target API', audience:'https://wrong-audience.example.test/', clientIds:[caller.application.clientId], scopes:['records:read','records:write'] });
   return { identities, owner, apps, source, caller, keys, oidc, registry, federation, tokens, resource };
 }
 
 test('resource registration validates canonical HTTPS audience, owner and unique scopes', async () => {
   const f=await fixture();
+  await assert.rejects(f.federation.createResource({ownerIdentityId:f.owner.id,name:'Non-canonical API',audience:'https://api.example.test',clientIds:[f.caller.application.clientId],scopes:['records:read']}),{code:'INVALID_RESOURCE_AUDIENCE'});
   await assert.rejects(f.federation.createResource({ownerIdentityId:f.owner.id,name:'Bad API',audience:'http://api.example.test/',clientIds:[f.caller.application.clientId],scopes:['records:read']}),{code:'INVALID_RESOURCE_AUDIENCE'});
   await assert.rejects(f.federation.createResource({ownerIdentityId:'mdi_missing',name:'Bad API',audience:'https://other.example.test/',clientIds:[f.caller.application.clientId],scopes:['records:read']}),{code:'INVALID_RESOURCE_OWNER'});
   await assert.rejects(f.federation.createResource({ownerIdentityId:f.owner.id,name:'Bad API',audience:'https://other.example.test/',clientIds:[f.caller.application.clientId],scopes:['bad scope']}),{code:'INVALID_RESOURCE_SCOPES'});
@@ -100,7 +101,7 @@ test('federated token revocation is bound to the exchanging client', async () =>
   const result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience});
   assert.equal(f.federation.revoke(result.access_token,'mdi_app_'+'f'.repeat(32)),false);
   assert.equal(f.federation.revoke(result.access_token,f.caller.application.clientId),true);
-  assert.equal(await f.federation.validate(result.access_token),null);
+  assert.equal(await f.federation.validate(result.access_token,{audience:f.resource.audience}),null);
 });
 
 test('federation metadata advertises only implemented token exchange capabilities', async () => {
@@ -118,3 +119,52 @@ test('unsupported token types are rejected and revoked resources invalidate exis
   await f.registry.revoke(f.resource.id,f.owner.id);
   assert.equal(await f.federation.validate(result.access_token,{audience:f.resource.audience}),null);
 });
+
+
+test('federated token revocation uses the injected durable revocation store', async () => {
+  const revoked = new Set();
+  const calls = [];
+  const revocationStore = {
+    async isTokenRevoked(jti) { return revoked.has(jti); },
+    async revokeToken(jti, clientId, tokenUse, expiresAt) {
+      calls.push({ jti, clientId, tokenUse, expiresAt });
+      revoked.add(jti);
+    },
+  };
+  const f = await fixture();
+  const federation = new ProductFederationService({
+    registry: f.registry, applications: f.apps, identities: f.identities,
+    oidcServer: f.oidc, signingKeys: f.keys, issuer: 'https://identity.example.test',
+    revocationStore,
+  });
+  const issued = await federation.exchange({
+    clientId: f.caller.application.clientId, clientSecret: f.caller.clientSecret,
+    subjectToken: f.tokens.access_token, audience: f.resource.audience,
+  });
+  const claims = f.keys.verifyToken(issued.access_token);
+  assert.ok(await federation.validate(issued.access_token,{audience:f.resource.audience}));
+  assert.equal(await federation.revokeAsync(issued.access_token, f.caller.application.clientId), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].jti, claims.jti);
+  assert.equal(calls[0].clientId, f.caller.application.clientId);
+  assert.equal(calls[0].tokenUse, 'federated_access');
+  assert.equal(calls[0].expiresAt, claims.exp);
+  assert.equal(await federation.validate(issued.access_token), null);
+});
+
+test('synchronous federation revocation refuses process-local fallback with durable storage', async () => {
+  const f = await fixture();
+  const store = { isTokenRevoked: async () => false, revokeToken: async () => {} };
+  const federation = new ProductFederationService({
+    registry: f.registry, applications: f.apps, identities: f.identities,
+    oidcServer: f.oidc, signingKeys: f.keys, issuer: 'https://identity.example.test',
+    revocationStore: store,
+  });
+  const issued = await federation.exchange({
+    clientId: f.caller.application.clientId, clientSecret: f.caller.clientSecret,
+    subjectToken: f.tokens.access_token, audience: f.resource.audience,
+  });
+  assert.throws(() => federation.revoke(issued.access_token, f.caller.application.clientId), /Use revokeAsync/);
+});
+
+test('federated token validation requires an explicit canonical audience',async()=>{const f=await fixture(),result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience,scope:'records:read'});assert.equal(await f.federation.validate(result.access_token),null);assert.equal(await f.federation.validate(result.access_token,{audience:'https://api.target.example.test/'}),null);assert.ok(await f.federation.validate(result.access_token,{audience:f.resource.audience}));});
