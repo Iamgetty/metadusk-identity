@@ -53,5 +53,5 @@ This report is included in the combined integration branch based on the verified
 ## Verification
 
 - Standalone Run 3 source branch passed [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754301) and [security scanning/SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754311).
-- The combined branch has an additional review correction to the HTTP/Nginx request-size limit; exact-head CI and security scanning must be re-run after that correction.
+- The combined integration branch's final review correction was verified: [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46616711367) and [Security scanning/SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46616711378) both passed on head `bac266555641845460af93da2a23223c3ae3028a`.
 - No merge or deployment has been performed.
