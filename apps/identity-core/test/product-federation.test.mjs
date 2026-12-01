@@ -141,7 +141,7 @@ test('federated token revocation uses the injected durable revocation store', as
     subjectToken: f.tokens.access_token, audience: f.resource.audience,
   });
   const claims = f.keys.verifyToken(issued.access_token);
-  assert.ok(await federation.validate(issued.access_token));
+  assert.ok(await federation.validate(issued.access_token,{audience:f.resource.audience}));
   assert.equal(await federation.revokeAsync(issued.access_token, f.caller.application.clientId), true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].jti, claims.jti);
