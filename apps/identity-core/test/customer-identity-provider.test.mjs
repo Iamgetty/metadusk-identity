@@ -296,6 +296,8 @@ test('customer identity provider rejects missing and unsupported contract versio
   assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 2.0.0/);
   provider.contractVersion = '0.9.0';
   assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 2.0.0/);
+  provider.contractVersion = '1.0.0';
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 2.0.0/);
 });
 
 
