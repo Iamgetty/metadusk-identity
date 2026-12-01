@@ -2,17 +2,24 @@ import { InMemoryIdentityRepository } from './identity-repository.mjs';
 import { IdentityService } from './identity-service.mjs';
 import { InMemorySessionService } from './session-service.mjs';
 import { AuthenticationService } from './authentication-service.mjs';
+import { InMemoryApplicationRegistry } from './application-registry.mjs';
+import { InMemoryOrganisationRegistry } from './organisation-registry.mjs';
+import { OrganisationService } from './organisation-service.mjs';
+import { InMemoryServiceIdentityRegistry } from './service-identity-registry.mjs';
+import { AuthorizationService } from './authorization-service.mjs';
 import { createIdentityHttpServer } from './http-server.mjs';
 
-if (process.env.NODE_ENV === 'production') {
-  throw new Error('The in-memory identity adapter is development-only. Configure an approved durable repository before production startup.');
-}
-
-const identityRepository = new InMemoryIdentityRepository();
-const identityService = new IdentityService(identityRepository);
-const sessions = new InMemorySessionService();
-const authenticationService = new AuthenticationService({ identityRepository, identityService, sessions });
-const server = createIdentityHttpServer({ identityService, authenticationService });
-const port = Number(process.env.PORT ?? 8788);
-if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('PORT must be a valid TCP port.');
-server.listen(port, '0.0.0.0', () => process.stdout.write(`Metadusk Identity Core listening on ${port}\n`));
+if (process.env.NODE_ENV === 'production') throw new Error('In-memory identity adapters are development-only. Configure approved durable repositories before production startup.');
+const identityRepository=new InMemoryIdentityRepository();
+const identityService=new IdentityService(identityRepository);
+const sessions=new InMemorySessionService();
+const authenticationService=new AuthenticationService({identityRepository,identityService,sessions});
+const applicationRegistry=new InMemoryApplicationRegistry();
+const organisationRegistry=new InMemoryOrganisationRegistry();
+const organisationService=new OrganisationService(organisationRegistry,identityService);
+const serviceIdentityRegistry=new InMemoryServiceIdentityRegistry();
+const authorizationService=new AuthorizationService({organisationRegistry,serviceIdentityRegistry});
+const server=createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService});
+const port=Number(process.env.PORT??8788);
+if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT must be a valid TCP port.');
+server.listen(port,'0.0.0.0',()=>process.stdout.write(`Metadusk Identity Core listening on ${port}\n`));
