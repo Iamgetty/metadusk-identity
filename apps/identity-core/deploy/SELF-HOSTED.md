@@ -38,7 +38,7 @@ The preflight validates Node version, staging-only mode, tenant ID, HTTPS issuer
 The environment template uses these settings:
 
 - `NODE_ENV=staging`: production mode is intentionally blocked.
-- `HOST=127.0.0.1`: bind to loopback behind a local TLS reverse proxy. Use a specific private interface only when the deployment topology requires it.
+- `HOST=127.0.0.1`: bind only to loopback behind a local TLS reverse proxy. The self-hosted preflight accepts only `127.0.0.1` or `::1`; do not expose the Node listener directly to a network interface.
 - `PORT=8788`: local HTTP listener.
 - `IDENTITY_ISSUER`: canonical HTTPS issuer URL exposed to clients.
 - `IDENTITY_TOKEN_AUDIENCES`: comma-separated, explicitly approved token audiences.
