@@ -4,6 +4,7 @@ import {
   createPostgresPool, PostgresIdentityRepository, PostgresSessionService,
   PostgresApplicationRegistry, PostgresOrganisationRegistry,
   PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
+  PostgresSigningKeyRepository, PostgresAuditEventRepository,
 } from '../src/postgres-persistence.mjs';
 import { migrate } from '../src/migrations.mjs';
 import { OpenIdConnectServer } from '../src/oidc-server.mjs';
@@ -69,6 +70,20 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await serviceIdentities.revoke(service.serviceIdentity.id,org.id),true);
     assert.equal(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret),null);
 
+
+    const signingKeyRepository=new PostgresSigningKeyRepository(pool),publicJwk=new Ed25519SigningKeyStore().jwks().keys[0];
+    const keyA=await signingKeyRepository.create({kid:'mdi_kid_test_0001',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-a'});
+    const keyB=await signingKeyRepository.create({kid:'mdi_kid_test_0002',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-b'});
+    assert.equal(keyA.publicJwk.d,undefined);
+    assert.equal((await signingKeyRepository.activate(keyA.kid)).status,'active');
+    assert.equal((await signingKeyRepository.activate(keyB.kid)).status,'active');
+    assert.equal((await signingKeyRepository.find(keyA.kid)).status,'retiring');
+    assert.equal((await signingKeyRepository.revoke(keyA.kid)).status,'revoked');
+
+    const audit=new PostgresAuditEventRepository(pool);
+    const auditEvent=await audit.append({actorIdentityId:owner.id,eventType:'identity.profile.updated',subjectType:'identity',subjectId:owner.id,requestId:'req_test_1',metadata:{source:'integration-test'}});
+    assert.equal((await audit.listForSubject('identity',owner.id,{limit:10}))[0].eventId,auditEvent.eventId);
+    await assert.rejects(pool.query('UPDATE identity_audit_events SET event_type=$1 WHERE event_id=$2',['tampered',auditEvent.eventId]),{code:'55000'});
 
     const stateStore=new PostgresOAuthStateStore(pool),keys=new Ed25519SigningKeyStore();
     const oidcA=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
