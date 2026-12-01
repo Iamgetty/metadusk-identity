@@ -31,3 +31,5 @@ test('synchronous OAuth validation and introspection cannot bypass durable revoc
  assert.equal(await oauth.validateAsync(token.access_token),null);
  assert.equal((await oauth.introspectAsync(token.access_token,a.application.clientId)).active,false);
 });
+
+test('revoked applications invalidate already-issued synchronous OAuth tokens',async()=>{const{apps,oauth}=setup(),a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});assert.ok(oauth.validate(token.access_token));await apps.revoke(a.application.clientId,'mdi_owner');assert.equal(oauth.validate(token.access_token),null);assert.equal(oauth.introspect(token.access_token,a.application.clientId).active,false)});
