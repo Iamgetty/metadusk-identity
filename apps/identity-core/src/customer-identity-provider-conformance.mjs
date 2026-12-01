@@ -79,6 +79,28 @@ export async function runCustomerIdentityProviderConformance({
     record('credential-authentication', false, 'The dedicated synthetic identity could not authenticate.');
   }
 
+  if (invalidCredentials && typeof invalidCredentials === 'object') {
+    try {
+      let unexpectedLogin = null;
+      try {
+        unexpectedLogin = await services.authenticationService.login(invalidCredentials, { purpose: 'provider-conformance-invalid-credentials' });
+      } catch (error) {
+        record('invalid-credential-rejection', error?.code === 'INVALID_CREDENTIALS',
+          'Invalid test credentials must be rejected as an authentication failure, not a provider outage.');
+      }
+      if (unexpectedLogin?.token) {
+        try { await services.authenticationService.logout(unexpectedLogin.token, { purpose: 'provider-conformance-cleanup' }); } catch {}
+        record('invalid-credential-rejection', false, 'The provider accepted invalid test credentials; the unexpected session was revoked.');
+      } else if (!checks.some(check => check.id === 'invalid-credential-rejection')) {
+        record('invalid-credential-rejection', false, 'Invalid credential rejection was not confirmed.');
+      }
+    } catch {
+      record('invalid-credential-rejection', false, 'Invalid credential behavior could not be verified.');
+    }
+  } else {
+    record('invalid-credential-rejection', false, 'An explicit invalid-credentials fixture is required.');
+  }
+
   if (!sessionToken) {
     for (const name of [
       'session-verification', 'identity-lookup', 'tenant-isolation',
