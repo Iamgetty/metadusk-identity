@@ -18,6 +18,7 @@ export async function runCustomerIdentityProviderConformance({
   tenantId,
   credentials,
   expectedSubject,
+  allowTestWrites = false,
   requireHealthCheck = false,
 }) {
   const runId = randomUUID();
@@ -36,6 +37,14 @@ export async function runCustomerIdentityProviderConformance({
     passed: checks.length > 0 && checks.every(check => check.passed),
     checks: Object.freeze([...checks]),
   });
+
+  if (allowTestWrites !== true ||
+      typeof tenantId !== 'string' || !tenantId.startsWith('mdi-conformance-') ||
+      typeof expectedSubject !== 'string' || !/^(?:synthetic|conformance)-[A-Za-z0-9._:-]{1,100}$/.test(expectedSubject)) {
+    record('isolated-test-write-authorization', false,
+      'Explicit write authorization, a reserved conformance tenant and a synthetic subject are required.');
+    return report();
+  }
 
   try {
     validateCustomerIdentityProvider(provider);
