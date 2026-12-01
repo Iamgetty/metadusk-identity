@@ -150,3 +150,18 @@ test('federated token revocation uses the injected durable revocation store', as
   assert.equal(calls[0].expiresAt, claims.exp);
   assert.equal(await federation.validate(issued.access_token), null);
 });
+
+test('synchronous federation revocation refuses process-local fallback with durable storage', async () => {
+  const f = await fixture();
+  const store = { isTokenRevoked: async () => false, revokeToken: async () => {} };
+  const federation = new ProductFederationService({
+    registry: f.registry, applications: f.apps, identities: f.identities,
+    oidcServer: f.oidc, signingKeys: f.keys, issuer: 'https://identity.example.test',
+    revocationStore: store,
+  });
+  const issued = await federation.exchange({
+    clientId: f.caller.application.clientId, clientSecret: f.caller.clientSecret,
+    subjectToken: f.tokens.access_token, audience: f.resource.audience,
+  });
+  assert.throws(() => federation.revoke(issued.access_token, f.caller.application.clientId), /Use revokeAsync/);
+});
