@@ -117,3 +117,23 @@ Each method receives the normal registry arguments followed by a frozen `{ tenan
 Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract is version `1.0.0`; import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
 
 This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence remain separately gated for a later batch; this batch does not claim production readiness.
+
+
+## Customer-owned OAuth/OIDC durable state (Batch 13)
+
+The customer metadata-store contract is version `1.1.0`. In addition to the application, organisation, service-identity and federation registries described above, customer-provider mode now requires an `oauthState` group implementing:
+
+- `getConsent(identityId, clientId)` and `saveConsent(identityId, clientId, scopes)`
+- `createPending(requestHash, request, expiresAt)` and `consumePending(requestHash, identityId)`
+- `createAuthorizationCode(codeHash, record)` and `redeemAuthorizationCode(codeHash)`
+- `recordIssuedToken(jti, identityId, clientId, expiresAt)`
+- `isTokenRevoked(jti)` and `revokeToken(jti, clientId, tokenUse, expiresAt)`
+- `revokeConsent(identityId, clientId)`
+
+Each method receives the immutable tenant context as its final argument. The customer implementation must enforce tenant isolation on every read and write; store only authorization-code and pending-consent hashes; expire pending requests and authorization codes; atomically consume each consent request and authorization code at most once; and make consent changes, issued-token recording and revocation race-safe across concurrent service instances. The store must persist token revocations at least until the corresponding token expiry and return a strict boolean from `isTokenRevoked`.
+
+The runtime wires this delegated store to both OIDC protocol state and OAuth/OIDC token-revocation checks. In customer-provider mode there is no process-local fallback for consent, pending authorization, authorization codes, issued-token tracking or revocation. Provider errors fail the request rather than silently accepting local state. The PostgreSQL development adapter remains available only in the optional PostgreSQL mode; no Metadusk-owned database is required.
+
+The customer store is responsible for transactional guarantees equivalent to the PostgreSQL adapter: code redemption must be single-use under concurrency, pending consent consumption must be identity-bound and single-use, consent revocation must remove pending requests and unused codes and revoke all still-live issued tokens for that identity/client pair, and identity/client deactivation must invalidate outstanding protocol state and live tokens. Never store raw authorization codes, access tokens, client secrets, PKCE verifiers, or customer credentials in this metadata store.
+
+Batch 13 does not activate a production provider or remove the production release gate. Provider conformance, end-to-end multi-instance race tests against a real customer store, and the final production deployment review remain required before production use.
