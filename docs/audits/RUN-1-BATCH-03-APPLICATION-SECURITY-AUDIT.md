@@ -199,3 +199,12 @@ The parser now rejects duplicate decoded parameter names before any OAuth/OIDC e
 After updating the product-federation OIDC fixture to supply the required original authentication timestamp, push-triggered workflow run #1010 (`46676199624`) completed successfully on exact candidate SHA `80d496b7f4f9da9899015001858402094b0d0a84`. All seven jobs passed: identity-core tests (including PostgreSQL integration), service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks, and the production-release gate. The PR-triggered workflow for the same SHA was still pending at the time of this update; the successful exact-SHA push run is the completed verification evidence. No local test execution is claimed.
 
 The PR remains draft and unmerged. Independent review has not yet been submitted. Batch 03 remains in progress pending review and completion of the remaining audit scope, including provider-side account-security qualification and further negative tenant/session/federation testing. Production remains NOT APPROVED.
+
+
+## Finding B03-006 — Browser identity session cookie was not host-prefixed
+
+**Severity:** Moderate (cookie injection/session confusion risk where sibling subdomains are not equally trusted)
+
+The browser OIDC authorization endpoint reads the `mdi_session` cookie. Although the cookie was Secure, HttpOnly and SameSite=Lax, the name did not use the browser-enforced `__Host-` prefix. A sibling subdomain could therefore set a parent-domain cookie with the same name; when both cookies are sent, the parser selected the first matching value. This creates a cookie-tossing/session-confusion risk for browser authorization requests in deployments with less-trusted sibling subdomains.
+
+The candidate now sets, clears and reads only `__Host-mdi_session`, with Secure and Path=/ and no Domain attribute. Regression coverage checks the prefix/attributes and verifies the legacy cookie name is not accepted by the OIDC authorization endpoint. This change is in the candidate; exact-head CI is pending.
