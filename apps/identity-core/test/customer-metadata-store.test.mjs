@@ -10,6 +10,7 @@ function fixture() {
     organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
     serviceIdentities: ['create', 'find', 'authenticate', 'rotate', 'revoke'],
     federation: ['create', 'list', 'find', 'findByAudience', 'revoke'],
+    oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
   };
   for (const [group, names] of Object.entries(methods)) {
     provider[group] = {};
@@ -65,4 +66,35 @@ test('provider errors propagate to the service boundary without local fallback',
   provider.applications.find = async () => { throw new Error('customer store unavailable'); };
   const registries = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-a' });
   await assert.rejects(registries.applicationRegistry.find('mdi_app_id'), /customer store unavailable/);
+});
+
+
+test('OAuth and OIDC protocol state and revocation are delegated to the customer store', async () => {
+  const { provider, calls } = fixture();
+  const registries = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-oauth' });
+  await registries.oauthStateStore.getConsent('mdi_subject_1', 'mdi_app_1');
+  await registries.oauthStateStore.createPending(Buffer.from('request-hash'), { identityId: 'mdi_subject_1', clientId: 'mdi_app_1' }, 2000000000);
+  await registries.oauthStateStore.consumePending(Buffer.from('request-hash'), 'mdi_subject_1');
+  await registries.oauthStateStore.createAuthorizationCode(Buffer.from('code-hash'), { identityId: 'mdi_subject_1' });
+  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'));
+  await registries.oauthStateStore.recordIssuedToken('jti-1', 'mdi_subject_1', 'mdi_app_1', 2000000000);
+  await registries.revocationStore.revokeToken('jti-1', 'mdi_app_1', 'oidc_access', 2000000000);
+  await registries.revocationStore.isTokenRevoked('jti-1');
+  await registries.oauthStateStore.revokeConsent('mdi_subject_1', 'mdi_app_1');
+  assert.equal(registries.oauthStateStore, registries.revocationStore);
+  assert.deepEqual(calls.filter(call => call.group === 'oauthState').map(call => call.name), [
+    'getConsent', 'createPending', 'consumePending', 'createAuthorizationCode',
+    'redeemAuthorizationCode', 'recordIssuedToken', 'revokeToken', 'isTokenRevoked', 'revokeConsent',
+  ]);
+  for (const call of calls) {
+    assert.equal(call.args.at(-1).tenantId, 'tenant-oauth');
+    assert.equal(Object.isFrozen(call.args.at(-1)), true);
+  }
+});
+
+test('OAuth state provider failures propagate without in-memory fallback', async () => {
+  const { provider } = fixture();
+  provider.oauthState.isTokenRevoked = async () => { throw new Error('customer revocation store unavailable'); };
+  const registries = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-oauth' });
+  await assert.rejects(registries.revocationStore.isTokenRevoked('jti-1'), /customer revocation store unavailable/);
 });
