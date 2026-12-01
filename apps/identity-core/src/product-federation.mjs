@@ -122,7 +122,7 @@ export class ProductFederationService {
     this.#prune();
     if (typeof token !== 'string' || token.length > 16384) return null;
     const claims = this.keys.verifyToken(token), now = this.now();
-    if (!claims || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
+    if (typeof audience !== 'string' || !validAudience(audience) || !claims || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
         typeof claims.sub !== 'string' || typeof claims.client_id !== 'string' ||
         typeof claims.jti !== 'string' || !Number.isInteger(claims.iat) ||
         !Number.isInteger(claims.exp) || claims.iat > now + 30 || claims.exp <= now ||
