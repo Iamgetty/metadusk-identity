@@ -41,8 +41,59 @@ test("API requests use only the fixed service binding and preserve auth/cookie h
   assert.equal(new URL(observed.url).search, "?source=web");
   assert.equal(observed.headers.get("authorization"), "Bearer synthetic-token");
   assert.equal(observed.headers.get("cookie"), "__Host-mdi_session=synthetic");
+  assert.equal(observed.headers.get("x-forwarded-host"), "identity.example");
+  assert.equal(observed.headers.get("x-forwarded-proto"), "https");
   assert.equal(response.status, 201);
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("path beginning with double slash cannot override the fixed backend origin", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response("ok");
+  } } };
+  const request = new Request("https://identity.example//attacker.example/collect?x=1");
+  await worker.fetch(request, env);
+  assert.equal(new URL(observed.url).origin, "https://metadusk-identity-backend.internal");
+  assert.equal(new URL(observed.url).pathname, "//attacker.example/collect");
+});
+
+test("connection-nominated request and response headers are stripped", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response("ok", {
+      headers: {
+        connection: "x-backend-private, keep-alive",
+        "x-backend-private": "must-not-cross",
+        "keep-alive": "timeout=5",
+      },
+    });
+  } } };
+  const request = new Request("https://identity.example/v1/check", {
+    headers: {
+      connection: "x-request-private, keep-alive",
+      "x-request-private": "must-not-cross",
+    },
+  });
+  const response = await worker.fetch(request, env);
+  assert.equal(observed.headers.has("connection"), false);
+  assert.equal(observed.headers.has("keep-alive"), false);
+  assert.equal(observed.headers.has("x-request-private"), false);
+  assert.equal(response.headers.has("connection"), false);
+  assert.equal(response.headers.has("keep-alive"), false);
+  assert.equal(response.headers.has("x-backend-private"), false);
+});
+
+test("internal backend redirects are rewritten to the public request origin", async () => {
+  const env = { IDENTITY_BACKEND: { fetch: async () => new Response(null, {
+    status: 302,
+    headers: { location: "https://metadusk-identity-backend.internal/authorize?client=web" },
+  }) } };
+  const response = await worker.fetch(new Request("https://identity.example/login"), env);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://identity.example/authorize?client=web");
 });
 
 test("backend failures return a generic 503 without exposing exception text", async () => {
