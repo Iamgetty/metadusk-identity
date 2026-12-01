@@ -40,6 +40,21 @@ It:
 
 **Critical limitation:** this helper accepts LDS Security Object bytes only after a separate CMS/SOD signature and signer-trust verification has authenticated them. It does not parse EF.SOD, verify CMS signatures, build a CSCA chain, assess revocation, or compare DG1 with independently extracted document evidence. It is not wired into the production verification route. Never treat its result as passport authenticity by itself.
 
+### Isolated EF.SOD CMS signature verifier
+
+A second isolated component is implemented in `src/passport-sod-cms.ts`, with synthetic CMS fixtures in `test/passport-sod-cms.test.mjs`.
+
+It:
+- Applies a 2 MiB input cap and bounded definite-length DER framing checks (maximum depth 32 and 20,000 ASN.1 nodes); rejects indefinite lengths, non-minimal length encodings, truncation and trailing bytes.
+- Requires CMS `ContentInfo/SignedData`, ICAO LDS Security Object eContent OID `2.23.136.1.1.1`, exactly one signer, and bounded embedded certificate/CRL/OCSP set sizes.
+- Enforces matching CMS and signer digest declarations, SHA-256/SHA-384/SHA-512 only, and an explicit RSA PKCS#1 v1.5 / ECDSA signature OID allowlist with algorithm-parameter checks.
+- Uses PKIjs to verify the CMS signature over the CMS-defined signed content/attributes and returns the authenticated eContent bytes plus the signer certificate.
+- Returns only normalized failure/unavailable reason codes for rejected input; it does not expose parser exceptions.
+
+**Critical limitation:** signature verification is intentionally performed with chain checking disabled. The embedded signer certificate is not trusted merely because it appears in EF.SOD. This component does not validate the certificate path to an independently provisioned CSCA trust anchor, enforce the complete document-signer certificate profile, assess CRL/OCSP revocation, compare DG1 to independently extracted MRZ evidence, or establish chip authenticity. It is not connected to the production stage. A valid CMS signature alone must never produce a verified passport decision.
+
+The synthetic tests use generated test keys/certificates only; they are not real passport test vectors and do not qualify the implementation for production.
+
 ## Qualification gates before connecting a production stage
 
 - Positive and negative vectors covering CMS SignedData, signed attributes, signer identifier forms, DER edge cases, supported signature/digest algorithms, and real EF.SOD structures.
