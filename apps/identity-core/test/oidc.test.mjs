@@ -69,3 +69,18 @@ test('authorization requires a valid original authentication time',async()=>{
  await assert.rejects(f.oidc.beginAuthorization({...request,authTime:'2026-12-01'}),{code:'INVALID_AUTH_TIME'});
  await assert.doesNotReject(f.oidc.beginAuthorization({...request,authTime:new Date().toISOString()}));
 });
+
+test('S256 PKCE challenge must have the exact SHA-256 base64url length', async () => {
+  const f = await fixture();
+  await assert.rejects(f.oidc.beginAuthorization({
+    identityId: f.identity.id,
+    authTime: new Date().toISOString(),
+    clientId: f.app.application.clientId,
+    redirectUri: f.app.application.redirectUris[0],
+    scope: 'openid',
+    state: randomBytes(16).toString('base64url'),
+    nonce: randomBytes(16).toString('base64url'),
+    codeChallenge: 'A'.repeat(44),
+    codeChallengeMethod: 'S256',
+  }), { code: 'INVALID_PKCE' });
+});
