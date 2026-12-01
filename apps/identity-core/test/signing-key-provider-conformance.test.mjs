@@ -41,7 +41,7 @@ test('signing provider conformance verifies public keys, signatures, tamper reje
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
   assert.equal(report.contractVersion, '1.0.0');
-  for (const id of ['public-key-set', 'provider-health', 'sign-and-verify', 'signature-tamper-rejection', 'unknown-key-rejection', 'key-rotation-overlap']) {
+  for (const id of ['public-key-set', 'provider-health', 'sign-and-verify', 'signature-tamper-rejection', 'unknown-key-rejection', 'wrong-algorithm-rejection', 'signing-provider-outage-fails-closed', 'malformed-signature-rejected', 'key-rotation-overlap']) {
     assert.equal(report.checks.find(check => check.id === id)?.passed, true, id);
   }
   assert.equal(JSON.stringify(report).includes('test-key-1'), false);
