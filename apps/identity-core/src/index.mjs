@@ -1,3 +1,6 @@
+import { resolve } from 'node:path';
+import { isIP } from 'node:net';
+import { pathToFileURL } from 'node:url';
 import { InMemoryIdentityRepository } from './identity-repository.mjs';
 import { IdentityService } from './identity-service.mjs';
 import { InMemorySessionService } from './session-service.mjs';
@@ -8,18 +11,169 @@ import { OrganisationService } from './organisation-service.mjs';
 import { InMemoryServiceIdentityRegistry } from './service-identity-registry.mjs';
 import { AuthorizationService } from './authorization-service.mjs';
 import { createIdentityHttpServer } from './http-server.mjs';
+import { Ed25519SigningKeyStore } from './oauth-signing-keys.mjs';
+import { ManagedEd25519SigningKeyStore } from './managed-signing-key-store.mjs';
+import { OAuthAuthorizationServer } from './oauth-server.mjs';
+import { OpenIdConnectServer } from './oidc-server.mjs';
+import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
+import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
+import { migrate } from './migrations.mjs';
+import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
+import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
+import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
+import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
+import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
+import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
+import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
 
-if (process.env.NODE_ENV === 'production') throw new Error('In-memory identity adapters are development-only. Configure approved durable repositories before production startup.');
-const identityRepository=new InMemoryIdentityRepository();
-const identityService=new IdentityService(identityRepository);
-const sessions=new InMemorySessionService();
-const authenticationService=new AuthenticationService({identityRepository,identityService,sessions});
-const applicationRegistry=new InMemoryApplicationRegistry();
-const organisationRegistry=new InMemoryOrganisationRegistry();
-const organisationService=new OrganisationService(organisationRegistry,identityService);
-const serviceIdentityRegistry=new InMemoryServiceIdentityRegistry();
-const authorizationService=new AuthorizationService({organisationRegistry,serviceIdentityRegistry});
-const server=createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService});
-const port=Number(process.env.PORT??8788);
-if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT must be a valid TCP port.');
-server.listen(port,'0.0.0.0',()=>process.stdout.write(`Metadusk Identity Core listening on ${port}\n`));
+async function loadCustomerIdentityServices() {
+  const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
+  if (!modulePath) return null;
+  const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
+  if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required when a customer provider module is configured.');
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createCustomerIdentityProvider ?? loaded.default;
+  if (typeof factory !== 'function') {
+    throw new Error('Customer provider module must export createCustomerIdentityProvider().');
+  }
+  const provider = await factory({ tenantId, env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires customer identity provider healthCheck().');
+  }
+  return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
+}
+
+async function loadCustomerMetadataRegistries(customerServices) {
+  const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
+  if (!modulePath) {
+    if (customerServices) throw new Error('Customer-provider mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    return null;
+  }
+  const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
+  if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required for the customer metadata store.');
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createCustomerMetadataStore ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Customer metadata store module must export createCustomerMetadataStore().');
+  const provider = await factory({ tenantId, env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires customer metadata store healthCheck().');
+  }
+  return createCustomerMetadataRegistries({ provider, tenantId });
+}
+
+async function loadAccountSecurityRateLimiter() {
+  const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE;
+  if (!modulePath) return undefined;
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createAccountSecurityRateLimiter ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
+  const limiter = await factory({ env: process.env });
+  if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof limiter.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires distributed rate limiter healthCheck().');
+  }
+  return limiter;
+}
+
+async function loadSigningKeyStore() {
+  const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
+  if (!modulePath) return new Ed25519SigningKeyStore();
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createSigningKeyProvider ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
+  const provider = await factory({ env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires managed signing-key provider healthCheck().');
+  }
+  return new ManagedEd25519SigningKeyStore(provider);
+}
+
+async function main() {
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true') {
+    const preflight = validateSelfHostedEnvironment();
+    if (!preflight.ok) throw Object.assign(new Error('Self-hosted runtime preflight failed.'), { code: 'SELF_HOSTED_PREFLIGHT_FAILED' });
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
+  }
+
+  const customerServices = await loadCustomerIdentityServices();
+  const customerMetadata = await loadCustomerMetadataRegistries(customerServices);
+  const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
+  if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
+  if (customerServices && mode === 'postgres') {
+    throw new Error('Customer-provider mode cannot use the Metadusk PostgreSQL identity repository. Use the customer-owned provider adapter.');
+  }
+
+  let pool = null;
+  let persistence = null;
+  if (mode === 'postgres') {
+    if (process.env.IDENTITY_AUTO_MIGRATE !== 'true') throw new Error('PostgreSQL development mode requires explicit IDENTITY_AUTO_MIGRATE=true; migrations are never run implicitly.');
+    pool = await createPostgresPool();
+    await migrate(pool);
+    persistence = createPostgresPersistence(pool);
+  }
+
+  const identityRepository = persistence?.identityRepository ?? new InMemoryIdentityRepository();
+  const sessions = persistence?.sessions ?? new InMemorySessionService();
+  const identityLifecycle = { revokeIdentityTokens: null };
+  const identityService = customerServices?.identityService ?? (persistence
+    ? new IdentityService(identityRepository)
+    : new IdentityService(identityRepository, {
+      onStatusChange: async (identityId, status) => {
+        await sessions.revokeAllForIdentity(identityId);
+        await identityLifecycle.revokeIdentityTokens?.(identityId);
+      },
+    }));
+  const authenticationService = customerServices?.authenticationService ??
+    new AuthenticationService({ identityRepository, identityService, sessions });
+  const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
+  const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
+  const organisationService = new OrganisationService(organisationRegistry, identityService);
+  const serviceIdentityRegistry = customerMetadata?.serviceIdentityRegistry ?? persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
+  const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
+  const signingKeys = await loadSigningKeyStore();
+  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
+  const readinessChecks = [];
+  if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
+  if (customerMetadata?.healthCheck) readinessChecks.push(customerMetadata.healthCheck);
+  if (typeof signingKeys.healthCheck === 'function') readinessChecks.push(() => signingKeys.healthCheck());
+  if (typeof accountSecurityRateLimiter?.healthCheck === 'function') readinessChecks.push(() => accountSecurityRateLimiter.healthCheck());
+  const readinessCheck = createRuntimeReadinessCheck({ checks: readinessChecks, databasePool: pool });
+  const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
+  const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
+  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
+  const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: customerMetadata?.oauthStateStore ?? persistence?.oauthStateStore });
+  if (!persistence && !customerServices && !customerMetadata) {
+    identityLifecycle.revokeIdentityTokens = (identityId) => oidcServer.revokeIdentity(identityId);
+  }
+  const federationRegistry = customerMetadata?.federationRegistry ?? persistence?.federationRegistry ?? new InMemoryFederationRegistry();
+  const federationService = new ProductFederationService({
+    registry: federationRegistry, applications: applicationRegistry, identities: identityService,
+    oidcServer, signingKeys, issuer, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore,
+  });
+  const server = createIdentityHttpServer({
+    federationRegistry, federationService, identityService, authenticationService,
+    applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
+    readinessCheck,
+    accountSecurityService: customerServices?.accountSecurityService, accountSecurityRateLimiter,
+    authorizationService, oauthServer, oidcServer,
+  });
+  configureHttpServerPolicy(server);
+  const port = Number(process.env.PORT ?? 8788);
+  const host = process.env.HOST ?? '127.0.0.1';
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid TCP port.');
+  if (typeof host !== 'string' || isIP(host) === 0) throw new Error('HOST must be a valid IPv4 or IPv6 address.');
+  const shutdown = createGracefulShutdown({ server, pool });
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      shutdown().catch(() => {
+        process.stderr.write('Metadusk Identity shutdown failed.\n');
+        process.exitCode = 1;
+      });
+    });
+  }
+  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\n`));
+}
+
+main().catch(error => { process.stderr.write('Metadusk Identity startup failed (' + safeStartupErrorCode(error) + ').\n'); process.exitCode = 1; });

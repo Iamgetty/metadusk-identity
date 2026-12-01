@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createPostgresPool, PostgresIdentityRepository, PostgresSessionService,
+  PostgresApplicationRegistry, PostgresOrganisationRegistry,
+  PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
+  PostgresSigningKeyRepository, PostgresAuditEventRepository,
+} from '../src/postgres-persistence.mjs';
+import { migrate } from '../src/migrations.mjs';
+import { OpenIdConnectServer } from '../src/oidc-server.mjs';
+import { Ed25519SigningKeyStore } from '../src/oauth-signing-keys.mjs';
+import { OAuthAuthorizationServer } from '../src/oauth-server.mjs';
+import { ProductFederationService } from '../src/product-federation.mjs';
+import { IdentityService } from '../src/identity-service.mjs';
+
+const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
+
+test('PostgreSQL migration is repeatable and durable adapters preserve identity authority invariants', {skip:!connectionString}, async () => {
+  const pool=await createPostgresPool({connectionString});
+  try {
+    assert.equal((await migrate(pool)).applied,true);
+    assert.equal((await migrate(pool)).applied,false);
+    await pool.query(`TRUNCATE federation_token_revocations,federation_resources,oauth_token_revocations,
+      oauth_signing_keys,oauth_consents,oauth_authorization_codes,service_identities,
+      organisation_memberships,organisations,applications,identity_sessions,identity_audit_events,
+      identities CASCADE`);
+
+    const identities=new PostgresIdentityRepository(pool);
+    const owner=await identities.create({email:'owner@example.test',displayName:'Owner',passwordHash:'scrypt$test'});
+    await assert.rejects(pool.query("INSERT INTO identities(id,email,email_normalized,display_name,password_hash) VALUES('mdi_invalid','BAD@example.test','BAD@example.test','Bad','hash')"),{code:'23514'});
+    const member=await identities.create({email:'member@example.test',displayName:'Member',passwordHash:'scrypt$test'});
+    assert.equal((await identities.findByEmail('owner@example.test')).id,owner.id);
+    await assert.rejects(identities.create({email:'owner@example.test',displayName:'Duplicate',passwordHash:'scrypt$test'}),{code:'IDENTITY_EXISTS'});
+    assert.equal((await identities.updateProfile(owner.id,{displayName:'Owner Updated'})).displayName,'Owner Updated');
+
+    const sessions=new PostgresSessionService(pool,{ttlSeconds:600});
+    await assert.rejects(pool.query('INSERT INTO identity_sessions(token_hash,identity_id,expires_at) VALUES($1,$2,now()+interval \'1 hour\')',[Buffer.alloc(1),owner.id]),{code:'23514'});
+    const session=await sessions.create(owner.id);
+    assert.equal((await sessions.get(session.token)).identityId,owner.id);
+    assert.equal((await new PostgresSessionService(pool).get(session.token)).identityId,owner.id);
+    const stored=await pool.query('SELECT token_hash FROM identity_sessions WHERE identity_id=$1',[owner.id]);
+    assert.notEqual(stored.rows[0].token_hash.toString('hex'),session.token);
+    assert.equal(await sessions.revoke(session.token),true);
+    assert.equal(await sessions.get(session.token),null);
+    const second=await sessions.create(owner.id);
+    assert.equal(await sessions.revokeAllForIdentity(owner.id),1);
+    assert.equal(await sessions.get(second.token),null);
+    const activeAgain=await sessions.create(owner.id);
+    assert.equal((await identities.setStatus(owner.id,'suspended')).status,'suspended');
+    assert.equal(await sessions.get(activeAgain.token),null);
+    await assert.rejects(sessions.create(owner.id),{code:'IDENTITY_NOT_ACTIVE'});
+    assert.equal((await identities.setStatus(owner.id,'active')).status,'active');
+    const postReactivation=await sessions.create(owner.id);
+    assert.equal((await sessions.get(postReactivation.token)).identityId,owner.id);
+    assert.equal(await sessions.get(activeAgain.token),null);
+
+    const applications=new PostgresApplicationRegistry(pool);
+    const created=await applications.create({ownerIdentityId:owner.id,name:'Admin API',type:'confidential',redirectUris:['https://admin.example.test/callback'],scopes:['openid']});
+    assert.ok(await applications.authenticate(created.application.clientId,created.clientSecret));
+    const appHash=await pool.query('SELECT secret_hash FROM applications WHERE client_id=$1',[created.application.clientId]);
+    assert.notEqual(appHash.rows[0].secret_hash.toString('hex'),created.clientSecret);
+    const rotated=await applications.rotate(created.application.clientId,owner.id);
+    assert.equal(await applications.authenticate(created.application.clientId,created.clientSecret),null);
+    assert.ok(await applications.authenticate(created.application.clientId,rotated.clientSecret));
+
+    const organisations=new PostgresOrganisationRegistry(pool);
+    await identities.setStatus(owner.id,'suspended');
+    assert.equal(await applications.authenticate(created.application.clientId,rotated.clientSecret),null);
+    await assert.rejects(organisations.create({name:'Blocked while suspended',ownerIdentityId:owner.id}),{code:'23514'});
+    await identities.setStatus(owner.id,'active');
+    assert.ok(await applications.authenticate(created.application.clientId,rotated.clientSecret));
+
+    const org=await organisations.create({name:'Metadusk Test Org',ownerIdentityId:owner.id});
+    assert.equal((await organisations.membership(org.id,owner.id)).role,'owner');
+    await assert.rejects(pool.query('DELETE FROM organisation_memberships WHERE organisation_id=$1 AND identity_id=$2',[org.id,owner.id]),{code:'23503'});
+    await assert.rejects(pool.query("UPDATE organisation_memberships SET role='admin' WHERE organisation_id=$1 AND identity_id=$2",[org.id,owner.id]),{code:'55000'});
+    assert.equal((await organisations.addMember(org.id,member.id,'developer')).role,'developer');
+    assert.equal((await organisations.updateRole(org.id,member.id,'admin')).role,'admin');
+    await assert.rejects(organisations.updateRole(org.id,owner.id,'admin'),{code:'OWNER_ROLE_PROTECTED'});
+    await assert.rejects(organisations.removeMember(org.id,owner.id),{code:'OWNER_ROLE_PROTECTED'});
+    assert.equal(await organisations.removeMember(org.id,member.id),true);
+
+    const serviceIdentities=new PostgresServiceIdentityRegistry(pool);
+    const service=await serviceIdentities.create({organisationId:org.id,name:'Build Agent',scopes:['applications:manage']});
+    assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret));
+    const rotatedService=await serviceIdentities.rotate(service.serviceIdentity.id,org.id);
+    assert.equal(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret),null);
+    assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret));
+    assert.equal(await serviceIdentities.revoke(service.serviceIdentity.id,org.id),true);
+    assert.equal(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret),null);
+
+
+    const signingKeyRepository=new PostgresSigningKeyRepository(pool),publicJwk=new Ed25519SigningKeyStore().jwks().keys[0];
+    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_private_test',JSON.stringify({...publicJwk,d:'not-a-real-private-key'}),'kms://metadusk/identity/test-key-private']),{code:'23514'});
+    const keyA=await signingKeyRepository.create({kid:'mdi_kid_test_0001',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-a'});
+    const keyB=await signingKeyRepository.create({kid:'mdi_kid_test_0002',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-b'});
+    assert.equal(keyA.publicJwk.d,undefined);
+    assert.equal((await signingKeyRepository.activate(keyA.kid)).status,'active');
+    assert.equal((await signingKeyRepository.activate(keyB.kid)).status,'active');
+    assert.equal((await signingKeyRepository.find(keyA.kid)).status,'retiring');
+    assert.equal((await signingKeyRepository.revoke(keyA.kid)).status,'revoked');
+
+    const audit=new PostgresAuditEventRepository(pool);
+    await assert.rejects(pool.query("INSERT INTO identity_audit_events(event_type,metadata) VALUES('identity.test','[]'::jsonb)"),{code:'23514'});
+    const auditEvent=await audit.append({actorIdentityId:owner.id,eventType:'identity.profile.updated',subjectType:'identity',subjectId:owner.id,requestId:'req_test_1',metadata:{source:'integration-test'}});
+    assert.equal((await audit.listForSubject('identity',owner.id,{limit:10}))[0].eventId,auditEvent.eventId);
+    await assert.rejects(pool.query('UPDATE identity_audit_events SET event_type=$1 WHERE event_id=$2',['tampered',auditEvent.eventId]),{code:'55000'});
+
+    const stateStore=new PostgresOAuthStateStore(pool),keys=new Ed25519SigningKeyStore();
+    await stateStore.saveConsent(owner.id,created.application.clientId,['openid','profile']);
+    await identities.setStatus(owner.id,'suspended');
+    assert.deepEqual(await stateStore.getConsent(owner.id,created.application.clientId),[]);
+    await identities.setStatus(owner.id,'active');
+    await stateStore.saveConsent(owner.id,created.application.clientId,['openid']);
+    assert.deepEqual(await stateStore.getConsent(owner.id,created.application.clientId),['openid']);
+    const oidcA=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    const verifier='v'.repeat(43),challenge=(await import('node:crypto')).createHash('sha256').update(verifier).digest('base64url');
+    const inactiveNow=Math.floor(Date.now()/1000);
+    await identities.setStatus(owner.id,'suspended');
+    await assert.rejects(stateStore.saveConsent(owner.id,created.application.clientId,['openid']),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createPending(Buffer.alloc(32,0x91),{identityId:owner.id,clientId:created.application.clientId,createdAt:inactiveNow},inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createAuthorizationCode(Buffer.alloc(32,0x92),{clientId:created.application.clientId,identityId:owner.id,redirectUri:created.application.redirectUris[0],scopes:['openid'],codeChallenge:challenge,nonce:'inactive-identity-nonce',authTime:inactiveNow,expiresAt:inactiveNow+300}),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.recordIssuedToken('inactive-identity-token',owner.id,created.application.clientId,inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
+    await identities.setStatus(owner.id,'active');
+
+    const request=await oidcA.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
+    assert.equal(request.consent_required,true);
+    const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    await assert.rejects(oidcB.completeConsent({identityId:member.id,consentRequestId:request.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});
+    const approved=await oidcB.completeConsent({identityId:owner.id,consentRequestId:request.consent_request_id,decision:'approve'});
+    const code=new URL(approved.redirect_url).searchParams.get('code');
+    const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:'https://wrong.example.test/callback',codeVerifier:verifier}),{code:'INVALID_GRANT'});
+    const tokens=await oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
+    assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
+    const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
+    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
+    assert.equal(secondAuthorization.consent_required,false);
+    const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
+    const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
+    assert.equal(redemption.filter(result=>result.status==='fulfilled').length,1);
+    assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
+    const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
+    assert.equal(await oauth.revokeAsync(clientToken.access_token,created.application.clientId),true);
+    assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,false);
+    const federationForTokens=new PostgresFederationRegistry(pool);
+    const federationService=new ProductFederationService({registry:federationForTokens,applications,identities:new IdentityService(identities),oidcServer:oidcAfterRestart,signingKeys:keys,issuer:'https://identity.example.test',revocationStore:stateStore});
+    const tokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Durable test resource',audience:'https://durable-resource.example.test/',clientIds:[created.application.clientId],scopes:['contracts:read']});
+    const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
+    assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
+    assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
+    assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
+    await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
+    assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
+
+    const federation=new PostgresFederationRegistry(pool);
+    const resource=await federation.create({ownerIdentityId:owner.id,name:'TradeMate API',audience:'https://api.trademate.example',clientIds:[created.application.clientId],scopes:['contracts:read']});
+    assert.equal((await federation.findByAudience(resource.audience)).id,resource.id);
+    await assert.rejects(federation.create({ownerIdentityId:owner.id,name:'Duplicate API',audience:resource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']}),{code:'RESOURCE_AUDIENCE_EXISTS'});
+    assert.equal(await federation.revoke(resource.id,owner.id),true);
+    const replacement=await federation.create({ownerIdentityId:owner.id,name:'Replacement API',audience:resource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']});
+    assert.equal((await federation.findByAudience(resource.audience)).id,replacement.id);
+
+    const revocableApp=await applications.create({ownerIdentityId:owner.id,name:'Revocation Test Client',type:'confidential',redirectUris:['https://revocation.example.test/callback'],scopes:['openid']});
+    const revocationOAuth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const liveClientToken=await revocationOAuth.issueClientCredentials({clientId:revocableApp.application.clientId,clientSecret:revocableApp.clientSecret});
+    assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,true);
+    await stateStore.saveConsent(owner.id,revocableApp.application.clientId,['openid']);
+    await stateStore.createPending(Buffer.from('aa'.repeat(32),'hex'),{identityId:owner.id,clientId:revocableApp.application.clientId,createdAt:Math.floor(Date.now()/1000)},Math.floor(Date.now()/1000)+300);
+    await stateStore.createAuthorizationCode(Buffer.from('bb'.repeat(32),'hex'),{clientId:revocableApp.application.clientId,identityId:owner.id,redirectUri:'https://revocation.example.test/callback',scopes:['openid'],codeChallenge:challenge,nonce:'revocation-nonce',authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+300});
+    await stateStore.recordIssuedToken('issued-revocation-test',owner.id,revocableApp.application.clientId,Math.floor(Date.now()/1000)+300);
+    assert.equal(await applications.revoke(revocableApp.application.clientId,owner.id),true);
+    assert.equal(await applications.authenticate(revocableApp.application.clientId,revocableApp.clientSecret),null);
+    assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,false);
+    assert.equal(await stateStore.isTokenRevoked('issued-revocation-test'),true);
+    assert.equal((await pool.query('SELECT revoked_at FROM oauth_consents WHERE identity_id=$1 AND client_id=$2',[owner.id,revocableApp.application.clientId])).rows[0].revoked_at!==null,true);
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_pending_consents WHERE client_id=$1',[revocableApp.application.clientId])).rows[0].count,0);
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_authorization_codes WHERE client_id=$1 AND redeemed_at IS NULL',[revocableApp.application.clientId])).rows[0].count,0);
+  } finally {
+    await pool.end();
+  }
+});

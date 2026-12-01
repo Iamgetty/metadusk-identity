@@ -1,4 +1,52 @@
 
+/** Public contract for customer-owned identity provider adapters (contract v1.0.0). */
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0' as const;
+export interface CustomerIdentityProviderTenantContext {
+  tenantId: string;
+}
+export interface CustomerIdentityProviderRequestContext extends CustomerIdentityProviderTenantContext {
+  request?: { ipAddress: string | null; userAgent: string | null };
+}
+export interface CustomerIdentityProviderSession {
+  subject: string;
+  sessionToken: string;
+  expiresAt: string;
+  authTime?: string;
+}
+export interface CustomerIdentityProviderVerifiedSession {
+  subject: string;
+  expiresAt: string;
+  authTime?: string;
+}
+export interface CustomerIdentityProviderIdentity {
+  subject: string;
+  email?: string | null;
+  displayName?: string | null;
+  status: 'active' | 'suspended' | 'closed';
+}
+export interface CustomerIdentityProvider {
+  authenticate(credentials: unknown, context: CustomerIdentityProviderRequestContext): Promise<CustomerIdentityProviderSession | null>;
+  verifySession(sessionToken: string, context: CustomerIdentityProviderRequestContext): Promise<CustomerIdentityProviderVerifiedSession | null>;
+  revokeSession(sessionToken: string, context: CustomerIdentityProviderRequestContext): Promise<boolean>;
+  getIdentity(subject: string, context: CustomerIdentityProviderTenantContext): Promise<CustomerIdentityProviderIdentity | null>;
+  updateProfile(subject: string, patch: { displayName?: string }, context: CustomerIdentityProviderTenantContext): Promise<CustomerIdentityProviderIdentity | null>;
+  /** Optional. If implemented, must return exactly true when ready. */
+  healthCheck?(context: CustomerIdentityProviderTenantContext): Promise<boolean>;
+}
+
+import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
+
+export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
+export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
+export interface OidcUserInfo { sub:string; name?:string; email?:string; }
+export interface OpenIdConfiguration { issuer:string; authorization_endpoint:string; token_endpoint:string; userinfo_endpoint:string; jwks_uri:string; response_types_supported:string[]; code_challenge_methods_supported:string[]; id_token_signing_alg_values_supported:string[]; }
+export interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; azp?:string; exp:number; iat:number; nonce:string; auth_time:number; }
+
+export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
+export interface FederatedAccessToken { access_token:string; issued_token_type:string; token_type:'Bearer'; expires_in:number; scope:string; }
+export interface FederatedResource { id:string; ownerIdentityId:string; name:string; audience:string; clientIds:string[]; scopes:string[]; status:'active'|'revoked'; createdAt:string; updatedAt:string; }
+export interface OAuthAuthorizationServerMetadata { issuer:string; token_endpoint:string; jwks_uri:string; revocation_endpoint:string; introspection_endpoint:string; grant_types_supported:string[]; token_endpoint_auth_methods_supported:string[]; }
+
 export interface RegisteredApplication {
   id: string; clientId: string; ownerIdentityId: string; name: string;
   type: 'public' | 'confidential'; redirectUris: string[];
@@ -72,7 +120,7 @@ export interface MetaduskIdentityErrorBody {
 }
 export interface ClientOptions {
   baseUrl: string;
-  /** Return a short-lived signed bearer token; the SDK does not cache or persist it. */
+  /** Return a short-lived JWT or customer-issued opaque session token; the SDK does not cache or persist it. */
   getAccessToken: () => string | Promise<string>;
   fetcher?: typeof fetch;
   timeoutMs?: number;
@@ -92,6 +140,8 @@ export class MetaduskIdentityError extends Error {
 }
 
 const JWT_BEARER_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+const CUSTOMER_SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
@@ -167,7 +217,8 @@ export class MetaduskIdentityClient {
       // Token-provider exceptions can contain secrets; never propagate them.
       throw new MetaduskIdentityError(0, 'token_provider_error', 'A server-side access token could not be obtained.');
     }
-    if (typeof token !== 'string' || token.length < 32 || token.length > 16_384 || !JWT_BEARER_PATTERN.test(token)) {
+    if (typeof token !== 'string' || token.length > 16_384 ||
+        !(JWT_BEARER_PATTERN.test(token) || CUSTOMER_SESSION_TOKEN_PATTERN.test(token))) {
       throw new TypeError('The access-token provider returned an invalid bearer token.');
     }
     const headers = new Headers(init.headers);
@@ -202,7 +253,123 @@ export class MetaduskIdentityClient {
   }
 
 
-  async createApplication(input: { name: string; type: 'public' | 'confidential'; redirectUris: string[] }): Promise<{ application: RegisteredApplication; clientSecret: string | null }> {
+
+
+
+  async getCurrentIdentity(): Promise<{ identity: { id: string; email: string | null; displayName: string | null; status: 'active' | 'suspended' | 'closed' } }> {
+    return this.request('/v1/identities/me');
+  }
+
+  async getOpenIdConfiguration():Promise<OpenIdConfiguration>{
+    let response:Response;try{response=await this.fetcher(new URL('/.well-known/openid-configuration',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect discovery endpoint could not be reached.')}
+    if(!response.ok)throw new MetaduskIdentityError(response.status,'discovery_unavailable','OpenID Connect discovery metadata could not be retrieved.');
+    try{return await readBoundedJson(response) as OpenIdConfiguration}catch{throw new MetaduskIdentityError(response.status,'invalid_response','OpenID Connect discovery metadata was invalid.')}
+  }
+
+  async verifyOpenIdIdToken(idToken:string,input:{clientId:string;expectedNonce:string}):Promise<VerifiedIdToken>{
+    if(!JWT_BEARER_PATTERN.test(idToken)||!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||typeof input.expectedNonce!=='string'||input.expectedNonce.length<16)throw new TypeError('Valid ID token verification parameters are required.');
+    const parts=idToken.split('.');let header:{alg?:string;typ?:string;kid?:string},claims:VerifiedIdToken;
+    try{header=JSON.parse(Buffer.from(parts[0]!,'base64url').toString('utf8'));claims=JSON.parse(Buffer.from(parts[1]!,'base64url').toString('utf8')) as VerifiedIdToken}catch{throw new MetaduskIdentityError(401,'invalid_id_token','The ID token is malformed.')}
+    if(header.alg!=='EdDSA'||header.typ!=='JWT'||typeof header.kid!=='string')throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signing header is invalid.');
+    const [metadata,jwks]=await Promise.all([this.getOpenIdConfiguration(),this.getSigningKeys()]);
+    const key=jwks.keys.find(k=>k.kid===header.kid&&k.alg==='EdDSA'&&k.use==='sig');
+    if(!key)throw new MetaduskIdentityError(401,'unknown_signing_key','The ID token signing key is not trusted.');
+    let valid=false;try{const publicKey=createPublicKey({key:key as any,format:'jwk'});valid=verifySignature(null,Buffer.from(parts[0]!+'.'+parts[1]!),publicKey,Buffer.from(parts[2]!,'base64url'))}catch{valid=false}
+    const aud=Array.isArray(claims?.aud)?claims.aud:[claims?.aud],now=Math.floor(Date.now()/1000);
+    const audienceValid=aud.length>0&&aud.every(value=>typeof value==='string'&&value.length>0)&&aud.includes(input.clientId)&&(aud.length===1?(claims.azp===undefined||claims.azp===input.clientId):claims.azp===input.clientId);
+    if(!valid||claims.iss!==metadata.issuer||!audienceValid||typeof claims.sub!=='string'||!Number.isInteger(claims.exp)||claims.exp<=now||!Number.isInteger(claims.iat)||claims.iat>now+30||claims.nonce!==input.expectedNonce||!Number.isInteger(claims.auth_time))throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signature or required claims are invalid.');
+    return claims;
+  }
+
+  async beginOpenIdConnectAuthorization(input:{clientId:string;redirectUri:string;scope?:string[]}):Promise<OidcAuthorizationStart>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId))throw new TypeError('Invalid application client ID.');
+    const codeVerifier=randomBytes(32).toString('base64url'),state=randomBytes(24).toString('base64url'),nonce=randomBytes(24).toString('base64url'),codeChallenge=createHash('sha256').update(codeVerifier).digest('base64url');
+    const result=await this.request<Omit<OidcAuthorizationStart,'state'|'nonce'|'codeVerifier'>>('/oauth2/authorize',{method:'POST',body:JSON.stringify({clientId:input.clientId,redirectUri:input.redirectUri,scope:(input.scope??['openid','profile','email']).join(' '),state,nonce,codeChallenge,codeChallengeMethod:'S256'})});
+    return {...result,state,nonce,codeVerifier};
+  }
+
+  async completeOpenIdConnectConsent(consentRequestId:string,decision:'approve'|'deny'):Promise<{approved:boolean;redirect_url?:string}>{
+    if(typeof consentRequestId!=='string'||consentRequestId.length<20)throw new TypeError('Invalid consent request ID.');
+    return this.request('/oauth2/consent',{method:'POST',body:JSON.stringify({consentRequestId,decision})});
+  }
+
+  async revokeOpenIdConnectConsent(clientId:string):Promise<boolean>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(clientId))throw new TypeError('Invalid application client ID.');
+    const result=await this.request<{revoked:boolean}>('/oauth2/consent/revoke',{method:'POST',body:JSON.stringify({clientId})});return result.revoked;
+  }
+
+  async exchangeOpenIdConnectCode(input:{clientId:string;redirectUri:string;code:string;codeVerifier:string;clientSecret?:string}):Promise<OidcTokenResponse>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||!input.code||! /^[A-Za-z0-9_-]{43,128}$/.test(input.codeVerifier))throw new TypeError('Invalid authorization-code exchange parameters.');
+    const body=new URLSearchParams({grant_type:'authorization_code',client_id:input.clientId,redirect_uri:input.redirectUri,code:input.code,code_verifier:input.codeVerifier});
+    const headers:Record<string,string>={'content-type':'application/x-www-form-urlencoded',accept:'application/json'};
+    if(input.clientSecret){headers.authorization='Basic '+Buffer.from(encodeURIComponent(input.clientId)+':'+encodeURIComponent(input.clientSecret)).toString('base64');body.delete('client_id')}
+    let response:Response;
+    try{response=await this.fetcher(new URL('/oauth2/token',this.baseUrl),{method:'POST',headers,body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect token endpoint could not be reached.')}
+    let payload:unknown;try{payload=await readBoundedJson(response)}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid response.')}
+    if(!response.ok){const e=payload as {error?:string;error_description?:string};throw new MetaduskIdentityError(response.status,e.error??'token_exchange_failed',e.error_description??'The authorization code could not be exchanged.')}
+    const result=payload as OidcTokenResponse;if(result.token_type!=='Bearer'||!JWT_BEARER_PATTERN.test(result.access_token)||!JWT_BEARER_PATTERN.test(result.id_token)||!Number.isInteger(result.expires_in))throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned invalid tokens.');return result;
+  }
+
+  async getOpenIdUserInfo(accessToken:string):Promise<OidcUserInfo>{
+    if(!JWT_BEARER_PATTERN.test(accessToken))throw new TypeError('A valid bearer access token is required.');
+    let response:Response;try{response=await this.fetcher(new URL('/oauth2/userinfo',this.baseUrl),{headers:{authorization:'Bearer '+accessToken,accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect userinfo endpoint could not be reached.')}
+    let payload:unknown;try{payload=await readBoundedJson(response)}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The userinfo endpoint returned an invalid response.')}
+    if(!response.ok){const e=payload as {error?:string};throw new MetaduskIdentityError(response.status,e.error??'userinfo_failed','The userinfo request failed.')}
+    return payload as OidcUserInfo;
+  }
+
+  async getClientCredentialsToken(input: { clientId: string; clientSecret: string; scope?: string[]; audience?: string }): Promise<ClientCredentialsToken> {
+    if (!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId) || typeof input.clientSecret !== 'string' || input.clientSecret.length < 32) throw new TypeError('Valid confidential application credentials are required.');
+    const body = new URLSearchParams({ grant_type: 'client_credentials' });
+    if (input.scope?.length) body.set('scope', input.scope.join(' '));
+    if (input.audience) body.set('audience', input.audience);
+    let response: Response;
+    try { response = await this.fetcher(new URL('/oauth2/token', this.baseUrl), { method:'POST', headers:{ authorization:'Basic '+btoa(encodeURIComponent(input.clientId)+':'+encodeURIComponent(input.clientSecret)), 'content-type':'application/x-www-form-urlencoded', accept:'application/json' }, body, cache:'no-store', redirect:'error', signal:AbortSignal.timeout(this.timeoutMs) }); }
+    catch { throw new MetaduskIdentityError(0,'transport_error','The Metadusk Identity token endpoint could not be reached.'); }
+    let payload: unknown;
+    try { payload=await readBoundedJson(response); } catch { throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid response.'); }
+    if(!response.ok){const e=payload as {error?:string;error_description?:string};throw new MetaduskIdentityError(response.status,e.error??'token_request_failed',e.error_description??'The token request failed.')}
+    const result=payload as ClientCredentialsToken;
+    if(result.token_type!=='Bearer'||typeof result.access_token!=='string'||!JWT_BEARER_PATTERN.test(result.access_token)||!Number.isInteger(result.expires_in)||result.expires_in<1)throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid access token.');
+    return result;
+  }
+
+  async createFederationResource(input:{name:string;audience:string;clientIds:string[];scopes:string[]}):Promise<FederatedResource>{
+    const result=await this.request<{resource:FederatedResource}>('/v1/federation/resources',{method:'POST',body:JSON.stringify(input)});return result.resource;
+  }
+
+  async listFederationResources():Promise<FederatedResource[]>{
+    const result=await this.request<{resources:FederatedResource[]}>('/v1/federation/resources');return result.resources;
+  }
+
+  async revokeFederationResource(resourceId:string):Promise<void>{
+    if(!/^mdi_res_[a-f0-9]{32}$/.test(resourceId))throw new TypeError('Invalid federation resource ID.');
+    await this.request<void>('/v1/federation/resources/'+encodeURIComponent(resourceId),{method:'DELETE'});
+  }
+
+  async exchangeFederatedToken(input:{clientId:string;clientSecret:string;subjectToken:string;audience:string;scope?:string[]}):Promise<FederatedAccessToken>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||typeof input.clientSecret!=='string'||input.clientSecret.length<32||!JWT_BEARER_PATTERN.test(input.subjectToken))throw new TypeError('Valid confidential client credentials and subject token are required.');
+    const body=new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',subject_token:input.subjectToken,subject_token_type:'urn:ietf:params:oauth:token-type:access_token',requested_token_type:'urn:ietf:params:oauth:token-type:access_token',audience:input.audience});
+    if(input.scope?.length)body.set('scope',input.scope.join(' '));
+    let response:Response;try{response=await this.fetcher(new URL('/oauth2/token',this.baseUrl),{method:'POST',headers:{authorization:'Basic '+btoa(encodeURIComponent(input.clientId)+':'+encodeURIComponent(input.clientSecret)),'content-type':'application/x-www-form-urlencoded',accept:'application/json'},body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The federation token endpoint could not be reached.')}
+    let payload:unknown;try{payload=await readBoundedJson(response)}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The federation token endpoint returned an invalid response.')}
+    if(!response.ok){const e=payload as {error?:string;error_description?:string};throw new MetaduskIdentityError(response.status,e.error??'token_exchange_failed',e.error_description??'The federation token exchange failed.')}
+    const result=payload as FederatedAccessToken;if(result.token_type!=='Bearer'||!JWT_BEARER_PATTERN.test(result.access_token)||!Number.isInteger(result.expires_in))throw new MetaduskIdentityError(response.status,'invalid_response','The federation endpoint returned an invalid token.');return result;
+  }
+
+  async getOAuthMetadata(): Promise<OAuthAuthorizationServerMetadata> {
+    const response=await this.fetcher(new URL('/.well-known/oauth-authorization-server',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)});
+    if(!response.ok)throw new MetaduskIdentityError(response.status,'metadata_unavailable','OAuth metadata could not be retrieved.');
+    try{return await readBoundedJson(response) as OAuthAuthorizationServerMetadata}catch{throw new MetaduskIdentityError(response.status,'invalid_response','OAuth metadata was invalid.')}
+  }
+
+  async getSigningKeys(): Promise<{keys:Array<{kty:string;crv:string;x:string;use:string;alg:string;kid:string}>}> {
+    const response=await this.fetcher(new URL('/oauth2/jwks',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)});
+    if(!response.ok)throw new MetaduskIdentityError(response.status,'jwks_unavailable','Signing keys could not be retrieved.');
+    try{return await readBoundedJson(response) as {keys:Array<{kty:string;crv:string;x:string;use:string;alg:string;kid:string}>}}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The signing-key set was invalid.')}
+  }
+
+  async createApplication(input: { name: string; type: 'public' | 'confidential'; redirectUris: string[]; scopes?: string[] }): Promise<{ application: RegisteredApplication; clientSecret: string | null }> {
     const result = await this.request<{ application: RegisteredApplication; clientSecret: string | null }>('/v1/applications', { method: 'POST', body: JSON.stringify(input) });
     return result;
   }

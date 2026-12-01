@@ -17,9 +17,10 @@ export class InMemorySessionService {
 
   create(identityId) {
     const token = randomBytes(32).toString('base64url');
-    const expiresAt = this.now() + this.ttlSeconds * 1000;
-    this.#sessions.set(digest(token), { identityId, expiresAt });
-    return { token, expiresAt: new Date(expiresAt).toISOString() };
+    const createdAt = this.now();
+    const expiresAt = createdAt + this.ttlSeconds * 1000;
+    this.#sessions.set(digest(token), { identityId, createdAt, expiresAt });
+    return { token, createdAt: new Date(createdAt).toISOString(), expiresAt: new Date(expiresAt).toISOString() };
   }
 
   get(token) {
@@ -31,7 +32,7 @@ export class InMemorySessionService {
       this.#sessions.delete(key);
       return null;
     }
-    return { identityId: session.identityId, expiresAt: new Date(session.expiresAt).toISOString() };
+    return { identityId: session.identityId, authTime: new Date(session.createdAt).toISOString(), expiresAt: new Date(session.expiresAt).toISOString() };
   }
 
   revoke(token) {
