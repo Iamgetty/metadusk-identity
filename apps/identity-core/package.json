@@ -1,0 +1,9 @@
+{
+  "name": "@metadusk/identity-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "First-party Metadusk Identity account and session core",
+  "engines": { "node": ">=24" },
+  "scripts": { "start": "node src/index.mjs", "test": "node --test test/*.test.mjs" }
+}
