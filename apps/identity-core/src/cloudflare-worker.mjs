@@ -28,6 +28,7 @@ function backendRequest(request) {
     headers,
     body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
     redirect: "manual",
+    duplex: "half",
   });
 }
 
