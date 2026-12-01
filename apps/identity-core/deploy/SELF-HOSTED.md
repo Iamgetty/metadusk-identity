@@ -62,7 +62,7 @@ Do not put passwords, client secrets, private keys, access tokens, reset tokens,
 - When the optional PostgreSQL development adapter is configured, readiness also runs `SELECT 1`.
 - Any false result, non-true result, or thrown dependency error returns HTTP 503. Do not expose dependency exception details in health responses.
 
-The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing the optional PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window.
+The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing the optional PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window, throttles repeated startup failures and disables core dumps.
 
 ## Operations
 
