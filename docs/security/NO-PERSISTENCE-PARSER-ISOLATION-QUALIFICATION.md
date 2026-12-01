@@ -49,6 +49,8 @@ A Linux CI integration test compiles the launcher and a minimal synthetic probe,
 - PR_SET_NO_NEW_PRIVS is active in the executed process.
 - A seccomp filter is active.
 - Creating an IPv4 network socket fails with EPERM.
+- `connect`, `bind`, `listen`, `accept`, and `accept4` are denied with EPERM.
+- The available `io_uring_setup`, `io_uring_enter`, and `io_uring_register` syscalls are denied with EPERM.
 - AF_UNIX socketpair remains available for local IPC.
 
 This verifies the selected launcher behavior on the CI runner architecture only. It does not prove the deployed binary hash, systemd namespace, socket ownership/peer identity, host policy, or behavior on every supported architecture. Dedicated-host evidence remains mandatory.
