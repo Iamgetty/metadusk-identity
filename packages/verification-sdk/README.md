@@ -57,6 +57,22 @@ The SDK does not collect consent, capture evidence, store tokens, persist identi
 
 KYC, KYB and biometric have initial request contracts. Other catalogue products remain proposals. The API returns 503 unless the service has an explicitly configured issuer, country coverage registry and approved provider adapters.
 
+## Shared identity infrastructure
+
+The SDK also exposes the central control-plane operations:
+
+- `createApplication({ name, type, redirectUris })` and `listApplications()` for registered relying applications. Confidential client secrets are returned once at creation or rotation.
+- `createOrganisation(name)` and `listOrganisations()` for organisation tenancy.
+- `decidePermission(organisationId, permission)` to request a central role-based authorization decision.
+
+The HTTP API additionally supports organisation member management and service-identity lifecycle operations:
+
+- `POST /v1/organisations/{id}/members`, `PATCH /v1/organisations/{id}/members/{identityId}`, `DELETE /v1/organisations/{id}/members/{identityId}`
+- `POST /v1/organisations/{id}/service-identities`, with secret rotation and revocation endpoints.
+- `GET /v1/authorization/catalogue` for the versioned permission and role catalogue.
+
+The initial implementation uses in-memory adapters for development and tests only. It deliberately refuses production startup until approved durable repositories are supplied. This batch does not enable OAuth/OIDC token issuance, federation, production persistence or cross-product entitlements. Those remain separate implementation steps.
+
 ## Errors
 
 Non-2xx API responses throw `MetaduskIdentityError` with `status`, `code` and optional `requestId`. Transport failures are reported as `transport_error`. The SDK never includes bearer tokens or request evidence in error messages. Exceptions from the token provider are replaced with a generic token_provider_error so issuer secrets in underlying exception text are not propagated.
@@ -67,6 +83,48 @@ Non-2xx API responses throw `MetaduskIdentityError` with `status`, `code` and op
 npm install
 npm test
 ```
+
+
+## Customer-owned identity providers
+
+In delegated customer-provider mode, `getAccessToken` may return the customer's opaque session token (40–128 URL-safe characters) as well as a signed JWT used by other service integrations. The SDK passes the token to the configured API for each request; it does not persist or cache it. Keep this SDK on the integrator's server and do not expose customer session tokens to browser or mobile code.
+
+For the delegated identity surface:
+
+```ts
+const identity = await client.getCurrentIdentity();
+```
+
+The customer remains responsible for credential verification, session issuance/revocation, identity records and account lifecycle. Metadusk Identity does not create or migrate customer identity records in this mode.
+
+
+## Implementing a customer provider in TypeScript
+
+The SDK exports the versioned provider contract types for adapter authors:
+
+```ts
+import {
+  CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
+  type CustomerIdentityProvider,
+} from '@metadusk/identity-sdk';
+
+export const contractVersion = CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION;
+
+export function createCustomerIdentityProvider({ tenantId, env }): CustomerIdentityProvider {
+  // Delegate to the customer's existing identity/session authority.
+  // Do not create a Metadusk-owned credential store.
+  return {
+    async authenticate(credentials, context) { /* verify with customer auth */ return null; },
+    async verifySession(sessionToken, context) { /* verify customer session */ return null; },
+    async revokeSession(sessionToken, context) { /* revoke customer session */ return false; },
+    async getIdentity(subject, context) { /* read customer identity */ return null; },
+    async updateProfile(subject, patch, context) { /* update customer profile */ return null; },
+    // healthCheck is optional.
+  };
+}
+```
+
+The type contract documents that `healthCheck` is optional and that authentication may return `null` for invalid credentials. The customer remains the system of record for credentials, identity lifecycle and sessions.
 
 
 ## Health and readiness helpers
