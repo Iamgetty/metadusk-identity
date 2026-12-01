@@ -44,6 +44,12 @@ const FORBIDDEN_HEADERS = new Set([
   'cookie', 'set-cookie', 'proxy-authorization', 'proxy-connection',
 ]);
 
+function clearHeaders(headers: Headers): void {
+  for (const name of Array.from(headers.keys())) {
+    try { headers.set(name, ''); } catch { /* best-effort header cleanup */ }
+  }
+}
+
 function validateByteLimit(value: number | undefined, fallback: number): number {
   const limit = value ?? fallback;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_CONFIGURED_BYTES) {
@@ -84,18 +90,23 @@ function validateHeaders(headers: Readonly<Record<string, string>> | undefined):
   const result = new Headers({ accept: 'application/json' });
   if (!headers) return result;
   const entries = Object.entries(headers);
-  if (entries.length > 24) throw new TypeError('Provider transport headers are invalid.');
-  for (const [name, value] of entries) {
-    const normalized = name.toLowerCase();
-    if (!/^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$/i.test(name) ||
-        FORBIDDEN_HEADERS.has(normalized) || normalized === 'accept' ||
-        normalized === 'content-type' || typeof value !== 'string' ||
-        value.length > 8192 || /[\r\n\u0000]/.test(value)) {
-      throw new TypeError('Provider transport headers are invalid.');
+  try {
+    if (entries.length > 24) throw new TypeError('Provider transport headers are invalid.');
+    for (const [name, value] of entries) {
+      const normalized = name.toLowerCase();
+      if (!/^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$/i.test(name) ||
+          FORBIDDEN_HEADERS.has(normalized) || normalized === 'accept' ||
+          normalized === 'content-type' || typeof value !== 'string' ||
+          value.length > 8192 || /[\r\n\u0000]/.test(value)) {
+        throw new TypeError('Provider transport headers are invalid.');
+      }
+      result.set(name, value);
     }
-    result.set(name, value);
+    return result;
+  } catch (error) {
+    clearHeaders(result);
+    throw error;
   }
-  return result;
 }
 
 async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
@@ -192,6 +203,7 @@ export function createProviderHttpTransport(
         throw new ProviderTransportError();
       } finally {
         new Uint8Array(requestBody).fill(0);
+        clearHeaders(headers);
       }
 
       // Redirects are rejected, never followed to an unreviewed destination.
