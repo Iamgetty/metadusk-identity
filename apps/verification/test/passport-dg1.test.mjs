@@ -41,7 +41,7 @@ test('rejects non-canonical lengths and non-TD3 MRZ sizes', () => {
 
 test('rejects invalid MRZ characters and invalid MRZ check digits', () => {
   assert.equal(parsePassportDg1(makeDg1(mrz.slice(0, 20) + '!' + mrz.slice(21))), null);
-  const badCheck = mrz.slice(0, 19) + '3' + mrz.slice(20);
+  const badCheck = mrz.slice(0, 63) + '3' + mrz.slice(64);
   const parsed = parsePassportDg1(makeDg1(badCheck), new Date('2012-01-01T00:00:00Z'));
   assert.ok(parsed);
   assert.equal(parsed.valid, false);
