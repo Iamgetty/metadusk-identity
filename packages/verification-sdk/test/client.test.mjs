@@ -158,3 +158,9 @@ test('exposes headless application, organisation and authorization SDK methods',
   assert.equal(decision.allowed, true);
   assert.deepEqual(calls.map(c => c.path), ['/v1/applications', '/v1/organisations', '/v1/authorization/decisions']);
 });
+
+test('requests OAuth client-credentials tokens and retrieves metadata and signing keys',async()=>{
+ const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,init});if(url.pathname==='/oauth2/token')return Response.json({access_token:token,token_type:'Bearer',expires_in:600,scope:'organisation:read'});if(url.pathname==='/oauth2/jwks')return Response.json({keys:[{kty:'OKP',crv:'Ed25519',x:'public',use:'sig',alg:'EdDSA',kid:'key-1'}]});return Response.json({issuer:'https://identity.example.test',token_endpoint:'https://identity.example.test/oauth2/token',jwks_uri:'https://identity.example.test/oauth2/jwks',revocation_endpoint:'https://identity.example.test/oauth2/revoke',introspection_endpoint:'https://identity.example.test/oauth2/introspect',grant_types_supported:['client_credentials'],token_endpoint_auth_methods_supported:['client_secret_basic']})}});
+ const issued=await client.getClientCredentialsToken({clientId:'mdi_app_0123456789abcdef0123456789abcdef',clientSecret:'s'.repeat(40),scope:['organisation:read']});assert.equal(issued.expires_in,600);
+ assert.equal((await client.getOAuthMetadata()).grant_types_supported[0],'client_credentials');assert.equal((await client.getSigningKeys()).keys[0].alg,'EdDSA');assert.deepEqual(calls.map(c=>c.path),['/oauth2/token','/.well-known/oauth-authorization-server','/oauth2/jwks']);assert.equal(calls[0].init.cache,'no-store');
+});
