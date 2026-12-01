@@ -1,0 +1,18 @@
+import test from'node:test';import assert from'node:assert/strict';
+import{InMemoryIdentityRepository}from'../src/identity-repository.mjs';import{IdentityService}from'../src/identity-service.mjs';import{InMemorySessionService}from'../src/session-service.mjs';import{AuthenticationService}from'../src/authentication-service.mjs';import{InMemoryApplicationRegistry}from'../src/application-registry.mjs';import{InMemoryOrganisationRegistry}from'../src/organisation-registry.mjs';import{OrganisationService}from'../src/organisation-service.mjs';import{InMemoryServiceIdentityRegistry}from'../src/service-identity-registry.mjs';import{AuthorizationService}from'../src/authorization-service.mjs';import{createIdentityHttpServer}from'../src/http-server.mjs';import{Ed25519SigningKeyStore}from'../src/oauth-signing-keys.mjs';import{OAuthAuthorizationServer}from'../src/oauth-server.mjs';
+test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and revoke tokens',async t=>{
+ const apps=new InMemoryApplicationRegistry(),app=await apps.create({ownerIdentityId:'mdi_owner',name:'OAuth backend',type:'confidential',redirectUris:['https://backend.example.test/cb'],scopes:['organisation:read']});
+ const keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'http://localhost',audiences:['metadusk-platform']});
+ const ids=new IdentityService(new InMemoryIdentityRepository()),sessions=new InMemorySessionService(),authentication=new AuthenticationService({identityRepository:ids.repository,identityService:ids,sessions}),orgs=new InMemoryOrganisationRegistry(),orgService=new OrganisationService(orgs,ids),services=new InMemoryServiceIdentityRegistry(),authz=new AuthorizationService({organisationRegistry:orgs,serviceIdentityRegistry:services});
+ const server=createIdentityHttpServer({identityService:ids,authenticationService:authentication,applicationRegistry:apps,organisationRegistry:orgs,organisationService:orgService,serviceIdentityRegistry:services,authorizationService:authz,oauthServer:oauth});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port,auth='Basic '+Buffer.from(app.application.clientId+':'+app.clientSecret).toString('base64');
+ const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.equal((await meta.json()).grant_types_supported[0],'client_credentials');
+ const jwks=await fetch(base+'/oauth2/jwks');assert.equal((await jwks.json()).keys[0].alg,'EdDSA');
+ const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'organisation:read'})});assert.equal(tokenResponse.status,200);const token=(await tokenResponse.json()).access_token;
+ const introspect=async()=>fetch(base+'/oauth2/introspect',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
+ assert.equal((await(await introspect()).json()).active,true);
+ const revoke=await fetch(base+'/oauth2/revoke',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});assert.equal(revoke.status,200);
+ assert.equal((await(await introspect()).json()).active,false);
+ const wrongGrant=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password'})});assert.equal(wrongGrant.status,400);
+});
