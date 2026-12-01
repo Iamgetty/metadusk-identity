@@ -81,6 +81,7 @@ export class ProductFederationService {
   }
 
   async createResource(input) {
+    if (!validAudience(input?.audience)) throw fail('Resource audience must be a canonical HTTPS origin.', 'INVALID_RESOURCE_AUDIENCE');
     const owner = await this.identities.getById(input.ownerIdentityId);
     if (!owner || owner.status !== 'active') throw fail('An active owner identity is required.', 'INVALID_RESOURCE_OWNER');
     const ids = input.clientIds;
