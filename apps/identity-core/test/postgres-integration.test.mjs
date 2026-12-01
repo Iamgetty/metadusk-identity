@@ -149,6 +149,22 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await federation.revoke(resource.id,owner.id),true);
     const replacement=await federation.create({ownerIdentityId:owner.id,name:'Replacement API',audience:resource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']});
     assert.equal((await federation.findByAudience(resource.audience)).id,replacement.id);
+
+    const revocableApp=await applications.create({ownerIdentityId:owner.id,name:'Revocation Test Client',type:'confidential',redirectUris:['https://revocation.example.test/callback'],scopes:['openid']});
+    const revocationOAuth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const liveClientToken=await revocationOAuth.issueClientCredentials({clientId:revocableApp.application.clientId,clientSecret:revocableApp.clientSecret});
+    assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,true);
+    await stateStore.saveConsent(owner.id,revocableApp.application.clientId,['openid']);
+    await stateStore.createPending(Buffer.from('aa'.repeat(32),'hex'),{identityId:owner.id,clientId:revocableApp.application.clientId,createdAt:Math.floor(Date.now()/1000)},Math.floor(Date.now()/1000)+300);
+    await stateStore.createAuthorizationCode(Buffer.from('bb'.repeat(32),'hex'),{clientId:revocableApp.application.clientId,identityId:owner.id,redirectUri:'https://revocation.example.test/callback',scopes:['openid'],codeChallenge:challenge,nonce:'revocation-nonce',authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+300});
+    await stateStore.recordIssuedToken('issued-revocation-test',owner.id,revocableApp.application.clientId,Math.floor(Date.now()/1000)+300);
+    assert.equal(await applications.revoke(revocableApp.application.clientId,owner.id),true);
+    assert.equal(await applications.authenticate(revocableApp.application.clientId,revocableApp.clientSecret),null);
+    assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,false);
+    assert.equal(await stateStore.isTokenRevoked('issued-revocation-test'),true);
+    assert.equal((await pool.query('SELECT revoked_at FROM oauth_consents WHERE identity_id=$1 AND client_id=$2',[owner.id,revocableApp.application.clientId])).rows[0].revoked_at!==null,true);
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_pending_consents WHERE client_id=$1',[revocableApp.application.clientId])).rows[0].count,0);
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_authorization_codes WHERE client_id=$1 AND redeemed_at IS NULL',[revocableApp.application.clientId])).rows[0].count,0);
   } finally {
     await pool.end();
   }
