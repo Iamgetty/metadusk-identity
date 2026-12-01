@@ -30,7 +30,7 @@ test('identityRequest cancels a streamed response when it exceeds the 1 MiB limi
       else controller.close();
     },
     cancel() { cancelled = true; },
-  });
+  }, { highWaterMark: 0 });
   await assert.rejects(
     identityRequest('/large', {
       serviceUrl: 'https://identity.example.test',
