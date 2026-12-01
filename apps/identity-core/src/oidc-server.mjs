@@ -75,17 +75,17 @@ export class OpenIdConnectServer {
   async exchangeCode({code,clientId,clientSecret,redirectUri,codeVerifier}) {
     this.#prune();
     if(typeof code!=='string'||code.length<32||code.length>128)throw fail('Authorization code is invalid.','INVALID_GRANT');
+    const app=await this.apps.find(clientId);
+    if(!app||app.status!=='active')throw fail('Client is invalid.','INVALID_CLIENT');
+    if(app.type==='confidential'&&!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');
+    if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     const key=digest(code);
     let record;
     if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'));
     else {record=this.#codes.get(key);this.#codes.delete(key);}
     if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
-    const app=await this.apps.find(clientId);
-    if(!app||app.status!=='active')throw fail('Client is invalid.','INVALID_CLIENT');
-    if(app.type==='confidential'){if(!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');}
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
-    if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
     const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
     if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
