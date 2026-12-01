@@ -82,7 +82,7 @@ test('container image runs non-root with preflight and health verification', () 
     'scripts/self-hosted-preflight.mjs',
     'exec node src/index.mjs',
   ]) assert.ok(dockerfile.includes(line), 'missing Dockerfile control: ' + line);
-  assert.ok(dockerfile.includes('npm install --omit=optional'));
+  assert.ok(dockerfile.includes('npm ci --omit=optional --omit=dev'));
 });
 
 test('container profile is read-only, capability-free and published only on loopback', () => {
