@@ -30,14 +30,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core
-      - name: Resolve pinned PKI dependencies and emit lockfile for review
-        working-directory: apps/verification
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          echo LOCKFILE_BASE64_BEGIN
-          base64 -w0 package-lock.json
-          echo
-          echo LOCKFILE_BASE64_END
       - name: Install locked dependencies
         working-directory: apps/verification
         run: npm ci --no-audit --no-fund
