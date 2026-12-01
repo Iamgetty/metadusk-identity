@@ -2,7 +2,18 @@ const fail=(message,code,status=400)=>Object.assign(new Error(message),{code,sta
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/,TOKEN=/^[A-Za-z0-9._~-]{32,256}$/,ID=/^[A-Za-z0-9._~-]{1,128}$/,CODE=/^\d{6,8}$/;
 const B64URL=/^[A-Za-z0-9_-]{1,16384}$/;
 const ISO_TIME=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-function validTime(value){return value===null||value===undefined||(typeof value==='string'&&value.length<=64&&ISO_TIME.test(value)&&Number.isFinite(Date.parse(value)));}
+function validTime(value){
+ if(value===null||value===undefined)return true;
+ if(typeof value!=='string'||value.length>64||!ISO_TIME.test(value))return false;
+ const match=/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})/.exec(value);
+ if(!match)return false;
+ const [,yText,mText,dText,hText,minText,sText]=match;
+ const y=Number(yText),m=Number(mText),d=Number(dText),h=Number(hText),min=Number(minText),sec=Number(sText);
+ if(m<1||m>12||h>23||min>59||sec>59)return false;
+ const leap=y%4===0&&(y%100!==0||y%400===0);
+ const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+ return d>=1&&d<=days[m-1]&&Number.isFinite(Date.parse(value));
+}
 function safePublicOptions(value){if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)return null;try{const encoded=JSON.stringify(value);if(typeof encoded!=='string'||Buffer.byteLength(encoded)>8192)return null;const parsed=JSON.parse(encoded);return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:null}catch{return null}}
 function validWebAuthnCredential(value,operation){
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)return false;
