@@ -43,7 +43,7 @@ export class PostgresApplicationRegistry {
    const {rows}=await this.pool.query('INSERT INTO applications(client_id,owner_identity_id,name,client_type,redirect_uris,scopes,secret_hash) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING *',
     [clientId,ownerIdentityId,name.trim(),type,JSON.stringify(uris),grants,secret?digest(secret):null]);
    return {application:applicationFromRow(rows[0]),clientSecret:secret};
-  } catch(error){if(error?.code==='23503')throw fail('An active owner identity is required.','INVALID_RESOURCE_OWNER');throw error}
+  } catch(error){if(error?.code==='23503')throw fail('An active owner identity is required.','IDENTITY_NOT_FOUND');throw error}
  }
  async list(owner){const{rows}=await this.pool.query('SELECT * FROM applications WHERE owner_identity_id=$1 ORDER BY created_at DESC',[owner]);return rows.map(applicationFromRow)}
  async find(id){const{rows}=await this.pool.query('SELECT * FROM applications WHERE client_id=$1 LIMIT 1',[id]);return applicationFromRow(rows[0])}

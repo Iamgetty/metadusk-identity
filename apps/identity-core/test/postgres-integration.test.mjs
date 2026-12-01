@@ -55,6 +55,8 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const organisations=new PostgresOrganisationRegistry(pool);
     const org=await organisations.create({name:'Metadusk Test Org',ownerIdentityId:owner.id});
     assert.equal((await organisations.membership(org.id,owner.id)).role,'owner');
+    await assert.rejects(pool.query('DELETE FROM organisation_memberships WHERE organisation_id=$1 AND identity_id=$2',[org.id,owner.id]),{code:'23503'});
+    await assert.rejects(pool.query("UPDATE organisation_memberships SET role='admin' WHERE organisation_id=$1 AND identity_id=$2",[org.id,owner.id]),{code:'55000'});
     assert.equal((await organisations.addMember(org.id,member.id,'developer')).role,'developer');
     assert.equal((await organisations.updateRole(org.id,member.id,'admin')).role,'admin');
     await assert.rejects(organisations.updateRole(org.id,owner.id,'admin'),{code:'OWNER_ROLE_PROTECTED'});
