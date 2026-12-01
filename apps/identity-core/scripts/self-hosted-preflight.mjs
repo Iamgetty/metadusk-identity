@@ -33,6 +33,12 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
     if (env.IDENTITY_PERSISTENCE !== 'postgres') errors.push('Metadusk authority requires IDENTITY_PERSISTENCE=postgres.');
     if (env.IDENTITY_AUTO_MIGRATE !== 'true') errors.push('Metadusk staging authority requires explicit IDENTITY_AUTO_MIGRATE=true.');
   }
+  if (authority === 'metadusk') {
+    const key = env.IDENTITY_MFA_ENCRYPTION_KEY;
+    let decoded;
+    try { decoded = Buffer.from(typeof key === 'string' ? key : '', 'base64url'); } catch { decoded = Buffer.alloc(0); }
+    if (decoded.length !== 32 || decoded.toString('base64url') !== key) errors.push('IDENTITY_MFA_ENCRYPTION_KEY must be a canonical base64url-encoded 32-byte key.');
+  }
   if (env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK !== 'true') errors.push('Set IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true so every external dependency must expose a health check.');
   const port = Number(env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
