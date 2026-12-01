@@ -44,3 +44,26 @@ test('HTTP server rejects a malformed logger dependency', () => {
     identityService: {}, authenticationService: {}, logger: true,
   }), /logger must be a function/);
 });
+
+
+test('readiness endpoint fails closed when an external dependency is unavailable', async () => {
+  const server = createIdentityHttpServer({
+    identityService: {}, authenticationService: {}, readinessCheck: async () => false, logger: () => {},
+  });
+  await withServer(server, async origin => {
+    const response = await fetch(origin + '/health/ready');
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { status: 'not_ready', service: 'metadusk-identity-core' });
+  });
+});
+
+test('readiness endpoint returns ready only when every dependency is healthy', async () => {
+  const server = createIdentityHttpServer({
+    identityService: {}, authenticationService: {}, readinessCheck: async () => true, logger: () => {},
+  });
+  await withServer(server, async origin => {
+    const response = await fetch(origin + '/health/ready');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'ready', service: 'metadusk-identity-core' });
+  });
+});
