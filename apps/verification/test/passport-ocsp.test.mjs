@@ -108,6 +108,20 @@ test('accepts a fresh, issuer-authenticated OCSP good status for the exact certi
   }), { status: 'passed', reasonCode: 'OCSP_STATUS_GOOD' });
 });
 
+test('rejects indefinite-length BER OCSP responses', async () => {
+  const fixture = await makeFixture();
+  const rawResponse = await makeOcspResponse(fixture);
+  const count = rawResponse[1] & 0x7f;
+  const headerLength = (rawResponse[1] & 0x80) === 0 ? 2 : 2 + count;
+  const ber = Buffer.concat([Buffer.from(rawResponse.subarray(0, 1)), Buffer.from([0x80]), Buffer.from(rawResponse.subarray(headerLength)), Buffer.from([0, 0])]);
+  assert.deepEqual(await assessPassportOcspResponse({
+    rawResponse: new Uint8Array(ber),
+    certificate: fixture.signer,
+    issuerCertificate: fixture.ca,
+    validationTime,
+  }), { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' });
+});
+
 test('fails when the authenticated OCSP response reports the certificate revoked', async () => {
   const fixture = await makeFixture();
   const rawResponse = await makeOcspResponse({ ...fixture, statusTag: 1 });
