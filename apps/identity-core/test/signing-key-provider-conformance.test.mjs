@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { runSigningKeyProviderConformance } from '../src/signing-key-provider-conformance.mjs';
 import { SIGNING_KEY_PROVIDER_CONTRACT_VERSION } from '../src/managed-signing-key-store.mjs';
@@ -73,4 +75,31 @@ test('signing provider conformance rejects malformed or private key metadata', a
   assert.equal(report.passed, false);
   assert.equal(report.checks.find(check => check.id === 'provider-contract')?.passed, false);
   assert.equal(JSON.stringify(report).includes('private-material'), false);
+});
+
+
+test('signing conformance CLI is staging-only and requires explicit key-write authorization', () => {
+  const scriptPath = fileURLToPath(new URL('../scripts/run-signing-key-conformance.mjs', import.meta.url));
+  const deniedProduction = spawnSync(process.execPath, [scriptPath], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      IDENTITY_ALLOW_CONFORMANCE_SIGNING: 'true',
+      IDENTITY_ALLOW_CONFORMANCE_ROTATION: 'true',
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(deniedProduction.status, 1);
+  assert.equal(deniedProduction.stderr.includes('Signing-key provider conformance failed.'), true);
+  const deniedNoModule = spawnSync(process.execPath, [scriptPath], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'staging',
+      IDENTITY_ALLOW_CONFORMANCE_SIGNING: 'true',
+      IDENTITY_ALLOW_CONFORMANCE_ROTATION: 'false',
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(deniedNoModule.status, 1);
+  assert.equal(deniedNoModule.stderr.includes('Signing-key provider conformance failed.'), true);
 });
