@@ -21,10 +21,19 @@ function mrzFields(value: Td3PassportMrz): readonly string[] {
   ];
 }
 
-function hasConsistentMrzChecks(value: Td3PassportMrz): boolean {
-  return Object.values(value.checks).every(Boolean) &&
-    value.birthDateCalendarValid &&
-    value.expiryDateCalendarValid;
+function hasConsistentMrzChecks(value: unknown): value is Td3PassportMrz {
+  if (!value || typeof value !== 'object') return false;
+  const mrz = value as Td3PassportMrz;
+  const fields = mrzFields(mrz);
+  return fields.every(field => typeof field === 'string') &&
+    (mrz.sex === 'M' || mrz.sex === 'F' || mrz.sex === 'X' || mrz.sex === '<') &&
+    Boolean(mrz.checks) &&
+    mrz.checks.documentNumber === true &&
+    mrz.checks.birthDate === true &&
+    mrz.checks.expiryDate === true &&
+    mrz.checks.composite === true &&
+    mrz.birthDateCalendarValid === true &&
+    mrz.expiryDateCalendarValid === true;
 }
 
 /**
@@ -45,9 +54,12 @@ export function assessPassportDg1MrzConsistency(
     return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
   }
 
+  if (!hasConsistentMrzChecks(independentlyExtractedMrz)) {
+    return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
+  }
+
   const chipMrz = parsePassportDg1(rawDg1, referenceDate);
-  if (!chipMrz || !hasConsistentMrzChecks(chipMrz) ||
-      !hasConsistentMrzChecks(independentlyExtractedMrz)) {
+  if (!chipMrz || !hasConsistentMrzChecks(chipMrz)) {
     return { status: 'failed', reasonCode: 'DG1_MRZ_INVALID' };
   }
 
