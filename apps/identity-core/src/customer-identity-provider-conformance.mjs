@@ -95,13 +95,16 @@ export async function runCustomerIdentityProviderConformance({
   }
 
   try {
-    const foreignTenant = tenantId === 'conformance-isolation' ? 'conformance-isolation-other' : 'conformance-isolation';
-    const foreignServices = createCustomerIdentityServices({ provider, tenantId: foreignTenant });
-    const crossTenant = await foreignServices.identityService.getById(identityId);
+    // Exercise the provider's own tenant boundary directly. Calling the adapter
+    // with an ID encoded for another tenant would only test local ID parsing and
+    // could report a false pass even if the provider ignored tenant context.
+    const foreignTenant = 'mdi-conformance-isolation-' + randomUUID();
+    const foreignContext = Object.freeze({ tenantId: foreignTenant });
+    const crossTenant = await provider.getIdentity(expectedSubject, foreignContext);
     record('tenant-isolation', crossTenant === null,
-      'An identity identifier from another tenant is not visible through this provider context.');
+      'The provider itself denies access to the synthetic subject from a different tenant context.');
   } catch {
-    record('tenant-isolation', false, 'Cross-tenant isolation could not be verified.');
+    record('tenant-isolation', false, 'Cross-tenant provider isolation could not be verified.');
   }
 
   try {
