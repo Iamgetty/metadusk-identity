@@ -116,7 +116,7 @@ Each method receives the normal registry arguments followed by a frozen `{ tenan
 
 Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
 
-This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence remain separately gated for a later batch; this batch does not claim production readiness.
+This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence are now covered by Batch 13's customer-owned `oauthState` contract; real customer-store conformance and multi-instance concurrency verification remain required before production use.
 
 
 ## Customer-owned OAuth/OIDC durable state (Batch 13)
