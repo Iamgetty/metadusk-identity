@@ -2,7 +2,9 @@ import { createHash, createPublicKey, randomBytes, verify as verifySignature } f
 
 export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
 export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
-export interface OidcUserInfo { sub:string; name?:string; email?:string; }\nexport interface OpenIdConfiguration { issuer:string; authorization_endpoint:string; token_endpoint:string; userinfo_endpoint:string; jwks_uri:string; response_types_supported:string[]; code_challenge_methods_supported:string[]; id_token_signing_alg_values_supported:string[]; }\nexport interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; exp:number; iat:number; nonce:string; auth_time:number; }
+export interface OidcUserInfo { sub:string; name?:string; email?:string; }
+export interface OpenIdConfiguration { issuer:string; authorization_endpoint:string; token_endpoint:string; userinfo_endpoint:string; jwks_uri:string; response_types_supported:string[]; code_challenge_methods_supported:string[]; id_token_signing_alg_values_supported:string[]; }
+export interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; exp:number; iat:number; nonce:string; auth_time:number; }
 
 export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
 export interface OAuthAuthorizationServerMetadata { issuer:string; token_endpoint:string; jwks_uri:string; revocation_endpoint:string; introspection_endpoint:string; grant_types_supported:string[]; token_endpoint_auth_methods_supported:string[]; }
