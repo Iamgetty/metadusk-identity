@@ -11,7 +11,7 @@ test('account security capabilities delegate to customer provider and sanitize s
   async completeEmailVerification(input){calls.push(['verify',input.token]);return true;},
   async listSessions(subject){calls.push(['sessions',subject]);return[{id:'session-1',createdAt:'2026-01-01T00:00:00Z',current:true,ipAddress:'private'}]},
   async revokeSession(subject,id){calls.push(['revoke',subject,id]);return true;},
-  async beginMfaEnrollment(subject,method){calls.push(['mfa',subject,method]);return{challengeId:'challenge-1',provisioningUri:'otpauth://private'}},
+  async beginMfaEnrollment(subject,method){calls.push(['mfa',subject,method]);return{challengeId:'challenge-1',provisioningUri:'otpauth://totp/private'}},
   async confirmMfaEnrollment(){return true;},async disableMfa(){return true;}
  };
  const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
@@ -68,4 +68,18 @@ test('WebAuthn disable requires a customer-issued challenge',async()=>{
  assert.deepEqual(await s.beginMfaDisable(identity,'webauthn'),{challengeId:'disable-1',method:'webauthn',publicOptions:{challenge:'AQID'}});
  assert.deepEqual(await s.disableMfa(identity,'webauthn',assertion,'disable-1'),{disabled:true});
  await assert.rejects(s.disableMfa(identity,'webauthn',assertion),{code:'INVALID_MFA_RESPONSE'});
+});
+
+test('session metadata rejects malformed timestamps instead of silently returning them',async()=>{
+ const s=createCustomerAccountSecurityServices({provider:{async listSessions(){return[{id:'session-1',createdAt:'yesterday',lastSeenAt:null,expiresAt:null}]}},tenantId:'tenant-a'});
+ await assert.rejects(s.listSessions(identity),{code:'INVALID_SESSION_METADATA'});
+});
+
+test('MFA enrollment metadata is method-specific and bounded',async()=>{
+ const webauthn=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',publicOptions:{challenge:'AQID',rp:{id:'identity.example',name:'Metadusk'}}}}},tenantId:'tenant-a'});
+ assert.deepEqual(await webauthn.beginMfaEnrollment(identity,'webauthn'),{challengeId:'challenge-1',method:'webauthn',publicOptions:{challenge:'AQID',rp:{id:'identity.example',name:'Metadusk'}}});
+ const oversized=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',publicOptions:{challenge:'x'.repeat(9000)}}}},tenantId:'tenant-a'});
+ await assert.rejects(oversized.beginMfaEnrollment(identity,'webauthn'),{code:'INVALID_MFA_RESPONSE'});
+ const invalidTotp=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'https://example.com/secret'}}},tenantId:'tenant-a'});
+ await assert.rejects(invalidTotp.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
 });
