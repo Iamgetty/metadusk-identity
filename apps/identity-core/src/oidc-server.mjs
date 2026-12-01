@@ -5,6 +5,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const scopePattern=/^[a-z][a-z0-9:_-]{0,79}$/;
 const oidcScopes=new Set(['openid','profile','email']);
 const verifierPattern=/^[A-Za-z0-9_-]{43,128}$/;
+const challengePattern=/^[A-Za-z0-9_-]{43}$/;
 const isoTimestampPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export class OpenIdConnectServer {
@@ -29,7 +30,7 @@ export class OpenIdConnectServer {
     if(!app.redirectUris.includes(redirectUri))throw fail('Redirect URI does not exactly match a registered URI.','INVALID_REDIRECT_URI');
     if(typeof state!=='string'||state.length<16||state.length>512||/[\u0000-\u001f]/.test(state))throw fail('A valid state parameter is required.','INVALID_STATE');
     if(typeof nonce!=='string'||nonce.length<16||nonce.length>512||/[\u0000-\u001f]/.test(nonce))throw fail('A valid OIDC nonce is required.','INVALID_NONCE');
-    if(codeChallengeMethod!=='S256'||typeof codeChallenge!=='string'||!verifierPattern.test(codeChallenge))throw fail('PKCE S256 is required.','INVALID_PKCE');
+    if(codeChallengeMethod!=='S256'||typeof codeChallenge!=='string'||!challengePattern.test(codeChallenge))throw fail('PKCE S256 is required.','INVALID_PKCE');
     const scopes=typeof scope==='string'?scope.trim().split(/\s+/):[];
     if(!scopes.includes('openid')||new Set(scopes).size!==scopes.length||scopes.some(s=>!scopePattern.test(s)||(!oidcScopes.has(s)&&!app.scopes.includes(s))))throw fail('Requested OpenID scopes are invalid or not granted to this client.','INVALID_SCOPE');
     const identity=await this.identities.getById(identityId);
