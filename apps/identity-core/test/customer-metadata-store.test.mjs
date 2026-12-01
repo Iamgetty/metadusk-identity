@@ -98,3 +98,11 @@ test('OAuth state provider failures propagate without in-memory fallback', async
   const registries = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-oauth' });
   await assert.rejects(registries.revocationStore.isTokenRevoked('jti-1'), /customer revocation store unavailable/);
 });
+
+
+test('customer token-revocation checks reject non-boolean results fail closed', async () => {
+  const { provider } = fixture();
+  provider.oauthState.isTokenRevoked = async () => undefined;
+  const registries = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-oauth' });
+  await assert.rejects(registries.revocationStore.isTokenRevoked('jti-1'), /must return a boolean/);
+});
