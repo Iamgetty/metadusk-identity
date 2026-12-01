@@ -120,9 +120,9 @@ async function main() {
   const identityService = customerServices?.identityService ?? (persistence
     ? new IdentityService(identityRepository)
     : new IdentityService(identityRepository, {
-      onStatusChange: async (identityId) => {
+      onStatusChange: async (identityId, status, previousStatus) => {
         await sessions.revokeAllForIdentity(identityId);
-        await identityLifecycle.revokeIdentityTokens?.(identityId);
+        if (status !== 'active') await identityLifecycle.revokeIdentityTokens?.(identityId);
       },
     }));
   const authenticationService = customerServices?.authenticationService ??
