@@ -32,7 +32,7 @@ function providerFixture() {
       return ['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId) ? identities.get(subject) ?? null : null;
     },
     async updateProfile(subject, patch, context) {
-      if (context?.tenantId !== 'mdi-conformance-tenant') return null;
+      if (!['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId)) return null;
       const identity = identities.get(subject);
       if (!identity) return null;
       const updated = { ...identity, ...patch };
