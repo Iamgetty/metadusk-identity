@@ -131,8 +131,7 @@ export function validateEvidenceInIsolatedProcess(
   // Production must use the systemd socket-activated parser service, which
   // places each request in its own no-network namespace and cgroup. Inline
   // child mode is reserved for CI smoke tests and local development.
-  if (process.env.NODE_ENV === 'production' &&
-      process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD !== 'true') {
+  if (process.env.NODE_ENV === 'production') {
     payload.fill(0);
     activeParserProcesses -= 1;
     return Promise.reject(new EvidenceParserUnavailableError());
