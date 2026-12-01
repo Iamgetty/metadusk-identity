@@ -89,6 +89,11 @@ test('verifies a synthetic EF.SOD signature and returns only authenticated LDS b
     signerCertificateIsInstance: typeof direct === 'object' && direct ? direct.signerCertificate instanceof pkijs.Certificate : false,
     embeddedCertificateCount: signedData.certificates?.length ?? 0,
     embeddedCertificateTypes: signedData.certificates?.map(item => item.constructor.name) ?? [],
+    eContentType: signedData.encapContentInfo.eContent?.constructor?.name ?? null,
+    eContentValueBlockKeys: signedData.encapContentInfo.eContent ? Object.keys(signedData.encapContentInfo.eContent.valueBlock) : [],
+    eContentHexViewType: typeof signedData.encapContentInfo.eContent?.valueBlock?.valueHexView,
+    eContentHexViewLength: signedData.encapContentInfo.eContent?.valueBlock?.valueHexView?.byteLength ?? null,
+    eContentHexLength: signedData.encapContentInfo.eContent?.valueBlock?.valueHex?.byteLength ?? null,
   }));
   const result = await verifyPassportSodSignature(bytes);
   console.log('SOD_VERIFY_RESULT', JSON.stringify(result));
