@@ -241,3 +241,24 @@ The candidate now validates S256 challenges with a separate exact-43-character b
 Push-triggered workflow run #1016 (`46678073058`) completed successfully on exact candidate SHA `0909cadc5cd20b8b66e962f3d598b2bc5102aa37`. All seven jobs passed: identity-core tests (including PostgreSQL integration and the new session-tenant-isolation conformance test), service typecheck/tests, SDK, CLI, container/Compose validation, secret/dependency/SBOM checks, and production-release gate. This exact source head includes customer identity provider contract 2.0.0, strict ISO authTime enforcement, duplicate OAuth form rejection, host-prefixed browser session cookie, and exact S256 PKCE challenge validation. The PR-triggered workflow for the same SHA had all six verification jobs pass, with its production-release gate still running when checked. No local test execution is claimed.
 
 The PR remains draft and unmerged. Independent reviewer submission remains outstanding. Provider-side recovery/MFA semantics and real customer-provider qualification remain open. Production remains NOT APPROVED.
+
+
+## Finding B03-008 — Duplicate OIDC authorization query parameters were ambiguous
+
+**Severity:** Moderate (authorization request parameter pollution)
+
+The browser GET authorization endpoint read OAuth/OIDC parameters with `URLSearchParams.get()`, which silently selects one value when a parameter is repeated. This left duplicate `client_id`, `redirect_uri`, `state`, `nonce` or PKCE parameters ambiguous between intermediaries and the authorization server. The candidate now rejects any duplicate authorization query key before authenticating or creating authorization state. A browser OIDC regression test submits a duplicated `client_id` and expects `invalid_request`.
+
+## Finding B03-009 — Recovery rate-limit keys did not distinguish email and token subjects
+
+**Severity:** Moderate (recovery abuse-control granularity)
+
+Password-reset requests and password-reset/email-verification completions previously invoked the rate limiter without a subject key. That forced all attempts for each action into a shared bucket and prevented the limiter from applying per-email/per-token controls. The candidate now passes a one-way SHA-256 subject key for normalized email addresses and opaque reset/verification tokens; raw email addresses and tokens are never passed as limiter subjects. New HTTP tests assert the hash format and verify rejected requests do not reach the provider.
+
+## Finding B03-010 — ISO-shaped timestamps could contain impossible calendar dates
+
+**Severity:** Low (timestamp validation correctness)
+
+The customer-provider `authTime` and account-security session metadata validators relied on `Date.parse()` after a shape check. JavaScript normalizes some impossible dates (for example, February 30) instead of rejecting them. The candidate now validates calendar day/month/leap-year and clock components before parsing. Regression tests reject impossible dates for authentication time and session metadata.
+
+The fixes and regression tests above are candidate changes. Exact-head CI is pending.
