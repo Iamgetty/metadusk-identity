@@ -1,11 +1,21 @@
 # Audit Run 1 — Batches 01–05
 
-**Status:** In progress  
+**Status:** Completed for the reviewed snapshot; re-audit against the latest Batch 15 head is required before integration  
 **Audit target:** `feature/production-hardening-batch-15` at `0e04edbb91d27cbb56a9c0b786ba14b4055bd13b` (reviewed snapshot); audit fixes are isolated on the working branch  
 **Working branch:** `feature/audit-run-1-batches-01-05`  
 **Scope:** Identity Core, Authentication, Account Security, Sessions & Access Control, OAuth 2.0.
 
 This audit is separate from the 15 implementation batches. Existing completed work is not reopened unless a defect is found.
+
+## Audit batch results
+
+| Batch | Status | Notes |
+|---|---|---|
+| 01 — Identity Core | Passed | Validation and lifecycle reviewed; suspension/closure invalidates sessions and OIDC grants; regression coverage added. |
+| 02 — Authentication | Passed | Login and registration throttling added before password verification/hash work; CI passed. |
+| 03 — Account Security | Passed | Customer-provider delegation and MFA input validation reviewed; provider-specific recovery/WebAuthn qualification remains an external gate. |
+| 04 — Sessions & Access Control | Passed | Session lifecycle and active-organisation enforcement reviewed; service-identity HTTP authentication/token issuance remains unfinished. |
+| 05 — OAuth 2.0 | Passed | Token validation, durable revocation behavior reviewed; revoked-client token validation defect fixed and tested. |
 
 ## Confirmed findings
 
@@ -32,8 +42,12 @@ This audit is separate from the 15 implementation batches. Existing completed wo
 
 ## Verification
 
-- Source-level review completed for the first-pass findings.
-- Regression tests added; execution is pending CI.
+- Source-level review completed for batches 01–05 on the audited snapshot.
+- Latest audit branch SHA: `2da622026edc0012dfe944dbeb1cab077452dc63`.
+- Verification platform CI: [46598083986](https://github.com/Iamgetty/metadusk-identity/actions/runs/46598083986) — all six jobs passed (identity core tests, service typecheck/tests, SDK build/tests, CLI tests, release gate, container/Compose validation).
+- Security scan and SBOM: [46598084040](https://github.com/Iamgetty/metadusk-identity/actions/runs/46598084040) — passed.
+- OAuth client-revocation regression test included in the verified SHA.
+- CI confirms code and automated tests; external provider qualification is not included.
 - No production provider, database, trust anchor, or deployment was accessed.
 - No merge or deployment performed.
 
@@ -44,6 +58,11 @@ These are not being reported as confirmed vulnerabilities; they require product/
 - **Service identities:** credentials can be created, rotated, revoked and verified by the registry, but there is no HTTP authentication/token-issuance route for service-identity credentials. The public authorization-decision route currently evaluates the signed-in human identity only. Machine-identity authentication and authorization therefore remain an integration gap.
 - **Session response model:** `POST /v1/sessions` sets an HttpOnly cookie and also returns the bearer token in JSON. This supports bearer-token clients, but browser JavaScript can read the token; decide whether browser and native clients need separate response modes.
 - **Password hashing profile:** the local adapter uses scrypt `N=16384, r=8, p=1` with a 64 MiB max-memory setting. Compare this with the current password-storage standard for the intended deployment hardware and add a versioned rehash/migration strategy before production enablement.
+- **OAuth client revocation (fixed):** synchronous token validation/introspection previously did not check whether the issuing client application had been revoked. Added synchronous lookup for the in-memory registry, fail-closed validation, and regression coverage. Durable/provider-backed clients must use the async validation path.
+
+## Integration caveat
+
+The audit branch is based on an earlier reviewed snapshot (`0e04edbb91d27cbb56a9c0b786ba14b4055bd13`). It has diverged from the current Batch 15 branch head (`a85945bdad58a7975dd2910fad0bbfcaf9116efa`). Audit Run 1 is complete for its reviewed snapshot, but fixes should be reconciled/re-audited against the latest Batch 15 changes before merge. No merge or deployment has been performed.
 
 ## Remaining work in this run
 
