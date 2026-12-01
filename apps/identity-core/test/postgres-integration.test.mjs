@@ -35,6 +35,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const sessions=new PostgresSessionService(pool,{ttlSeconds:600});
     const session=await sessions.create(owner.id);
     assert.equal((await sessions.get(session.token)).identityId,owner.id);
+    assert.equal((await new PostgresSessionService(pool).get(session.token)).identityId,owner.id);
     const stored=await pool.query('SELECT token_hash FROM identity_sessions WHERE identity_id=$1',[owner.id]);
     assert.notEqual(stored.rows[0].token_hash.toString('hex'),session.token);
     assert.equal(await sessions.revoke(session.token),true);
@@ -101,6 +102,12 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
     const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
+    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
+    assert.equal(secondAuthorization.consent_required,false);
+    const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
+    const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],codeVerifier:verifier,clientSecret:rotated.clientSecret})));
+    assert.equal(redemption.filter(result=>result.status==='fulfilled').length,1);
+    assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
     const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
     const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
     assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
