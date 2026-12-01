@@ -23,6 +23,12 @@ test('systemd parser socket accepts only bounded per-request AF_UNIX service ins
     'RemoveOnStop=yes',
   ]) assert.ok(socket.includes(directive), 'missing socket directive: ' + directive);
   assert.equal(socket.split('\n').some(line => /^ListenStream=\d+\./.test(line)), false);
+  for (const directive of [
+    'SocketUser=metadusk-api',
+    'SocketGroup=metadusk-api',
+    'SocketMode=0600',
+    'DirectoryMode=0755',
+  ]) assert.ok(socket.includes(directive), 'missing socket access-control directive: ' + directive);
 });
 
 test('each parser service instance is isolated, resource-bounded and does not journal parser output', () => {
@@ -55,6 +61,12 @@ test('each parser service instance is isolated, resource-bounded and does not jo
   assert.ok(execStart?.includes('evidence-validation-child.js'));
   assert.equal(service.includes('StandardOutput=journal'), false);
   assert.equal(service.includes('StandardError=journal'), false);
+  assert.ok(service.includes('User=metadusk-parser'));
+  assert.ok(service.includes('Group=metadusk-parser'));
+  assert.ok(service.includes('UMask=0077'));
+  assert.ok(service.includes('RestrictNamespaces=yes'));
+  assert.ok(service.includes('PrivateNetwork=yes'));
+  assert.ok(service.includes('RestrictAddressFamilies=AF_UNIX'));
 });
 
 test('production parser API requires the isolated socket and rejects inline-mode overrides', () => {
