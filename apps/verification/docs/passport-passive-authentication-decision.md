@@ -55,6 +55,19 @@ It:
 
 The synthetic tests use generated test keys/certificates only; they are not real passport test vectors and do not qualify the implementation for production.
 
+### Explicit CSCA path assessment (not a final trust decision)
+
+A separate path-assessment component is implemented in `src/passport-signer-chain.ts`, with synthetic certificate-chain tests in `test/passport-signer-chain.test.mjs`.
+
+It:
+- Requires an explicit, non-empty CSCA trust-anchor set; no OS roots, network fetching or trust-on-first-use.
+- Bounds the trust-anchor set to 256 certificates, 1 MiB per certificate and 8 MiB total; requires each supplied anchor to parse and pass PKIjs CA-flag checking.
+- Uses the verified signer certificate and bounded certificates embedded in EF.SOD as path-building candidates only. Only the separately supplied CSCA set is passed as trusted.
+- Validates the certification path at an explicit caller-supplied date.
+- Separates path validity from revocation: PKIjs is instructed to assess the path even when revocation objects are absent, but the helper ALWAYS reports revocation as unavailable. A valid path therefore returns `inconclusive`, never `passed`.
+
+**Critical limitation:** this is not a complete document-signer trust policy. It does not assess CRL/OCSP status, enforce the full document-signer profile or key-usage policy, apply country/document-type rules, qualify CSCA trust-store provenance, or wire into the authenticity stage. Its result cannot authorize a passport verification. Revocation evidence and independent trust-store operations remain mandatory.
+
 ## Qualification gates before connecting a production stage
 
 - Positive and negative vectors covering CMS SignedData, signed attributes, signer identifier forms, DER edge cases, supported signature/digest algorithms, and real EF.SOD structures.
