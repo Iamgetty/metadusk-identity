@@ -47,9 +47,25 @@ export async function runCustomerMetadataStoreConformance({
     record('isolated-test-write-authorization', false, 'Explicit authorization for an isolated synthetic test tenant is required.');
     return report();
   }
-  if (typeof testIdentityId !== 'string' || !testIdentityId.startsWith('mdi_ext_') ||
-      typeof testClientId !== 'string' || testClientId.length < 6 || testClientId.length > 128) {
-    record('synthetic-fixtures', false, 'A dedicated synthetic identity ID and test application ID are required.');
+  const syntheticTenant = typeof tenantId === 'string' &&
+    /^mdi-conformance-[a-z0-9][a-z0-9-]{0,80}$/.test(tenantId);
+  const syntheticSubject = typeof testIdentityId === 'string' && (() => {
+    const prefix = 'mdi_ext_' + Buffer.from(tenantId ?? '', 'utf8').toString('base64url') + '.';
+    if (!testIdentityId.startsWith(prefix)) return false;
+    try {
+      const encodedSubject = testIdentityId.slice(prefix.length);
+      const subject = Buffer.from(encodedSubject, 'base64url').toString('utf8');
+      return Buffer.from(subject, 'utf8').toString('base64url') === encodedSubject &&
+        /^(synthetic|conformance)-[A-Za-z0-9._-]{1,120}$/.test(subject);
+    } catch {
+      return false;
+    }
+  })();
+  const syntheticClient = typeof testClientId === 'string' &&
+    /^mdi_app_conformance_[A-Za-z0-9_-]{3,80}$/.test(testClientId);
+  if (!syntheticTenant || !syntheticSubject || !syntheticClient) {
+    record('synthetic-fixtures', false,
+      'A reserved conformance tenant, identity belonging to that tenant with a synthetic subject, and dedicated conformance application ID are required.');
     return report();
   }
 
