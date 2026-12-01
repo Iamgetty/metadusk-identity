@@ -24,6 +24,7 @@ import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs'
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
 import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
+import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
 
 async function loadCustomerIdentityServices() {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -88,6 +89,10 @@ async function loadSigningKeyStore() {
 }
 
 async function main() {
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true') {
+    const preflight = validateSelfHostedEnvironment();
+    if (!preflight.ok) throw Object.assign(new Error('Self-hosted runtime preflight failed.'), { code: 'SELF_HOSTED_PREFLIGHT_FAILED' });
+  }
   if (process.env.NODE_ENV === 'production') {
     throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
   }
