@@ -69,7 +69,7 @@ Proprietary. All rights reserved. Public repository visibility does not grant pe
 
 ### Customer provider integration contract
 
-The adapter contract is versioned as `1.0.0`. Import `validateCustomerIdentityProvider` and `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` from the customer-provider module when building an integration. The validator checks the five required methods and reports optional capabilities such as `healthCheck`; it does not prescribe a database, schema, ORM, or credential format. `healthCheck(context)` is optional. Providers that omit it remain valid; providers that supply it must return exactly `true` for readiness. A false result or thrown error makes `/health/ready` return HTTP 503.
+The provider object must declare `contractVersion: "1.0.0"`; missing or mismatched versions are rejected before any customer identity operation. The adapter contract is versioned as `1.0.0`. Import `validateCustomerIdentityProvider` and `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` from the customer-provider module when building an integration. The validator checks the five required methods and reports optional capabilities such as `healthCheck`; it does not prescribe a database, schema, ORM, or credential format. `healthCheck(context)` is optional. Providers that omit it remain valid; providers that supply it must return exactly `true` for readiness. A false result or thrown error makes `/health/ready` return HTTP 503.
 
 
 ## Customer provider conformance
