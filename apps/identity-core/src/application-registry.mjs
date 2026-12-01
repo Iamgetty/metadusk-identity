@@ -2,6 +2,7 @@ import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import { ALL_PERMISSIONS } from './permissions.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
 const fail=(message,code)=>Object.assign(new Error(message),{code});
+const OIDC_SCOPES=['openid','profile','email'];
 export function validateRedirectUris(uris){
  if(!Array.isArray(uris)||uris.length<1||uris.length>20)throw fail('Provide 1 to 20 redirect URIs.','INVALID_REDIRECT_URIS');
  const out=uris.map(value=>{let u;try{u=new URL(value)}catch{throw fail('Invalid redirect URI.','INVALID_REDIRECT_URIS')}
@@ -9,7 +10,7 @@ export function validateRedirectUris(uris){
  if((!local&&u.protocol!=='https:')||(local&&!['http:','https:'].includes(u.protocol))||u.username||u.password||u.hash||u.href!==value)throw fail('Redirect URIs must be HTTPS (localhost may use HTTP), without credentials or fragments.','INVALID_REDIRECT_URIS');return u.href;});
  if(new Set(out).size!==out.length)throw fail('Duplicate redirect URIs are not allowed.','INVALID_REDIRECT_URIS');return out;
 }
-function validateScopes(scopes){if(!Array.isArray(scopes)||scopes.length>ALL_PERMISSIONS.length||new Set(scopes).size!==scopes.length||scopes.some(s=>!ALL_PERMISSIONS.includes(s)))throw fail('Application scopes must be unique permissions from the central catalogue.','INVALID_APPLICATION_SCOPES');return [...scopes]}
+function validateScopes(scopes){if(!Array.isArray(scopes)||scopes.length>ALL_PERMISSIONS.length||new Set(scopes).size!==scopes.length||scopes.some(s=>!ALL_PERMISSIONS.includes(s)&&!OIDC_SCOPES.includes(s)))throw fail('Application scopes must be unique permissions from the central catalogue.','INVALID_APPLICATION_SCOPES');return [...scopes]}
 export class InMemoryApplicationRegistry{
  #apps=new Map();
  #safe(a){const{secretHash,...v}=a;return structuredClone(v)}
