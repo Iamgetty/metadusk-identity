@@ -51,15 +51,15 @@ The API previously checked that METADUSK_PARSER_SOCKET was an absolute bounded p
 ### Limits
 This does not verify peer credentials through SO_PEERCRED or independently eliminate every possible time-of-check/time-of-use race. Safety still relies on the parent directory being protected by trusted OS ownership and permissions. Effective systemd units and runtime host behavior remain unverified.
 
-## Finding B04-004 — PDF.js dynamic evaluation/XFA were not explicitly disabled
+## Finding B04-004 — XFA parsing was not explicitly disabled
 
 **Severity:** Low (parser attack-surface reduction)
 
-The PDF.js document options did not explicitly disable dynamic evaluation or XFA handling for this structural evidence parser.
+The PDF.js document options did not explicitly disable XFA handling for this structural evidence parser. The installed PDF.js 6.5 API no longer exposes the older isEvalSupported parameter in DocumentInitParameters; the candidate does not pass an unsupported or ignored option.
 
 ### Candidate remediation
-- Set isEvalSupported to false.
 - Set enableXfa to false.
+- Keep the parser pinned to the current PDF.js 6.5 line and rely on its supported parser API; do not inject a removed legacy option.
 - Retain the existing PDF page, operator, text, image-size, input-size and process time/heap limits.
 - Continue rejecting JavaScript actions, attachments, form fields and open actions.
 
