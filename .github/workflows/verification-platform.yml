@@ -65,9 +65,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - name: Install identity core dependencies
+          cache: npm
+          cache-dependency-path: apps/identity-core/package-lock.json
+      - name: Install locked identity core dependencies
         working-directory: apps/identity-core
-        run: npm install --no-package-lock --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Run identity core unit and PostgreSQL integration tests
         working-directory: apps/identity-core
         run: npm test
