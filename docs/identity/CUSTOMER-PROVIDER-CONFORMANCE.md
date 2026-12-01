@@ -31,7 +31,7 @@ Required environment:
 - `IDENTITY_CONFORMANCE_TEST_CLIENT_ID` for a dedicated test application;
 - `IDENTITY_ALLOW_CONFORMANCE_WRITES=true` to explicitly authorize test writes.
 
-The module must export `createCustomerMetadataStore()` or a default factory. The CLI refuses production mode, requires a provider health check, and never prints provider exceptions or tenant/identity/client identifiers.
+The module must export `createCustomerMetadataStore()` or a default factory and declare metadata contract version `1.1.0`; its nested `oauthState` group must also declare contract version `1.1.0`. The CLI refuses production mode, requires a provider health check, and never prints provider exceptions or tenant/identity/client identifiers.
 
 The current metadata conformance runner exercises consent round-trip, pending-consent identity binding/single-use/concurrency/expiry, authorization-code single-use/concurrency, token revocation, consent-revocation cascade, concurrent token-recording/revocation safety and tenant isolation. It hashes pending request and authorization-code handles before storage. Cleanup revokes the test consent and removes pending and unused authorization-code state; issued test-token records are left revoked and expire according to the provider's retention policy.
 
