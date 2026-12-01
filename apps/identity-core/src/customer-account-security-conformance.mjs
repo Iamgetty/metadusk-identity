@@ -34,7 +34,8 @@ export async function runCustomerAccountSecurityConformance({
       !tenantId.startsWith('mdi-conformance-') ||
       typeof expectedSubject !== 'string' ||
       !/^(?:synthetic|conformance)-[A-Za-z0-9._:-]{1,100}$/.test(expectedSubject) ||
-      typeof email !== 'string' || !email.endsWith('.test') ||\n      typeof unknownEmail !== 'string' || !unknownEmail.endsWith('.test') || unknownEmail === email ||
+      typeof email !== 'string' || !email.endsWith('.test') ||
+      typeof unknownEmail !== 'string' || !unknownEmail.endsWith('.test') || unknownEmail === email ||
       !fixtures || typeof fixtures !== 'object' ||
       requiredFixtures.some(name => typeof fixtures[name] !== 'string' || !fixtures[name])) {
     record('isolated-test-write-authorization', false,
@@ -76,7 +77,8 @@ export async function runCustomerAccountSecurityConformance({
   const unknownResetRequest = await invoke(() => services.requestPasswordReset(unknownEmail));
   const verificationRequest = await invoke(() => services.requestEmailVerification(identityId));
   record('generic-recovery-responses',
-    resetRequest?.accepted === true && unknownResetRequest?.accepted === true &&\n    JSON.stringify(resetRequest) === JSON.stringify(unknownResetRequest) && verificationRequest?.accepted === true,
+    resetRequest?.accepted === true && unknownResetRequest?.accepted === true &&
+    JSON.stringify(resetRequest) === JSON.stringify(unknownResetRequest) && verificationRequest?.accepted === true,
     'Password-reset and email-verification requests return the same non-enumerating accepted response shape.');
 
   const crossTenantReset = await invoke(() =>
