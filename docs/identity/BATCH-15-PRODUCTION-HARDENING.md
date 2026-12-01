@@ -164,3 +164,11 @@ The following statuses distinguish implemented code from evidence that requires 
 The metadata conformance command is intentionally write-gated. It requires an isolated synthetic tenant, a dedicated test identity/client, explicit `IDENTITY_ALLOW_CONFORMANCE_WRITES=true`, and staging/test mode. It cleans consent, pending requests and unused codes, and leaves issued test tokens revoked until their short expiry. See `docs/identity/CUSTOMER-PROVIDER-CONFORMANCE.md`.
 
 No external provider, KMS/HSM endpoint, production data or production infrastructure has been activated for this work.
+
+
+## Latest code verification
+
+- Verified head at the time of this record: `5fcecc1b4d23e02889006ffac5db7defc9dc2e28`.
+- Verification CI: [46596897488](https://github.com/Iamgetty/metadusk-identity/actions/runs/46596897488) — all six jobs passed, including identity-core unit/PostgreSQL integration tests, service typecheck/tests, SDK build/tests, CLI tests, production-release-gate verification, and Docker image build/Compose validation.
+- Security scan: [46596897356](https://github.com/Iamgetty/metadusk-identity/actions/runs/46596897356) — secret scan, dependency audit and SPDX SBOM generation/artifact retention passed.
+- These runs validate repository code and synthetic fixtures only. No customer provider, production KMS/HSM, production data or production infrastructure was activated.
