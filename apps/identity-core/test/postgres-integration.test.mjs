@@ -186,6 +186,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_pending_consents WHERE client_id=$1',[revocableApp.application.clientId])).rows[0].count,0);
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_authorization_codes WHERE client_id=$1 AND redeemed_at IS NULL',[revocableApp.application.clientId])).rows[0].count,0);
 
+    await pool.query('TRUNCATE identity_sessions,oauth_pending_consents,oauth_authorization_codes,oauth_issued_tokens,oauth_token_revocations,federation_token_revocations');
     const expiredCreatedAt=new Date('1999-12-31T23:58:00.000Z');
     const expiredAt=new Date('1999-12-31T23:59:00.000Z');
     await pool.query('INSERT INTO identity_sessions(token_hash,identity_id,created_at,expires_at) VALUES($1,$2,$3,$4)',[Buffer.alloc(32,11),owner.id,expiredCreatedAt,expiredAt]);
