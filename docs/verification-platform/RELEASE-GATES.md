@@ -85,3 +85,8 @@ These are blank requirements, not completed legal assessments. Qualified counsel
 ### Independent final assessment — Batch 11
 
 Before production release planning, complete [the Batch 11 independent production assessment](../audits/RUN-3-BATCH-11-INDEPENDENT-PRODUCTION-ASSESSMENT.md) under the [independent assessment terms of reference](../security/INDEPENDENT-ASSESSMENT-TERMS-OF-REFERENCE.md). The assessor must be independent of implementation/remediation authors, review one exact integrated SHA and immutable artifact, use synthetic data and non-production keys, document scope exclusions, record findings and independently retest fixes. No unresolved Critical or High findings may remain for a proceed recommendation; Moderate findings require explicit authorized risk acceptance. A report or CI pass is not production authorization.
+
+
+### Controlled production release — Batch 12
+
+Use [Controlled production release and rollout](../operations/CONTROLLED-PRODUCTION-RELEASE.md) and [Production smoke-test plan](../operations/PRODUCTION-SMOKE-TEST-PLAN.md) only after Batches 01–11 are accepted. Deployment and verification-route activation are separate changes and require separate explicit authorization for the exact artifact, configuration, customer, provider, purpose and jurisdiction. This repository work has not deployed to production, enabled any provider, or activated a verification route. Keep the production startup and no-persistence release gates intact until all entry criteria and approvals are signed.
