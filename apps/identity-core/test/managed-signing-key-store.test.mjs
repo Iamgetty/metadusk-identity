@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { ManagedEd25519SigningKeyStore, SIGNING_KEY_PROVIDER_CONTRACT_VERSION } from '../src/managed-signing-key-store.mjs';
 
 function providerFixture() {
@@ -9,7 +9,8 @@ function providerFixture() {
   const create = () => {
     const pair = generateKeyPairSync('ed25519');
     const publicJwk = pair.publicKey.export({ format: 'jwk' });
-    const kid = Buffer.from(JSON.stringify({ crv: publicJwk.crv, kty: publicJwk.kty, x: publicJwk.x })).toString('base64url').slice(0, 32);
+    const thumbprint = JSON.stringify({ crv: publicJwk.crv, kty: publicJwk.kty, x: publicJwk.x });
+    const kid = createHash('sha256').update(thumbprint).digest('base64url');
     keys.set(kid, { pair, publicJwk });
     activeKid = kid;
     return { kid, publicJwk };
