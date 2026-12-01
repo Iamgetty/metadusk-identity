@@ -81,3 +81,20 @@ The service handles SIGTERM and SIGINT by stopping the HTTP listener before clos
 ## Production status
 
 This service unit is a staging reference. It enables `PrivateDevices=true`; if an approved local HSM requires a device node, explicitly allow only that device with a reviewed `DeviceAllow=` rule and re-qualify the unit. Production startup remains blocked in code. Do not remove that gate or use `NODE_ENV=production` until customer-store conformance, distributed concurrency and revocation tests, KMS/HSM signing verification, rate-limit enforcement, network isolation, monitoring, backups/restore, disaster recovery, privacy/legal review and independent security testing have been approved. Passing CI or completing this guide does not constitute production approval.
+
+
+## Container staging profile
+
+A Dockerfile and Compose profile are provided for a self-hosted staging container:
+
+- Build: `docker compose -f deploy/docker-compose.yml build`.
+- Start: `docker compose -f deploy/docker-compose.yml up -d`.
+- Inspect health: `docker compose -f deploy/docker-compose.yml ps`.
+- Follow logs: `docker compose -f deploy/docker-compose.yml logs -f identity`.
+- Stop: `docker compose -f deploy/docker-compose.yml down`.
+
+The image uses Node.js 24, runs as the unprivileged `node` user, omits the optional PostgreSQL driver, runs the same self-hosted preflight before starting, and defines a local readiness health check. Compose sets a read-only root filesystem, a small no-exec temporary filesystem, drops Linux capabilities, enables no-new-privileges, limits process count, rotates container logs and allows a 30-second graceful stop.
+
+Compose deliberately publishes the service only on host loopback (`127.0.0.1:8788`) for a host reverse proxy. Inside the container, `HOST=0.0.0.0` is allowed only because `IDENTITY_SELF_HOSTED_NETWORK_MODE=container` is explicitly set. Do not expose the container port publicly. The systemd profile continues to require loopback binding.
+
+The Compose file reads `/etc/metadusk-identity/identity.env` and mounts `/etc/metadusk-identity` read-only. Ensure the container's `node` UID/GID can read the provider modules and their secret-manager configuration without granting group/world write access. The preflight checks file and parent-directory permissions. The example environment file's systemd network mode is overridden by the Compose profile; do not reuse the container network mode in the systemd unit.
