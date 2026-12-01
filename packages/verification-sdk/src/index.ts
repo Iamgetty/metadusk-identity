@@ -1,3 +1,8 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
+export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
+export interface OidcUserInfo { sub:string; name?:string; email?:string; }
 
 export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
 export interface OAuthAuthorizationServerMetadata { issuer:string; token_endpoint:string; jwks_uri:string; revocation_endpoint:string; introspection_endpoint:string; grant_types_supported:string[]; token_endpoint_auth_methods_supported:string[]; }
@@ -205,6 +210,44 @@ export class MetaduskIdentityClient {
   }
 
 
+
+
+  async beginOpenIdConnectAuthorization(input:{clientId:string;redirectUri:string;scope?:string[]}):Promise<OidcAuthorizationStart>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId))throw new TypeError('Invalid application client ID.');
+    const codeVerifier=randomBytes(32).toString('base64url'),state=randomBytes(24).toString('base64url'),nonce=randomBytes(24).toString('base64url'),codeChallenge=createHash('sha256').update(codeVerifier).digest('base64url');
+    const result=await this.request<Omit<OidcAuthorizationStart,'state'|'nonce'|'codeVerifier'>>('/oauth2/authorize',{method:'POST',body:JSON.stringify({clientId:input.clientId,redirectUri:input.redirectUri,scope:(input.scope??['openid','profile','email']).join(' '),state,nonce,codeChallenge,codeChallengeMethod:'S256'})});
+    return {...result,state,nonce,codeVerifier};
+  }
+
+  async completeOpenIdConnectConsent(consentRequestId:string,decision:'approve'|'deny'):Promise<{approved:boolean;redirect_url?:string}>{
+    if(typeof consentRequestId!=='string'||consentRequestId.length<20)throw new TypeError('Invalid consent request ID.');
+    return this.request('/oauth2/consent',{method:'POST',body:JSON.stringify({consentRequestId,decision})});
+  }
+
+  async revokeOpenIdConnectConsent(clientId:string):Promise<boolean>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(clientId))throw new TypeError('Invalid application client ID.');
+    const result=await this.request<{revoked:boolean}>('/oauth2/consent/revoke',{method:'POST',body:JSON.stringify({clientId})});return result.revoked;
+  }
+
+  async exchangeOpenIdConnectCode(input:{clientId:string;redirectUri:string;code:string;codeVerifier:string;clientSecret?:string}):Promise<OidcTokenResponse>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||!input.code||! /^[A-Za-z0-9_-]{43,128}$/.test(input.codeVerifier))throw new TypeError('Invalid authorization-code exchange parameters.');
+    const body=new URLSearchParams({grant_type:'authorization_code',client_id:input.clientId,redirect_uri:input.redirectUri,code:input.code,code_verifier:input.codeVerifier});
+    const headers:Record<string,string>={'content-type':'application/x-www-form-urlencoded',accept:'application/json'};
+    if(input.clientSecret){headers.authorization='Basic '+Buffer.from(encodeURIComponent(input.clientId)+':'+encodeURIComponent(input.clientSecret)).toString('base64');body.delete('client_id')}
+    let response:Response;
+    try{response=await this.fetcher(new URL('/oauth2/token',this.baseUrl),{method:'POST',headers,body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect token endpoint could not be reached.')}
+    let payload:unknown;try{payload=await readBoundedJson(response)}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid response.')}
+    if(!response.ok){const e=payload as {error?:string;error_description?:string};throw new MetaduskIdentityError(response.status,e.error??'token_exchange_failed',e.error_description??'The authorization code could not be exchanged.')}
+    const result=payload as OidcTokenResponse;if(result.token_type!=='Bearer'||!JWT_BEARER_PATTERN.test(result.access_token)||!JWT_BEARER_PATTERN.test(result.id_token)||!Number.isInteger(result.expires_in))throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned invalid tokens.');return result;
+  }
+
+  async getOpenIdUserInfo(accessToken:string):Promise<OidcUserInfo>{
+    if(!JWT_BEARER_PATTERN.test(accessToken))throw new TypeError('A valid bearer access token is required.');
+    let response:Response;try{response=await this.fetcher(new URL('/oauth2/userinfo',this.baseUrl),{headers:{authorization:'Bearer '+accessToken,accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect userinfo endpoint could not be reached.')}
+    let payload:unknown;try{payload=await readBoundedJson(response)}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The userinfo endpoint returned an invalid response.')}
+    if(!response.ok){const e=payload as {error?:string};throw new MetaduskIdentityError(response.status,e.error??'userinfo_failed','The userinfo request failed.')}
+    return payload as OidcUserInfo;
+  }
 
   async getClientCredentialsToken(input: { clientId: string; clientSecret: string; scope?: string[]; audience?: string }): Promise<ClientCredentialsToken> {
     if (!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId) || typeof input.clientSecret !== 'string' || input.clientSecret.length < 32) throw new TypeError('Valid confidential application credentials are required.');
