@@ -19,8 +19,18 @@ const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
 const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function validOriginalAuthTime(value) {
-  return typeof value === 'string' && value.length <= 64 && ISO_TIMESTAMP_PATTERN.test(value) &&
-    Number.isFinite(Date.parse(value)) && Date.parse(value) <= Date.now();
+  if (typeof value !== 'string' || value.length > 64) return false;
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/.exec(value);
+  if (!match || !ISO_TIMESTAMP_PATTERN.test(value)) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+  const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day < 1 || day > days[month - 1]) return false;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && timestamp <= Date.now();
 }
 
 function fail(message, code) {
