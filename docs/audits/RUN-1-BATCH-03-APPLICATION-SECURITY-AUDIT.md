@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress. Source review has identified seven security findings (six moderate/high and one low) and applied candidate remediations: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
+In progress. Source review has identified ten security findings (eight moderate/high and two low) and applied candidate remediations: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
 
 Candidate PR: https://github.com/Iamgetty/metadusk-identity/pull/44
 
@@ -262,3 +262,14 @@ Password-reset requests and password-reset/email-verification completions previo
 The customer-provider `authTime` and account-security session metadata validators relied on `Date.parse()` after a shape check. JavaScript normalizes some impossible dates (for example, February 30) instead of rejecting them. The candidate now validates calendar day/month/leap-year and clock components before parsing. Regression tests reject impossible dates for authentication time and session metadata.
 
 The fixes and regression tests above are candidate changes. Exact-head CI is pending.
+
+
+## Candidate update — recovery/MFA conformance and final exact-head CI (2026-12-01)
+
+The candidate now includes a dedicated importable customer account-security conformance runner at `apps/identity-core/src/customer-account-security-conformance.mjs`, with synthetic fixture tests. It verifies generic known/unknown recovery-request response parity, reset and email-verification token tenant/purpose binding, expiry, concurrent single-use redemption, replay rejection, subject binding, session invalidation after password reset, MFA challenge tenant/subject binding and expiry, TOTP enrollment/step-up replay, and session invalidation after MFA disablement. It requires explicit synthetic-write authorization, reserved conformance tenant/identity identifiers, `.test` email addresses, synthetic mail-sink tokens and session-observation callbacks. Reports omit tenant IDs, subjects, emails, tokens and provider errors. Documentation explicitly states that fixture tests do not qualify a live customer provider and that WebAuthn cryptographic verification and recovery-code lifecycle still require provider-specific evidence.
+
+The HTTP/account-security regression suite now also verifies hashed email/token rate-limit subjects and that rejected requests do not reach the customer provider. The strict calendar-date validators reject impossible dates in customer `authTime` and session metadata.
+
+**Exact source head:** `5d6761152c44ba300fcc0370bc86c3e2d407ea22`. Push workflow run #1025 (`46681716388`) completed successfully with all seven jobs passing: Identity Core tests (including PostgreSQL integration), service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks, and the production-release gate. The PR-triggered workflow for the same SHA was still running its aggregate release gate when this report was prepared. Earlier intermediate CI failures were caused by incomplete synthetic fixtures and test expectations while the conformance runner was being added; those were corrected, and the latest exact source head passes the complete push workflow. No local test execution is claimed.
+
+PR #44 remains draft and unmerged. Independent review remains outstanding. The account-security runner tests only synthetic fixtures; no customer-owned provider has been activated or qualified. WebAuthn cryptographic-origin/RP-ID/signature/counter checks and recovery-code issuance/consumption remain provider-specific qualification requirements. Production remains NOT APPROVED.
