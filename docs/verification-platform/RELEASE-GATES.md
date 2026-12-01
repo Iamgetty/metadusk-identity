@@ -13,9 +13,9 @@ The successful CI workflow validates selected code and the disabled-release boun
 - [x] Require the existing `Verify production release remains gated` status check; it aggregates service, Identity Core, SDK, CLI, container/Compose and security/SBOM jobs and fails if any dependency does not succeed.
 - [ ] Require code-owner review where appropriate; CODEOWNERS routes review but the active ruleset does not require code-owner approval.
 - [ ] Confirm repository administration and reviewer access are limited to authorized maintainers.
-- [ ] Obtain a fresh independent review of the complete current PR head, including source, documentation, licensing and security boundary.
+- [x] Obtain fresh independent approval of the complete PR #1 head, including source, documentation, licensing and security boundary. PR #1 was squash-merged into `main` on 2026-12-01 as `cd2011a1babd439f3e0b7e62f9473045a46cf4aa`.
 
-The active ruleset has one required approval and stale-review dismissal. A previous approval becomes stale after new commits; PR #1 still requires a fresh approval on its current head. A CODEOWNERS file does not itself enforce branch protection or make an owner review independent.
+The active ruleset has one required approval and stale-review dismissal. The extraction PR's final approval was submitted by an independent collaborator on the exact merged head. A CODEOWNERS file does not itself enforce branch protection or make an owner review independent.
 
 ## Gate 2 — source and supply-chain security
 
