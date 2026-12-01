@@ -388,8 +388,15 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
   }
   if (runtime) validateCoverageRegistry(runtime.coverageRegistry);
   const effectiveRuntime = runtime;
-  // Snapshot release policy once; runtime env mutation cannot weaken the guard.
-  const productionNoPersistence = process.env.NODE_ENV === 'production';
+  // Default closed: only explicit local development/test or separately approved
+  // isolated staging may execute verification. Unknown and production modes stay disabled.
+  // Snapshot once so runtime env mutation cannot weaken the request boundary.
+  const nodeEnvironment = process.env.NODE_ENV;
+  const approvedStaging = nodeEnvironment === 'staging' &&
+    process.env.METADUSK_VERIFICATION_STAGING_APPROVED === 'true';
+  const nonProductionExecutionAllowed = nodeEnvironment === 'development' ||
+    nodeEnvironment === 'test' || approvedStaging;
+  const productionNoPersistence = !nonProductionExecutionAllowed;
 
   if (productionNoPersistence && effectiveRuntime?.nativeVerificationStages) {
     assertProductionEngineQualifications(
