@@ -60,8 +60,8 @@ export class IdentityService {
       throw Object.assign(new Error('Identity status is invalid.'), { code: 'INVALID_STATUS' });
     }
     const updated = await this.repository.setStatus(id, status);
-    if (updated && status !== 'active' && this.onStatusChange) {
-      await this.onStatusChange(id, status);
+    if (updated && this.onStatusChange) {
+      await this.onStatusChange(id, status, updated.status);
     }
     return publicIdentity(updated);
   }
