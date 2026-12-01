@@ -5,6 +5,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const scopePattern=/^[a-z][a-z0-9:_-]{0,79}$/;
 const oidcScopes=new Set(['openid','profile','email']);
 const verifierPattern=/^[A-Za-z0-9_-]{43,128}$/;
+const isoTimestampPattern=/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/;
 
 export class OpenIdConnectServer {
   #codes=new Map();
@@ -36,7 +37,7 @@ export class OpenIdConnectServer {
     const consentKey=identityId+':'+clientId;
     const priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):[...(this.#consents.get(consentKey)??[])];
     const prior=new Set(priorScopes);
-    const authTimeMs=typeof authTime==='string'?Date.parse(authTime):NaN;
+    const authTimeMs=typeof authTime==='string'&&isoTimestampPattern.test(authTime)?Date.parse(authTime):NaN;
     if(!Number.isFinite(authTimeMs)||authTimeMs>Date.now())throw fail('A valid original authentication time is required.','INVALID_AUTH_TIME');
     const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:Math.floor(authTimeMs/1000)};
     if(scopes.every(s=>prior.has(s)))return this.#issueCode(request);
