@@ -1,0 +1,128 @@
+import { createPublicKey, verify } from 'node:crypto';
+
+const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const safeKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+const validPublicJwk = jwk => Boolean(jwk && typeof jwk === 'object' &&
+  !Object.hasOwn(jwk, 'd') && !Object.hasOwn(jwk, 'p') && !Object.hasOwn(jwk, 'q') &&
+  !Object.hasOwn(jwk, 'dp') && !Object.hasOwn(jwk, 'dq') && !Object.hasOwn(jwk, 'qi') &&
+  !Object.hasOwn(jwk, 'oth') && jwk.kty === 'OKP' && jwk.crv === 'Ed25519' &&
+  typeof jwk.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(jwk.x) &&
+  (!jwk.use || jwk.use === 'sig') && (!jwk.alg || jwk.alg === 'EdDSA'));
+
+function validateKeyRecord(record) {
+  if (!record || !safeKid(record.kid) || !validPublicJwk(record.publicJwk)) {
+    throw new TypeError('Signing-key provider returned invalid Ed25519 public-key metadata.');
+  }
+  const publicJwk = { kty: 'OKP', crv: 'Ed25519', x: record.publicJwk.x, use: 'sig', alg: 'EdDSA', kid: record.kid };
+  createPublicKey({ key: publicJwk, format: 'jwk' });
+  return { kid: record.kid, publicJwk };
+}
+
+/**
+ * Adapter for a customer-selected KMS/HSM or remote signing service.
+ * Provider contract:
+ * - getActiveKey() synchronously returns { kid, publicJwk }.
+ * - getPublicKeys() synchronously returns public JWK records for active and
+ *   still-valid previous keys.
+ * - sign({ kid, signingInput }) asynchronously returns an Ed25519 signature
+ *   as a 86-character base64url string.
+ * - rotate() is optional and returns the new active { kid, publicJwk }.
+ * Private key material must never be returned by the provider.
+ */
+export class ManagedEd25519SigningKeyStore {
+  constructor(provider) {
+    if (!provider || typeof provider.getActiveKey !== 'function' ||
+        typeof provider.getPublicKeys !== 'function' || typeof provider.sign !== 'function') {
+      throw new TypeError('Signing-key provider must implement getActiveKey(), getPublicKeys() and sign().');
+    }
+    if (provider.contractVersion !== SIGNING_KEY_PROVIDER_CONTRACT_VERSION) {
+      throw new TypeError('Signing-key provider contractVersion must equal ' + SIGNING_KEY_PROVIDER_CONTRACT_VERSION + '.');
+    }
+    this.provider = provider;
+    this.#records();
+    this.#active();
+  }
+
+  #records() {
+    const records = this.provider.getPublicKeys();
+    if (!Array.isArray(records) || records.length < 1 || records.length > 12) {
+      throw new TypeError('Signing-key provider must expose between 1 and 12 public keys.');
+    }
+    const validated = records.map(validateKeyRecord);
+    if (new Set(validated.map(key => key.kid)).size !== validated.length) {
+      throw new TypeError('Signing-key provider returned duplicate key identifiers.');
+    }
+    return validated;
+  }
+
+  #active() {
+    const active = validateKeyRecord(this.provider.getActiveKey());
+    const published = this.#records().find(key => key.kid === active.kid);
+    if (!published || published.publicJwk.x !== active.publicJwk.x) {
+      throw new TypeError('Active signing key must match its published public-key record.');
+    }
+    return active;
+  }
+
+  async signClaims(claims) {
+    if (!claims || typeof claims !== 'object' || Array.isArray(claims)) {
+      throw new TypeError('JWT claims must be an object.');
+    }
+    const active = this.#active();
+    const input = b64({ alg: 'EdDSA', typ: 'JWT', kid: active.kid }) + '.' + b64(claims);
+    const signature = await this.provider.sign({ kid: active.kid, signingInput: input });
+    if (typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) {
+      throw new Error('Signing-key provider returned an invalid Ed25519 signature.');
+    }
+    return input + '.' + signature;
+  }
+
+  verifyToken(token) {
+    if (typeof token !== 'string' || token.length > 16384) return null;
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts.some(part => !part || !/^[A-Za-z0-9_-]+$/.test(part))) return null;
+    try {
+      const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+      const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      if (!header || header.alg !== 'EdDSA' || header.typ !== 'JWT' ||
+          Object.keys(header).some(key => !['alg', 'typ', 'kid'].includes(key))) return null;
+      const key = this.#records().find(record => record.kid === header.kid);
+      if (!key) return null;
+      const publicKey = createPublicKey({ key: key.publicJwk, format: 'jwk' });
+      if (!verify(null, Buffer.from(parts[0] + '.' + parts[1]), publicKey,
+        Buffer.from(parts[2], 'base64url'))) return null;
+      return claims && typeof claims === 'object' && !Array.isArray(claims) ? claims : null;
+    } catch {
+      return null;
+    }
+  }
+
+  jwks() {
+    return { keys: this.#records().map(({ publicJwk }) => ({ ...publicJwk })) };
+  }
+
+  async rotate() {
+    if (typeof this.provider.rotate !== 'function') {
+      throw new Error('Signing-key rotation is managed by the configured KMS/HSM provider.');
+    }
+    const rotated = validateKeyRecord(await this.provider.rotate());
+    const published = this.#records().find(key => key.kid === rotated.kid);
+    if (!published || published.publicJwk.x !== rotated.publicJwk.x) {
+      throw new Error('Rotated signing key does not match its published public-key record.');
+    }
+    return rotated.kid;
+  }
+
+  async healthCheck() {
+    if (typeof this.provider.healthCheck !== 'function') return true;
+    return (await this.provider.healthCheck()) === true;
+  }
+}
+
+export const SIGNING_KEY_PROVIDER_CONTRACT_VERSION = '1.0.0';
+export const signingKeyProviderContract = Object.freeze({
+  required: ['getActiveKey', 'getPublicKeys', 'sign'],
+  optional: ['rotate', 'healthCheck'],
+  algorithm: 'EdDSA',
+  curve: 'Ed25519',
+});

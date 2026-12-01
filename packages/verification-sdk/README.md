@@ -96,3 +96,32 @@ const identity = await client.getCurrentIdentity();
 ```
 
 The customer remains responsible for credential verification, session issuance/revocation, identity records and account lifecycle. Metadusk Identity does not create or migrate customer identity records in this mode.
+
+
+## Implementing a customer provider in TypeScript
+
+The SDK exports the versioned provider contract types for adapter authors:
+
+```ts
+import {
+  CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
+  type CustomerIdentityProvider,
+} from '@metadusk/identity-sdk';
+
+export const contractVersion = CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION;
+
+export function createCustomerIdentityProvider({ tenantId, env }): CustomerIdentityProvider {
+  // Delegate to the customer's existing identity/session authority.
+  // Do not create a Metadusk-owned credential store.
+  return {
+    async authenticate(credentials, context) { /* verify with customer auth */ return null; },
+    async verifySession(sessionToken, context) { /* verify customer session */ return null; },
+    async revokeSession(sessionToken, context) { /* revoke customer session */ return false; },
+    async getIdentity(subject, context) { /* read customer identity */ return null; },
+    async updateProfile(subject, patch, context) { /* update customer profile */ return null; },
+    // healthCheck is optional.
+  };
+}
+```
+
+The type contract documents that `healthCheck` is optional and that authentication may return `null` for invalid credentials. The customer remains the system of record for credentials, identity lifecycle and sessions.
