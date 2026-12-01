@@ -130,7 +130,7 @@ test('customer provider must explicitly report account status', async () => {
   const { provider } = fixture();
   provider.getIdentity = async () => ({ subject: 'customer-user-1', email: 'person@example.com' });
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
-  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_IDENTITY' });
+  await assert.rejects(services.authenticationService.login({ password: 'customer-owned-password' }), { code: 'INVALID_CUSTOMER_IDENTITY' });
 });
 
 test('customer identity claims are allow-listed and never expose provider credential fields', async () => {
@@ -143,6 +143,35 @@ test('customer identity claims are allow-listed and never expose provider creden
   const login = await services.authenticationService.login({ password: 'customer-owned-password' });
   assert.deepEqual(Object.keys(login.identity).sort(), ['displayName', 'email', 'id', 'status']);
   assert.equal(JSON.stringify(login.identity).includes('must-not-escape'), false);
+});
+
+
+test('customer profile adapter rejects credential and lifecycle field updates', async () => {
+  const { provider, calls } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const id = customerIdentityId('tenant-a', 'customer-user-1');
+  await assert.rejects(
+    services.identityService.updateProfile(id, { passwordHash: 'must-not-write' }),
+    { code: 'INVALID_PROFILE_PATCH' },
+  );
+  await assert.rejects(
+    services.identityService.updateProfile(id, { status: 'suspended' }),
+    { code: 'INVALID_PROFILE_PATCH' },
+  );
+  assert.equal(calls.some(([name]) => name === 'updateProfile'), false);
+});
+
+test('customer profile adapter rejects provider subject substitution', async () => {
+  const { provider } = fixture();
+  provider.updateProfile = async () => ({
+    subject: 'another-customer-user', email: 'person@example.com',
+    displayName: 'Substituted', status: 'active',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.identityService.updateProfile(customerIdentityId('tenant-a', 'customer-user-1'), { displayName: 'Updated' }),
+    { code: 'INVALID_CUSTOMER_IDENTITY' },
+  );
 });
 
 test('HTTP login passes through customer sessions with matching cookie expiry and token format', async (t) => {

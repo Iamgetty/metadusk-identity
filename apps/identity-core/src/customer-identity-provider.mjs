@@ -119,8 +119,18 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     async updateProfile(identityId, patch) {
       const decoded = decodeCustomerIdentityId(identityId, tenantId);
       if (!decoded) return null;
-      const updated = await provider.updateProfile(decoded.subject, patch, context);
-      return updated ? publicIdentity(updated, tenantId) : null;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+          Object.keys(patch).some((key) => key !== 'displayName') ||
+          (patch.displayName !== undefined &&
+            (typeof patch.displayName !== 'string' || patch.displayName.length > 100))) {
+        throw Object.assign(fail('Only a valid displayName profile update is supported.', 'INVALID_PROFILE_PATCH'), { status: 400 });
+      }
+      const updated = await provider.updateProfile(decoded.subject, { ...patch }, context);
+      if (!updated) return null;
+      if (updated.subject !== decoded.subject) {
+        throw fail('Customer identity provider changed the identity subject during profile update.', 'INVALID_CUSTOMER_IDENTITY');
+      }
+      return publicIdentity(updated, tenantId);
     },
     async setStatus() {
       throw Object.assign(fail('Identity status and lifecycle are owned by the customer application.', 'IDENTITY_LIFECYCLE_DELEGATED'), { status: 409 });
