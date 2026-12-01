@@ -11,6 +11,8 @@ services:
       IDENTITY_SELF_HOSTED_NETWORK_MODE: container
     ports:
       - "127.0.0.1:8788:8788"
+    group_add:
+      - ${METADUSK_IDENTITY_GID:?Set METADUSK_IDENTITY_GID to the read-only provider-module group ID}
     volumes:
       - /etc/metadusk-identity:/etc/metadusk-identity:ro
     read_only: true
