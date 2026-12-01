@@ -165,11 +165,23 @@ async function createVerification(
     return;
   }
 
-  let identity;
-  let authorization;
+  let identity: ValidatedOidcIdentity | undefined;
+  let authorization: ReturnType<typeof authorizeStatelessVerification> | undefined;
   let tenantId: string | undefined;
   try {
-    identity = await runtime.oidcValidator.validate(readBearerToken(request));
+    const validatedIdentity = await runtime.oidcValidator.validate(readBearerToken(request));
+    // Copy only the claims this authorization path consumes so clearing this
+    // request-owned object cannot mutate an injected validator's shared state.
+    identity = {
+      issuer: validatedIdentity.issuer,
+      subject: validatedIdentity.subject,
+      audience: validatedIdentity.audience,
+      issuedAt: validatedIdentity.issuedAt,
+      expiresAt: validatedIdentity.expiresAt,
+      ...(validatedIdentity.tenantId === undefined ? {} : { tenantId: validatedIdentity.tenantId }),
+      ...(validatedIdentity.productIds === undefined ? {} : { productIds: [...validatedIdentity.productIds] }),
+      ...(validatedIdentity.scopes === undefined ? {} : { scopes: [...validatedIdentity.scopes] }),
+    };
     authorization = authorizeStatelessVerification(identity, productId);
     tenantId = authorization.tenantId;
   } catch (error) {
