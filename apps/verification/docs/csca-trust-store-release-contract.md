@@ -56,6 +56,14 @@ The service must not mark a release active until it is validated in a separate s
 - Revocation/removal: urgent removal release and invalidation of affected active anchors, with audit trail and incident process.
 - Audit: log release metadata only. Do not log identity evidence, passport data, MRZ, DG files, SOD or verification inputs.
 
+## No-persistence boundary and anti-rollback limitation
+
+The validator is stateless: it accepts a trusted `highestAcceptedSequence` input and rejects a release whose sequence is not greater. It does not store, update, or remember that value. The value must never come from the verification request, passport evidence, or an untrusted caller.
+
+The current Metadusk Identity product architecture prohibits adding a database, object store, cache, queue, durable audit log, or other persistent operational store. Therefore this contract does not authorize a persistence adapter or an in-service anti-rollback counter. Before any trust material can be used, the product/security owners must approve a separate control-plane mechanism that supplies the sequence floor through trusted deployment configuration or another explicitly approved non-identity control. That mechanism must define atomic promotion, rollback resistance, backup/recovery and key-compromise handling. If no approved sequence-floor source is available, the trust provider must return unavailable; it must not assume a zero floor or silently accept an older release.
+
+Release lifecycle metadata and audit history must not be persisted by the verification runtime under the current no-persistence policy. Any future requirement for durable trust-release audit/state needs a separate product-owner privacy and architecture decision before implementation. Trust-release bytes, certificates and sequence metadata are operational trust material, not passport identity evidence, but their storage and governance still require explicit approval.
+
 ## Runtime interface expectations
 
 The eventual provider must return only a country-filtered, release-validated CSCA trust set and independently obtained revocation evidence. It must:
