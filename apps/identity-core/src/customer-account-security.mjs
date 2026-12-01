@@ -11,7 +11,8 @@ function validWebAuthnCredential(value,operation){
  if(typeof r.clientDataJSON!=='string'||!B64URL.test(r.clientDataJSON))return false;
  const registration=typeof r.attestationObject==='string'&&B64URL.test(r.attestationObject);
  const assertion=typeof r.authenticatorData==='string'&&B64URL.test(r.authenticatorData)&&typeof r.signature==='string'&&B64URL.test(r.signature);
- if(operation==='enroll'&&!registration)return false;\n if(operation==='disable'&&!assertion)return false;
+ if(operation==='enroll'&&!registration)return false;
+ if(operation==='disable'&&!assertion)return false;
  if(r.userHandle!==undefined&&r.userHandle!==null&&(typeof r.userHandle!=='string'||!B64URL.test(r.userHandle)))return false;
  if(r.transports!==undefined&&(!Array.isArray(r.transports)||r.transports.length>8||r.transports.some(t=>!['ble','hybrid','internal','nfc','usb'].includes(t))))return false;
  if(value.clientExtensionResults!==undefined&&(!value.clientExtensionResults||typeof value.clientExtensionResults!=='object'||Array.isArray(value.clientExtensionResults)))return false;
