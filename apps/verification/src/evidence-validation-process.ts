@@ -12,6 +12,14 @@ const PARSER_CPU_SECONDS = 2;
 const PARSER_MAX_OPEN_FILES = 64;
 let activeParserProcesses = 0;
 
+/** Copy streamed output and wipe the superseded mutable buffers. */
+function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
+  const next = Buffer.concat([current, chunk]);
+  current.fill(0);
+  chunk.fill(0);
+  return next;
+}
+
 export class EvidenceParserUnavailableError extends Error {
   constructor() {
     super('The evidence validation service is temporarily unavailable.');
@@ -27,7 +35,7 @@ function validateEvidenceViaSocket(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
-    let output = Buffer.alloc(0);
+    let output: Buffer<ArrayBufferLike> = Buffer.alloc(0);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let socket: ReturnType<typeof createConnection> | undefined;
     const finish = (error?: Error, valid?: boolean): void => {
@@ -64,7 +72,7 @@ function validateEvidenceViaSocket(
         chunk.fill(0);
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     connectedSocket.once('end', () => {
       const result = output.toString('ascii');
@@ -131,8 +139,7 @@ export function validateEvidenceInIsolatedProcess(
   // Production must use the systemd socket-activated parser service, which
   // places each request in its own no-network namespace and cgroup. Inline
   // child mode is reserved for CI smoke tests and local development.
-  if (process.env.NODE_ENV === 'production' &&
-      process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD !== 'true') {
+  if (process.env.NODE_ENV === 'production') {
     payload.fill(0);
     activeParserProcesses -= 1;
     return Promise.reject(new EvidenceParserUnavailableError());
