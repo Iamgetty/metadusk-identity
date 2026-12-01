@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   createCustomerIdentityServices,
   validateCustomerIdentityProvider,
@@ -6,108 +7,157 @@ import {
 } from './customer-identity-provider.mjs';
 
 /**
- * Runs non-destructive integration checks against a customer-owned identity provider.
- * Supply credentials for a dedicated test identity, never a real customer account.
- * The report deliberately excludes credentials, session tokens, identity claims and
- * provider exception messages.
+ * Runs integration checks against a dedicated synthetic customer identity.
+ * The provider must be configured for an isolated test tenant; never pass a
+ * production identity or customer credentials. Profile updates are restored.
+ * Reports contain test IDs and outcomes only, never tenant IDs, credentials,
+ * session tokens, identity claims or provider exception messages.
  */
 export async function runCustomerIdentityProviderConformance({
   provider,
   tenantId,
   credentials,
   expectedSubject,
+  requireHealthCheck = false,
 }) {
+  const runId = randomUUID();
   const checks = [];
   let services;
   let sessionToken;
+  let identityId;
 
   const record = (name, passed, detail) => {
-    checks.push(Object.freeze({ name, passed, detail }));
-    return passed;
+    checks.push(Object.freeze({ id: name, passed: passed === true, detail }));
+    return passed === true;
   };
+  const report = () => Object.freeze({
+    runId,
+    contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
+    passed: checks.length > 0 && checks.every(check => check.passed),
+    checks: Object.freeze([...checks]),
+  });
 
   try {
     validateCustomerIdentityProvider(provider);
     services = createCustomerIdentityServices({ provider, tenantId });
-    record('provider-contract', true, 'All required provider methods are present.');
+    identityId = customerIdentityId(tenantId, expectedSubject);
+    record('provider-contract', true, 'Exact provider contract version and required operations verified.');
   } catch {
-    record('provider-contract', false, 'The provider does not satisfy the required contract.');
-    return Object.freeze({
-      contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
-      tenantId: typeof tenantId === 'string' ? tenantId : null,
-      passed: false,
-      checks: Object.freeze(checks),
-    });
+    record('provider-contract', false, 'The provider, tenant or expected test identity does not satisfy the required contract.');
+    return report();
   }
 
   if (typeof provider.healthCheck === 'function') {
     try {
-      record('optional-health-check', (await provider.healthCheck({ tenantId })) === true,
-        'The optional health check must return exactly true.');
+      record('provider-health', (await provider.healthCheck({ tenantId })) === true,
+        'The provider health check must return exactly true.');
     } catch {
-      record('optional-health-check', false, 'The optional health check failed.');
+      record('provider-health', false, 'The provider health check failed.');
     }
   } else {
-    record('optional-health-check', true, 'Not implemented; this optional capability is skipped.');
+    record('provider-health', !requireHealthCheck,
+      requireHealthCheck ? 'A health check is required but not implemented.' : 'Optional health check is not implemented.');
   }
 
   try {
     const login = await services.authenticationService.login(credentials, { purpose: 'provider-conformance' });
     sessionToken = login.token;
-    const subjectMatches = typeof expectedSubject === 'string' && expectedSubject.length > 0 &&
-      login.identity.id === customerIdentityId(tenantId, expectedSubject);
-    record('credential-authentication', subjectMatches,
-      subjectMatches ? 'The dedicated test identity authenticated.' : 'Authentication did not resolve to the expected test identity.');
+    record('credential-authentication', Boolean(sessionToken) && login.identity.id === identityId,
+      'The dedicated synthetic identity authenticated and resolved to its tenant-scoped subject.');
   } catch {
-    record('credential-authentication', false, 'The dedicated test identity could not authenticate.');
+    record('credential-authentication', false, 'The dedicated synthetic identity could not authenticate.');
   }
 
-  if (sessionToken) {
-    try {
-      const authenticated = await services.authenticationService.authenticate(sessionToken, { purpose: 'provider-conformance' });
-      record('session-verification', Boolean(authenticated) &&
-        authenticated.identity.id === (await import('./customer-identity-provider.mjs'))
-          .customerIdentityId(tenantId, expectedSubject),
-      'The customer provider must verify the issued session and preserve its subject.');
-    } catch {
-      record('session-verification', false, 'The customer provider could not verify the issued session.');
-    }
+  if (!sessionToken) {
+    for (const name of [
+      'session-verification', 'identity-lookup', 'tenant-isolation',
+      'invalid-session-rejection', 'profile-update-and-restore',
+      'session-revocation', 'revocation-enforcement',
+    ]) record(name, false, 'Skipped because test authentication did not produce a valid session.');
+    return report();
+  }
 
-    try {
-      const identity = await services.identityService.getById(
-        customerIdentityId(tenantId, expectedSubject),
-      );
-      record('identity-lookup', Boolean(identity) && identity.status === 'active',
-        'The expected test identity must be retrievable and active.');
-    } catch {
-      record('identity-lookup', false, 'The customer provider could not return the expected identity.');
-    }
+  try {
+    const authenticated = await services.authenticationService.authenticate(sessionToken, { purpose: 'provider-conformance' });
+    record('session-verification', Boolean(authenticated) && authenticated.identity.id === identityId,
+      'The customer provider verifies the issued session and preserves its tenant-scoped subject.');
+  } catch {
+    record('session-verification', false, 'The customer provider could not verify the issued session.');
+  }
 
-    try {
-      const revoked = await services.authenticationService.logout(sessionToken, { purpose: 'provider-conformance' });
-      record('session-revocation', revoked === true,
-        'The customer provider must confirm revocation of the test session.');
-    } catch {
-      record('session-revocation', false, 'The customer provider could not revoke the test session.');
-    }
+  let identity;
+  try {
+    identity = await services.identityService.getById(identityId);
+    record('identity-lookup', Boolean(identity) && identity.status === 'active',
+      'The expected synthetic identity is retrievable and active.');
+  } catch {
+    record('identity-lookup', false, 'The customer provider could not return the expected synthetic identity.');
+  }
 
+  try {
+    const foreignTenant = tenantId === 'conformance-isolation' ? 'conformance-isolation-other' : 'conformance-isolation';
+    const foreignServices = createCustomerIdentityServices({ provider, tenantId: foreignTenant });
+    const crossTenant = await foreignServices.identityService.getById(identityId);
+    record('tenant-isolation', crossTenant === null,
+      'An identity identifier from another tenant is not visible through this provider context.');
+  } catch {
+    record('tenant-isolation', false, 'Cross-tenant isolation could not be verified.');
+  }
+
+  try {
+    const invalidSession = 'mdi-invalid-conformance-session'.padEnd(48, 'x');
+    const result = await services.authenticationService.authenticate(invalidSession, { purpose: 'provider-conformance' });
+    record('invalid-session-rejection', result === null,
+      'Unknown or invalid customer sessions are rejected.');
+  } catch {
+    record('invalid-session-rejection', false, 'The provider did not safely reject an invalid session.');
+  }
+
+  if (identity && typeof identity.displayName === 'string') {
+    const originalDisplayName = identity.displayName;
+    const probeDisplayName = 'mdi-conformance-' + runId.slice(0, 12);
+    let restored = false;
     try {
-      const afterRevoke = await services.authenticationService.authenticate(sessionToken, { purpose: 'provider-conformance' });
-      record('revocation-enforcement', afterRevoke === null,
-        'A revoked customer session must no longer authenticate.');
+      const updated = await services.identityService.updateProfile(identityId, { displayName: probeDisplayName });
+      const observed = await services.identityService.getById(identityId);
+      const changed = Boolean(updated) && updated.displayName === probeDisplayName &&
+        Boolean(observed) && observed.displayName === probeDisplayName;
+      const restore = await services.identityService.updateProfile(identityId, { displayName: originalDisplayName });
+      const afterRestore = await services.identityService.getById(identityId);
+      restored = Boolean(restore) && Boolean(afterRestore) && afterRestore.displayName === originalDisplayName;
+      record('profile-update-and-restore', changed && restored,
+        'A synthetic display-name update was verified and the original test-identity value was restored.');
     } catch {
-      record('revocation-enforcement', false, 'The revoked session could not be safely rechecked.');
+      if (!restored) {
+        try {
+          await services.identityService.updateProfile(identityId, { displayName: originalDisplayName });
+          const afterRestore = await services.identityService.getById(identityId);
+          restored = Boolean(afterRestore) && afterRestore.displayName === originalDisplayName;
+        } catch {}
+      }
+      record('profile-update-and-restore', false,
+        restored ? 'The profile update failed but the original test value was restored.' : 'The profile update failed and restoration requires operator review.');
     }
   } else {
-    for (const name of ['session-verification', 'identity-lookup', 'session-revocation', 'revocation-enforcement']) {
-      record(name, false, 'Skipped because test authentication did not produce a valid session.');
-    }
+    record('profile-update-and-restore', false,
+      'The synthetic identity must have a string displayName so the test can restore its original value.');
   }
 
-  return Object.freeze({
-    contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
-    tenantId,
-    passed: checks.every(check => check.passed),
-    checks: Object.freeze(checks),
-  });
+  try {
+    const revoked = await services.authenticationService.logout(sessionToken, { purpose: 'provider-conformance' });
+    record('session-revocation', revoked === true,
+      'The customer provider confirms revocation of the synthetic session.');
+  } catch {
+    record('session-revocation', false, 'The customer provider could not revoke the synthetic session.');
+  }
+
+  try {
+    const afterRevoke = await services.authenticationService.authenticate(sessionToken, { purpose: 'provider-conformance' });
+    record('revocation-enforcement', afterRevoke === null,
+      'A revoked customer session no longer authenticates.');
+  } catch {
+    record('revocation-enforcement', false, 'The revoked session could not be safely rechecked.');
+  }
+
+  return report();
 }
