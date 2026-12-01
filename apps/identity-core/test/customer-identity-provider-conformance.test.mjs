@@ -161,3 +161,18 @@ test('provider conformance detects providers that ignore tenant context', async 
   assert.equal(report.passed, false);
   assert.equal(report.checks.find(check => check.id === 'tenant-isolation').passed, false);
 });
+
+
+test('provider conformance refuses writes outside reserved synthetic tenants', async () => {
+  const { provider, sessions } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-production-like',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks[0].id, 'isolated-test-write-authorization');
+  assert.equal(sessions.size, 0);
+});
