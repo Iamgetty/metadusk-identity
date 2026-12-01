@@ -57,7 +57,8 @@ export async function assessPassportOcspResponse(input: {
     }
 
     const basic = new pkijs.BasicOCSPResponse({ schema: basicDecoded.result });
-    if (basic.tbsResponseData.responses.length !== 1) {
+    if ((basic.certs?.length ?? 0) > 16 ||
+        basic.tbsResponseData.responses.length !== 1) {
       return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
     }
 
