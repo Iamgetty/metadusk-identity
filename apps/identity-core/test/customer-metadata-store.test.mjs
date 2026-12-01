@@ -59,7 +59,7 @@ test('tenant context is isolated between metadata adapters', async () => {
 test('invalid tenant identifiers and incomplete providers fail closed', () => {
   const { provider } = fixture();
   assert.throws(() => createCustomerMetadataRegistries({ provider, tenantId: 'tenant a' }), /tenant identifier/);
-  assert.throws(() => createCustomerMetadataRegistries({ provider: {}, tenantId: 'tenant-a' }), /missing required methods/);
+  assert.throws(() => createCustomerMetadataRegistries({ provider: { contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION, oauthState: { contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } }, tenantId: 'tenant-a' }), /missing required methods/);
 });
 
 test('provider errors propagate to the service boundary without local fallback', async () => {
