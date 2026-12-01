@@ -100,3 +100,9 @@ test('self-hosted preflight requires explicit dependency health checks', () => {
   }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK')));
 });
+
+
+test('self-hosted preflight rejects non-loopback listener addresses', () => {
+  const result = validateSelfHostedEnvironment(validEnvironment({ HOST: '0.0.0.0' }), '24.0.0');
+  assert.ok(result.errors.some(error => error.includes('HOST must be loopback')));
+});
