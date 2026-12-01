@@ -106,3 +106,17 @@ test('self-hosted preflight rejects non-loopback listener addresses', () => {
   const result = validateSelfHostedEnvironment(validEnvironment({ HOST: '0.0.0.0' }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('HOST must be loopback')));
 });
+
+
+test('container preflight allows wildcard bind only with explicit container network mode', () => {
+  const valid = validateSelfHostedEnvironment(validEnvironment({
+    HOST: '0.0.0.0',
+    IDENTITY_SELF_HOSTED_NETWORK_MODE: 'container',
+  }), '24.0.0');
+  assert.deepEqual(valid, { ok: true, errors: [] });
+  const invalid = validateSelfHostedEnvironment(validEnvironment({
+    HOST: '0.0.0.0',
+    IDENTITY_SELF_HOSTED_NETWORK_MODE: 'systemd',
+  }), '24.0.0');
+  assert.ok(invalid.errors.some(error => error.includes('loopback')));
+});
