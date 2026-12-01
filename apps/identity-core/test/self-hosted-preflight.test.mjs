@@ -19,6 +19,7 @@ function validEnvironment(overrides = {}) {
     IDENTITY_TOKEN_AUDIENCES: 'https://api.customer.example',
     IDENTITY_PERSISTENCE: 'memory',
     IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'true',
+    IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'true',
     IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a',
     IDENTITY_CUSTOMER_PROVIDER_MODULE: provider,
     IDENTITY_CUSTOMER_METADATA_STORE_MODULE: metadata,
