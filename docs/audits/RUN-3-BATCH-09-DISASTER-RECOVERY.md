@@ -71,3 +71,10 @@ Candidate source/configuration and regression tests are in this branch. Exact-he
 Batch 09 remains OPEN pending exact-head CI, independent operational review, synthetic shutdown/termination exercise, customer-owned backup/restore evidence, measured recovery objectives and incident-response tabletop/exercise evidence.
 
 **Production remains NOT APPROVED.**
+
+
+## Exact-head CI verification — 2026-12-01
+
+Candidate head `3ef3608c09b2396633073cfead4e294ac76be8fe` passed all seven jobs in push workflow run `46695480287` and PR workflow run `46695510468`. Both runs passed identity-core/PostgreSQL tests, verification service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks and the production-release gate. This verifies repository code/configuration tests only; no actual host shutdown, live HTTP connection drain, customer backup/restore or incident-response exercise was performed. This report update is documentation-only and needs its own CI. No local test execution is claimed.
+
+PR #50 remains draft and unmerged. Customer recovery objectives, backup/restore, KMS/HSM recovery, monitoring, on-call and incident exercises remain outstanding. Production remains NOT APPROVED.
