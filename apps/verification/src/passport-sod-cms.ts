@@ -182,7 +182,10 @@ export async function verifyPassportSodSignature(
     }
 
     const signedData = new pkijs.SignedData({ schema: contentInfo.content });
-    if (signedData.signerInfos.length !== 1) {
+    if (signedData.signerInfos.length !== 1 ||
+        (signedData.certificates?.length ?? 0) > 32 ||
+        (signedData.crls?.length ?? 0) > 32 ||
+        (signedData.ocsps?.length ?? 0) > 32) {
       return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
     }
 
@@ -198,7 +201,10 @@ export async function verifyPassportSodSignature(
     const signatureOid = signerInfo.signatureAlgorithm.algorithmId;
     const expectedDigestOid = SIGNATURE_DIGEST_BY_OID.get(signatureOid);
 
-    if (!DIGEST_OIDS.has(digestOid) || expectedDigestOid !== digestOid ||
+    if (signedData.digestAlgorithms.length !== 1 ||
+        signedData.digestAlgorithms[0]?.algorithmId !== digestOid ||
+        !isNullOrAbsent(signedData.digestAlgorithms[0]?.algorithmParams) ||
+        !DIGEST_OIDS.has(digestOid) || expectedDigestOid !== digestOid ||
         !isNullOrAbsent(signerInfo.digestAlgorithm.algorithmParams)) {
       return { status: 'unavailable', reasonCode: 'UNSUPPORTED_SOD_ALGORITHM' };
     }
