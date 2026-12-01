@@ -143,6 +143,7 @@ export class ProductFederationService {
   }
 
   revoke(token, clientId) {
+    if (this.revocationStore) throw new Error('Use revokeAsync() when a durable revocation store is configured.');
     const claims = this.#verify(token);
     if (!claims || claims.client_id !== clientId) return false;
     this.#revoked.set(claims.jti, claims.exp);
