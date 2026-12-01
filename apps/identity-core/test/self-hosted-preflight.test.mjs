@@ -57,7 +57,7 @@ test('self-hosted preflight rejects weak runtime and persistence configuration',
   assert.equal(result.errors.length >= 6, true);
 });
 
-test('self-hosted preflight rejects missing or world-writable module paths', () => {
+test('self-hosted preflight rejects missing provider module paths', () => {
   const result = validateSelfHostedEnvironment(validEnvironment({
     IDENTITY_SIGNING_KEY_PROVIDER_MODULE: '/does/not/exist.mjs',
   }), '24.0.0');
