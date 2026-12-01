@@ -22,13 +22,16 @@ async function makeCertificate(isCa = true, extensionOptions = {}) {
   await cert.subjectPublicKeyInfo.importKey(keys.publicKey);
   if (isCa) {
     const bc = new pkijs.BasicConstraints({ cA:true });
-    const ku = new asn1js.BitString({ valueHex:Uint8Array.from([0x04]).buffer, unusedBits:5 });
+    const kuBytes = extensionOptions.keyUsageBytes ?? [0x04];
+    const ku = new asn1js.BitString({ valueHex:Uint8Array.from(kuBytes).buffer, unusedBits:5 });
     cert.extensions = [
       ...(extensionOptions.includeBasicConstraints === false ? [] : [
         new pkijs.Extension({extnID:'2.5.29.19',critical:extensionOptions.basicConstraintsCritical !== false,extnValue:bc.toSchema().toBER(false),parsedValue:bc}),
+        ...(extensionOptions.duplicateBasicConstraints ? [new pkijs.Extension({extnID:'2.5.29.19',critical:true,extnValue:bc.toSchema().toBER(false),parsedValue:bc})] : []),
       ]),
       ...(extensionOptions.includeKeyUsage === false ? [] : [
         new pkijs.Extension({extnID:'2.5.29.15',critical:extensionOptions.keyUsageCritical !== false,extnValue:ku.toBER(false),parsedValue:ku}),
+        ...(extensionOptions.duplicateKeyUsage ? [new pkijs.Extension({extnID:'2.5.29.15',critical:true,extnValue:ku.toBER(false),parsedValue:ku})] : []),
       ]),
     ];
   }
@@ -102,5 +105,17 @@ test('rejects negative anti-rollback high-water mark', async()=>{ const a=await 
 test('rejects invalid requested country code', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope,{countryCode:'nga'}).status,'unavailable'); });
 test('rejects empty issuer identifier', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{issuer:''}); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects malformed DER anchor', async()=>{ const a=await anchor(); a.certificateBase64=Buffer.from([0x30,0x01,0x00]).toString('base64'); a.sha256Fingerprint=createHash('sha256').update(Buffer.from(a.certificateBase64,'base64')).digest('hex'); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+
+
+test('rejects CA certificate without BasicConstraints', async()=>{ const a=await anchor('NG',true,{includeBasicConstraints:false}); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects CA certificate with duplicate BasicConstraints extensions', async()=>{ const a=await anchor('NG',true,{duplicateBasicConstraints:true}); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects CA certificate with duplicate KeyUsage extensions', async()=>{ const a=await anchor('NG',true,{duplicateKeyUsage:true}); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects CA certificate whose KeyUsage omits keyCertSign', async()=>{ const a=await anchor('NG',true,{keyUsageBytes:[0x80]}); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects anchor acquired after release creation', async()=>{ const a=await anchor(); a.acquiredAt='2026-12-01T11:00:01Z'; const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects anchor expiry not later than its effective date', async()=>{ const a=await anchor(); a.effectiveFrom='2026-12-01T00:00:00Z'; a.expiresAt='2026-12-01T00:00:00Z'; const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects release created in the future', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{createdAt:'2026-12-01T12:00:01Z'}); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects release signed by an unconfigured public key', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); const other=generateKeyPairSync('ed25519'); assert.equal(validate(envelope,{releaseSigningPublicKey:other.publicKey}).status,'unavailable'); });
+test('rejects malformed signature length', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); envelope.signatureBase64=Buffer.alloc(63,1).toString('base64'); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects anchor record with malformed timestamp precision', async()=>{ const a=await anchor(); a.acquiredAt='2026-11-30T00:00:00.1234Z'; const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
 
 test('rejects signed payload containing invalid UTF-8', async()=>{ const bytes=Buffer.from([0xff,0xfe,0x7b,0x7d]); const envelope={payloadBase64:bytes.toString('base64'),signatureBase64:sign(null,bytes,privateKey).toString('base64')}; assert.equal(validate(envelope).status,'unavailable'); });
