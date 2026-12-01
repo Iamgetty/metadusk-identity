@@ -8,8 +8,10 @@ import { createIdentityHttpServer } from '../src/http-server.mjs';
 
 function setup() {
   const repository = new InMemoryIdentityRepository();
-  const identities = new IdentityService(repository);
   const sessions = new InMemorySessionService({ ttlSeconds: 60 });
+  const identities = new IdentityService(repository, {
+    onStatusChange: async (identityId) => sessions.revokeAllForIdentity(identityId),
+  });
   const authentication = new AuthenticationService({ identityRepository: repository, identityService: identities, sessions });
   return { repository, identities, sessions, authentication };
 }
@@ -85,4 +87,14 @@ test('HTTP server exposes registration, login, profile and logout', async (t) =>
   assert.equal((await profile.json()).identity.email, 'api@example.com');
   const logout = await fetch(`${base}/v1/sessions/current`, { method: 'DELETE', headers: { authorization: `Bearer ${session.token}` } });
   assert.equal(logout.status, 204);
+});
+
+
+test('suspension revokes existing sessions so reactivation cannot revive them', async () => {
+  const { identities, authentication } = setup();
+  const identity = await identities.register({ email: 'lifecycle@example.test', displayName: 'Lifecycle', password: 'correct horse battery' });
+  const session = await authentication.login({ email: 'lifecycle@example.test', password: 'correct horse battery' });
+  await identities.setStatus(identity.id, 'suspended');
+  await identities.setStatus(identity.id, 'active');
+  assert.equal(await authentication.authenticate(session.token), null);
 });
