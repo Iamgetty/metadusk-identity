@@ -157,3 +157,13 @@ The preflight command is `cd apps/identity-core && npm run preflight`; after sta
 Readiness now aggregates the customer identity provider, customer metadata store, managed signing-key provider, distributed rate limiter and PostgreSQL connectivity when that optional adapter is used. The self-hosted profile sets `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true` and startup fails unless each external provider exposes its health-check method. Every configured check must return exactly `true`; failures return HTTP 503. SIGTERM/SIGINT stop the HTTP listener before closing the optional database pool. The HTTP server also applies bounded header/request/keep-alive timeouts and emits newline-delimited JSON request records containing only a generated request ID, method, status and duration—never URL paths, query strings, headers, IP addresses, identity claims or request bodies. Startup failures use constrained error codes rather than provider exception text.
 
 This is a staging operations reference only. CI builds the delegated container image and validates the Docker Compose configuration. The production startup gate remains in force; no production deployment or infrastructure provisioning is performed by this batch.
+
+
+### Batch 14 verification record
+
+- Verified commit: `7838e53c89851bdaeefd551ae4b86e53991a6e64`
+- GitHub Actions run: [46593009537](https://github.com/Iamgetty/metadusk-identity/actions/runs/46593009537)
+- Result: all six required jobs passed — identity-core unit/PostgreSQL integration tests, service typecheck/tests, SDK build/tests, CLI tests, production-release-gate verification, and self-hosted container build plus Docker Compose validation.
+- The container image was built successfully from the digest-pinned Node.js base image. The Compose configuration was parsed and validated; no container was deployed.
+- The systemd and container profiles remain staging references. No production infrastructure was provisioned and no customer provider was activated.
+- External customer-provider conformance, production KMS/HSM qualification, disaster-recovery exercises and independent security testing remain release gates.
