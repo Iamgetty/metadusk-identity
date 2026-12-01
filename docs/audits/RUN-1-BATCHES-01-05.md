@@ -16,7 +16,6 @@ This audit is separate from the 15 implementation batches. Existing completed wo
 | OAuth 2.0 / OIDC | In the in-memory OIDC state path, consent revocation invalidated issued access tokens but left pending consent requests and unredeemed authorization codes usable. This differed from the PostgreSQL state-store behavior and allowed a code issued before revocation to be redeemed afterward. | High | Fix committed; CI verification pending |
 | Account Security | TOTP enrollment accepted an `otpauth://hotp/` provisioning URI even when the requested MFA method was TOTP. | Medium | Fixed; CI pending |
 | Identity Core / Sessions | In-memory identity suspension did not revoke existing sessions or OIDC grants. A session or token that was not used during the suspended period could become valid again after reactivation. PostgreSQL lifecycle handling already revoked sessions/tokens; the in-memory adapter did not match it. | High | Fixed in memory and aligned PostgreSQL consent revocation; CI pending |
-
 | OAuth 2.0 / OIDC | After identity suspension, PostgreSQL retained a revoked consent row; renewing consent merged the old scope list into the new grant, potentially restoring scopes the user had not re-approved. | High | Fixed; renewed consent replaces revoked scope set; CI pending |
 | Sessions & Access Control | Authorization decisions checked membership/service status but did not check whether the organisation itself was active. | High | Fixed; both human and service decisions now fail closed for inactive organisations; CI pending |
 
