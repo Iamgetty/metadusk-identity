@@ -86,14 +86,15 @@ export class ProductFederationService {
     const ids = input.clientIds;
     for (const id of ids ?? []) {
       const app = await this.apps.find(id);
-      if (!app || app.status !== 'active' || app.ownerIdentityId !== input.ownerIdentityId) {
+      if (!app || app.status !== 'active' || app.type !== 'confidential' || app.ownerIdentityId !== input.ownerIdentityId) {
         throw fail('Every allowed client must be an active application owned by this identity.', 'INVALID_RESOURCE_CLIENTS');
       }
     }
     return this.registry.create(input);
   }
 
-  async exchange({ clientId, clientSecret, subjectToken, audience, scope = '' }) {
+  async exchange({ clientId, clientSecret, subjectToken, subjectTokenType = 'urn:ietf:params:oauth:token-type:access_token', requestedTokenType = 'urn:ietf:params:oauth:token-type:access_token', audience, scope = '' }) {
+    if (subjectTokenType !== 'urn:ietf:params:oauth:token-type:access_token' || requestedTokenType !== 'urn:ietf:params:oauth:token-type:access_token') throw fail('Only access-token subject and requested token types are supported.', 'INVALID_TOKEN_TYPE');
     this.#prune();
     const client = await this.apps.authenticate(clientId, clientSecret);
     if (!client) throw fail('Confidential client authentication failed.', 'INVALID_CLIENT');
@@ -117,7 +118,7 @@ export class ProductFederationService {
       token_type: 'Bearer', expires_in: this.ttl, scope: claims.scope };
   }
 
-  validate(token, { audience, scope } = {}) {
+  #verify(token, { audience, scope } = {}) {
     this.#prune();
     if (typeof token !== 'string' || token.length > 16384) return null;
     const claims = this.keys.verifyToken(token), now = this.now();
@@ -133,8 +134,16 @@ export class ProductFederationService {
     return claims;
   }
 
+  async validate(token, { audience, scope } = {}) {
+    const claims = this.#verify(token, { audience, scope });
+    if (!claims) return null;
+    const [resource, identity, app] = await Promise.all([this.registry.findByAudience(claims.aud), this.identities.getById(claims.sub), this.apps.find(claims.client_id)]);
+    if (!resource || resource.status !== 'active' || !resource.clientIds.includes(claims.client_id) || !identity || identity.status !== 'active' || !app || app.status !== 'active') return null;
+    return claims;
+  }
+
   revoke(token, clientId) {
-    const claims = this.validate(token);
+    const claims = this.#verify(token);
     if (!claims || claims.client_id !== clientId) return false;
     this.#revoked.set(claims.jti, claims.exp);
     return true;
