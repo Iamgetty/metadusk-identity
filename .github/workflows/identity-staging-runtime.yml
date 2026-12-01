@@ -3,7 +3,7 @@ name: Identity GitHub-hosted staging runtime smoke
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - "apps/identity-core/**"
       - ".github/workflows/identity-staging-runtime.yml"
