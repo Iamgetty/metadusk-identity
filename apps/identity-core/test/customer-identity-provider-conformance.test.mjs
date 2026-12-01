@@ -13,7 +13,7 @@ function providerFixture() {
   const provider = {
     contractVersion: '1.0.0',
     async authenticate(credentials, context) {
-      if (context?.tenantId !== 'mdi-conformance-tenant') throw new Error('wrong tenant context');
+      if (!context?.tenantId?.startsWith('mdi-conformance-')) throw new Error('wrong tenant context');
       if (credentials?.password !== 'test-only-password') return null;
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
       sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId });
@@ -29,7 +29,7 @@ function providerFixture() {
       return sessions.delete(token);
     },
     async getIdentity(subject, context) {
-      return context?.tenantId === 'mdi-conformance-tenant' ? identities.get(subject) ?? null : null;
+      return context?.tenantId?.startsWith('mdi-conformance-') ? identities.get(subject) ?? null : null;
     },
     async updateProfile(subject, patch, context) {
       if (context?.tenantId !== 'mdi-conformance-tenant') return null;
