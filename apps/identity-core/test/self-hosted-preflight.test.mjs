@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
@@ -62,4 +64,22 @@ test('self-hosted preflight rejects missing provider module paths', () => {
     IDENTITY_SIGNING_KEY_PROVIDER_MODULE: '/does/not/exist.mjs',
   }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('IDENTITY_SIGNING_KEY_PROVIDER_MODULE')));
+});
+
+
+test('self-hosted preflight rejects world-writable provider modules and invalid bind addresses', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mdi-preflight-'));
+  const modulePath = join(directory, 'provider.mjs');
+  try {
+    writeFileSync(modulePath, 'export default {};');
+    chmodSync(modulePath, 0o666);
+    const result = validateSelfHostedEnvironment(validEnvironment({
+      IDENTITY_CUSTOMER_PROVIDER_MODULE: modulePath,
+      HOST: 'not-an-ip-address',
+    }), '24.0.0');
+    assert.ok(result.errors.some(error => error.includes('world-writable')));
+    assert.ok(result.errors.some(error => error.includes('HOST')));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
