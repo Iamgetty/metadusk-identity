@@ -10,6 +10,8 @@ const provider = resolve(root, 'src/customer-identity-provider.mjs');
 const metadata = resolve(root, 'src/customer-metadata-store.mjs');
 const signing = resolve(root, 'src/managed-signing-key-store.mjs');
 const limiter = resolve(root, 'src/runtime-readiness.mjs');
+const trustedOwnerUid = process.getuid?.() ?? 0;
+const validate = (env, version = '24.0.0') => validateSelfHostedEnvironment(env, version, trustedOwnerUid);
 
 function validEnvironment(overrides = {}) {
   return {
@@ -31,16 +33,16 @@ function validEnvironment(overrides = {}) {
 }
 
 test('self-hosted preflight accepts complete delegated systemd staging configuration', () => {
-  assert.deepEqual(validateSelfHostedEnvironment(validEnvironment(), '24.0.0'), { ok: true, errors: [] });
+  assert.deepEqual(validate(validEnvironment(), '24.0.0'), { ok: true, errors: [] });
 });
 
 test('self-hosted preflight rejects production while the release gate is active', () => {
-  const result = validateSelfHostedEnvironment(validEnvironment({ NODE_ENV: 'production' }), '24.0.0');
+  const result = validate(validEnvironment({ NODE_ENV: 'production' }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('release-gated')));
 });
 
 test('self-hosted preflight requires absolute provider paths and all delegated adapters', () => {
-  const result = validateSelfHostedEnvironment(validEnvironment({
+  const result = validate(validEnvironment({
     IDENTITY_CUSTOMER_PROVIDER_MODULE: './provider.mjs',
     IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
   }), '24.0.0');
@@ -49,7 +51,7 @@ test('self-hosted preflight requires absolute provider paths and all delegated a
 });
 
 test('self-hosted preflight rejects weak runtime and persistence configuration', () => {
-  const result = validateSelfHostedEnvironment(validEnvironment({
+  const result = validate(validEnvironment({
     IDENTITY_PERSISTENCE: 'postgres',
     IDENTITY_AUTO_MIGRATE: 'true',
     IDENTITY_ISSUER: 'http://identity.customer.example',
@@ -60,7 +62,7 @@ test('self-hosted preflight rejects weak runtime and persistence configuration',
 });
 
 test('self-hosted preflight rejects missing provider module paths', () => {
-  const result = validateSelfHostedEnvironment(validEnvironment({
+  const result = validate(validEnvironment({
     IDENTITY_SIGNING_KEY_PROVIDER_MODULE: '/does/not/exist.mjs',
   }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('IDENTITY_SIGNING_KEY_PROVIDER_MODULE')));
@@ -72,7 +74,7 @@ test('self-hosted preflight rejects writable provider modules and directories', 
   try {
     writeFileSync(modulePath, 'export default {};');
     chmodSync(modulePath, 0o666);
-    const result = validateSelfHostedEnvironment(validEnvironment({
+    const result = validate(validEnvironment({
       IDENTITY_CUSTOMER_PROVIDER_MODULE: modulePath,
     }), '24.0.0');
     assert.ok(result.errors.some(error => error.includes('group-writable or world-writable')));
@@ -83,24 +85,24 @@ test('self-hosted preflight rejects writable provider modules and directories', 
 });
 
 test('self-hosted preflight requires explicit dependency health checks', () => {
-  const result = validateSelfHostedEnvironment(validEnvironment({
+  const result = validate(validEnvironment({
     IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
   }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK')));
 });
 
 test('systemd profile rejects non-loopback listener addresses', () => {
-  const result = validateSelfHostedEnvironment(validEnvironment({ HOST: '0.0.0.0' }), '24.0.0');
+  const result = validate(validEnvironment({ HOST: '0.0.0.0' }), '24.0.0');
   assert.ok(result.errors.some(error => error.includes('loopback')));
 });
 
 test('container profile allows wildcard bind only with explicit container network mode', () => {
-  const valid = validateSelfHostedEnvironment(validEnvironment({
+  const valid = validate(validEnvironment({
     HOST: '0.0.0.0',
     IDENTITY_SELF_HOSTED_NETWORK_MODE: 'container',
   }), '24.0.0');
   assert.deepEqual(valid, { ok: true, errors: [] });
-  const invalid = validateSelfHostedEnvironment(validEnvironment({
+  const invalid = validate(validEnvironment({
     HOST: '0.0.0.0',
     IDENTITY_SELF_HOSTED_NETWORK_MODE: 'systemd',
   }), '24.0.0');
