@@ -420,6 +420,12 @@ test('rejects parser sockets with unsafe permissions or symlink paths', async ()
       validateEvidenceInIsolatedProcess([{ type: 'selfie', mediaType: 'image/png', data: validPng }]),
       EvidenceParserUnavailableError,
     );
+    chmodSync(directory, 0o777);
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([{ type: 'selfie', mediaType: 'image/png', data: validPng }]),
+      EvidenceParserUnavailableError,
+    );
   } finally {
     if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
     else process.env.METADUSK_PARSER_SOCKET = previousSocket;
