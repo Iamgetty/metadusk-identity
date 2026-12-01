@@ -31,7 +31,7 @@ export interface CscaValidatedTrustRelease {
 
 export type CscaTrustReleaseValidation =
   | { status: 'passed'; reasonCode: 'TRUST_RELEASE_VALID'; release: CscaValidatedTrustRelease }
-  | { status: 'unavailable'; reasonCode: 'TRUST_RELEASE_INVALID' });
+  | { status: 'unavailable'; reasonCode: 'TRUST_RELEASE_INVALID' };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
