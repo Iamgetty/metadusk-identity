@@ -19,3 +19,75 @@ export class PostgresSessionService {
 }
 export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10}={}){if(typeof connectionString!=='string'||!connectionString)throw new Error('DATABASE_URL is required for PostgreSQL persistence.');const{Pool}=await import('pg');return new Pool({connectionString,max,connectionTimeoutMillis:5000,idleTimeoutMillis:30000,ssl:{rejectUnauthorized:true}})}
 export async function verifyPostgres(pool){const{rows}=await pool.query("SELECT current_database() AS database,current_user AS role,current_setting('server_version') AS version");return rows[0]}
+
+import { timingSafeEqual } from 'node:crypto';
+import { validateRedirectUris, validateScopes } from './application-registry.mjs';
+
+const fail=(message,code)=>Object.assign(new Error(message),{code});
+const applicationFromRow=row=>row?({
+ id:row.client_id,clientId:row.client_id,ownerIdentityId:row.owner_identity_id,name:row.name,
+ type:row.client_type,redirectUris:row.redirect_uris,scopes:row.scopes,
+ status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),
+}):null;
+export class PostgresApplicationRegistry {
+ constructor(pool){if(!pool||typeof pool.query!=='function')throw new TypeError('A PostgreSQL pool is required.');this.pool=pool}
+ async create({ownerIdentityId,name,type,redirectUris,scopes=[]}) {
+  if(typeof name!=='string'||name.trim().length<2||name.trim().length>100)throw fail('Application name must contain 2 to 100 characters.','INVALID_APPLICATION_NAME');
+  if(!['public','confidential'].includes(type))throw fail('Application type must be public or confidential.','INVALID_APPLICATION_TYPE');
+  const uris=validateRedirectUris(redirectUris),grants=validateScopes(scopes),secret=type==='confidential'?randomBytes(32).toString('base64url'):null;
+  const clientId='mdi_app_'+randomBytes(16).toString('hex');
+  try {
+   const {rows}=await this.pool.query('INSERT INTO applications(client_id,owner_identity_id,name,client_type,redirect_uris,scopes,secret_hash) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING *',
+    [clientId,ownerIdentityId,name.trim(),type,JSON.stringify(uris),grants,secret?digest(secret):null]);
+   return {application:applicationFromRow(rows[0]),clientSecret:secret};
+  } catch(error){if(error?.code==='23503')throw fail('An active owner identity is required.','INVALID_RESOURCE_OWNER');throw error}
+ }
+ async list(owner){const{rows}=await this.pool.query('SELECT * FROM applications WHERE owner_identity_id=$1 ORDER BY created_at DESC',[owner]);return rows.map(applicationFromRow)}
+ async find(id){const{rows}=await this.pool.query('SELECT * FROM applications WHERE client_id=$1 LIMIT 1',[id]);return applicationFromRow(rows[0])}
+ async authenticate(id,secret){if(typeof secret!=='string')return null;const{rows}=await this.pool.query("SELECT * FROM applications WHERE client_id=$1 AND status='active' AND client_type='confidential' AND secret_hash IS NOT NULL LIMIT 1",[id]);const row=rows[0];if(!row)return null;const actual=digest(secret),expected=Buffer.from(row.secret_hash);return actual.length===expected.length&&timingSafeEqual(actual,expected)?applicationFromRow(row):null}
+ async rotate(id,owner){const secret=randomBytes(32).toString('base64url');const{rows}=await this.pool.query("UPDATE applications SET secret_hash=$3,updated_at=now() WHERE client_id=$1 AND owner_identity_id=$2 AND client_type='confidential' AND status='active' RETURNING *",[id,owner,digest(secret)]);return rows[0]?{application:applicationFromRow(rows[0]),clientSecret:secret}:null}
+ async revoke(id,owner){const{rowCount}=await this.pool.query("UPDATE applications SET status='revoked',secret_hash=NULL,updated_at=now() WHERE client_id=$1 AND owner_identity_id=$2 AND status='active'",[id,owner]);return rowCount>0}
+}
+
+const organisationFromRow=row=>row?({id:row.id,name:row.name,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString()}):null;
+const membershipFromRow=row=>row?({identityId:row.identity_id,role:row.role,status:row.status,joinedAt:new Date(row.joined_at).toISOString()}):null;
+export class PostgresOrganisationRegistry {
+ constructor(pool){if(!pool||typeof pool.query!=='function')throw new TypeError('A PostgreSQL pool is required.');this.pool=pool}
+ async create({name,ownerIdentityId}) {
+  if(typeof name!=='string'||name.trim().length<2||name.trim().length>120)throw fail('Organisation name must contain 2 to 120 characters.','INVALID_ORGANISATION_NAME');
+  const id='mdi_org_'+randomBytes(16).toString('hex'),client=await this.pool.connect();
+  try {
+   await client.query('BEGIN');
+   const{rows}=await client.query('INSERT INTO organisations(id,name,owner_identity_id) VALUES($1,$2,$3) RETURNING *',[id,name.trim(),ownerIdentityId]);
+   await client.query("INSERT INTO organisation_memberships(organisation_id,identity_id,role,status) VALUES($1,$2,'owner','active')",[id,ownerIdentityId]);
+   await client.query('COMMIT');return organisationFromRow(rows[0]);
+  } catch(error){await client.query('ROLLBACK');throw error} finally{client.release()}
+ }
+ async find(id){const{rows}=await this.pool.query('SELECT * FROM organisations WHERE id=$1 LIMIT 1',[id]);return organisationFromRow(rows[0])}
+ async listForIdentity(id){const{rows}=await this.pool.query("SELECT o.* FROM organisations o JOIN organisation_memberships m ON m.organisation_id=o.id WHERE m.identity_id=$1 AND m.status='active' ORDER BY o.created_at DESC",[id]);return rows.map(organisationFromRow)}
+ async membership(org,id){const{rows}=await this.pool.query('SELECT * FROM organisation_memberships WHERE organisation_id=$1 AND identity_id=$2 LIMIT 1',[org,id]);return membershipFromRow(rows[0])}
+ async members(org){const{rows}=await this.pool.query('SELECT * FROM organisation_memberships WHERE organisation_id=$1 ORDER BY joined_at',[org]);if(!rows.length){const exists=await this.find(org);return exists?[]:null}return rows.map(membershipFromRow)}
+ async addMember(org,id,role){try{const{rows}=await this.pool.query("INSERT INTO organisation_memberships(organisation_id,identity_id,role,status) VALUES($1,$2,$3,'active') RETURNING *",[org,id,role]);return membershipFromRow(rows[0])}catch(error){if(error?.code==='23505')throw fail('Identity is already a member.','MEMBERSHIP_EXISTS');if(error?.code==='23503')throw fail('Organisation or active identity was not found.','IDENTITY_NOT_FOUND');throw error}}
+ async updateRole(org,id,role){const{rows}=await this.pool.query("UPDATE organisation_memberships SET role=$3,updated_at=now() WHERE organisation_id=$1 AND identity_id=$2 AND role<>'owner' RETURNING *",[org,id,role]);if(rows[0])return membershipFromRow(rows[0]);const existing=await this.membership(org,id);if(existing?.role==='owner')throw fail('Owner role cannot be reassigned here.','OWNER_ROLE_PROTECTED');return null}
+ async removeMember(org,id){const{rows}=await this.pool.query("DELETE FROM organisation_memberships WHERE organisation_id=$1 AND identity_id=$2 AND role<>'owner' RETURNING identity_id",[org,id]);if(rows.length)return true;const existing=await this.membership(org,id);if(existing?.role==='owner')throw fail('Organisation owner cannot be removed.','OWNER_ROLE_PROTECTED');return false}
+}
+
+const serviceIdentityFromRow=row=>row?({id:row.id,organisationId:row.organisation_id,name:row.name,scopes:row.scopes,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString()}):null;
+export class PostgresServiceIdentityRegistry {
+ constructor(pool){if(!pool||typeof pool.query!=='function')throw new TypeError('A PostgreSQL pool is required.');this.pool=pool}
+ async create({organisationId,name,scopes}){if(!/^mdi_org_[a-f0-9]{32}$/.test(organisationId??''))throw fail('Valid organisation ID required.','INVALID_ORGANISATION_ID');if(typeof name!=='string'||name.trim().length<2||name.trim().length>100)throw fail('Service identity name must contain 2 to 100 characters.','INVALID_SERVICE_IDENTITY_NAME');if(!Array.isArray(scopes)||scopes.length<1||scopes.length>20||new Set(scopes).size!==scopes.length||scopes.some(s=>typeof s!=='string'||s.length>80))throw fail('Provide 1 to 20 unique scopes.','INVALID_SERVICE_SCOPES');const id='mdi_svc_'+randomBytes(16).toString('hex'),secret=randomBytes(32).toString('base64url');const{rows}=await this.pool.query("INSERT INTO service_identities(id,organisation_id,name,scopes,secret_hash) VALUES($1,$2,$3,$4,$5) RETURNING *",[id,organisationId,name.trim(),scopes,digest(secret)]);return{serviceIdentity:serviceIdentityFromRow(rows[0]),clientSecret:secret}}
+ async find(id){const{rows}=await this.pool.query('SELECT * FROM service_identities WHERE id=$1 LIMIT 1',[id]);return serviceIdentityFromRow(rows[0])}
+ async authenticate(id,secret){if(typeof secret!=='string')return null;const{rows}=await this.pool.query("SELECT * FROM service_identities WHERE id=$1 AND status='active' AND secret_hash IS NOT NULL LIMIT 1",[id]);const row=rows[0];if(!row)return null;const actual=digest(secret),expected=Buffer.from(row.secret_hash);return actual.length===expected.length&&timingSafeEqual(actual,expected)?serviceIdentityFromRow(row):null}
+ async rotate(id,org){const secret=randomBytes(32).toString('base64url');const{rows}=await this.pool.query("UPDATE service_identities SET secret_hash=$3,updated_at=now() WHERE id=$1 AND organisation_id=$2 AND status='active' RETURNING *",[id,org,digest(secret)]);return rows[0]?{serviceIdentity:serviceIdentityFromRow(rows[0]),clientSecret:secret}:null}
+ async revoke(id,org){const{rowCount}=await this.pool.query("UPDATE service_identities SET status='revoked',secret_hash=NULL,updated_at=now() WHERE id=$1 AND organisation_id=$2 AND status='active'",[id,org]);return rowCount>0}
+}
+
+const resourceFromRow=row=>row?({id:row.id,ownerIdentityId:row.owner_identity_id,name:row.name,audience:row.audience,clientIds:row.client_ids,scopes:row.scopes,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString()}):null;
+export class PostgresFederationRegistry {
+ constructor(pool){if(!pool||typeof pool.query!=='function')throw new TypeError('A PostgreSQL pool is required.');this.pool=pool}
+ async create({ownerIdentityId,name,audience,clientIds,scopes}){const id='mdi_res_'+randomBytes(16).toString('hex');try{const{rows}=await this.pool.query("INSERT INTO federation_resources(id,owner_identity_id,name,audience,client_ids,scopes) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",[id,ownerIdentityId,name.trim(),audience,clientIds,scopes]);return resourceFromRow(rows[0])}catch(error){if(error?.code==='23505')throw fail('An active resource server already owns this audience.','RESOURCE_AUDIENCE_EXISTS');throw error}}
+ async list(ownerIdentityId){const{rows}=await this.pool.query('SELECT * FROM federation_resources WHERE owner_identity_id=$1 ORDER BY created_at DESC',[ownerIdentityId]);return rows.map(resourceFromRow)}
+ async find(id){const{rows}=await this.pool.query('SELECT * FROM federation_resources WHERE id=$1 LIMIT 1',[id]);return resourceFromRow(rows[0])}
+ async findByAudience(audience){const{rows}=await this.pool.query("SELECT * FROM federation_resources WHERE audience=$1 ORDER BY (status='active') DESC,created_at DESC LIMIT 1",[audience]);return resourceFromRow(rows[0])}
+ async revoke(id,ownerIdentityId){const{rowCount}=await this.pool.query("UPDATE federation_resources SET status='revoked',updated_at=now() WHERE id=$1 AND owner_identity_id=$2 AND status='active'",[id,ownerIdentityId]);return rowCount>0}
+}
