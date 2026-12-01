@@ -9,8 +9,8 @@ const CUSTOMER_MODULE_ENV_VARS = Object.freeze([
 const SHARED_MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_SIGNING_KEY_PROVIDER_MODULE',
   'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
-  'IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE',
 ]);
+const FIRST_PARTY_MODULE_ENV_VARS = Object.freeze(['IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE']);
 
 export function validateSelfHostedEnvironment(env = process.env, nodeVersion = process.versions.node, trustedOwnerUid = 0) {
   const errors = [];
@@ -61,7 +61,7 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   const audiences = String(env.IDENTITY_TOKEN_AUDIENCES ?? '').split(',').map(value => value.trim()).filter(Boolean);
   if (!audiences.length) errors.push('IDENTITY_TOKEN_AUDIENCES must contain at least one configured audience.');
   const moduleEnvVars = authority === 'metadusk'
-    ? SHARED_MODULE_ENV_VARS
+    ? [...SHARED_MODULE_ENV_VARS, ...FIRST_PARTY_MODULE_ENV_VARS]
     : [...CUSTOMER_MODULE_ENV_VARS, ...SHARED_MODULE_ENV_VARS];
   for (const name of moduleEnvVars) {
     const value = env[name];
