@@ -56,7 +56,21 @@ async function makeChain() {
     serial: 2,
   });
   const caDer = new Uint8Array(ca.toSchema().toBER(false));
-  return { ca, caDer, signer };
+  return { ca, caDer, caKeys, signer };
+}
+
+async function makeCrl(ca, caKeys, revokedSerials = []) {
+  const crl = new pkijs.CertificateRevocationList();
+  crl.version = 1;
+  crl.issuer = ca.subject;
+  crl.thisUpdate = new pkijs.Time({ type: 0, value: new Date('2026-11-01T00:00:00.000Z') });
+  crl.nextUpdate = new pkijs.Time({ type: 0, value: new Date('2027-01-01T00:00:00.000Z') });
+  crl.revokedCertificates = revokedSerials.map(serial => new pkijs.RevokedCertificate({
+    userCertificate: serial,
+    revocationDate: new pkijs.Time({ type: 0, value: new Date('2026-11-15T00:00:00.000Z') }),
+  }));
+  await crl.sign(caKeys.privateKey, 'SHA-256');
+  return new Uint8Array(crl.toSchema().toBER(false));
 }
 
 test('validates a signer path only to an explicitly supplied CA anchor and keeps revocation inconclusive', async () => {
@@ -66,6 +80,44 @@ test('validates a signer path only to an explicitly supplied CA anchor and keeps
     await assessPassportSignerCertificationPath({
       signerCertificate: signer,
       trustedCscaCertificates: [caDer],
+      validationTime: new Date('2026-12-01T00:00:00.000Z'),
+    }),
+    {
+      status: 'inconclusive',
+      reasonCode: 'REVOCATION_NOT_ASSESSED',
+      pathStatus: 'passed',
+      revocationStatus: 'unavailable',
+    },
+  );
+});
+
+test('reports revocation passed only when the supplied issuer CRL validates the path', async () => {
+  const { ca, caDer, caKeys, signer } = await makeChain();
+  const crl = await makeCrl(ca, caKeys);
+  assert.deepEqual(
+    await assessPassportSignerCertificationPath({
+      signerCertificate: signer,
+      trustedCscaCertificates: [caDer],
+      crls: [crl],
+      validationTime: new Date('2026-12-01T00:00:00.000Z'),
+    }),
+    {
+      status: 'inconclusive',
+      reasonCode: 'DOCUMENT_SIGNER_PROFILE_PENDING',
+      pathStatus: 'passed',
+      revocationStatus: 'passed',
+    },
+  );
+});
+
+test('never reports good revocation when the CRL marks the signer revoked', async () => {
+  const { ca, caDer, caKeys, signer } = await makeChain();
+  const crl = await makeCrl(ca, caKeys, [signer.serialNumber]);
+  assert.deepEqual(
+    await assessPassportSignerCertificationPath({
+      signerCertificate: signer,
+      trustedCscaCertificates: [caDer],
+      crls: [crl],
       validationTime: new Date('2026-12-01T00:00:00.000Z'),
     }),
     {
