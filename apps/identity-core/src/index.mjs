@@ -75,7 +75,7 @@ async function loadFirstPartyEmailDelivery() {
   return provider;
 }
 
-async function loadAccountSecurityRateLimiter() {
+async function loadAccountSecurityRateLimiter(pool) {
   const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE;
   if (!modulePath) {
     if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a distributed account-security rate limiter.');
@@ -84,7 +84,7 @@ async function loadAccountSecurityRateLimiter() {
   const loaded = await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createAccountSecurityRateLimiter ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
-  const limiter = await factory({ env: process.env });
+  const limiter = await factory({ env: process.env, pool });
   if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
   if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof limiter.healthCheck !== 'function') {
     throw new Error('Self-hosted profile requires distributed rate limiter healthCheck().');
@@ -179,7 +179,7 @@ async function main() {
   const serviceIdentityRegistry = customerMetadata?.serviceIdentityRegistry ?? persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
   const signingKeys = await loadSigningKeyStore();
-  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
+  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter(pool);
   const readinessChecks = [];
   if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
   if (firstPartyAccountSecurity) readinessChecks.push(() => firstPartyAccountSecurity.healthCheck());
