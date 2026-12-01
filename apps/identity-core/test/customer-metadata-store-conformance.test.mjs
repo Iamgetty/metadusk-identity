@@ -39,10 +39,10 @@ function providerFixture() {
       async createAuthorizationCode(codeHash, record, context) {
         codes.set(scoped(context, Buffer.from(codeHash).toString('hex')), { record, redeemed: false });
       },
-      async redeemAuthorizationCode(codeHash, context) {
+      async redeemAuthorizationCode(codeHash, expectedClientId, expectedRedirectUri, context) {
         const key = scoped(context, Buffer.from(codeHash).toString('hex'));
         const entry = codes.get(key);
-        if (!entry || entry.redeemed || entry.record.expiresAt <= Math.floor(Date.now() / 1000)) return null;
+        if (!entry || entry.redeemed || entry.record.clientId !== expectedClientId || entry.record.redirectUri !== expectedRedirectUri || entry.record.expiresAt <= Math.floor(Date.now() / 1000)) return null;
         const consent = consents.get(scoped(context, entry.record.identityId + ':' + entry.record.clientId)) ?? [];
         if (!entry.record.scopes.every(scope => consent.includes(scope))) return null;
         entry.redeemed = true;
@@ -95,7 +95,7 @@ test('metadata conformance runner qualifies consent, replay, expiry, concurrency
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
   assert.equal(report.contractVersion, '1.1.0');
-  assert.equal(report.oauthStateContractVersion, '1.0.0');
+  assert.equal(report.oauthStateContractVersion, '1.1.0');
   assert.ok(report.checks.some(check => check.id === 'pending-consent-concurrency' && check.passed));
   assert.ok(report.checks.some(check => check.id === 'authorization-code-concurrency' && check.passed));
   assert.ok(report.checks.some(check => check.id === 'revocation-recording-race' && check.passed));

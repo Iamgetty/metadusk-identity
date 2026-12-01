@@ -32,6 +32,8 @@ test('account security validates input and does not silently create local fallba
  await assert.rejects(s.completePasswordReset('bad','short'),{code:'INVALID_RECOVERY_REQUEST'});
  await assert.rejects(s.beginMfaEnrollment(identity,'sms'),{code:'INVALID_MFA_METHOD'});
  await assert.rejects(s.requestPasswordReset('person@example.com'),{code:'CAPABILITY_NOT_CONFIGURED'});
+ await assert.rejects(s.confirmMfaEnrollment(identity,'challenge-1','ABC123'),{code:'INVALID_MFA_RESPONSE'});
+ await assert.rejects(s.disableMfa(identity,'totp','123-56'),{code:'INVALID_MFA_RESPONSE'});
 });
 test('provider failures are sanitized',async()=>{
  const s=createCustomerAccountSecurityServices({provider:{async requestPasswordReset(){throw new Error('private host and password')}},tenantId:'tenant-a'});
@@ -82,4 +84,11 @@ test('MFA enrollment metadata is method-specific and bounded',async()=>{
  await assert.rejects(oversized.beginMfaEnrollment(identity,'webauthn'),{code:'INVALID_MFA_RESPONSE'});
  const invalidTotp=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'https://example.com/secret'}}},tenantId:'tenant-a'});
  await assert.rejects(invalidTotp.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
+});
+
+
+test('TOTP enrollment rejects HOTP provisioning URIs',async()=>{
+ const provider={async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'otpauth://hotp/account'}}};
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ await assert.rejects(s.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
 });

@@ -115,8 +115,16 @@ async function main() {
   }
 
   const identityRepository = persistence?.identityRepository ?? new InMemoryIdentityRepository();
-  const identityService = customerServices?.identityService ?? new IdentityService(identityRepository);
   const sessions = persistence?.sessions ?? new InMemorySessionService();
+  const identityLifecycle = { revokeIdentityTokens: null };
+  const identityService = customerServices?.identityService ?? (persistence
+    ? new IdentityService(identityRepository)
+    : new IdentityService(identityRepository, {
+      onStatusChange: async (identityId, status) => {
+        await sessions.revokeAllForIdentity(identityId);
+        await identityLifecycle.revokeIdentityTokens?.(identityId);
+      },
+    }));
   const authenticationService = customerServices?.authenticationService ??
     new AuthenticationService({ identityRepository, identityService, sessions });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
@@ -136,6 +144,9 @@ async function main() {
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
   const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: customerMetadata?.oauthStateStore ?? persistence?.oauthStateStore });
+  if (!persistence && !customerServices && !customerMetadata) {
+    identityLifecycle.revokeIdentityTokens = (identityId) => oidcServer.revokeIdentity(identityId);
+  }
   const federationRegistry = customerMetadata?.federationRegistry ?? persistence?.federationRegistry ?? new InMemoryFederationRegistry();
   const federationService = new ProductFederationService({
     registry: federationRegistry, applications: applicationRegistry, identities: identityService,

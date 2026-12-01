@@ -77,7 +77,7 @@ test('OAuth and OIDC protocol state and revocation are delegated to the customer
   await registries.oauthStateStore.createPending(Buffer.from('request-hash'), { identityId: 'mdi_subject_1', clientId: 'mdi_app_1' }, 2000000000);
   await registries.oauthStateStore.consumePending(Buffer.from('request-hash'), 'mdi_subject_1');
   await registries.oauthStateStore.createAuthorizationCode(Buffer.from('code-hash'), { identityId: 'mdi_subject_1' });
-  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'));
+  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'), 'mdi_app_1', 'https://client.example.test/callback');
   await registries.oauthStateStore.recordIssuedToken('jti-1', 'mdi_subject_1', 'mdi_app_1', 2000000000);
   await registries.revocationStore.revokeToken('jti-1', 'mdi_app_1', 'oidc_access', 2000000000);
   await registries.revocationStore.isTokenRevoked('jti-1');
@@ -136,7 +136,7 @@ test('customer metadata store rejects missing and unsupported contract versions'
 test('customer metadata store rejects missing and unsupported OAuth state contract versions', () => {
   const { provider } = fixture();
   delete provider.oauthState.contractVersion;
-  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.0.0/);
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
   provider.oauthState.contractVersion = '0.9.0';
-  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.0.0/);
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
 });
