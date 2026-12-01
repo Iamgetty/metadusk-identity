@@ -133,6 +133,6 @@ jobs:
       - name: Prepare example environment file
         run: |
           sudo install -d -m 0750 /etc/metadusk-identity
-          sudo install -m 0600 apps/identity-core/deploy/identity.env.example /etc/metadusk-identity/identity.env
+          sudo install -m 0644 apps/identity-core/deploy/identity.env.example /etc/metadusk-identity/identity.env
       - name: Validate Docker Compose configuration
         run: docker compose -f apps/identity-core/deploy/docker-compose.yml config --quiet
