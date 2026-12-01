@@ -286,3 +286,12 @@ test('request context is forwarded without forwarding credentials or authorizati
   await services.authenticationService.logout(login.token, request);
   assert.deepEqual(seen, [request, request, request]);
 });
+
+
+test('customer identity provider rejects missing and unsupported contract versions', () => {
+  const { provider } = fixture();
+  delete provider.contractVersion;
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+  provider.contractVersion = '0.9.0';
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+});
