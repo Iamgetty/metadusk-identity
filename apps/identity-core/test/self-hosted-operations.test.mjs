@@ -60,12 +60,12 @@ test('Nginx reference terminates TLS and proxies only to loopback', () => {
     'listen 443 ssl http2;',
     'ssl_protocols TLSv1.2 TLSv1.3;',
     'server_tokens off;',
-    'access_log off;'
+    'access_log off;',
     'client_max_body_size 16k;',
     'proxy_pass http://metadusk_identity_core;',
     'server 127.0.0.1:8788;',
     'if ($host != identity.customer.example) { return 444; }',
-    'proxy_set_header Host identity.customer.example;'
+    'proxy_set_header Host identity.customer.example;',
     'add_header X-Content-Type-Options "nosniff" always;',
   ]) assert.ok(nginxConfig.includes(directive), 'missing Nginx control: ' + directive);
   assert.equal(nginxConfig.includes('proxy_set_header Authorization'), false);
