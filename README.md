@@ -33,7 +33,7 @@ In customer-provider mode, the Metadusk PostgreSQL identity repository is explic
 
 OAuth access tokens, OpenID Connect ID/access tokens and product-federation tokens use Ed25519 (EdDSA). The in-memory `Ed25519SigningKeyStore` is a development/test implementation only. For a customer-selected KMS/HSM or remote signing service, set `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` to a trusted local ES module exporting `createSigningKeyProvider({ env })` (or a default factory). This is independent of the customer identity database and does not require customer credential storage.
 
-The provider contract is version `1.0.0` and requires:
+The provider object must declare `contractVersion: "1.0.0"`; mismatched or missing versions are rejected at startup. The provider contract is version `1.0.0` and requires:
 
 - `getActiveKey()` — synchronously return `{ kid, publicJwk }` for the current Ed25519 signing key.
 - `getPublicKeys()` — synchronously return the active key and still-valid previous public keys for JWKS publication and local verification. Retain old public keys until every token they signed has expired, including clock-skew allowance.
@@ -114,7 +114,7 @@ The module exports `createCustomerMetadataStore({ tenantId, env })` (or a defaul
 
 Each method receives the normal registry arguments followed by a frozen `{ tenantId }` context. The provider owns durable storage, transactionality, tenant isolation, uniqueness constraints, credential/client-secret hashing, and atomic revocation behavior. Provider errors fail the operation; there is no in-memory fallback. The adapter does not receive customer passwords, password hashes, MFA secrets, recovery tokens or customer session tokens.
 
-Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
+Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The provider object must declare `contractVersion: "1.1.0"`; missing or mismatched versions are rejected before runtime delegation. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
 
 This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence are now covered by Batch 13's customer-owned `oauthState` contract; real customer-store conformance and multi-instance concurrency verification remain required before production use.
 
