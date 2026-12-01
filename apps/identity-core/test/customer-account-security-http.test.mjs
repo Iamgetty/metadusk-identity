@@ -139,3 +139,68 @@ test('identity registration is rate-limited before password hashing', async (t) 
   assert.equal(observed.requestContext.ipAddress, '127.0.0.1');
   assert.equal(registrationCalls, 0);
 });
+
+test('password-reset request rate limiting receives only a one-way email subject key', async (t) => {
+  let observed;
+  let providerCalls = 0;
+  const base = await withServer(t, {
+    accountSecurityService: {
+      async requestPasswordReset() { providerCalls++; return { accepted: true }; },
+    },
+    async accountSecurityRateLimiter(input) { observed = input; return false; },
+  });
+  const response = await fetch(base + '/v1/account-recovery/requests', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'Person@Example.com' }),
+  });
+  assert.equal(response.status, 429);
+  assert.equal(observed.action, 'password_reset_request');
+  assert.equal(observed.subject, 'email:' + createHash('sha256').update('person@example.com').digest('hex'));
+  assert.equal(observed.subject.includes('Person@Example.com'), false);
+  assert.equal(providerCalls, 0);
+});
+
+test('password-reset completion rate limiting receives a hash, never the reset token', async (t) => {
+  let observed;
+  let providerCalls = 0;
+  const resetToken = 'synthetic-reset-token-value-1234567890';
+  const base = await withServer(t, {
+    accountSecurityService: {
+      async completePasswordReset() { providerCalls++; return { completed: true }; },
+    },
+    async accountSecurityRateLimiter(input) { observed = input; return false; },
+  });
+  const response = await fetch(base + '/v1/account-recovery/complete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: resetToken, newPassword: 'a sufficiently long new password' }),
+  });
+  assert.equal(response.status, 429);
+  assert.equal(observed.action, 'password_reset_complete');
+  assert.equal(observed.subject, 'password-reset-token:' + createHash('sha256').update(resetToken).digest('hex'));
+  assert.equal(observed.subject.includes(resetToken), false);
+  assert.equal(providerCalls, 0);
+});
+
+test('email-verification completion rate limiting receives a hash, never the verification token', async (t) => {
+  let observed;
+  let providerCalls = 0;
+  const verificationToken = 'synthetic-email-verification-token-123456';
+  const base = await withServer(t, {
+    accountSecurityService: {
+      async completeEmailVerification() { providerCalls++; return { verified: true }; },
+    },
+    async accountSecurityRateLimiter(input) { observed = input; return false; },
+  });
+  const response = await fetch(base + '/v1/email-verification/complete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: verificationToken }),
+  });
+  assert.equal(response.status, 429);
+  assert.equal(observed.action, 'email_verification_complete');
+  assert.equal(observed.subject, 'email-verification-token:' + createHash('sha256').update(verificationToken).digest('hex'));
+  assert.equal(observed.subject.includes(verificationToken), false);
+  assert.equal(providerCalls, 0);
+});
