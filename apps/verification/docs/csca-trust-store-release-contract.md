@@ -38,7 +38,7 @@ A release must be rejected (and the trust provider return unavailable) unless al
 5. Every anchor certificate passes bounded definite-length DER framing checks (minimal tag/length framing and no trailing bytes), parses under the X.509 schema and is within byte/count limits. This framing check is not a substitute for full independent DER canonicality and certificate-profile test vectors.
 6. Certificate fingerprints exactly match the manifest values and are computed from the DER bytes.
 7. Certificates pass CA/basic-constraints and key-usage policy; CSCA constraints are checked against current ICAO normative guidance and country-specific policy.
-8. Country scoping is explicit. A trust anchor must not be used for countries outside its release scope without approved cross-country policy.
+8. Country scoping is explicit. Each CSCA certificate subject countryName must match its signed release record countryCode. A trust anchor must not be used for countries outside its release scope without approved cross-country policy.
 9. Duplicate anchors, duplicate fingerprints, duplicate country records and malformed/unknown fields are rejected.
 10. Any failure makes the release unavailable; it never falls back to untrusted anchors or an older release automatically.
 
