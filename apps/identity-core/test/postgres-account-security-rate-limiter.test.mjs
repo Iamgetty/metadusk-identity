@@ -60,5 +60,5 @@ test('rate-limit keys are SHA-256 digests and do not expose subjects in SQL para
   await limiter({ action: 'mfa_login', subject: 'sensitive-subject', requestContext: { ipAddress: '203.0.113.8' } });
   assert.equal(observed.length, 32);
   assert.equal(observed.toString().includes('sensitive-subject'), false);
-  assert.equal(observed.equals(createHash('sha256').update('mfa_login\0ip\0203.0.113.8').digest()), true);
+  assert.equal(observed.equals(createHash('sha256').update(['mfa_login', 'ip', '203.0.113.8'].join('\0')).digest()), true);
 });
