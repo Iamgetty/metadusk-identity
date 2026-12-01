@@ -157,12 +157,12 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
       shutdown().catch(() => {
-        process.stderr.write('Metadusk Identity shutdown failed.\\n');
+        process.stderr.write('Metadusk Identity shutdown failed.\n');
         process.exitCode = 1;
       });
     });
   }
-  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\\n`));
+  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\n`));
 }
 
-main().catch(error => { process.stderr.write('Metadusk Identity startup failed (' + safeStartupErrorCode(error) + ').\\n'); process.exitCode = 1; });
+main().catch(error => { process.stderr.write('Metadusk Identity startup failed (' + safeStartupErrorCode(error) + ').\n'); process.exitCode = 1; });
