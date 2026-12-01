@@ -91,10 +91,17 @@ These are source and CI observations. The systemd files are reference configurat
 
 ## Verification status
 
-The candidate changes and tests are in PR #45. Exact-head CI has not yet been reconciled in this report. No local test execution is claimed.
+The candidate changes and tests are in PR #45. Exact-head CI has passed on the source head recorded below. No local test execution is claimed.
 
 ## Decision
 
 Batch 04 remains OPEN. No production host, customer evidence, real identity document, production credential, provider or trust anchor was accessed or changed.
 
 **Production remains NOT APPROVED.**
+
+
+## Candidate verification update — 2026-12-01
+
+Exact candidate source head `c7341d09c1ae8ba54c2b191ecb2e17363aec1833` passed all seven jobs in both push workflow run `46686154710` and PR workflow run `46686173855`. The runs passed service typecheck/tests (including parser socket trust and indexed-PNG tests), Identity Core/PostgreSQL tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks and the production-release gate. The workflow branch filters were expanded to include the remaining assurance, privacy, runtime, cryptography, resilience, compliance, assessment and release work branches so stacked PRs receive CI. This report update itself creates a documentation-only commit; CI for that new head must complete before PR #45 is considered fully verified. No local test execution is claimed.
+
+PR #45 remains draft and unmerged. Dedicated-host parser qualification, independent fuzzing and independent review remain outstanding. Production remains NOT APPROVED.
