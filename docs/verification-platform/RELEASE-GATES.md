@@ -25,6 +25,7 @@ The active ruleset has one required approval and stale-review dismissal. A previ
 - [x] Generate and retain an SPDX SBOM artifact with Syft.
 - [x] Pin third-party GitHub Actions to verified commit SHAs.
 - [x] Review container base image pinning and runtime privileges; container build and Compose validation pass in CI.
+- [ ] Enable and test GitHub private vulnerability reporting and designate a verified security contact/response owner.
 - [ ] Complete an independent human review of the SBOM, package provenance and licence inventory.
 - [ ] Complete independent application security testing and remediation.
 
