@@ -146,3 +146,13 @@ The Batch 04 candidate adds the following source-level controls:
 - Regression tests cover rejection of world-readable sockets, symlink socket paths and group/world-writable socket directories. Existing socket tests now create 0600 socket files.
 
 These changes reduce accidental socket substitution and some mutable-buffer retention, but they do not authenticate peer credentials through SO_PEERCRED, eliminate all path replacement races independently of trusted directory ownership, prove the effective host units, or establish deployed namespace/seccomp behavior. NP-07 remains OPEN pending dedicated-host evidence and independent review.
+
+
+## Batch 05 candidate source-hardening update
+
+- Verification runtime enablement now fails closed when `NODE_ENV` is unset, unknown, `staging` without explicit approval, or `production`. Only explicit `development`/`test` modes or `staging` with `METADUSK_VERIFICATION_STAGING_APPROVED=true` can execute verification. The standalone production entry still enforces `NODE_ENV=production` before loading configuration.
+- OIDC JWT base64url decode buffers, signing-input/signature buffers, parsed header/claims objects and raw JWKS JSON objects are now cleared after validation/key extraction. The key cache retains only copied public RSA fields required for verification.
+- The HTTP verification handler now retains only the validated tenant identifier needed for the request, then clears the rest of the validated identity and authorization objects before proceeding.
+- Provider HTTP transport clears its mutable `Headers` values after both successful and failed network requests. The HTTP adapter also best-effort clears the provider-supplied header object after use. Request bytes and provider response objects continue to be cleared as documented.
+
+These are best-effort JavaScript object/buffer cleanup measures. Immutable strings, runtime/native copies, fetch implementation internals, kernel/network buffers, provider-owned state and any third-party logging/telemetry remain outside source-level zeroization guarantees. No customer provider was activated or tested.
