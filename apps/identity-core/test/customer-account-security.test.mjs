@@ -59,3 +59,12 @@ test('WebAuthn enrollment requires attestation and disable requires an assertion
  await assert.rejects(s.confirmMfaEnrollment(identity,'challenge-1',assertion),{code:'INVALID_MFA_RESPONSE'});
  await assert.rejects(s.disableMfa(identity,'webauthn',registration),{code:'INVALID_MFA_RESPONSE'});
 });
+
+test('WebAuthn disable requires a customer-issued challenge',async()=>{
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ const provider={async beginMfaDisable(){return{challengeId:'disable-1',publicOptions:{challenge:'AQID'}}},async disableMfa(subject,method,proof){return proof.challengeId==='disable-1'&&proof.response.response.signature==='BwgJ'}};
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ assert.deepEqual(await s.beginMfaDisable(identity,'webauthn'),{challengeId:'disable-1',method:'webauthn',publicOptions:{challenge:'AQID'}});
+ assert.deepEqual(await s.disableMfa(identity,'webauthn',assertion,'disable-1'),{disabled:true});
+ await assert.rejects(s.disableMfa(identity,'webauthn',assertion),{code:'INVALID_MFA_RESPONSE'});
+});
