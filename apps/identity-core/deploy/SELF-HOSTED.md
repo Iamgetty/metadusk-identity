@@ -49,8 +49,7 @@ The environment template uses these settings:
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
 - `IDENTITY_AUTO_MIGRATE=false`: no database migrations are run in this profile.
-- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: every configured customer identity, metadata, signing and distributed rate-limit provider must implement a live `healthCheck()` method; startup fails if any method is missing.
-- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: startup requires the customer identity provider, metadata store, managed signing-key provider and distributed rate limiter to expose health checks.
+- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: the customer identity, metadata, managed signing-key and distributed rate-limit providers must each implement a live `healthCheck()` method; startup fails if any method is missing.
 
 Do not put passwords, client secrets, private keys, access tokens, reset tokens, MFA secrets or recovery codes in this file. Use the approved secret manager and least-privilege access. Never commit a populated environment file.
 
