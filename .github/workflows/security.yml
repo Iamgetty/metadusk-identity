@@ -2,9 +2,9 @@ name: Security scanning and SBOM
 
 on:
   push:
-    branches: ["ci/**", "extraction/**"]
+    branches: ["main", "feature/**", "ci/**", "extraction/**"]
   pull_request:
-    branches: [main]
+    branches: ["main", "feature/**"]
   workflow_dispatch:
 
 permissions:
@@ -59,13 +59,19 @@ jobs:
           PY
           fi
           exit "$scan_status"
-      - name: Audit service dependencies
+      - name: Create identity-core audit lockfile
+        working-directory: apps/identity-core
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Audit identity-core dependencies
+        working-directory: apps/identity-core
+        run: npm audit --package-lock-only --audit-level=high
+      - name: Audit verification service dependencies
         working-directory: apps/verification
         run: npm audit --package-lock-only --audit-level=high
-      - name: Audit SDK dependencies
+      - name: Audit verification SDK dependencies
         working-directory: packages/verification-sdk
         run: npm audit --package-lock-only --audit-level=high
-      - name: Audit CLI dependencies
+      - name: Audit verification CLI dependencies
         working-directory: packages/verification-cli
         run: npm audit --package-lock-only --audit-level=high
       - name: Install and verify Syft

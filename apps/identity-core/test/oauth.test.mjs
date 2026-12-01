@@ -1,0 +1,35 @@
+import test from'node:test';import assert from'node:assert/strict';
+import{InMemoryApplicationRegistry}from'../src/application-registry.mjs';import{Ed25519SigningKeyStore}from'../src/oauth-signing-keys.mjs';import{OAuthAuthorizationServer}from'../src/oauth-server.mjs';
+function setup(){let now=1800000000;const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform','trademask-api'],accessTokenTtlSeconds:300,now:()=>now});return{apps,keys,oauth,setNow:v=>now=v}}
+async function client(apps,scopes=['organisation:read','applications:manage']){return apps.create({ownerIdentityId:'mdi_owner',name:'Backend integration',type:'confidential',redirectUris:['https://backend.example.test/callback'],scopes})}
+test('client credentials issues signed tokens for approved audiences',async()=>{const{apps,oauth}=setup(),a=await client(apps);await assert.rejects(oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret,audience:'unknown'}),{code:'INVALID_AUDIENCE'});const t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret,scope:'organisation:read',audience:'trademask-api'});assert.equal(t.token_type,'Bearer');assert.equal(t.expires_in,300);const c=oauth.validate(t.access_token,{audience:'trademask-api'});assert.equal(c.client_id,a.application.clientId);assert.equal(c.scope,'organisation:read')});
+test('rejects invalid secrets, public clients and excessive scopes',async()=>{const{apps,oauth}=setup(),a=await client(apps),p=await apps.create({ownerIdentityId:'mdi_owner',name:'Browser',type:'public',redirectUris:['https://browser.example.test/cb'],scopes:['organisation:read']});await assert.rejects(oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:'wrong'}),{code:'INVALID_CLIENT'});await assert.rejects(oauth.issueClientCredentials({clientId:p.application.clientId,clientSecret:'none'}),{code:'INVALID_CLIENT'});await assert.rejects(oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret,scope:'members:manage'}),{code:'INVALID_SCOPE'})});
+test('JWT binds issuer audience subject scopes and expiry',async()=>{const{apps,oauth}=setup(),a=await client(apps),t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret}),c=oauth.validate(t.access_token);assert.equal(c.iss,'https://identity.example.test');assert.equal(c.sub,a.application.clientId);assert.equal(c.client_id,a.application.clientId);assert.equal(c.exp-c.iat,300);assert.equal(oauth.validate(t.access_token,{audience:'wrong'}),null)});
+test('JWKS contains public Ed25519 keys only and retains previous keys during rotation',async()=>{const{keys,apps,oauth}=setup(),a=await client(apps),t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret}),kid=JSON.parse(Buffer.from(t.access_token.split('.')[0],'base64url')).kid;assert.equal(keys.jwks().keys.length,1);assert.equal(keys.jwks().keys[0].alg,'EdDSA');assert.equal(keys.jwks().keys[0].d,undefined);keys.rotate();assert.equal(keys.jwks().keys.length,2);assert.ok(oauth.validate(t.access_token));assert.ok(keys.jwks().keys.some(k=>k.kid===kid))});
+test('revocation invalidates token and introspection is client-bound',async()=>{const{apps,oauth}=setup(),a=await client(apps),b=await client(apps),t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});assert.equal(oauth.introspect(t.access_token,b.application.clientId).active,false);assert.equal(oauth.introspect(t.access_token,a.application.clientId).active,true);assert.equal(oauth.revoke(t.access_token,a.application.clientId),true);assert.equal(oauth.validate(t.access_token),null);assert.equal(oauth.introspect(t.access_token,a.application.clientId).active,false)});
+test('expired and malformed tokens are rejected',async()=>{const{apps,oauth,setNow}=setup(),a=await client(apps),t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});setNow(1800000301);assert.equal(oauth.validate(t.access_token),null);assert.equal(oauth.validate('bad.token.value'),null)});
+test('revoked applications cannot mint new tokens',async()=>{const{apps,oauth}=setup(),a=await client(apps);await apps.revoke(a.application.clientId,'mdi_owner');await assert.rejects(oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret}),{code:'INVALID_CLIENT'})});
+
+test('synchronous OAuth revocation refuses process-local fallback when durable storage is configured',async()=>{
+ const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),revocationStore={isTokenRevoked:async()=>false,revokeToken:async()=>{}};
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test',revocationStore});
+ const a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});
+ assert.throws(()=>oauth.revoke(token.access_token,a.application.clientId),/Use revokeAsync/);
+ assert.equal(await oauth.revokeAsync(token.access_token,a.application.clientId),true);
+});
+
+
+test('synchronous OAuth validation and introspection cannot bypass durable revocation',async()=>{
+ const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),revoked=new Set();
+ const revocationStore={isTokenRevoked:async jti=>revoked.has(jti),revokeToken:async jti=>{revoked.add(jti)}};
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test',revocationStore});
+ const a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});
+ assert.throws(()=>oauth.validate(token.access_token),/Use validateAsync/);
+ assert.throws(()=>oauth.introspect(token.access_token,a.application.clientId),/Use validateAsync/);
+ assert.ok(await oauth.validateAsync(token.access_token));
+ assert.equal(await oauth.revokeAsync(token.access_token,a.application.clientId),true);
+ assert.equal(await oauth.validateAsync(token.access_token),null);
+ assert.equal((await oauth.introspectAsync(token.access_token,a.application.clientId)).active,false);
+});
+
+test('revoked applications invalidate already-issued synchronous OAuth tokens',async()=>{const{apps,oauth}=setup(),a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});assert.ok(oauth.validate(token.access_token));await apps.revoke(a.application.clientId,'mdi_owner');assert.equal(oauth.validate(token.access_token),null);assert.equal(oauth.introspect(token.access_token,a.application.clientId).active,false)});

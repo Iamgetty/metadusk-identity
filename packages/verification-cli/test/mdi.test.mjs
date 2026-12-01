@@ -38,6 +38,7 @@ async function mockIdentityServer() {
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
     const send = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
     if (req.url === '/health/live') return send(200, { status: 'ok', service: 'metadusk-identity-core' });
+    if (req.url === '/health/ready') return send(200, { status: 'ready' });
     if (req.method === 'POST' && req.url === '/v1/identities') {
       const identity = { id: 'mdi_test_' + (++sequence), email: body.email, displayName: body.displayName, status: 'active' };
       identities.set(identity.id, identity);
