@@ -14,6 +14,19 @@ async function makeCertificate({ subject, issuer, subjectPublicKey, signingKey, 
     value: new asn1js.Utf8String({ value: subject }),
   }));
   certificate.issuer = issuer ? issuer.subject : certificate.subject;
+  certificate.subject.typesAndValues.push(new pkijs.AttributeTypeAndValue({
+    type: '2.5.4.6',
+    value: new asn1js.PrintableString({ value: 'NG' }),
+  }));
+  if (!isCa) {
+    const keyUsage = new asn1js.BitString({ valueHex: Uint8Array.from([0x80]).buffer });
+    certificate.extensions = [new pkijs.Extension({
+      extnID: '2.5.29.15',
+      critical: true,
+      extnValue: keyUsage.toBER(false),
+      parsedValue: keyUsage,
+    })];
+  }
   certificate.notBefore.value = new Date('2026-01-01T00:00:00.000Z');
   certificate.notAfter.value = new Date('2031-01-01T00:00:00.000Z');
   await certificate.subjectPublicKeyInfo.importKey(subjectPublicKey);
@@ -86,6 +99,7 @@ test('validates a signer path only to an explicitly supplied CA anchor and keeps
       status: 'inconclusive',
       reasonCode: 'REVOCATION_NOT_ASSESSED',
       pathStatus: 'passed',
+      profileStatus: 'passed',
       revocationStatus: 'unavailable',
     },
   );
@@ -102,9 +116,10 @@ test('reports revocation passed only when the supplied issuer CRL validates the 
       validationTime: new Date('2026-12-01T00:00:00.000Z'),
     }),
     {
-      status: 'inconclusive',
-      reasonCode: 'DOCUMENT_SIGNER_PROFILE_PENDING',
+      status: 'passed',
+      reasonCode: 'SIGNER_PATH_PROFILE_AND_CRL_VALID',
       pathStatus: 'passed',
+      profileStatus: 'passed',
       revocationStatus: 'passed',
     },
   );
@@ -121,10 +136,11 @@ test('never reports good revocation when the CRL marks the signer revoked', asyn
       validationTime: new Date('2026-12-01T00:00:00.000Z'),
     }),
     {
-      status: 'inconclusive',
-      reasonCode: 'REVOCATION_NOT_ASSESSED',
+      status: 'failed',
+      reasonCode: 'DOCUMENT_SIGNER_REVOKED',
       pathStatus: 'passed',
-      revocationStatus: 'unavailable',
+      profileStatus: 'passed',
+      revocationStatus: 'failed',
     },
   );
 });
@@ -142,6 +158,7 @@ test('does not trust an unrelated CA anchor', async () => {
       status: 'failed',
       reasonCode: 'DOCUMENT_SIGNER_UNTRUSTED',
       pathStatus: 'failed',
+      profileStatus: 'unavailable',
       revocationStatus: 'unavailable',
     },
   );
@@ -159,6 +176,7 @@ test('fails closed when the explicit trust-anchor set is absent or malformed', a
       status: 'unavailable',
       reasonCode: 'INSUFFICIENT_EVIDENCE',
       pathStatus: 'unavailable',
+      profileStatus: 'unavailable',
       revocationStatus: 'unavailable',
     },
   );
@@ -172,6 +190,7 @@ test('fails closed when the explicit trust-anchor set is absent or malformed', a
       status: 'unavailable',
       reasonCode: 'INSUFFICIENT_EVIDENCE',
       pathStatus: 'unavailable',
+      profileStatus: 'unavailable',
       revocationStatus: 'unavailable',
     },
   );
