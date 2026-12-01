@@ -59,7 +59,9 @@ function decodeCanonicalBase64(value: string): Uint8Array | null {
     decoded.fill(0);
     return null;
   }
-  return new Uint8Array(decoded);
+  const result = new Uint8Array(decoded);
+  decoded.fill(0);
+  return result;
 }
 
 function assessment(
