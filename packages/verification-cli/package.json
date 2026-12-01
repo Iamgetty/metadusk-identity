@@ -1,22 +1,15 @@
 {
   "name": "@metadusk/identity-cli",
-  "version": "0.2.0",
-  "description": "Metadusk Identity terminal installer and independently versioned product selector",
+  "version": "0.3.0",
+  "description": "Headless Metadusk Identity command-line interface",
   "type": "module",
   "bin": {
+    "mdi": "./bin/mdi.mjs",
     "metadusk-identity": "./bin/verification.mjs"
   },
-  "engines": {
-    "node": ">=20"
-  },
-  "files": [
-    "bin/",
-    "catalog/",
-    "README.md"
-  ],
-  "scripts": {
-    "test": "node --test"
-  },
+  "engines": { "node": ">=24" },
+  "files": ["bin/", "catalog/", "README.md"],
+  "scripts": { "test": "node --test" },
   "license": "UNLICENSED",
   "private": true
 }
