@@ -30,7 +30,7 @@ export function customerIdentityId(tenantId, subject) {
     throw new TypeError('A valid customer tenant identifier is required.');
   }
   if (typeof subject !== 'string' || subject.length < 1 || subject.length > SUBJECT_MAX ||
-      /[\\u0000-\\u001f\\u007f]/.test(subject)) {
+      /[\u0000-\u001f\u007f]/.test(subject)) {
     throw new TypeError('Customer identity subject is invalid.');
   }
   return `mdi_ext_${encodePart(tenantId)}.${encodePart(subject)}`;
