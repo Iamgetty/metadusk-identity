@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { runCustomerMetadataStoreConformance } from '../src/customer-metadata-store-conformance.mjs';
+import { runCustomerMetadataRegistryConformance } from '../src/customer-metadata-registry-conformance.mjs';
 
 async function main() {
   if (!['staging', 'test'].includes(process.env.NODE_ENV)) {
@@ -17,13 +18,19 @@ async function main() {
   const factory = loaded.createCustomerMetadataStore ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Customer metadata module must export createCustomerMetadataStore() or a default factory.');
   const provider = await factory({ tenantId, env: process.env });
-  const report = await runCustomerMetadataStoreConformance({
-    provider,
-    tenantId,
-    testIdentityId,
-    testClientId,
-    allowTestWrites: process.env.IDENTITY_ALLOW_CONFORMANCE_WRITES === 'true',
-    requireHealthCheck: true,
+  const allowTestWrites = process.env.IDENTITY_ALLOW_CONFORMANCE_WRITES === 'true';
+  const stateReport = await runCustomerMetadataStoreConformance({
+    provider, tenantId, testIdentityId, testClientId, allowTestWrites, requireHealthCheck: true,
+  });
+  const registryReport = await runCustomerMetadataRegistryConformance({
+    provider, tenantId, testIdentityId, allowTestWrites, requireHealthCheck: true,
+  });
+  const report = Object.freeze({
+    runId: stateReport.runId,
+    contractVersion: stateReport.contractVersion,
+    oauthStateContractVersion: stateReport.oauthStateContractVersion,
+    passed: stateReport.passed && registryReport.passed,
+    checks: Object.freeze([...stateReport.checks, ...registryReport.checks]),
   });
   process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   if (!report.passed) process.exitCode = 1;
