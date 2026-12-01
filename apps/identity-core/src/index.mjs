@@ -20,6 +20,7 @@ import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
+import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 
 async function loadCustomerIdentityServices() {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -105,6 +106,12 @@ async function main() {
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
   const signingKeys = await loadSigningKeyStore();
   const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
+  const readinessChecks = [];
+  if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
+  if (customerMetadata?.healthCheck) readinessChecks.push(customerMetadata.healthCheck);
+  if (typeof signingKeys.healthCheck === 'function') readinessChecks.push(() => signingKeys.healthCheck());
+  if (typeof accountSecurityRateLimiter?.healthCheck === 'function') readinessChecks.push(() => accountSecurityRateLimiter.healthCheck());
+  const readinessCheck = createRuntimeReadinessCheck({ checks: readinessChecks, databasePool: pool });
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
@@ -117,7 +124,7 @@ async function main() {
   const server = createIdentityHttpServer({
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
-    readinessCheck: customerServices ? customerServices.healthCheck : async () => true,
+    readinessCheck,
     accountSecurityService: customerServices?.accountSecurityService, accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer,
   });
