@@ -36,6 +36,11 @@ An authorized repository administrator must verify/configure:
 - The repository's current single-owner setup prevents meaningful independent code-owner approval. Do not treat author approval, self-review or CODEOWNERS routing as independent review.
 - No branch-protection/ruleset configuration, collaborator inventory, GitHub environment secrets, runner permissions or production deployment credentials were changed or inspected in this batch.
 
+## Candidate CI evidence
+- Exact candidate head `fb626a3d44d2e5b9873658acef9490102c12b69b` completed Verification platform CI run `46658317324` (run 929) successfully.
+- All seven jobs passed: identity-core tests, SDK build/tests, service typecheck/tests, CLI tests, container/Compose validation, secret/dependency/SBOM checks, and production-release-gate verification.
+- This is automated CI evidence only; it is not an independent security review or repository-settings verification.
+
 ## Acceptance checklist
 - [x] Existing CI, secret scanning, dependency audit, SBOM and action pinning reviewed.
 - [x] Dependabot coverage extended to identity-core npm and Docker dependencies.
