@@ -1,5 +1,4 @@
 import { accessSync, constants, lstatSync, statSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +23,7 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   if (env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK !== 'true') errors.push('Set IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true so every external dependency must expose a health check.');
   const port = Number(env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
-  if (env.HOST !== undefined && isIP(env.HOST) === 0) errors.push('HOST must be a valid IPv4 or IPv6 address.');
+  if (!['127.0.0.1', '::1'].includes(env.HOST ?? '127.0.0.1')) errors.push('Self-hosted staging HOST must be loopback (127.0.0.1 or ::1).');
   try {
     const issuer = new URL(env.IDENTITY_ISSUER ?? '');
     if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
