@@ -76,10 +76,17 @@ No live host, customer data, production credentials, AWS account or Cloudflare z
 
 ## Verification status
 
-Candidate changes and static tests are in this branch. Exact-head CI is pending reconciliation. No local test execution is claimed.
+Candidate changes and static tests are in this branch. Exact-head CI has passed on the source head recorded below. No local test execution is claimed.
 
 ## Decision
 
 Batch 06 remains OPEN. The unit and proxy files are reference configurations only; passing static tests does not prove effective runtime hardening.
 
 **Production remains NOT APPROVED.**
+
+
+## Candidate verification update — 2026-12-01
+
+Exact source head `0ac61e8c6d71e30421f9a48c1a37b38bf4e06c17` passed all seven jobs in both push workflow run `46688469261` and PR workflow run `46688484363`. Both runs passed Identity Core/PostgreSQL tests (including the new systemd/Nginx/Compose hardening assertions), verification service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks and the production-release gate. The candidate is source/configuration validated only; no `systemd-analyze`, live Nginx deployment, host resource stress test, Cloudflare zone or AWS account was exercised. This report update is documentation-only; CI for the new head must complete before PR #47 is considered fully verified. No local test execution is claimed.
+
+PR #47 remains draft and unmerged. Independent review and dedicated-host/edge qualification remain outstanding. Production remains NOT APPROVED.
