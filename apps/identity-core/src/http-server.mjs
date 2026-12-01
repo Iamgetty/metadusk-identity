@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { ALL_PERMISSIONS } from './permissions.mjs';
 const MAX_BODY_BYTES=16*1024;
 const SESSION_TOKEN_PATTERN=/^[A-Za-z0-9._~-]{40,128}$/;
@@ -11,11 +13,15 @@ function oauthBearer(req){const m=typeof req.headers.authorization==='string'?/^
 async function readForm(req){if((req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded'){const e=new Error('A form-encoded request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>8192){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}const body=Buffer.concat(chunks,size);try{return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(body))}catch{const e=new Error('Invalid form encoding.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
 function basicClient(req){const h=req.headers.authorization;if(typeof h!=='string'||!h.startsWith('Basic '))return null;try{const raw=Buffer.from(h.slice(6),'base64').toString('utf8'),i=raw.indexOf(':');if(i<1)return null;return{clientId:decodeURIComponent(raw.slice(0,i)),clientSecret:decodeURIComponent(raw.slice(i+1))}}catch{return null}}
 const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
-export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,federationRegistry,federationService}){
+export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\\n')}){
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
+ if(typeof logger!=='function')throw new TypeError('HTTP request logger must be a function.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
  return createServer(async(req,res)=>{
  const method=req.method??'GET',requestUrl=new URL(req.url??'/','http://localhost'),path=requestUrl.pathname;
+ const requestId=randomUUID(),started=performance.now();
+ res.setHeader('x-request-id',requestId);
+ res.once('finish',()=>{try{logger({event:'http_request',requestId,method:String(method).slice(0,16),statusCode:res.statusCode,durationMs:Math.max(0,Math.round(performance.now()-started))})}catch{}});
  const limitAccountSecurity=async(action,subject=null)=>{if(typeof accountSecurityRateLimiter!=='function')return true;try{const allowed=await accountSecurityRateLimiter({action,subject,requestContext:providerRequestContext(req)});if(allowed===true)return true;send(res,429,{error:{code:'rate_limited',message:'Too many account-security requests. Please try again later.'}});return false}catch{send(res,503,{error:{code:'security_control_unavailable',message:'Account-security protection is temporarily unavailable.'}});return false}};
  try{
   if(method==='GET'&&path==='/oauth2/jwks')return send(res,200,oauthServer.keys.jwks());
