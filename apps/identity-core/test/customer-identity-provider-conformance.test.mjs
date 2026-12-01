@@ -12,23 +12,26 @@ function providerFixture() {
   const sessions = new Map();
   const provider = {
     contractVersion: '1.0.0',
-    async authenticate(credentials) {
-      if (credentials?.password !== 'test-only-password') throw new Error('invalid credentials');
+    async authenticate(credentials, context) {
+      if (credentials?.password !== 'test-only-password' || context?.tenantId !== 'tenant-conformance') throw new Error('invalid credentials');
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
-      sessions.set(sessionToken, 'conformance-user');
+      sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId });
       return { subject: 'conformance-user', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
     },
-    async verifySession(token) {
-      const subject = sessions.get(token);
-      return subject ? { subject, expiresAt: new Date(Date.now() + 60_000).toISOString() } : null;
+    async verifySession(token, context) {
+      const session = sessions.get(token);
+      return session && session.tenantId === context?.tenantId
+        ? { subject: session.subject, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+        : null;
     },
     async revokeSession(token) {
       return sessions.delete(token);
     },
-    async getIdentity(subject) {
-      return identities.get(subject) ?? null;
+    async getIdentity(subject, context) {
+      return context?.tenantId === 'tenant-conformance' ? identities.get(subject) ?? null : null;
     },
-    async updateProfile(subject, patch) {
+    async updateProfile(subject, patch, context) {
+      if (context?.tenantId !== 'tenant-conformance') return null;
       const identity = identities.get(subject);
       if (!identity) return null;
       const updated = { ...identity, ...patch };
@@ -130,4 +133,23 @@ test('strict conformance mode fails when provider health check is absent', async
   });
   assert.equal(report.passed, false);
   assert.equal(report.checks.find(check => check.id === 'provider-health').passed, false);
+});
+
+
+test('provider conformance detects providers that ignore tenant context', async () => {
+  const { provider } = providerFixture();
+  provider.getIdentity = async subject => ({
+    subject,
+    email: 'conformance@example.test',
+    displayName: 'Conformance User',
+    status: 'active',
+  });
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-conformance',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(check => check.id === 'tenant-isolation').passed, false);
 });
