@@ -141,3 +141,24 @@ A task that requires customer credentials, production data, customer infrastruct
 - Then: add deterministic provider-conformance evidence and fail-closed integration tests.
 - Next: qualify customer-selected signing providers and recovery/monitoring interfaces.
 - Finally: complete independent assessment and release governance. No production activation is part of this batch.
+
+
+## Current evidence status
+
+The following statuses distinguish implemented code from evidence that requires a real customer-owned non-production integration. A passing local fixture does not close an external qualification task.
+
+| Tasks | Status | Evidence / remaining gate |
+|---|---|---|
+| 1–4 | **Complete** | Exact identity-provider `1.0.0`, metadata-store `1.1.0`, nested OAuth/OIDC state-store `1.0.0` and signing-provider `1.0.0` versions are enforced; compatibility policy and provider capability matrix are published. |
+| 5–6 | **Harness implemented** | Synthetic identity-provider fixtures and redacted conformance runner cover successful and invalid credential outcomes. Execution against a customer-owned provider is still required. |
+| 7–8 | **Partially implemented** | Provider-side cross-tenant checks, session verification, invalid-session rejection and revocation are covered by the runner. Expiry and replay qualification against the actual customer provider remains open. |
+| 9–11 | **Partially implemented** | Delegated account-security interfaces and WebAuthn responsibilities are documented and unit-tested. Customer-provider password-reset, email-verification, MFA and WebAuthn conformance evidence remains open. |
+| 12 | **Open** | Metadata registry method presence is validated, but full applications, organisations, service-identity and federation CRUD/rotation/revocation conformance is not yet implemented. |
+| 13–15 | **Harness implemented** | The metadata conformance runner exercises single-use/expiry/concurrency, and checks persisted OIDC state, nonce, PKCE challenge, redirect URI and scope bindings. Actual customer-store execution remains open. |
+| 16–18 | **Partially implemented** | Revocation, consent cascade, race and readiness behavior have local tests. Provider restart/multi-instance persistence and failure-mode qualification against a real store remain open. |
+| 19–20 | **Complete** | Redacted run reports, isolated-tenant execution instructions, evidence handling and requalification guidance are published. |
+| 84–87, 89 | **CI foundation complete** | Security workflow performs secret scanning on feature branches, dependency audits for shipped packages, SPDX SBOM generation/retention, and least-privilege pinned workflow actions. Artifact provenance and independent review remain open. |
+
+The metadata conformance command is intentionally write-gated. It requires an isolated synthetic tenant, a dedicated test identity/client, explicit `IDENTITY_ALLOW_CONFORMANCE_WRITES=true`, and staging/test mode. It cleans consent, pending requests and unused codes, and leaves issued test tokens revoked until their short expiry. See `docs/identity/CUSTOMER-PROVIDER-CONFORMANCE.md`.
+
+No external provider, KMS/HSM endpoint, production data or production infrastructure has been activated for this work.
