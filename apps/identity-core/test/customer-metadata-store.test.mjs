@@ -107,3 +107,18 @@ test('customer token-revocation checks reject non-boolean results fail closed', 
   const registries = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-oauth' });
   await assert.rejects(registries.revocationStore.isTokenRevoked('jti-1'), /must return a boolean/);
 });
+
+
+test('customer metadata provider health check is optional and fails closed when configured', async () => {
+  const { provider } = fixture();
+  const defaultStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
+  assert.equal(await defaultStore.healthCheck(), true);
+  provider.healthCheck = async context => context.tenantId === 'tenant-health';
+  const healthyStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
+  const unhealthyStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-other' });
+  assert.equal(await healthyStore.healthCheck(), true);
+  assert.equal(await unhealthyStore.healthCheck(), false);
+  provider.healthCheck = async () => { throw new Error('private connection details'); };
+  const failingStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
+  await assert.rejects(failingStore.healthCheck(), /private connection details/);
+});
