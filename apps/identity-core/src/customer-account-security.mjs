@@ -1,7 +1,7 @@
 const fail=(message,code,status=400)=>Object.assign(new Error(message),{code,status});
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/,TOKEN=/^[A-Za-z0-9._~-]{32,256}$/,ID=/^[A-Za-z0-9._~-]{1,128}$/,CODE=/^[A-Za-z0-9-]{6,32}$/;
 const B64URL=/^[A-Za-z0-9_-]{1,16384}$/;
-function validWebAuthnCredential(value){
+function validWebAuthnCredential(value,operation){
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)return false;
  if(Object.keys(value).some(k=>!['id','rawId','type','response','clientExtensionResults','authenticatorAttachment'].includes(k)))return false;
  if(typeof value.id!=='string'||!B64URL.test(value.id)||typeof value.rawId!=='string'||!B64URL.test(value.rawId)||value.type!=='public-key')return false;
@@ -11,14 +11,14 @@ function validWebAuthnCredential(value){
  if(typeof r.clientDataJSON!=='string'||!B64URL.test(r.clientDataJSON))return false;
  const registration=typeof r.attestationObject==='string'&&B64URL.test(r.attestationObject);
  const assertion=typeof r.authenticatorData==='string'&&B64URL.test(r.authenticatorData)&&typeof r.signature==='string'&&B64URL.test(r.signature);
- if(!registration&&!assertion)return false;
+ if(operation==='enroll'&&!registration)return false;\n if(operation==='disable'&&!assertion)return false;
  if(r.userHandle!==undefined&&r.userHandle!==null&&(typeof r.userHandle!=='string'||!B64URL.test(r.userHandle)))return false;
  if(r.transports!==undefined&&(!Array.isArray(r.transports)||r.transports.length>8||r.transports.some(t=>!['ble','hybrid','internal','nfc','usb'].includes(t))))return false;
  if(value.clientExtensionResults!==undefined&&(!value.clientExtensionResults||typeof value.clientExtensionResults!=='object'||Array.isArray(value.clientExtensionResults)))return false;
  if(value.authenticatorAttachment!==undefined&&!['platform','cross-platform'].includes(value.authenticatorAttachment))return false;
  return true;
 }
-function validMfaProof(method,proof){return method==='totp'?typeof proof==='string'&&CODE.test(proof):validWebAuthnCredential(proof);}
+function validMfaProof(method,proof,operation){return method==='totp'?typeof proof==='string'&&CODE.test(proof):validWebAuthnCredential(proof,operation);}
 const METHODS=['requestPasswordReset','completePasswordReset','requestEmailVerification','completeEmailVerification','listSessions','revokeSession','beginMfaEnrollment','confirmMfaEnrollment','disableMfa'];
 export function createCustomerAccountSecurityServices({provider,tenantId}){
  if(!provider||typeof provider!=='object'||typeof tenantId!=='string'||!tenantId)throw new TypeError('A customer provider and tenant are required.');
@@ -33,8 +33,8 @@ export function createCustomerAccountSecurityServices({provider,tenantId}){
   async listSessions(identityId){const items=await call('listSessions',subjectFor(identityId));if(!Array.isArray(items)||items.length>100)throw fail('Customer provider returned invalid session metadata.','INVALID_SESSION_METADATA',502);return items.map(x=>{if(!x||typeof x.id!=='string'||!ID.test(x.id))throw fail('Customer provider returned invalid session metadata.','INVALID_SESSION_METADATA',502);return{id:x.id,createdAt:typeof x.createdAt==='string'?x.createdAt:null,lastSeenAt:typeof x.lastSeenAt==='string'?x.lastSeenAt:null,expiresAt:typeof x.expiresAt==='string'?x.expiresAt:null,current:x.current===true}})},
   async revokeSession(identityId,sessionId){if(typeof sessionId!=='string'||!ID.test(sessionId))throw fail('A valid session identifier is required.','INVALID_SESSION_ID',400);return{revoked:(await call('revokeSession',subjectFor(identityId),sessionId))===true}},
   async beginMfaEnrollment(identityId,method){if(!['totp','webauthn'].includes(method))throw fail('Supported MFA methods are totp and webauthn.','INVALID_MFA_METHOD',400);const r=await call('beginMfaEnrollment',subjectFor(identityId),method);if(!r||typeof r.challengeId!=='string'||!ID.test(r.challengeId))throw fail('Customer provider returned invalid MFA enrollment metadata.','INVALID_MFA_RESPONSE',502);return{challengeId:r.challengeId,method,...(typeof r.provisioningUri==='string'&&method==='totp'?{provisioningUri:r.provisioningUri}:{}),...(r.publicOptions&&method==='webauthn'?{publicOptions:r.publicOptions}:{})}},
-  async confirmMfaEnrollment(identityId,challengeId,proof){if(typeof challengeId!=='string'||!ID.test(challengeId)||(!validMfaProof('totp',proof)&&!validMfaProof('webauthn',proof)))throw fail('A valid MFA challenge and response are required.','INVALID_MFA_RESPONSE',400);return{enabled:(await call('confirmMfaEnrollment',subjectFor(identityId),challengeId,proof))===true}},
-  async disableMfa(identityId,method,proof){if(!['totp','webauthn'].includes(method)||!validMfaProof(method,proof))throw fail('A valid MFA method and confirmation are required.','INVALID_MFA_RESPONSE',400);return{disabled:(await call('disableMfa',subjectFor(identityId),method,proof))===true}},
+  async confirmMfaEnrollment(identityId,challengeId,proof){if(typeof challengeId!=='string'||!ID.test(challengeId)||(!validMfaProof('totp',proof,'enroll')&&!validMfaProof('webauthn',proof,'enroll')))throw fail('A valid MFA challenge and response are required.','INVALID_MFA_RESPONSE',400);return{enabled:(await call('confirmMfaEnrollment',subjectFor(identityId),challengeId,proof))===true}},
+  async disableMfa(identityId,method,proof){if(!['totp','webauthn'].includes(method)||!validMfaProof(method,proof,'disable'))throw fail('A valid MFA method and confirmation are required.','INVALID_MFA_RESPONSE',400);return{disabled:(await call('disableMfa',subjectFor(identityId),method,proof))===true}},
   capabilities:Object.freeze(Object.fromEntries(METHODS.map(n=>[n,typeof provider[n]==='function'])))
  });
 }
