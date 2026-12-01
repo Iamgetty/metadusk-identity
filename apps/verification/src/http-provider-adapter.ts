@@ -1,3 +1,4 @@
+import { clearSensitiveMemory } from './sensitive-memory.js';
 import type {
   CreateVerificationRequest,
   VerificationCheckResult,
@@ -70,18 +71,19 @@ export function createHttpProviderAdapter(options: HttpProviderAdapterOptions): 
     async verify(request, context, signal): Promise<VerificationCheckResult> {
       let requestBody: Uint8Array | undefined;
       let providerPayload: unknown;
+      let providerHeaders: Readonly<Record<string, string>> | undefined;
       try {
         requestBody = await options.encodeRequest(request, context, signal);
         if (signal?.aborted) throw new Error('Provider operation cancelled.');
         if (!(requestBody instanceof Uint8Array)) {
           throw new TypeError('Provider request encoding failed.');
         }
-        const headers = await options.getHeaders?.(signal);
+        providerHeaders = await options.getHeaders?.(signal);
         if (signal?.aborted) throw new Error('Provider operation cancelled.');
         providerPayload = await transport.post({
           body: requestBody,
           contentType,
-          ...(headers ? { headers } : {}),
+          ...(providerHeaders ? { headers: providerHeaders } : {}),
           ...(signal ? { signal } : {}),
         });
         return options.mapResponse(providerPayload, request, context);
@@ -89,6 +91,7 @@ export function createHttpProviderAdapter(options: HttpProviderAdapterOptions): 
         // Clear the adapter-owned encoded request and raw response graph after
         // mapping, including when the provider or mapper rejects.
         requestBody?.fill(0);
+        clearSensitiveMemory(providerHeaders);
         clearProviderPayload(providerPayload);
       }
     },
