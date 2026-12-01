@@ -12,6 +12,13 @@ const PARSER_CPU_SECONDS = 2;
 const PARSER_MAX_OPEN_FILES = 64;
 let activeParserProcesses = 0;
 
+function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
+  const replacement = Buffer.concat([current, chunk]);
+  current.fill(0);
+  chunk.fill(0);
+  return replacement;
+}
+
 export class EvidenceParserUnavailableError extends Error {
   constructor() {
     super('The evidence validation service is temporarily unavailable.');
@@ -60,11 +67,11 @@ function validateEvidenceViaSocket(
         return;
       }
       if (output.length + chunk.length > MAX_PARSER_OUTPUT_BYTES) {
-        finish(new EvidenceParserUnavailableError());
         chunk.fill(0);
+        finish(new EvidenceParserUnavailableError());
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     connectedSocket.once('end', () => {
       const result = output.toString('ascii');
