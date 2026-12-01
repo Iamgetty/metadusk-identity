@@ -1,48 +1,51 @@
 # Metadusk Identity CLI
 
-The CLI is the terminal installer and product selector for the standalone verification platform. Each verification product is selected and versioned independently; there is no all-products installation command.
+The CLI is the terminal interface for the headless Metadusk Identity infrastructure. It configures a project to use an Identity API and invokes the same API used by server-side integrations. It is not a consumer account application and does not replace the API or SDK.
 
-## Availability
+## Install
 
-The CLI is implemented in this repository but is **not published to npm** yet. Publication is intentionally blocked until the standalone package, security review and release process are approved. For local development, run it from this package directory:
-
-```sh
-npm test
-node bin/verification.mjs --help
-```
-
-After an approved release, the intended installation command will be:
+After the package is published to the npm registry:
 
 ```sh
 npm install --global @metadusk/identity-cli
-metadusk-identity init --url <hosted-api-url>
 ```
 
-## Integrator interface requirement
+The executable is `mdi` (also available as `metadusk-identity`). Node.js 24 or later is required.
 
-Metadusk Identity is headless and does not provide a customer-facing interface. Before installing or integrating the CLI/API, the installer must already have prepared the application's own customer-facing interface. The installer owns its forms, consent UX, identity-data collection, capture experience, progress/error states, branding and result presentation.
+This repository change prepares the package for publication; it does not publish it to npm or activate a hosted identity service.
 
-The CLI only configures developer integration. It does not generate or host an end-user verification flow. The integrator's frontend must call its own backend, which communicates with Metadusk Identity; never put a Metadusk Identity API key in browser/mobile code.
-
-## Browse and select products
+## Configure a project
 
 ```sh
-metadusk-identity products
-metadusk-identity versions kyc
-metadusk-identity install kyc@1.0.0
-metadusk-identity install kyb@1.0.0
-metadusk-identity list
-metadusk-identity remove kyc
+mdi init --url https://identity.example.com
+mdi config
+mdi doctor
 ```
 
-A product installation requires an explicit product and version. It records that selection in the current project's `.metadusk-identityrc.json`. Multiple products may be selected independently and may use different versions.
+The configured URL must be an HTTPS origin. Plain HTTP is accepted only for localhost development. The project file `.metadusk-identity.json` contains the API origin only and is created with owner-only file permissions.
 
-## Important current limitation
+## Use the headless identity API
 
-The initial catalogue is a versioned product-selection contract. At this stage, `install` records a local selection only. It does **not** activate a hosted entitlement, provision a tenant, connect a provider, install a local verification engine, or imply that the selected product is live. Those require the future hosted control plane and approved provider coverage.
+```sh
+printf '%s' "$MDI_PASSWORD" | mdi identity create --email developer@example.com --display-name "Developer" --password-stdin
+printf '%s' "$MDI_PASSWORD" | mdi auth login --email developer@example.com --password-stdin --token-file .identity-session
+mdi identity me --token-file .identity-session
+mdi auth logout --token-file .identity-session
+```
 
-The CLI never collects end-user identity evidence or stores integration API keys in the project configuration. Do not put secrets in source control or shell history.
+For non-interactive environments, supply the password through standard input or the `MDI_PASSWORD` environment variable. Never place passwords in command-line arguments. Session tokens are not printed or saved unless an explicit token file is supplied; token files are created with mode `0600` and are never overwritten. Delete the token file after logout.
 
-## Run the CLI tests
+Alternatively, set `MDI_ACCESS_TOKEN` in the calling process environment for commands that require an existing session.
 
-From this directory, run `npm test` using Node.js 24 or later, matching the package engine requirement.
+## Commands
+
+- `mdi init --url <origin>` — configure the project API origin
+- `mdi config` — show the active API origin and config path
+- `mdi doctor` — check API reachability
+- `mdi identity create` — create an identity through the API
+- `mdi identity me` — retrieve the authenticated central identity
+- `mdi auth login` — create an API session
+- `mdi auth logout` — revoke the current API session
+- `mdi --version` — print the CLI version
+
+The CLI does not create local user accounts, issue credentials independently, or grant product access. Identity, authentication and authorization remain controlled by the central Metadusk Identity service.

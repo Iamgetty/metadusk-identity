@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+
+import { runInit } from '../src/commands/init.mjs';
+import { runIdentity } from '../src/commands/identity.mjs';
+import { runAuth } from '../src/commands/auth.mjs';
+import { runDoctor } from '../src/commands/doctor.mjs';
+import { readConfig } from '../src/config.mjs';
+import { IdentityCliError } from '../src/errors.mjs';
+
+const VERSION = '0.3.0';
+
+function help() {
+  process.stdout.write([
+    'Metadusk Identity CLI ' + VERSION,
+    '',
+    'Usage:',
+    '  mdi init --url <identity-api-origin>',
+    '  mdi config',
+    '  mdi doctor',
+    '  mdi identity create --email <email> --display-name <name> --password-stdin',
+    '  mdi identity me [--token-file <path>]',
+    '  mdi auth login --email <email> --password-stdin [--token-file <path>]',
+    '  mdi auth logout [--token-file <path>]',
+    '  mdi --version',
+    '',
+    'Credentials are read from stdin or environment variables, never command-line password arguments.',
+    'Session tokens are not printed or persisted unless an explicit --token-file is supplied.',
+    ''
+  ].join('\n'));
+}
+
+export async function run(argv = process.argv.slice(2), io = {}) {
+  const out = io.stdout ?? process.stdout;
+  const [group, action, ...rest] = argv;
+  if (group === '--version' || group === '-v') return out.write(VERSION + '\n');
+  if (!group || group === '--help' || group === '-h' || group === 'help') return help();
+  if (group === 'init') return runInit([action, ...rest].filter((v) => v !== undefined), io);
+  if (group === 'config') {
+    const config = await readConfig();
+    return out.write('Identity API: ' + config.serviceUrl + '\nConfig: ' + config.path + '\n');
+  }
+  if (group === 'doctor') return runDoctor(io);
+  if (group === 'identity') return runIdentity(action, rest, io);
+  if (group === 'auth') return runAuth(action, rest, io);
+  throw new IdentityCliError('Unknown command. Run mdi --help for available commands.', 'UNKNOWN_COMMAND');
+}
+
+if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+  run().catch((error) => {
+    process.stderr.write('mdi: ' + (error.message || 'Command failed.') + '\n');
+    process.exitCode = 1;
+  });
+}
