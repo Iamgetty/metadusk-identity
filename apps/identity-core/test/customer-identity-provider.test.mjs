@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCustomerIdentityServices, customerIdentityId } from '../src/customer-identity-provider.mjs';
+import { createCustomerIdentityServices, customerIdentityId, validateCustomerIdentityProvider, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION } from '../src/customer-identity-provider.mjs';
 
 function fixture() {
   const identities = new Map([['customer-user-1', {
@@ -55,10 +55,8 @@ test('customer provider readiness fails closed when its data source is unavailab
 test('customer provider health check is optional and defaults to ready', async () => {
   const { provider } = fixture();
   delete provider.healthCheck;
-  assert.throws(
-    () => createCustomerIdentityServices({ provider, tenantId: 'tenant-a' }),
-    /must implement healthCheck/,
-  );
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  assert.equal(await services.healthCheck(), true);
 });
 
 test('customer adapter delegates credential verification and session issuance', async () => {
@@ -224,4 +222,14 @@ test('HTTP login passes through customer sessions with matching cookie expiry an
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}),
   });
   assert.equal(registration.status, 409);
+});
+
+test('provider integration kit exposes a versioned contract and optional capabilities', () => {
+  const { provider } = fixture();
+  const contract = validateCustomerIdentityProvider(provider);
+  assert.equal(contract.contractVersion, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION);
+  assert.equal(contract.optionalCapabilities.healthCheck, false);
+  provider.healthCheck = async () => true;
+  assert.equal(validateCustomerIdentityProvider(provider).optionalCapabilities.healthCheck, true);
+  assert.throws(() => validateCustomerIdentityProvider({}), /authenticate/);
 });

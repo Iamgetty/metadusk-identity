@@ -1,15 +1,21 @@
 const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SUBJECT_MAX = 256;
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0';
+const REQUIRED_PROVIDER_METHODS = Object.freeze(['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']);
+
+export function validateCustomerIdentityProvider(provider) {
+  const missingMethods = REQUIRED_PROVIDER_METHODS.filter(name => typeof provider?.[name] !== 'function');
+  if (missingMethods.length) throw new TypeError(`Customer identity provider is missing required methods: ${missingMethods.join(', ')}.`);
+  return Object.freeze({
+    contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
+    requiredMethods: REQUIRED_PROVIDER_METHODS,
+    optionalCapabilities: Object.freeze({ healthCheck: typeof provider.healthCheck === 'function' }),
+  });
+}
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
 
 function fail(message, code) {
   return Object.assign(new Error(message), { code });
-}
-
-function requiredMethod(provider, name) {
-  if (!provider || typeof provider[name] !== 'function') {
-    throw new TypeError(`Customer identity provider must implement ${name}().`);
-  }
 }
 
 function encodePart(value) {
@@ -99,9 +105,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
   if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
     throw new TypeError('A valid customer tenant identifier is required.');
   }
-  for (const method of ['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']) {
-    requiredMethod(provider, method);
-  }
+  validateCustomerIdentityProvider(provider);
 
   const context = Object.freeze({ tenantId });
 
