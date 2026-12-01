@@ -105,11 +105,35 @@ jobs:
         working-directory: packages/verification-cli
         run: npm test
 
+  security:
+    name: Secret, dependency and SBOM checks
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+
   release-boundary:
     name: Verify production release remains gated
+    needs: [service, identity-core, sdk, cli, self-hosted-container, security]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Require every verification and security job to pass
+        env:
+          SERVICE_RESULT: ${{ needs.service.result }}
+          IDENTITY_CORE_RESULT: ${{ needs.identity-core.result }}
+          SDK_RESULT: ${{ needs.sdk.result }}
+          CLI_RESULT: ${{ needs.cli.result }}
+          CONTAINER_RESULT: ${{ needs.self-hosted-container.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+        run: |
+          set -euo pipefail
+          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$SECURITY_RESULT"; do
+            if [ "$result" != "success" ]; then
+              echo "Required verification dependency did not succeed: $result"
+              exit 1
+            fi
+          done
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
