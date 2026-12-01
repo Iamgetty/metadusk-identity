@@ -106,6 +106,22 @@ It:
 
 **Critical limitation:** the helper accepts an already obtained response; it does not fetch OCSP data from AIA URLs, qualify responder endpoints, manage nonce policy, or establish source provenance. It currently requires one SingleResponse and a strict nextUpdate freshness window. It is not yet composed with the signer-chain decision. CRL/OCSP conflict resolution, fallback policy and trust-store operations remain to be specified. PKIjs documents that status extraction must follow successful response authentication, and its BasicOCSPResponse verification checks responder signature, chain and authorization. [PKIjs OCSPResponse API](https://pkijs.org/docs/api/classes/OCSPResponse/) [PKIjs BasicOCSPResponse API](https://pkijs.org/docs/api/classes/BasicOCSPResponse/)
 
+### First-party authenticity composition (dependency-gated)
+
+A composition layer is now implemented in `src/passport-authenticity-verifier.ts`, with fail-closed boundary tests in `test/passport-authenticity-verifier.test.mjs`.
+
+It composes the isolated helpers in this order:
+1. Decode canonical Base64 evidence and verify the EF.SOD CMS signature.
+2. Request independently validated CSCA trust material and CRLs from a mandatory injected trust-material provider.
+3. Assess the signer certification path, core Document Signer profile and CRL coverage.
+4. Verify every supplied raw EF.DG against the authenticated LDS Security Object hashes.
+5. Compare DG1 MRZ with a separately extracted document-image MRZ from a mandatory injected extractor.
+6. Return only the four normalized assessments expected by the existing fail-closed authenticity-stage contract.
+
+The trust-material provider contract explicitly requires a signature-validated, currently effective trust-store release. The document-MRZ extractor contract explicitly requires independent document-image evidence; it must not read the comparison MRZ from the chip bundle. No default or permissive implementation is supplied for either dependency. Invalid/unavailable SOD evidence prevents trust-store and OCR calls. Owned SOD, DG and authenticated LDS content buffers are cleared in `finally`.
+
+**Critical limitation:** this composition layer is not yet registered in the production verification pipeline. The repository still needs a qualified signed CSCA trust-store implementation/release process and an independently qualified document-image MRZ extraction adapter. OCSP remains isolated and is not combined with CRL policy. The new verifier does not make the production stage available, change the HTTP 503 gate, or authorize persistence. Its tests use invalid/synthetic boundary inputs and do not constitute end-to-end real-passport qualification.
+
 ## Qualification gates before connecting a production stage
 
 - Positive and negative vectors covering CMS SignedData, signed attributes, signer identifier forms, DER edge cases, supported signature/digest algorithms, and real EF.SOD structures.
