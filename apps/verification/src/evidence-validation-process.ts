@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VerificationEvidence } from './contracts.js';
 import { OperationAbortedError } from './operation-timeout.js';
@@ -28,7 +28,7 @@ function isTrustedParserSocket(socketPath: string): boolean {
     const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
     if (uid < 0) return false;
     const directoryPath = dirname(socketPath);
-    if (socketPath !== socketPath.normalize('NFC') || realpathSync(directoryPath) !== directoryPath) return false;
+    if (resolve(socketPath) !== socketPath || realpathSync(directoryPath) !== directoryPath) return false;
     const socket = lstatSync(socketPath);
     const directory = lstatSync(directoryPath);
     return socket.isSocket() && socket.uid === uid && (socket.mode & 0o777) === 0o600 &&
