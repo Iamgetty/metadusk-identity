@@ -6,7 +6,7 @@ import { migrate } from '../src/migrations.mjs';
 import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
 import { hashPassword, verifyPassword } from '../src/passwords.mjs';
 
-const databaseUrl = process.env.TEST_DATABASE_URL;
+const databaseUrl = process.env.IDENTITY_TEST_DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 
 function totp(secret, at = Date.now()) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
