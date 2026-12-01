@@ -24,7 +24,7 @@ Metadusk Identity does not provision or own customer credential storage. In dele
 5. Create `/etc/metadusk-identity` with `sudo install -d -o root -g metadusk-identity -m 0750 /etc/metadusk-identity`.
 6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
 7. Install the four trusted provider modules at the absolute paths configured in the environment file. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
-8. From `/opt/metadusk-identity/apps/identity-core`, install the delegated-profile runtime set with `npm install --omit=optional --no-audit --no-fund --package-lock=false`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
+8. From `/opt/metadusk-identity/apps/identity-core`, install the delegated-profile runtime set with `npm ci --omit=optional --omit=dev --no-audit --no-fund`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
 9. Run the self-hosted preflight as the service account with the same environment variables systemd will load:
    `node scripts/self-hosted-preflight.mjs`.
 10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
