@@ -52,6 +52,12 @@ async function createSignedSod({
     certificates: [certificate],
   });
   await signedData.sign(keys.privateKey, 0, 'SHA-256');
+  console.log('SOD_TEST_ALGORITHMS', JSON.stringify({
+    digestOid: signedData.signerInfos[0].digestAlgorithm.algorithmId,
+    signatureOid: signedData.signerInfos[0].signatureAlgorithm.algorithmId,
+    digestParams: signedData.signerInfos[0].digestAlgorithm.algorithmParams?.constructor?.name ?? null,
+    signatureParams: signedData.signerInfos[0].signatureAlgorithm.algorithmParams?.constructor?.name ?? null,
+  }));
 
   if (digestOid !== SHA256_OID) {
     signedData.signerInfos[0].digestAlgorithm.algorithmId = digestOid;
