@@ -44,3 +44,8 @@ Controlled release and smoke-test documents plus static safeguard tests are in t
 Batch 12 remains OPEN. It cannot be completed until all preceding batches are accepted, an independent assessment is signed, all production entry gates are met and the authorized owners explicitly approve the exact production deployment and any separate route activation.
 
 **Production remains NOT APPROVED.**
+
+
+## Exact-head CI verification — 2026-12-01
+
+Candidate source/documentation head `e2abd330edff39adb8fd2b197fe4e064483609a6` passed all seven jobs in both push workflow run `46698073396` and PR workflow run `46698107205`. Both runs passed identity-core/PostgreSQL tests, verification service typecheck/tests, SDK, CLI, container/Compose validation, secret/dependency/SBOM checks and the production-release gate. This confirms the repository release guard remains intact; it does not authorize deployment or route activation. This report update is documentation-only and needs its own CI. No local test execution is claimed.
