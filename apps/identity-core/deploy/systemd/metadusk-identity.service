@@ -36,6 +36,7 @@ ProtectControlGroups=true
 ProtectClock=true
 LockPersonality=true
 RestrictSUIDSGID=true
+RestrictNamespaces=true
 RestrictRealtime=true
 RemoveIPC=true
 CapabilityBoundingSet=
