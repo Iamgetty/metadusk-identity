@@ -14,7 +14,7 @@ export async function readPassword(args, env = process.env, input = process.stdi
       }
       const combined = Buffer.concat(chunks);
       try {
-        const password = combined.toString('utf8').replace(/[\\r\\n]+$/, '');
+        const password = combined.toString('utf8').replace(/[\r\n]+$/, '');
         if (!password) throw new IdentityCliError('Password input was empty.', 'INVALID_PASSWORD_INPUT');
         return password;
       } finally {
