@@ -1,3 +1,39 @@
+
+/** Public contract for customer-owned identity provider adapters (contract v1.0.0). */
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0' as const;
+export interface CustomerIdentityProviderTenantContext {
+  tenantId: string;
+}
+export interface CustomerIdentityProviderRequestContext extends CustomerIdentityProviderTenantContext {
+  request?: { ipAddress: string | null; userAgent: string | null };
+}
+export interface CustomerIdentityProviderSession {
+  subject: string;
+  sessionToken: string;
+  expiresAt: string;
+  authTime?: string;
+}
+export interface CustomerIdentityProviderVerifiedSession {
+  subject: string;
+  expiresAt: string;
+  authTime?: string;
+}
+export interface CustomerIdentityProviderIdentity {
+  subject: string;
+  email?: string | null;
+  displayName?: string | null;
+  status: 'active' | 'suspended' | 'closed';
+}
+export interface CustomerIdentityProvider {
+  authenticate(credentials: unknown, context: CustomerIdentityProviderRequestContext): Promise<CustomerIdentityProviderSession | null>;
+  verifySession(sessionToken: string, context: CustomerIdentityProviderRequestContext): Promise<CustomerIdentityProviderVerifiedSession | null>;
+  revokeSession(sessionToken: string, context: CustomerIdentityProviderRequestContext): Promise<boolean>;
+  getIdentity(subject: string, context: CustomerIdentityProviderTenantContext): Promise<CustomerIdentityProviderIdentity | null>;
+  updateProfile(subject: string, patch: { displayName?: string }, context: CustomerIdentityProviderTenantContext): Promise<CustomerIdentityProviderIdentity | null>;
+  /** Optional. If implemented, must return exactly true when ready. */
+  healthCheck?(context: CustomerIdentityProviderTenantContext): Promise<boolean>;
+}
+
 import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
 
 export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }

@@ -4,6 +4,7 @@ import { runInit } from './internal/commands/init.mjs';
 import { runIdentity } from './internal/commands/identity.mjs';
 import { runAuth } from './internal/commands/auth.mjs';
 import { runDoctor } from './internal/commands/doctor.mjs';
+import { runProvider } from './internal/commands/provider.mjs';
 import { readConfig } from './internal/config.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,6 +20,8 @@ function help() {
     '  mdi init --url <identity-api-origin>',
     '  mdi config',
     '  mdi doctor',
+    '  mdi provider init [--module <path>]',
+    '  mdi provider validate --module <path> --tenant-id <tenant>',
     '  mdi identity create --email <email> --display-name <name> --password-stdin',
     '  mdi identity me [--token-file <path>]',
     '  mdi auth login --email <email> --password-stdin [--token-file <path>]',
@@ -42,6 +45,7 @@ export async function run(argv = process.argv.slice(2), io = {}) {
     return out.write('Identity API: ' + config.serviceUrl + '\nConfig: ' + config.path + '\n');
   }
   if (group === 'doctor') return runDoctor(io);
+  if (group === 'provider') return runProvider(action, rest, io);
   if (group === 'identity') return runIdentity(action, rest, io);
   if (group === 'auth') return runAuth(action, rest, io);
   throw new IdentityCliError('Unknown command. Run mdi --help for available commands.', 'UNKNOWN_COMMAND');

@@ -201,3 +201,21 @@ test('accepts customer-owned opaque session tokens for delegated identity API ca
   assert.equal(result.identity.status, 'active');
   assert.equal(authorization, 'Bearer ' + customerSession);
 });
+
+
+test('uses an opaque customer-owned session token for delegated identity lookup', async () => {
+  const customerSession = 'customer-owned-session-token'.padEnd(48, 'x');
+  let authorization;
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => customerSession,
+    fetcher: async (url, init) => {
+      assert.equal(url.pathname, '/v1/identities/me');
+      authorization = new Headers(init.headers).get('authorization');
+      return Response.json({ identity: { id: 'mdi_ext_dGVuYW50.Y3VzdG9tZXI', status: 'active' } });
+    },
+  });
+  const result = await client.getCurrentIdentity();
+  assert.equal(result.identity.status, 'active');
+  assert.equal(authorization, 'Bearer ' + customerSession);
+});
