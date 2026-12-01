@@ -60,4 +60,4 @@ CREATE TRIGGER federation_resources_require_active_owner BEFORE INSERT OR UPDATE
 FOR EACH ROW EXECUTE FUNCTION enforce_active_identity_authority();
 
 CREATE INDEX IF NOT EXISTS oauth_issued_tokens_identity_expiry_idx
-  ON oauth_issued_tokens(identity_id,expires_at) WHERE expires_at>now();
+  ON oauth_issued_tokens(identity_id,expires_at);
