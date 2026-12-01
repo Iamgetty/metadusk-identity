@@ -54,6 +54,8 @@ export class OpenIdConnectServer {
     if(!request||request.createdAt+300<this.now())throw fail('Consent request is invalid or expired.','INVALID_CONSENT');
     if(request.identityId!==identityId)throw fail('Consent request is not assigned to this identity.','INVALID_CONSENT');
     if(decision==='deny')return{approved:false,redirect_url:this.#redirect(request.redirectUri,{error:'access_denied',state:request.state})};
+    const identity=await this.identities.getById(identityId),app=await this.apps.find(request.clientId);
+    if(!identity||identity.status!=='active'||!app||app.status!=='active')throw fail('Identity or client is unavailable.','INVALID_CONSENT');
     const consentKey=identityId+':'+request.clientId;
     if(this.stateStore)await this.stateStore.saveConsent(identityId,request.clientId,request.scopes);
     else {const granted=this.#consents.get(consentKey)??new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,granted);}
@@ -81,6 +83,8 @@ export class OpenIdConnectServer {
     const app=await this.apps.find(clientId);
     if(!app||app.status!=='active')throw fail('Client is invalid.','INVALID_CLIENT');
     if(app.type==='confidential'){if(!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');}
+    const identity=await this.identities.getById(record.identityId);
+    if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
     else if(clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
     const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
