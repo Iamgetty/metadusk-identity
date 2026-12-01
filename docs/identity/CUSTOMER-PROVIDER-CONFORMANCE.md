@@ -23,6 +23,20 @@ The provider-side tenant-isolation test calls `getIdentity(subject, { tenantId: 
 
 The customer identity provider's `authenticate()` and `verifySession()` methods must return the original authentication timestamp as an ISO-8601 `authTime` value. It represents when the customer identity provider actually authenticated the user, remains stable for the lifetime of that session, and must not be later than the current time. The Metadusk adapter rejects missing, malformed or future values and never substitutes the current time during login or session verification. Customer providers must persist this timestamp with their own session record and return it unchanged from `verifySession()`.
 
+## Customer account-security provider requirements
+
+The account-security adapter delegates these operations to the customer's identity provider. A successful adapter shape check does not prove the provider enforces the security semantics below. Each customer implementation must demonstrate them with an isolated synthetic tenant before it can be enabled:
+
+- Password-reset tokens must be unpredictable, purpose- and subject-bound, short-lived, single-use, stored only as a verifier/hash, and invalidated atomically on successful completion. A successful password reset must revoke existing customer sessions and refresh credentials (or advance a customer-side session/authentication version checked on every verification).
+- Password-reset and email-verification request responses must not reveal whether an account or email exists. Tokens must be bound to the intended tenant, identity and operation; email-verification tokens must also be bound to the exact email/version being verified.
+- MFA enrollment challenges must be short-lived, tenant/subject/method-bound and single-use. MFA must not become enabled until proof is verified. MFA disablement and recovery must require fresh step-up proof or an independently approved recovery procedure, and must invalidate affected sessions as appropriate.
+- TOTP verification must enforce a bounded clock window and prevent replay of an already accepted time-step. Recovery codes must be high entropy, stored as verifiers, individually single-use and regenerated atomically.
+- WebAuthn verification must validate the one-time challenge, origin, RP ID, ceremony type, credential ownership, signature, user-presence/user-verification policy and authenticator counter policy. The challenge must be bound to the intended subject and operation; a valid assertion for one enrollment/disable operation must not satisfy another.
+- All recovery and MFA operations must be rate-limited by the customer provider as well as by the platform edge, with safe generic failures and no credential, token, TOTP seed, recovery code or WebAuthn response in logs or telemetry.
+- Tests must cover expiry, wrong-tenant and wrong-subject use, wrong-purpose use, replay, concurrent redemption, session revocation after password reset, MFA disable step-up, and provider outage behavior. Use synthetic identities and synthetic secrets only.
+
+The current generic conformance runner does not yet execute these account-security semantics against a real customer provider. They remain mandatory provider-qualification evidence, not a claim that a provider has already passed.
+
 ## Customer metadata and OAuth/OIDC state provider
 
 The guarded CLI command is `npm run conformance:metadata` from `apps/identity-core`.
