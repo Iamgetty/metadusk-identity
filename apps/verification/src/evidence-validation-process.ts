@@ -218,7 +218,7 @@ export function validateEvidenceInIsolatedProcess(
         chunk.fill(0);
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     child.once('error', () => {
       const error = new EvidenceParserUnavailableError();
