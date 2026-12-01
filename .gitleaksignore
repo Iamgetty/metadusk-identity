@@ -1,1 +1,4 @@
+# Exact historical Gitleaks fingerprints for the non-functional synthetic JWT placeholder in the SDK test suite.
+# The fixture uses signature-placeholder and is not a credential. Never add real secrets to this file.
 1804a7c72a0d902ee9d3816ee880a4edbb6a7492:packages/verification-sdk/test/client.test.mjs:generic-api-key:5
+cd2011a1babd439f3e0b7e62f9473045a46cf4aa:packages/verification-sdk/test/client.test.mjs:generic-api-key:5
