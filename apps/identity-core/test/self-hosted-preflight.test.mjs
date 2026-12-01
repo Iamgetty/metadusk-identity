@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
 
-const root = resolve(new URL('..', import.meta.url).pathname, '..');
+const root = resolve(new URL('..', import.meta.url).pathname);
 const provider = resolve(root, 'src/customer-identity-provider.mjs');
 const metadata = resolve(root, 'src/customer-metadata-store.mjs');
 const signing = resolve(root, 'src/managed-signing-key-store.mjs');
