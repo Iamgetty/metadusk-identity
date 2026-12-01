@@ -13,7 +13,8 @@ function providerFixture() {
   const provider = {
     contractVersion: '1.0.0',
     async authenticate(credentials, context) {
-      if (credentials?.password !== 'test-only-password' || context?.tenantId !== 'mdi-conformance-tenant') throw new Error('invalid credentials');
+      if (context?.tenantId !== 'mdi-conformance-tenant') throw new Error('wrong tenant context');
+      if (credentials?.password !== 'test-only-password') return null;
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
       sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId });
       return { subject: 'conformance-user', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
@@ -59,6 +60,7 @@ test('provider conformance runner verifies customer authentication, identity and
     'provider-contract',
     'provider-health',
     'credential-authentication',
+    'invalid-credential-rejection',
     'session-verification',
     'identity-lookup',
     'tenant-isolation',
