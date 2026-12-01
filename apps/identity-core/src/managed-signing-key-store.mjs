@@ -57,8 +57,9 @@ export class ManagedEd25519SigningKeyStore {
 
   #active() {
     const active = validateKeyRecord(this.provider.getActiveKey());
-    if (!this.#records().some(key => key.kid === active.kid)) {
-      throw new TypeError('Active signing key must be present in the published public-key set.');
+    const published = this.#records().find(key => key.kid === active.kid);
+    if (!published || published.publicJwk.x !== active.publicJwk.x) {
+      throw new TypeError('Active signing key must match its published public-key record.');
     }
     return active;
   }
@@ -105,8 +106,9 @@ export class ManagedEd25519SigningKeyStore {
       throw new Error('Signing-key rotation is managed by the configured KMS/HSM provider.');
     }
     const rotated = validateKeyRecord(await this.provider.rotate());
-    if (!this.#records().some(key => key.kid === rotated.kid)) {
-      throw new Error('Rotated signing key is not available in the provider public-key set.');
+    const published = this.#records().find(key => key.kid === rotated.kid);
+    if (!published || published.publicJwk.x !== rotated.publicJwk.x) {
+      throw new Error('Rotated signing key does not match its published public-key record.');
     }
     return rotated.kid;
   }
