@@ -123,7 +123,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
     assert.equal(secondAuthorization.consent_required,false);
     const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
-    const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
+    const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
     assert.equal(redemption.filter(result=>result.status==='fulfilled').length,1);
     assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
     const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
