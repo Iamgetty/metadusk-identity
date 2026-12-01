@@ -1,0 +1,24 @@
+FROM node:24-bookworm-slim
+
+ENV NODE_ENV=staging \
+    PORT=8788 \
+    HOST=0.0.0.0 \
+    IDENTITY_PERSISTENCE=memory \
+    IDENTITY_SELF_HOSTED_NETWORK_MODE=container \
+    IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true
+
+WORKDIR /app
+
+COPY package.json ./
+RUN npm install --omit=optional --omit=dev --no-audit --no-fund --package-lock=false
+
+COPY src ./src
+COPY scripts ./scripts
+
+USER node
+EXPOSE 8788
+
+HEALTHCHECK --interval=30s --timeout=6s --start-period=15s --retries=3 \
+  CMD ["node", "scripts/verify-self-hosted-health.mjs"]
+
+ENTRYPOINT ["sh", "-c", "node scripts/self-hosted-preflight.mjs && exec node src/index.mjs"]
