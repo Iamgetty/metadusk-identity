@@ -78,6 +78,7 @@ export async function assessPassportSignerCertificationPath(input: {
       status: 'unavailable',
       reasonCode: 'INSUFFICIENT_EVIDENCE',
       pathStatus: 'unavailable',
+      profileStatus: 'unavailable',
       revocationStatus: 'unavailable',
     };
   }
@@ -128,9 +129,8 @@ export async function assessPassportSignerCertificationPath(input: {
       checkDate: new Date(input.validationTime.getTime()),
     });
 
-    // The path result is deliberately separated from revocation. This option
-    // lets PKIjs assess the path without missing revocation objects making the
-    // path check fail; this function ALWAYS reports revocation as unavailable.
+    // First validate path construction and certificate validity independently
+    // of revocation. A separate pass below requires CRL coverage.
     const path = await engine.verify({ passedWhenNotRevValues: true });
     if (!path.result) {
       return {
@@ -169,6 +169,7 @@ export async function assessPassportSignerCertificationPath(input: {
           status: 'inconclusive',
           reasonCode: 'REVOCATION_NOT_ASSESSED',
           pathStatus: 'passed',
+          profileStatus: 'passed',
           revocationStatus: 'unavailable',
         };
       }
@@ -178,6 +179,7 @@ export async function assessPassportSignerCertificationPath(input: {
           status: 'inconclusive',
           reasonCode: 'REVOCATION_NOT_ASSESSED',
           pathStatus: 'passed',
+          profileStatus: 'passed',
           revocationStatus: 'unavailable',
         };
       }
@@ -187,6 +189,7 @@ export async function assessPassportSignerCertificationPath(input: {
           status: 'inconclusive',
           reasonCode: 'REVOCATION_NOT_ASSESSED',
           pathStatus: 'passed',
+          profileStatus: 'passed',
           revocationStatus: 'unavailable',
         };
       }
@@ -213,6 +216,7 @@ export async function assessPassportSignerCertificationPath(input: {
       status: 'unavailable',
       reasonCode: 'INSUFFICIENT_EVIDENCE',
       pathStatus: 'unavailable',
+      profileStatus: 'unavailable',
       revocationStatus: 'unavailable',
     };
   }
