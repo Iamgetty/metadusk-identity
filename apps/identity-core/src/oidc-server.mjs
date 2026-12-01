@@ -85,7 +85,7 @@ export class OpenIdConnectServer {
     if(app.type==='confidential'){if(!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');}
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
-    else if(clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
+    if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
     const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
     if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
