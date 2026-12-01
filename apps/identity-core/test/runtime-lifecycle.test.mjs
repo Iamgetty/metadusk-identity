@@ -37,3 +37,11 @@ test('shutdown rejects invalid runtime dependencies', () => {
   assert.throws(() => createGracefulShutdown({ server: {} }), /HTTP server/);
   assert.throws(() => createGracefulShutdown({ server: { close() {} }, pool: {} }), /pool/);
 });
+
+
+test('startup error classification never returns provider messages or unsafe codes', async () => {
+  const { safeStartupErrorCode } = await import('../src/runtime-lifecycle.mjs');
+  assert.equal(safeStartupErrorCode(new Error('database password=secret')), 'STARTUP_FAILED');
+  assert.equal(safeStartupErrorCode(Object.assign(new Error('hidden details'), { code: 'ERR_MODULE_NOT_FOUND' })), 'ERR_MODULE_NOT_FOUND');
+  assert.equal(safeStartupErrorCode({ code: 'password=secret' }), 'STARTUP_FAILED');
+});
