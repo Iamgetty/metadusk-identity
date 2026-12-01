@@ -4,6 +4,9 @@ export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0';
 const REQUIRED_PROVIDER_METHODS = Object.freeze(['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']);
 
 export function validateCustomerIdentityProvider(provider) {
+  if (provider?.contractVersion !== CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION) {
+    throw new TypeError('Customer identity provider contractVersion must equal ' + CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION + '.');
+  }
   const missingMethods = REQUIRED_PROVIDER_METHODS.filter(name => typeof provider?.[name] !== 'function');
   if (missingMethods.length) throw new TypeError(`Customer identity provider is missing required methods: ${missingMethods.join(', ')}.`);
   return Object.freeze({
