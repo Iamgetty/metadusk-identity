@@ -16,6 +16,12 @@ export function validateCustomerIdentityProvider(provider) {
   });
 }
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
+const ISO_TIMESTAMP_PATTERN = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/;
+
+function validOriginalAuthTime(value) {
+  return typeof value === 'string' && value.length <= 64 && ISO_TIMESTAMP_PATTERN.test(value) &&
+    Number.isFinite(Date.parse(value)) && Date.parse(value) <= Date.now();
+}
 
 function fail(message, code) {
   return Object.assign(new Error(message), { code });
@@ -90,9 +96,7 @@ function validSession(result) {
       typeof result.expiresAt !== 'string' ||
       !Number.isFinite(Date.parse(result.expiresAt)) ||
       Date.parse(result.expiresAt) <= Date.now() ||
-      typeof result.authTime !== 'string' ||
-      !Number.isFinite(Date.parse(result.authTime)) ||
-      Date.parse(result.authTime) > Date.now()) {
+      !validOriginalAuthTime(result.authTime)) {
     throw fail('Customer identity provider returned an invalid session.', 'INVALID_CUSTOMER_SESSION');
   }
   return result;
@@ -103,8 +107,7 @@ function validVerifiedSession(result) {
       typeof result.subject !== 'string' || result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
       typeof result.expiresAt !== 'string' || !Number.isFinite(Date.parse(result.expiresAt)) ||
       Date.parse(result.expiresAt) <= Date.now() ||
-      typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)) ||
-      Date.parse(result.authTime) > Date.now()) return null;
+      !validOriginalAuthTime(result.authTime)) return null;
   return result;
 }
 
