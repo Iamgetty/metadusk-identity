@@ -37,8 +37,9 @@ An authorized repository administrator must verify/configure:
 - No branch-protection/ruleset configuration, collaborator inventory, GitHub environment secrets, runner permissions or production deployment credentials were changed or inspected in this batch.
 
 ## Candidate CI evidence
-- Exact candidate head `fb626a3d44d2e5b9873658acef9490102c12b69b` completed Verification platform CI run `46658317324` (run 929) successfully.
-- All seven jobs passed: identity-core tests, SDK build/tests, service typecheck/tests, CLI tests, container/Compose validation, secret/dependency/SBOM checks, and production-release-gate verification.
+- Latest exact candidate head `313e834f7bdb10099db6ba446d23e51edad00693` completed Verification platform CI push run `46665780782` (run 930) successfully.
+- All seven checks passed on that exact SHA: identity-core tests, SDK build/tests, service typecheck/tests, CLI tests, container/Compose validation, secret/dependency/SBOM checks, and production-release-gate verification.
+- The preceding pull-request run `46658317324` also passed on `fb626a3d44d2e5b9873658acef9490102c12b69b`; run 930 verifies the subsequent audit-evidence documentation commit.
 - This is automated CI evidence only; it is not an independent security review or repository-settings verification.
 
 ## Acceptance checklist
