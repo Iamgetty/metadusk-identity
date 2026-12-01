@@ -32,6 +32,8 @@ test('account security validates input and does not silently create local fallba
  await assert.rejects(s.completePasswordReset('bad','short'),{code:'INVALID_RECOVERY_REQUEST'});
  await assert.rejects(s.beginMfaEnrollment(identity,'sms'),{code:'INVALID_MFA_METHOD'});
  await assert.rejects(s.requestPasswordReset('person@example.com'),{code:'CAPABILITY_NOT_CONFIGURED'});
+ await assert.rejects(s.confirmMfaEnrollment(identity,'challenge-1','ABC123'),{code:'INVALID_MFA_RESPONSE'});
+ await assert.rejects(s.disableMfa(identity,'totp','123-56'),{code:'INVALID_MFA_RESPONSE'});
 });
 test('provider failures are sanitized',async()=>{
  const s=createCustomerAccountSecurityServices({provider:{async requestPasswordReset(){throw new Error('private host and password')}},tenantId:'tenant-a'});
