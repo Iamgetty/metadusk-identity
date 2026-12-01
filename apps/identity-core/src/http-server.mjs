@@ -34,7 +34,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const app=await applicationRegistry.find(clientId);if(!app||app.status!=='active')return send(res,401,{error:{error:'invalid_client'}});
     if(app.type==='confidential'&&!await applicationRegistry.authenticate(clientId,credentials?.clientSecret))return send(res,401,{error:{error:'invalid_client'}});
     if(app.type==='public'&&credentials)return send(res,401,{error:{error:'invalid_client'}});
-    oidcServer.revoke(value,clientId);if(app.type==='confidential')oauthServer.revoke(value,clientId);return send(res,200,{});
+    if(oidcServer)oidcServer.revoke(value,clientId);if(app.type==='confidential')oauthServer.revoke(value,clientId);return send(res,200,{});
    }
    if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
    const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
