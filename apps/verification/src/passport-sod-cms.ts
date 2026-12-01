@@ -5,8 +5,6 @@ import { validateDefiniteDerFraming } from './der-framing.js';
 export const ICAO_LDS_SECURITY_OBJECT_OID = '2.23.136.1.1.1';
 
 const MAX_SOD_BYTES = 2 * 1024 * 1024;
-const MAX_DER_DEPTH = 32;
-const MAX_DER_NODES = 20_000;
 
 const DIGEST_OIDS = new Set([
   '2.16.840.1.101.3.4.2.1', // SHA-256
