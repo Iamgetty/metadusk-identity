@@ -4,6 +4,7 @@ const MAX_BODY_BYTES=16*1024;
 function send(res,status,body){const payload=JSON.stringify(body);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(payload)});res.end(payload)}
 async function readBody(req){if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){const e=new Error('A JSON request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY_BYTES){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}if(!size){const e=new Error('Request body is required.');e.status=400;throw e}const body=Buffer.concat(chunks,size);try{const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value}catch{const e=new Error('Request body must be a valid JSON object.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
 function bearer(req){const m=typeof req.headers.authorization==='string'?/^Bearer ([A-Za-z0-9_-]{40,128})$/.exec(req.headers.authorization):null;return m?.[1]??null}
+function cookieSession(req){const raw=req.headers.cookie??'';for(const part of raw.split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()==='mdi_session'){const value=part.slice(i+1).trim();return /^[A-Za-z0-9_-]{40,128}$/.test(value)?value:null}}return null}
 function oauthBearer(req){const m=typeof req.headers.authorization==='string'?/^Bearer ([A-Za-z0-9._-]{40,16384})$/.exec(req.headers.authorization):null;return m?.[1]??null}
 async function readForm(req){if((req.headers['content-type']??'').split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded'){const e=new Error('A form-encoded request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>8192){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}const body=Buffer.concat(chunks,size);try{return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(body))}catch{const e=new Error('Invalid form encoding.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
 function basicClient(req){const h=req.headers.authorization;if(typeof h!=='string'||!h.startsWith('Basic '))return null;try{const raw=Buffer.from(h.slice(6),'base64').toString('utf8'),i=raw.indexOf(':');if(i<1)return null;return{clientId:decodeURIComponent(raw.slice(0,i)),clientSecret:decodeURIComponent(raw.slice(i+1))}}catch{return null}}
@@ -12,7 +13,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
  return createServer(async(req,res)=>{
- const method=req.method??'GET',path=new URL(req.url??'/','http://localhost').pathname;
+ const method=req.method??'GET',requestUrl=new URL(req.url??'/','http://localhost'),path=requestUrl.pathname;
  try{
   if(method==='GET'&&path==='/oauth2/jwks')return send(res,200,oauthServer.keys.jwks());
   if(method==='GET'&&path==='/.well-known/oauth-authorization-server')return send(res,200,{...oauthServer.metadata(),...oidcServer.metadata(),grant_types_supported:['authorization_code','client_credentials'],response_types_supported:['code'],code_challenge_methods_supported:['S256']});
@@ -33,14 +34,22 @@ export function createIdentityHttpServer({identityService,authenticationService,
    if(path==='/oauth2/revoke'){oidcServer.revoke(value,credentials.clientId);oauthServer.revoke(value,credentials.clientId);return send(res,200,{})}
    return send(res,200,oauthServer.introspect(value,credentials.clientId));
   }
+  if(method==='GET'&&path==='/oauth2/authorize'){
+   if(requestUrl.searchParams.get('response_type')!=='code')return send(res,400,{error:{error:'unsupported_response_type'}});
+   const session=cookieSession(req);if(!session)return send(res,401,{error:{code:'login_required',message:'An authenticated identity session is required.'}});
+   const auth=await authenticationService.authenticate(session);if(!auth)return send(res,401,{error:{code:'login_required',message:'The identity session is invalid or expired.'}});
+   const result=await oidcServer.beginAuthorization({identityId:auth.identity.id,clientId:requestUrl.searchParams.get('client_id'),redirectUri:requestUrl.searchParams.get('redirect_uri'),scope:requestUrl.searchParams.get('scope')??'openid',state:requestUrl.searchParams.get('state'),nonce:requestUrl.searchParams.get('nonce'),codeChallenge:requestUrl.searchParams.get('code_challenge'),codeChallengeMethod:requestUrl.searchParams.get('code_challenge_method')});
+   if(result.redirect_url){res.writeHead(302,{location:result.redirect_url,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return}
+   return send(res,200,result);
+  }
   if(method==='POST'&&path==='/oauth2/authorize'){const session=bearer(req);if(!session)return send(res,401,{error:{code:'unauthorized',message:'A signed-in identity session is required.'}});const auth=await authenticationService.authenticate(session);if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The identity session is invalid or expired.'}});return send(res,200,await oidcServer.beginAuthorization({identityId:auth.identity.id,...await readBody(req)}))}
   if(method==='POST'&&path==='/oauth2/consent'){const session=bearer(req);if(!session)return send(res,401,{error:{code:'unauthorized',message:'A signed-in identity session is required.'}});const auth=await authenticationService.authenticate(session);if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The identity session is invalid or expired.'}});return send(res,200,await oidcServer.completeConsent({identityId:auth.identity.id,...await readBody(req)}))}
   if(method==='POST'&&path==='/oauth2/consent/revoke'){const session=bearer(req);if(!session)return send(res,401,{error:{code:'unauthorized',message:'A signed-in identity session is required.'}});const auth=await authenticationService.authenticate(session);if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The identity session is invalid or expired.'}});const body=await readBody(req);return send(res,200,{revoked:oidcServer.revokeConsent(auth.identity.id,body.clientId)})}
   if(method==='GET'&&path==='/health/live')return send(res,200,{status:'ok',service:'metadusk-identity-core'});
   if(method==='POST'&&path==='/v1/identities')return send(res,201,{identity:await identityService.register(await readBody(req))});
-  if(method==='POST'&&path==='/v1/sessions'){const s=await authenticationService.login(await readBody(req));return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
+  if(method==='POST'&&path==='/v1/sessions'){const s=await authenticationService.login(await readBody(req));res.setHeader('set-cookie','mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600');return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
   const token=bearer(req);if(!token)return send(res,401,{error:{code:'unauthorized',message:'A valid bearer session is required.'}});
-  if(method==='DELETE'&&path==='/v1/sessions/current'){authenticationService.logout(token);return send(res,204,{})}
+  if(method==='DELETE'&&path==='/v1/sessions/current'){authenticationService.logout(token);res.setHeader('set-cookie','mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');return send(res,204,{})}
   const auth=await authenticationService.authenticate(token);if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The session is invalid or expired.'}});
   const actor=auth.identity.id;
   if(method==='GET'&&path==='/v1/identities/me')return send(res,200,{identity:auth.identity});
