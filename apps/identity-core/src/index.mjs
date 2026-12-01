@@ -18,6 +18,7 @@ import { InMemoryFederationRegistry, ProductFederationService } from './product-
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
 import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
+import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 
 async function loadCustomerIdentityServices() {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -30,7 +31,7 @@ async function loadCustomerIdentityServices() {
     throw new Error('Customer provider module must export createCustomerIdentityProvider().');
   }
   const provider = await factory({ tenantId, env: process.env });
-  return createCustomerIdentityServices({ provider, tenantId });
+  return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
 }
 
 async function loadSigningKeyStore() {
@@ -88,6 +89,7 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck: customerServices ? customerServices.healthCheck : async () => true,
+    accountSecurityService: customerServices?.accountSecurityService,
     authorizationService, oauthServer, oidcServer,
   });
   const port = Number(process.env.PORT ?? 8788);
