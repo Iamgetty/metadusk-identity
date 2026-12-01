@@ -187,7 +187,8 @@ export async function verifyPassportSodSignature(
     }
 
     if (signedData.encapContentInfo.eContentType !== ICAO_LDS_SECURITY_OBJECT_OID ||
-        !(signedData.encapContentInfo.eContent instanceof asn1js.OctetString)) {
+        !(signedData.encapContentInfo.eContent instanceof asn1js.OctetString) ||
+        signedData.encapContentInfo.eContent.idBlock.isConstructed) {
       return { status: 'unavailable', reasonCode: 'UNSUPPORTED_SOD_CONTENT' };
     }
 
@@ -225,7 +226,7 @@ export async function verifyPassportSodSignature(
     }
 
     const eContent = signedData.encapContentInfo.eContent;
-    const authenticatedLdsSecurityObject = Uint8Array.from(eContent.valueBlock.valueHexView);
+    const authenticatedLdsSecurityObject = new Uint8Array(eContent.getValue());
     if (authenticatedLdsSecurityObject.byteLength === 0 ||
         authenticatedLdsSecurityObject.byteLength > MAX_SOD_BYTES) {
       authenticatedLdsSecurityObject.fill(0);
