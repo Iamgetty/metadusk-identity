@@ -4,7 +4,7 @@
 
 Do not open a public issue or pull request containing exploit details, credentials, personal information, identity evidence, biometric data or provider payloads.
 
-Use GitHub's private vulnerability reporting feature for this repository when available. Otherwise, request a private reporting route through a verified channel associated with the repository owner. Do not send identity evidence, bearer tokens, provider secrets or production customer data.
+Use GitHub's private vulnerability reporting feature if it is enabled for this repository. If it is not enabled, do not post details publicly; request a private reporting route through a verified channel associated with the repository owner. This repository does not declare a public security email address. Do not send identity evidence, bearer tokens, provider secrets or production customer data.
 
 Include only the affected component/version/commit, concise impact, reproducible steps using synthetic data, required preconditions and a proposed mitigation.
 
