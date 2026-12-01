@@ -116,6 +116,9 @@ export function createFirstPartyPassportAuthenticityVerifier(
       }
 
       let authenticatedLdsSecurityObject: Uint8Array | undefined;
+      let signerTrustStatus: PassportAuthenticityAssessment['status'] = 'unavailable';
+      let dataGroupHashStatus: PassportAuthenticityAssessment['status'] = 'unavailable';
+      let documentMrzStatus: PassportAuthenticityAssessment['status'] = 'unavailable';
       try {
         const sod = await verifyPassportSodSignature(rawSod);
         if (sod.status !== 'passed') {
@@ -134,7 +137,6 @@ export function createFirstPartyPassportAuthenticityVerifier(
           return unavailableAssessments();
         }
 
-        let trustStatus: PassportAuthenticityAssessment['status'] = 'unavailable';
         try {
           const trustMaterial = await options.trustMaterialProvider.getValidatedTrustMaterial({
             countryCode: request.countryCode,
@@ -153,21 +155,20 @@ export function createFirstPartyPassportAuthenticityVerifier(
               crls: trustMaterial.crls,
               validationTime,
             });
-            trustStatus = chain.status === 'passed' ? 'passed'
+            signerTrustStatus = chain.status === 'passed' ? 'passed'
               : chain.status === 'failed' ? 'failed' : 'unavailable';
           }
         } catch (error) {
           if (signal?.aborted) throw error;
-          trustStatus = 'unavailable';
+          signerTrustStatus = 'unavailable';
         }
 
         const hashAssessment = verifyLdsSecurityObjectDataGroupHashes(
           authenticatedLdsSecurityObject,
           groups.map(group => ({ number: group.number, data: group.data! })),
         );
-        const hashStatus = hashAssessment.status;
+        dataGroupHashStatus = hashAssessment.status;
 
-        let mrzStatus: PassportAuthenticityAssessment['status'] = 'unavailable';
         const dg1 = groups.find(group => group.number === 1)?.data;
         if (dg1) {
           try {
@@ -177,18 +178,25 @@ export function createFirstPartyPassportAuthenticityVerifier(
             });
             if (signal?.aborted) throw new Error('Passport verification aborted.');
             const consistency = assessPassportDg1MrzConsistency(dg1, independentMrz, validationTime);
-            mrzStatus = consistency.status;
+            documentMrzStatus = consistency.status;
           } catch (error) {
             if (signal?.aborted) throw error;
-            mrzStatus = 'unavailable';
+            documentMrzStatus = 'unavailable';
           }
         }
 
         return [
           assessment('sod_signature', 'passed'),
-          assessment('document_signer_trust', trustStatus),
-          assessment('data_group_hashes', hashStatus),
-          assessment('mrz_data_group_consistency', mrzStatus),
+          assessment('document_signer_trust', signerTrustStatus),
+          assessment('data_group_hashes', dataGroupHashStatus),
+          assessment('mrz_data_group_consistency', documentMrzStatus),
+        ];
+      } catch {
+        return [
+          assessment('sod_signature', 'unavailable'),
+          assessment('document_signer_trust', 'unavailable'),
+          assessment('data_group_hashes', 'unavailable'),
+          assessment('mrz_data_group_consistency', 'unavailable'),
         ];
       } finally {
         rawSod.fill(0);
