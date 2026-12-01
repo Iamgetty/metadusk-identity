@@ -107,10 +107,12 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await assert.rejects(pool.query('UPDATE identity_audit_events SET event_type=$1 WHERE event_id=$2',['tampered',auditEvent.eventId]),{code:'55000'});
 
     const stateStore=new PostgresOAuthStateStore(pool),keys=new Ed25519SigningKeyStore();
-    await stateStore.saveConsent(owner.id,created.application.clientId,['openid']);
+    await stateStore.saveConsent(owner.id,created.application.clientId,['openid','profile']);
     await identities.setStatus(owner.id,'suspended');
     assert.deepEqual(await stateStore.getConsent(owner.id,created.application.clientId),[]);
     await identities.setStatus(owner.id,'active');
+    await stateStore.saveConsent(owner.id,created.application.clientId,['openid']);
+    assert.deepEqual(await stateStore.getConsent(owner.id,created.application.clientId),['openid']);
     const oidcA=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     const verifier='v'.repeat(43),challenge=(await import('node:crypto')).createHash('sha256').update(verifier).digest('base64url');
     const request=await oidcA.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
