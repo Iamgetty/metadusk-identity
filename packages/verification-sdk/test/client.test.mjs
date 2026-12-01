@@ -137,3 +137,24 @@ test('rejects service URL paths and oversized API responses', async () => {
     error.status === 200 &&
     error.code === 'invalid_response');
 });
+
+test('exposes headless application, organisation and authorization SDK methods', async () => {
+  const calls = [];
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url, init) => {
+      calls.push({ path: url.pathname, method: init.method, body: init.body ? JSON.parse(init.body) : undefined });
+      if (url.pathname === '/v1/applications') return Response.json({ application: { id: 'mdi_app_123', clientId: 'mdi_app_123', name: 'Server', type: 'confidential', redirectUris: [], status: 'active' }, clientSecret: 'one-time-secret' });
+      if (url.pathname === '/v1/organisations') return Response.json({ organisation: { id: 'mdi_org_0123456789abcdef0123456789abcdef', name: 'Org', status: 'active' } });
+      return Response.json({ decision: { allowed: true, reason: 'role_permission_granted', permission: 'organisation:read', organisationId: 'mdi_org_0123456789abcdef0123456789abcdef', policyVersion: '1' } });
+    },
+  });
+  const app = await client.createApplication({ name: 'Server', type: 'confidential', redirectUris: ['https://app.example.test/cb'] });
+  assert.equal(app.clientSecret, 'one-time-secret');
+  const org = await client.createOrganisation('Org');
+  assert.equal(org.name, 'Org');
+  const decision = await client.decidePermission(org.id, 'organisation:read');
+  assert.equal(decision.allowed, true);
+  assert.deepEqual(calls.map(c => c.path), ['/v1/applications', '/v1/organisations', '/v1/authorization/decisions']);
+});
