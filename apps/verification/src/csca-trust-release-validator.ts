@@ -72,12 +72,13 @@ function exactKeys(obj: Record<string, unknown>, keys: readonly string[]): boole
 function isAcceptableCa(cert: pkijs.Certificate, at: Date): boolean {
   if (!pkijs.checkCA(cert) || cert.notBefore.value.getTime() > at.getTime() || cert.notAfter.value.getTime() <= at.getTime()) return false;
   const extensions = cert.extensions ?? [];
-  if (extensions.some(ext => extensions.extnID === KEY_USAGE_OID)) {
-    const matches = extensions.filter(ext => ext.extnID === KEY_USAGE_OID);
-    if (matches.length !== 1 || !(matches[0]?.parsedValue instanceof asn1js.BitString)) return false;
-    const bytes = new Uint8Array((matches[0].parsedValue as asn1js.BitString).valueBlock.valueHex);
-    if (bytes.length === 0 || (bytes[0]! & 0x04) === 0) return false; // keyCertSign
-  }
+  const basicConstraints = extensions.filter(ext => ext.extnID === '2.5.29.19');
+  const keyUsages = extensions.filter(ext => ext.extnID === KEY_USAGE_OID);
+  if (basicConstraints.length !== 1 || !basicConstraints[0]?.critical ||
+      keyUsages.length !== 1 || !keyUsages[0]?.critical ||
+      !(keyUsages[0]?.parsedValue instanceof asn1js.BitString)) return false;
+  const bytes = new Uint8Array((keyUsages[0].parsedValue as asn1js.BitString).valueBlock.valueHex);
+  if (bytes.length === 0 || (bytes[0]! & 0x04) === 0) return false; // keyCertSign
   return true;
 }
 
