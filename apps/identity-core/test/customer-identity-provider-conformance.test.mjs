@@ -127,7 +127,7 @@ test('provider conformance report omits tenant identifiers and profile data', as
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
-  assert.equal(report.passed, true);
+  assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
   assert.equal('tenantId' in report, false);
   assert.equal(JSON.stringify(report).includes('mdi-conformance-sensitive'), false);
   assert.equal(JSON.stringify(report).includes('conformance-user'), false);
