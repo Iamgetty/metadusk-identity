@@ -80,7 +80,7 @@ export class ManagedEd25519SigningKeyStore {
   verifyToken(token) {
     if (typeof token !== 'string' || token.length > 16384) return null;
     const parts = token.split('.');
-    if (parts.length !== 3 || parts.some(part => !part || !/^[A-Za-z0-9_-]+$/.test(part))) return null;
+    if (parts.length !== 3 || parts.some(part => !part || !/^[A-Za-z0-9_-]+$/.test(part) || Buffer.from(part, 'base64url').toString('base64url') !== part)) return null;
     try {
       const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
       const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
