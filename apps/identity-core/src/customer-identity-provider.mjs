@@ -186,8 +186,10 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       const result = validVerifiedSession(verified);
       if (!result) return null;
       const identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
-      if (!identityRecord || identityRecord.subject !== result.subject ||
-          identityRecord.status !== 'active') return null;
+      if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
+        try { await provider.revokeSession(token, context); } catch {}
+        return null;
+      }
       return {
         identity: publicIdentity(identityRecord, tenantId),
         authTime: result.authTime ?? new Date().toISOString(),
