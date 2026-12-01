@@ -1,6 +1,6 @@
 # Audit Run 3 — Batches 11–15
 
-**Status:** Findings reviewed and code fixes applied; exact-head CI verification pending.
+**Status:** Findings reviewed, fixes applied and CI passed on the final audited code head.
 **Branch:** `feature/audit-run-3-batches-11-15`
 **Base:** Batch 15 baseline `a85945bdad58a7975dd2910fad0bbfcaf9116efa`
 **Scope reviewed:**
