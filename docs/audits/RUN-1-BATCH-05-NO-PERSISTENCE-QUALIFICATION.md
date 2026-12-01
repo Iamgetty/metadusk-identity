@@ -96,10 +96,17 @@ No production host or connected logging/telemetry system has been inspected in t
 
 ## Verification status
 
-The candidate includes new regression tests for the fail-closed runtime mode, OIDC object/buffer cleanup, provider header cleanup and static no-persistence detectors. Exact-head CI is pending reconciliation. No local test execution is claimed.
+The candidate includes new regression tests for the fail-closed runtime mode, OIDC object/buffer cleanup, provider header cleanup and static no-persistence detectors. Exact-head CI has passed on the source head recorded below. No local test execution is claimed.
 
 ## Decision
 
 Batch 05 remains OPEN. No customer records, production evidence, production credentials, trust anchors or live provider endpoints were used or modified.
 
 **Production remains NOT APPROVED.**
+
+
+## Candidate verification update — 2026-12-01
+
+Exact source head `d9346967481c26307ed8a4640c60e8d4874f11a2` passed all seven jobs in both the push-triggered workflow run #1030 (`46687099361`) and PR-triggered workflow run #1031 (`46687116979`). All jobs passed: service typecheck/tests, Identity Core/PostgreSQL tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks, and the production-release gate. The service test run includes the fail-closed runtime modes, OIDC transient object cleanup, provider-header cleanup, and expanded no-persistence detector tests. The latest commit after this source head updates this audit report only; CI for that documentation-only head must complete before PR #46 is considered fully verified. No local test execution is claimed.
+
+PR #46 remains draft and unmerged. Independent review remains outstanding. Source-level checks do not establish that Cloudflare/AWS/host logs, journald, reverse proxies, telemetry, backups, crash dumps, swap, third-party providers or kernel buffers retain no sensitive data. No customer provider or production host has been activated or inspected. Production remains NOT APPROVED.
