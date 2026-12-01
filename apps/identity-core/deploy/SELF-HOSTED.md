@@ -31,7 +31,7 @@ Metadusk Identity does not provision or own customer credential storage. In dele
 11. Run `systemctl daemon-reload`, then `systemctl enable --now metadusk-identity`.
 12. Verify `/health/live` and `/health/ready` through the local listener and the TLS reverse proxy before registering clients.
 
-The preflight validates Node version, staging-only mode, tenant ID, HTTPS issuer, audiences, bind address, persistence mode, and trusted absolute provider-module paths. It does not execute provider modules and does not prove that their remote services are healthy.
+The preflight validates Node version, staging-only mode, tenant ID, HTTPS issuer, audiences, bind address, persistence mode, required health-check mode, and trusted absolute provider-module paths. It does not execute provider modules or prove remote health; the service's readiness endpoint performs the configured health checks after startup.
 
 ## Configuration
 
@@ -49,6 +49,7 @@ The environment template uses these settings:
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
 - `IDENTITY_AUTO_MIGRATE=false`: no database migrations are run in this profile.
+- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: every configured customer identity, metadata, signing and distributed rate-limit provider must implement a live `healthCheck()` method; startup fails if any method is missing.
 - `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: startup requires the customer identity provider, metadata store, managed signing-key provider and distributed rate limiter to expose health checks.
 
 Do not put passwords, client secrets, private keys, access tokens, reset tokens, MFA secrets or recovery codes in this file. Use the approved secret manager and least-privilege access. Never commit a populated environment file.
