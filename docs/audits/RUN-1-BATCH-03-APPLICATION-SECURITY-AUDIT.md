@@ -53,7 +53,9 @@ The authorization-code exchange path marked a code as redeemed (or deleted it fr
 
 ### Verification
 
-- These changes are committed on the Batch 03 candidate branch. Final-head CI is required before acceptance.
+- Exact candidate head: `294390b71065d254e2023ca6c14325bb7143525f`.
+- Pull-request workflow run #947 (`46670650561`) completed successfully on that exact head; all seven jobs passed, including identity-core unit and PostgreSQL integration tests, service typecheck/tests, container/Compose validation, CLI, SDK, security/SBOM, and production-release gate.
+- Push workflow run #946 (`46670641415`) was still pending at the time of this report update; the exact-head pull-request workflow is green.
 - No local test execution is claimed.
 
 ## Remaining Batch 03 audit scope
