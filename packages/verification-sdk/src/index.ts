@@ -105,6 +105,8 @@ export class MetaduskIdentityError extends Error {
 
 const JWT_BEARER_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
+const CUSTOMER_SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
+
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
 async function resolveWithTimeout<T>(operation: () => T | Promise<T>, timeoutMs: number): Promise<T> {
@@ -179,7 +181,8 @@ export class MetaduskIdentityClient {
       // Token-provider exceptions can contain secrets; never propagate them.
       throw new MetaduskIdentityError(0, 'token_provider_error', 'A server-side access token could not be obtained.');
     }
-    if (typeof token !== 'string' || token.length > 16_384 ||\n        !(JWT_BEARER_PATTERN.test(token) || CUSTOMER_SESSION_TOKEN_PATTERN.test(token))) {
+    if (typeof token !== 'string' || token.length > 16_384 ||
+        !(JWT_BEARER_PATTERN.test(token) || CUSTOMER_SESSION_TOKEN_PATTERN.test(token))) {
       throw new TypeError('The access-token provider returned an invalid bearer token.');
     }
     const headers = new Headers(init.headers);
