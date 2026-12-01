@@ -34,7 +34,7 @@ test('identityRequest cancels a streamed response when it exceeds the 1 MiB limi
   await assert.rejects(
     identityRequest('/large', {
       serviceUrl: 'https://identity.example.test',
-      fetchImpl: async () => new Response(body, { status: 200 }),
+      fetchImpl: async () => ({ headers: new Headers(), body, ok: true, status: 200 }),
     }),
     error => error.code === 'RESPONSE_TOO_LARGE',
   );
