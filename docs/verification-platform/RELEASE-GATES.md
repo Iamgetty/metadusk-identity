@@ -80,3 +80,8 @@ Use the following controlled templates for every exact processing activity, cust
 - [DPIA and transfer assessment checklist](../privacy/DPIA-AND-TRANSFER-ASSESSMENT-CHECKLIST.md): necessity/proportionality, risk, no-persistence runtime evidence, cross-border transfer impact and regulator consultation screening.
 
 These are blank requirements, not completed legal assessments. Qualified counsel must identify applicable laws and jurisdictions; no generic global or country-specific compliance claim is inferred. A completed checklist does not replace a legal opinion, regulator filing, executed DPA, provider security evidence or signed customer approval. No sandbox or production transfer of identity evidence is authorized by these documents. The exact adapter, purpose, data categories, destination, subprocessor, retention terms and release/configuration must be covered by the approvals.
+
+
+### Independent final assessment — Batch 11
+
+Before production release planning, complete [the Batch 11 independent production assessment](../audits/RUN-3-BATCH-11-INDEPENDENT-PRODUCTION-ASSESSMENT.md) under the [independent assessment terms of reference](../security/INDEPENDENT-ASSESSMENT-TERMS-OF-REFERENCE.md). The assessor must be independent of implementation/remediation authors, review one exact integrated SHA and immutable artifact, use synthetic data and non-production keys, document scope exclusions, record findings and independently retest fixes. No unresolved Critical or High findings may remain for a proceed recommendation; Moderate findings require explicit authorized risk acceptance. A report or CI pass is not production authorization.
