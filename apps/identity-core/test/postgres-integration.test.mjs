@@ -107,8 +107,22 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await assert.rejects(pool.query('UPDATE identity_audit_events SET event_type=$1 WHERE event_id=$2',['tampered',auditEvent.eventId]),{code:'55000'});
 
     const stateStore=new PostgresOAuthStateStore(pool),keys=new Ed25519SigningKeyStore();
+    await stateStore.saveConsent(owner.id,created.application.clientId,['openid','profile']);
+    await identities.setStatus(owner.id,'suspended');
+    assert.deepEqual(await stateStore.getConsent(owner.id,created.application.clientId),[]);
+    await identities.setStatus(owner.id,'active');
+    await stateStore.saveConsent(owner.id,created.application.clientId,['openid']);
+    assert.deepEqual(await stateStore.getConsent(owner.id,created.application.clientId),['openid']);
     const oidcA=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     const verifier='v'.repeat(43),challenge=(await import('node:crypto')).createHash('sha256').update(verifier).digest('base64url');
+    const inactiveNow=Math.floor(Date.now()/1000);
+    await identities.setStatus(owner.id,'suspended');
+    await assert.rejects(stateStore.saveConsent(owner.id,created.application.clientId,['openid']),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createPending(Buffer.alloc(32,0x91),{identityId:owner.id,clientId:created.application.clientId,createdAt:inactiveNow},inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createAuthorizationCode(Buffer.alloc(32,0x92),{clientId:created.application.clientId,identityId:owner.id,redirectUri:created.application.redirectUris[0],scopes:['openid'],codeChallenge:challenge,nonce:'inactive-identity-nonce',authTime:inactiveNow,expiresAt:inactiveNow+300}),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.recordIssuedToken('inactive-identity-token',owner.id,created.application.clientId,inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
+    await identities.setStatus(owner.id,'active');
+
     const request=await oidcA.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
     assert.equal(request.consent_required,true);
     const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
@@ -116,14 +130,15 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const approved=await oidcB.completeConsent({identityId:owner.id,consentRequestId:request.consent_request_id,decision:'approve'});
     const code=new URL(approved.redirect_url).searchParams.get('code');
     const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
-    const tokens=await oidcC.exchangeCode({code,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],codeVerifier:verifier,clientSecret:rotated.clientSecret});
+    await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:'https://wrong.example.test/callback',codeVerifier:verifier}),{code:'INVALID_GRANT'});
+    const tokens=await oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
     assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
     const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
     const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
     assert.equal(secondAuthorization.consent_required,false);
     const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
-    const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],codeVerifier:verifier,clientSecret:rotated.clientSecret})));
+    const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
     assert.equal(redemption.filter(result=>result.status==='fulfilled').length,1);
     assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
     const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
@@ -133,7 +148,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,false);
     const federationForTokens=new PostgresFederationRegistry(pool);
     const federationService=new ProductFederationService({registry:federationForTokens,applications,identities:new IdentityService(identities),oidcServer:oidcAfterRestart,signingKeys:keys,issuer:'https://identity.example.test',revocationStore:stateStore});
-    const tokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Durable test resource',audience:'https://durable-resource.example.test',clientIds:[created.application.clientId],scopes:['contracts:read']});
+    const tokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Durable test resource',audience:'https://durable-resource.example.test/',clientIds:[created.application.clientId],scopes:['contracts:read']});
     const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
     assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
     assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);

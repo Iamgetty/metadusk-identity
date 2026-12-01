@@ -9,6 +9,7 @@ function fixture() {
   const sessions = new Map();
   const calls = [];
   const provider = {
+    contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
     async authenticate(credentials, context) {
       calls.push(['authenticate', context.tenantId]);
       assert.equal(credentials.password, 'customer-owned-password');
@@ -96,17 +97,18 @@ test('customer identity identifiers are tenant-scoped and cannot cross tenant bo
   assert.equal(await second.identityService.getById(login.identity.id), null);
 });
 
-test('inactive customer identities cannot authenticate or retain active sessions', async () => {
-  const { provider, identities } = fixture();
+test('inactive customer identities cannot authenticate and their delegated sessions are revoked', async () => {
+  const { provider, identities, sessions } = fixture();
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
   const login = await services.authenticationService.login({ password: 'customer-owned-password' });
   identities.get('customer-user-1').status = 'suspended';
   assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
 });
 
 test('provider contract is validated before adapter use', () => {
-  assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'tenant-a' }), /missing required methods: authenticate/);
-  assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'invalid tenant' }), /tenant identifier/);
+  assert.throws(() => createCustomerIdentityServices({ provider: { contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }, tenantId: 'tenant-a' }), /missing required methods: authenticate/);
+  assert.throws(() => createCustomerIdentityServices({ provider: { contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }, tenantId: 'invalid tenant' }), /tenant identifier/);
 });
 
 test('customer profile updates are delegated without creating a local identity record', async () => {
@@ -231,7 +233,7 @@ test('provider integration kit exposes a versioned contract and optional capabil
   assert.equal(contract.optionalCapabilities.healthCheck, false);
   provider.healthCheck = async () => true;
   assert.equal(validateCustomerIdentityProvider(provider).optionalCapabilities.healthCheck, true);
-  assert.throws(() => validateCustomerIdentityProvider({}), /authenticate/);
+  assert.throws(() => validateCustomerIdentityProvider({ contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }), /authenticate/);
 });
 
 
@@ -284,4 +286,13 @@ test('request context is forwarded without forwarding credentials or authorizati
   await services.authenticationService.authenticate(login.token, request);
   await services.authenticationService.logout(login.token, request);
   assert.deepEqual(seen, [request, request, request]);
+});
+
+
+test('customer identity provider rejects missing and unsupported contract versions', () => {
+  const { provider } = fixture();
+  delete provider.contractVersion;
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+  provider.contractVersion = '0.9.0';
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
 });

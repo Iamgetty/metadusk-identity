@@ -54,6 +54,8 @@ export class OpenIdConnectServer {
     if(!request||request.createdAt+300<this.now())throw fail('Consent request is invalid or expired.','INVALID_CONSENT');
     if(request.identityId!==identityId)throw fail('Consent request is not assigned to this identity.','INVALID_CONSENT');
     if(decision==='deny')return{approved:false,redirect_url:this.#redirect(request.redirectUri,{error:'access_denied',state:request.state})};
+    const identity=await this.identities.getById(identityId),app=await this.apps.find(request.clientId);
+    if(!identity||identity.status!=='active'||!app||app.status!=='active')throw fail('Identity or client is unavailable.','INVALID_CONSENT');
     const consentKey=identityId+':'+request.clientId;
     if(this.stateStore)await this.stateStore.saveConsent(identityId,request.clientId,request.scopes);
     else {const granted=this.#consents.get(consentKey)??new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,granted);}
@@ -73,15 +75,17 @@ export class OpenIdConnectServer {
   async exchangeCode({code,clientId,clientSecret,redirectUri,codeVerifier}) {
     this.#prune();
     if(typeof code!=='string'||code.length<32||code.length>128)throw fail('Authorization code is invalid.','INVALID_GRANT');
-    const key=digest(code);
-    let record;
-    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'));
-    else {record=this.#codes.get(key);this.#codes.delete(key);}
-    if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
     const app=await this.apps.find(clientId);
     if(!app||app.status!=='active')throw fail('Client is invalid.','INVALID_CLIENT');
-    if(app.type==='confidential'){if(!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');}
-    else if(clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
+    if(app.type==='confidential'&&!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');
+    if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
+    const key=digest(code);
+    let record;
+    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri);
+    else {record=this.#codes.get(key);if(record&&(record.clientId!==clientId||record.redirectUri!==redirectUri))record=null;else this.#codes.delete(key);}
+    if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+    const identity=await this.identities.getById(record.identityId);
+    if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
     if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
     const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
     if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
@@ -142,8 +146,18 @@ export class OpenIdConnectServer {
   async revokeConsent(identityId,clientId) {
     if(this.stateStore)return this.stateStore.revokeConsent(identityId,clientId);
     const removed=this.#consents.delete(identityId+':'+clientId);
+    for(const[key,value]of this.#pending)if(value.identityId===identityId&&value.clientId===clientId)this.#pending.delete(key);
+    for(const[key,value]of this.#codes)if(value.identityId===identityId&&value.clientId===clientId)this.#codes.delete(key);
     for(const[jti,value]of this.#issued)if(value.identityId===identityId&&value.clientId===clientId&&value.exp>this.now())this.#revoked.set(jti,value.exp);
     return removed;
+  }
+
+  async revokeIdentity(identityId) {
+    if (this.stateStore) throw new Error('Durable identity lifecycle revocation must be handled by the customer state provider.');
+    for (const [key, value] of this.#pending) if (value.identityId === identityId) this.#pending.delete(key);
+    for (const [key, value] of this.#codes) if (value.identityId === identityId) this.#codes.delete(key);
+    for (const key of this.#consents.keys()) if (key.startsWith(identityId + ':')) this.#consents.delete(key);
+    for (const [jti, value] of this.#issued) if (value.identityId === identityId && value.exp > this.now()) this.#revoked.set(jti, value.exp);
   }
 
   metadata() {
