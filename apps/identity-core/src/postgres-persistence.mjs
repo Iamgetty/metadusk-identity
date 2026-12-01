@@ -149,6 +149,7 @@ const EXPIRED_STATE_PRUNE_TARGETS = Object.freeze([
   ['issuedTokens', 'oauth_issued_tokens', 'expires_at <= $1'],
   ['oauthRevocations', 'oauth_token_revocations', 'expires_at <= $1'],
   ['federationRevocations', 'federation_token_revocations', 'expires_at <= $1'],
+  ['accountSecurityRateLimits', 'identity_account_security_rate_limits', 'expires_at <= $1'],
 ]);
 
 export class PostgresMaintenanceService {
