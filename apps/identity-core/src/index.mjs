@@ -144,7 +144,7 @@ async function main() {
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
   const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: customerMetadata?.oauthStateStore ?? persistence?.oauthStateStore });
-  if (!persistence && !customerServices) {
+  if (!persistence && !customerServices && !customerMetadata) {
     identityLifecycle.revokeIdentityTokens = (identityId) => oidcServer.revokeIdentity(identityId);
   }
   const federationRegistry = customerMetadata?.federationRegistry ?? persistence?.federationRegistry ?? new InMemoryFederationRegistry();
