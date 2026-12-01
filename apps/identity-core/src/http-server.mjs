@@ -28,10 +28,16 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
     return send(res,200,await oauthServer.issueClientCredentials({clientId:credentials.clientId,clientSecret:credentials.clientSecret,scope:form.get('scope')??'',audience:form.get('audience')??undefined}));
    }
-   if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication is required.'}});
-   const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
    const value=form.get('token')??'';
-   if(path==='/oauth2/revoke'){oidcServer.revoke(value,credentials.clientId);oauthServer.revoke(value,credentials.clientId);return send(res,200,{})}
+   if(path==='/oauth2/revoke'){
+    const clientId=credentials?.clientId??form.get('client_id');if(!clientId)return send(res,401,{error:{error:'invalid_client'}});
+    const app=await applicationRegistry.find(clientId);if(!app||app.status!=='active')return send(res,401,{error:{error:'invalid_client'}});
+    if(app.type==='confidential'&&!await applicationRegistry.authenticate(clientId,credentials?.clientSecret))return send(res,401,{error:{error:'invalid_client'}});
+    if(app.type==='public'&&credentials)return send(res,401,{error:{error:'invalid_client'}});
+    oidcServer.revoke(value,clientId);if(app.type==='confidential')oauthServer.revoke(value,clientId);return send(res,200,{});
+   }
+   if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
+   const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
    return send(res,200,oauthServer.introspect(value,credentials.clientId));
   }
   if(method==='GET'&&path==='/oauth2/authorize'){
