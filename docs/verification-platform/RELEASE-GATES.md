@@ -64,3 +64,8 @@ The incident-response and production-operations templates are available at [Secu
 ## Current release decision
 
 **Not approved for production.** Passing CI does not waive any gate above. No provider activation, production deployment, issuer-key provisioning or production verification enablement is authorized by this repository.
+
+
+### Fail-closed verification runtime mode
+
+The verification runtime is disabled unless it is explicitly running in `development` or `test`, or in `staging` with `METADUSK_VERIFICATION_STAGING_APPROVED=true`. An unset, unknown or production `NODE_ENV` is fail-closed and returns the no-persistence release block. The standalone production entry point also calls `enforceProductionLaunchPolicy()` before loading runtime configuration. The staging approval variable is only for a dedicated isolated non-production host and does not authorize production or live customer-provider activation.
