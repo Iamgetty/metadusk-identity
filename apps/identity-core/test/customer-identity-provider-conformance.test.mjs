@@ -54,6 +54,7 @@ test('provider conformance runner verifies customer authentication, identity and
   assert.equal(report.passed, true);
   assert.equal(report.contractVersion, '1.0.0');
   assert.deepEqual(report.checks.map(check => check.id), [
+    'isolated-test-write-authorization',
     'provider-contract',
     'provider-health',
     'credential-authentication',
