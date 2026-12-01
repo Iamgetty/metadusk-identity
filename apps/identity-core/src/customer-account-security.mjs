@@ -1,5 +1,5 @@
 const fail=(message,code,status=400)=>Object.assign(new Error(message),{code,status});
-const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/,TOKEN=/^[A-Za-z0-9._~-]{32,256}$/,ID=/^[A-Za-z0-9._~-]{1,128}$/,CODE=/^[A-Za-z0-9-]{6,32}$/;
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/,TOKEN=/^[A-Za-z0-9._~-]{32,256}$/,ID=/^[A-Za-z0-9._~-]{1,128}$/,CODE=/^\d{6,8}$/;
 const B64URL=/^[A-Za-z0-9_-]{1,16384}$/;
 const ISO_TIME=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 function validTime(value){return value===null||value===undefined||(typeof value==='string'&&value.length<=64&&ISO_TIME.test(value)&&Number.isFinite(Date.parse(value)));}
