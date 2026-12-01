@@ -61,6 +61,7 @@ export function createCustomerMetadataStore({ tenantId }) {
       };
     }
   }
+  provider.oauthState.contractVersion = '1.1.0';
   provider.healthCheck = async context => context.tenantId === tenantId;
   return provider;
 }
