@@ -13,19 +13,19 @@ const forbiddenFilesystemMethodCalls = /\b(?:fs|filesystem|fileSystem|fileHandle
 const forbiddenBrowserPersistence = /\b(?:localStorage|sessionStorage|indexedDB|CacheStorage|localforage)\b|\bcaches\.open\s*\(/;
 const forbiddenSensitiveLogging = /(?:console|logger|telemetry|sentry)\.(?:log|info|warn|error|debug|captureException|captureMessage)\s*\([^)]*(?:evidence|subject|identity|token|authorization|payload|request|response|headers|body)/is;
 
-async function listTypeScriptFiles(directory) {
+async function listSourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await listTypeScriptFiles(path));
-    else if (entry.isFile() && path.endsWith('.ts')) files.push(path);
+    if (entry.isDirectory()) files.push(...await listSourceFiles(path));
+    else if (entry.isFile() && /\\.(?:[cm]?js|[cm]?ts|tsx)$/.test(path)) files.push(path);
   }
   return files;
 }
 
 test('verification service source has no database, cache or object-storage client dependencies', async () => {
-  const files = await listTypeScriptFiles(sourceRoot);
+  const files = await listSourceFiles(sourceRoot);
   assert.ok(files.length > 0, 'service source files must be discovered');
   for (const path of files) {
     const source = await readFile(path, 'utf8');
@@ -34,7 +34,7 @@ test('verification service source has no database, cache or object-storage clien
 });
 
 test('verification service source does not use browser persistence or sensitive-data logging APIs', async () => {
-  const files = await listTypeScriptFiles(sourceRoot);
+  const files = await listSourceFiles(sourceRoot);
   for (const path of files) {
     const source = await readFile(path, 'utf8');
     assert.doesNotMatch(source, forbiddenBrowserPersistence, path);
@@ -43,7 +43,7 @@ test('verification service source does not use browser persistence or sensitive-
 });
 
 test('verification service source has no durable filesystem write primitives', async () => {
-  const files = await listTypeScriptFiles(sourceRoot);
+  const files = await listSourceFiles(sourceRoot);
   for (const path of files) {
     const source = await readFile(path, 'utf8');
     assert.doesNotMatch(source, forbiddenWriteImports, path);
