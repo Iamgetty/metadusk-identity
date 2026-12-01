@@ -9,10 +9,14 @@
 | Batch | Area | Status |
 |---|---|---|
 | 06 | OpenID Connect | In progress — confirmed defects fixed; tests pending |
-| 07 | Federation | Source review in progress |
+| 07 | Federation | In progress — confirmed audience-validation defect fixed; tests pending |
 | 08 | Customer-Owned Infrastructure | Source review in progress |
 | 09 | Signing Keys & Cryptography | Source review in progress |
 | 10 | API & HTTP Security | Source review in progress |
+
+## Confirmed findings
+
+3. **Federation token audience was optional during validation:** the validator could return a federated token as valid without the caller supplying an expected audience. This risks resource-server misuse of tokens intended for a different API. Validation now requires an explicit canonical HTTPS audience; existing call sites/tests updated and regression coverage added.
 
 ## Confirmed OIDC findings
 1. **Identity deactivation race at authorization-code exchange:** exchange validated client status but did not re-check the subject identity's current active status before issuing access and ID tokens. Added active-identity check immediately before token issuance; regression test covers suspended identity.
