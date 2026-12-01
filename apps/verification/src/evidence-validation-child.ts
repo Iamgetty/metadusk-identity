@@ -62,9 +62,11 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
   }
   let task: ReturnType<typeof getDocument> | undefined;
+  let pdfData: Uint8Array | undefined;
   try {
+    pdfData = new Uint8Array(bytes);
     task = getDocument({
-      data: new Uint8Array(bytes),
+      data: pdfData,
       useSystemFonts: false,
       disableFontFace: true,
       stopAtErrors: true,
@@ -104,6 +106,7 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
     if (task) {
       try { await task.destroy(); } catch { /* best-effort worker teardown */ }
     }
+    pdfData?.fill(0);
   }
 }
 
