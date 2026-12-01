@@ -181,7 +181,8 @@ function parseDataGroupHashes(bytes: Uint8Array): { algorithm: string; hashes: P
  * Verify raw EF.DG bytes against an already-authenticated ICAO LDS Security
  * Object. This function does NOT parse EF.SOD/CMS or authenticate its signature.
  * Callers must only supply LDS Security Object content after successful CMS
- * signature verification and document-signer trust validation.
+ * signature verification and document-signer trust validation. A passed result
+ * covers the supplied groups only; it does not assert that omitted groups were read.
  *
  * SHA-256/384/512 are enabled. SHA-1 and unknown algorithms fail closed as
  * unavailable pending a separately approved legacy/algorithm policy.
@@ -213,22 +214,17 @@ export function verifyLdsSecurityObjectDataGroupHashes(
     supplied.set(group.number, group.data);
   }
 
-  const expectedNumbers = new Set(parsed.hashes.map(item => item.number));
-  if ([...supplied.keys()].some(number => !expectedNumbers.has(number))) {
-    return { status: 'failed', reasonCode: 'DATA_GROUP_HASH_MISMATCH' };
-  }
-  if (supplied.size !== expectedNumbers.size) {
-    return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
-  }
-
-  for (const item of parsed.hashes) {
-    if (item.digest.byteLength !== digest.bytes) {
+  const expectedByNumber = new Map(parsed.hashes.map(item => [item.number, item]));
+  for (const [number, raw] of supplied) {
+    const expected = expectedByNumber.get(number);
+    if (!expected) {
+      return { status: 'failed', reasonCode: 'DATA_GROUP_HASH_MISMATCH' };
+    }
+    if (expected.digest.byteLength !== digest.bytes) {
       return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
     }
-    const raw = supplied.get(item.number);
-    if (!raw) return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
     const actual = createHash(digest.name).update(raw).digest();
-    const matches = timingSafeEqual(actual, item.digest);
+    const matches = timingSafeEqual(actual, expected.digest);
     actual.fill(0);
     if (!matches) return { status: 'failed', reasonCode: 'DATA_GROUP_HASH_MISMATCH' };
   }
