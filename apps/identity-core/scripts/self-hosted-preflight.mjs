@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,7 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   if (env.IDENTITY_AUTO_MIGRATE === 'true') errors.push('Automatic PostgreSQL migrations are not part of the self-hosted customer-provider profile.');
   const port = Number(env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
+  if (env.HOST !== undefined && isIP(env.HOST) === 0) errors.push('HOST must be a valid IPv4 or IPv6 address.');
   try {
     const issuer = new URL(env.IDENTITY_ISSUER ?? '');
     if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
