@@ -18,6 +18,7 @@ function validEnvironment(overrides = {}) {
     IDENTITY_ISSUER: 'https://identity.customer.example',
     IDENTITY_TOKEN_AUDIENCES: 'https://api.customer.example',
     IDENTITY_PERSISTENCE: 'memory',
+    IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'true',
     IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a',
     IDENTITY_CUSTOMER_PROVIDER_MODULE: provider,
     IDENTITY_CUSTOMER_METADATA_STORE_MODULE: metadata,
@@ -89,4 +90,12 @@ test('self-hosted preflight validates the configured private bind address', () =
   assert.equal(validateSelfHostedEnvironment(validEnvironment({ HOST: '127.0.0.1' }), '24.0.0').ok, true);
   const invalid = validateSelfHostedEnvironment(validEnvironment({ HOST: '0.0.0.0;curl evil' }), '24.0.0');
   assert.ok(invalid.errors.some(error => error.includes('HOST')));
+});
+
+
+test('self-hosted preflight requires explicit dependency health checks', () => {
+  const result = validateSelfHostedEnvironment(validEnvironment({
+    IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
+  }), '24.0.0');
+  assert.ok(result.errors.some(error => error.includes('IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK')));
 });
