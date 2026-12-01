@@ -79,7 +79,7 @@ test('init writes only a validated service origin with restrictive permissions',
     const config = JSON.parse(await readFile(join(cwd, '.metadusk-identity.json'), 'utf8'));
     assert.equal(config.serviceUrl, 'https://identity.example.test');
     assert.equal((await stat(join(cwd, '.metadusk-identity.json'))).mode & 0o777, 0o600);
-    const invalid = await run(cwd, ['init', '--url', 'http://identity.example.test']);
+    const duplicate = await run(cwd, ['init', '--url', 'https://other.example.test']);\n    assert.notEqual(duplicate.code, 0);\n    const invalid = await run(cwd, ['init', '--url', 'http://identity.example.test']);
     assert.notEqual(invalid.code, 0);
   });
 });
@@ -104,7 +104,7 @@ test('identity creation, login, profile lookup and logout work through the API',
     assert.equal(created.code, 0, created.stderr);
     assert.match(created.stdout, /Identity created: mdi_test_/);
     const tokenFile = join(cwd, '.identity-session');
-    const login = await run(cwd, ['auth', 'login', '--email', 'dev@example.test', '--password-stdin', '--token-file', tokenFile], { MDI_PASSWORD: 'correct horse battery' });
+    const login = await run(cwd, ['auth', 'login', '--email', 'dev@example.test', '--password-stdin', '--token-file', tokenFile], {}, 'correct horse battery');
     assert.equal(login.code, 0, login.stderr);
     assert.match(login.stdout, /owner-only permissions/);
     assert.equal((await stat(tokenFile)).mode & 0o777, 0o600);
