@@ -80,9 +80,9 @@ export async function runProvider(action, args, io = {}) {
       if (error?.code === 'EEXIST') throw safeFailure('Provider module already exists; it was not overwritten.', 'PROVIDER_MODULE_EXISTS');
       throw safeFailure('Provider module could not be created.', 'PROVIDER_MODULE_WRITE_FAILED');
     }
-    out.write('Customer provider starter created: ' + target + '\\n');
-    out.write('This is a scaffold, not a working adapter. Implement each TODO against your existing identity system.\\n');
-    out.write('No customer credentials or identity records were created or copied.\\n');
+    out.write('Customer provider starter created: ' + target + '\n');
+    out.write('This is a scaffold, not a working adapter. Implement each TODO against your existing identity system.\n');
+    out.write('No customer credentials or identity records were created or copied.\n');
     return;
   }
 
@@ -125,12 +125,12 @@ export async function runProvider(action, args, io = {}) {
       }
     }
 
-    out.write('Customer provider contract validation passed.\\n');
-    out.write('Contract: ' + CONTRACT_VERSION + '\\n');
-    out.write('Required methods: ' + REQUIRED_METHODS.join(', ') + '\\n');
-    out.write('Optional healthCheck: ' + health + '\\n');
-    out.write('Note: this checks module loading and contract shape only; it does not authenticate a test user or prove session revocation.\\n');
-    out.write('Only validate provider modules you trust: importing a local module executes its code.\\n');
+    out.write('Customer provider contract validation passed.\n');
+    out.write('Contract: ' + CONTRACT_VERSION + '\n');
+    out.write('Required methods: ' + REQUIRED_METHODS.join(', ') + '\n');
+    out.write('Optional healthCheck: ' + health + '\n');
+    out.write('Note: this checks module loading and contract shape only; it does not authenticate a test user or prove session revocation.\n');
+    out.write('Only validate provider modules you trust: importing a local module executes its code.\n');
     return;
   }
 
