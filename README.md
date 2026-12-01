@@ -167,3 +167,10 @@ This is a staging operations reference only. CI builds the delegated container i
 - The container image was built successfully from the digest-pinned Node.js base image. The Compose configuration was parsed and validated; no container was deployed.
 - The systemd and container profiles remain staging references. No production infrastructure was provisioned and no customer provider was activated.
 - External customer-provider conformance, production KMS/HSM qualification, disaster-recovery exercises and independent security testing remain release gates.
+
+
+## Production hardening and release readiness (Batch 15)
+
+Batch 15 tracks the final production qualification work in the [100-task hardening checklist](docs/identity/BATCH-15-PRODUCTION-HARDENING.md) and the [provider capability and compatibility matrix](docs/identity/PROVIDER-CAPABILITY-MATRIX.md). The checklist distinguishes implementation tasks from evidence that requires customer-owned systems, KMS/HSM services, disaster-recovery exercises or independent assessors. Those external tasks remain blocked until the relevant owner authorizes the work and supplies verifiable evidence.
+
+Current provider contract versions are enforced at runtime: customer identity provider `1.0.0`, customer metadata store `1.1.0`, OAuth/OIDC state-store group `1.0.0`, and managed signing-key provider `1.0.0`. Missing or mismatched versions fail closed; the service does not infer compatibility or fall back to process-local state.
