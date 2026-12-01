@@ -29,7 +29,7 @@ Metadusk Identity does not provision or own customer credential storage. In dele
    `node scripts/self-hosted-preflight.mjs`.
 10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
 11. Run `systemctl daemon-reload`, then `systemctl enable --now metadusk-identity`.
-12. Verify `/health/live` and `/health/ready` through the local listener and the TLS reverse proxy before registering clients.
+12. Run `npm run smoke` from `apps/identity-core` as the service account to verify local liveness and readiness. Then verify the public HTTPS endpoints through the TLS reverse proxy before registering clients.
 
 The preflight validates Node version, staging-only mode, tenant ID, HTTPS issuer, audiences, bind address, persistence mode, required health-check mode, and trusted absolute provider-module paths. It does not execute provider modules or prove remote health; the service's readiness endpoint performs the configured health checks after startup.
 
