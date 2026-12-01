@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const serviceUnit = await readFile(resolve(root, 'deploy/systemd/metadusk-identity.service'), 'utf8');
 const environmentExample = await readFile(resolve(root, 'deploy/identity.env.example'), 'utf8');
+const nginxConfig = await readFile(resolve(root, 'deploy/nginx/metadusk-identity.conf.example'), 'utf8');
 const packageJson = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 
 test('systemd unit uses a dedicated non-root account and hardened service controls', () => {
@@ -44,4 +45,18 @@ test('PostgreSQL remains optional for delegated self-hosted runtime installs', (
   assert.equal(packageJson.dependencies, undefined);
   assert.equal(packageJson.optionalDependencies.pg, '8.16.3');
   assert.equal(packageJson.scripts.preflight, 'node scripts/self-hosted-preflight.mjs');
+});
+
+
+test('Nginx reference terminates TLS and proxies only to loopback', () => {
+  for (const directive of [
+    'listen 443 ssl http2;',
+    'ssl_protocols TLSv1.2 TLSv1.3;',
+    'server_tokens off;',
+    'client_max_body_size 16k;',
+    'proxy_pass http://metadusk_identity_core;',
+    'server 127.0.0.1:8788;',
+    'add_header X-Content-Type-Options "nosniff" always;',
+  ]) assert.ok(nginxConfig.includes(directive), 'missing Nginx control: ' + directive);
+  assert.equal(nginxConfig.includes('proxy_set_header Authorization'), false);
 });
