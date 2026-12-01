@@ -24,7 +24,7 @@ async function fixture() {
   const consent = await oidc.completeConsent({ identityId:owner.id, consentRequestId:start.consent_request_id, decision:'approve' });
   const code = new URL(consent.redirect_url).searchParams.get('code');
   const tokens = await oidc.exchangeCode({ code, clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], codeVerifier:verifier });
-  const resource = await federation.createResource({ ownerIdentityId:owner.id, name:'Target API', audience:'https://api.target.example.test/', clientIds:[caller.application.clientId], scopes:['records:read','records:write'] });
+  const resource = await federation.createResource({ ownerIdentityId:owner.id, name:'Target API', audience:'https://wrong-audience.example.test/', clientIds:[caller.application.clientId], scopes:['records:read','records:write'] });
   return { identities, owner, apps, source, caller, keys, oidc, registry, federation, tokens, resource };
 }
 
