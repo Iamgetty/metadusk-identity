@@ -22,7 +22,11 @@ async function makeCertificate(isCa = true) {
   await cert.subjectPublicKeyInfo.importKey(keys.publicKey);
   if (isCa) {
     const bc = new pkijs.BasicConstraints({ cA:true });
-    cert.extensions = [new pkijs.Extension({extnID:'2.5.29.19',critical:true,extnValue:bc.toSchema().toBER(false),parsedValue:bc})];
+    const ku = new asn1js.BitString({ valueHex:Uint8Array.from([0x04]).buffer, unusedBits:5 });
+    cert.extensions = [
+      new pkijs.Extension({extnID:'2.5.29.19',critical:true,extnValue:bc.toSchema().toBER(false),parsedValue:bc}),
+      new pkijs.Extension({extnID:'2.5.29.15',critical:true,extnValue:ku.toBER(false),parsedValue:ku}),
+    ];
   }
   await cert.sign(keys.privateKey,'SHA-256');
   return new Uint8Array(cert.toSchema().toBER(false));
@@ -75,3 +79,10 @@ test('rejects anchor for wrong country scope', async()=>{ const a=await anchor('
 test('rejects fingerprint mismatch', async()=>{ const a=await anchor(); a.sha256Fingerprint='0'.repeat(64); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects duplicate anchor fingerprints', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a,{...a}]); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects non-CA certificate anchor', async()=>{ const a=await anchor('NG',false); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+
+test('rejects envelope with unexpected keys', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); envelope.extra='x'; assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects non-canonical base64 payload', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); envelope.payloadBase64=envelope.payloadBase64.replace(/=$/,''); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects release acquired in future relative to release creation', async()=>{ const a=await anchor(); a.acquiredAt='2026-12-01T11:30:00Z'; const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects certificate lacking required keyUsage', async()=>{ const a=await anchor('NG',false); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects duplicate JSON keys via schema-ordered compact serialization check', async()=>{ const payload='{"format":"metadusk-csca-trust-release-v1","format":"metadusk-csca-trust-release-v1","releaseId":"release-001","sequence":3,"createdAt":"2026-12-01T11:00:00Z","effectiveFrom":"2026-12-01T11:30:00Z","expiresAt":"2027-12-01T00:00:00Z","issuer":"test-maintainer","anchors":[]}'; const bytes=Buffer.from(payload); const envelope={payloadBase64:bytes.toString('base64'),signatureBase64:sign(null,bytes,privateKey).toString('base64')}; assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects signed payload containing invalid UTF-8', async()=>{ const bytes=Buffer.from([0xff,0xfe,0x7b,0x7d]); const envelope={payloadBase64:bytes.toString('base64'),signatureBase64:sign(null,bytes,privateKey).toString('base64')}; assert.equal(validate(envelope).status,'unavailable'); });
