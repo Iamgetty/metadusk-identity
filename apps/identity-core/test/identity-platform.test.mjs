@@ -10,3 +10,45 @@ test('RBAC policy grants only role-authorized permissions',async()=>{const{authz
 test('service identity credentials are scoped, hashed, rotated and revocable',async()=>{const{svcs,authz,org}=await fixture(),x=await svcs.create({organisationId:org.id,name:'CI Agent',scopes:['applications:manage']});assert.ok(await svcs.authenticate(x.serviceIdentity.id,x.clientSecret));assert.equal((await authz.decide({serviceIdentityId:x.serviceIdentity.id,organisationId:org.id,permission:'applications:manage'})).allowed,true);assert.equal((await authz.decide({serviceIdentityId:x.serviceIdentity.id,organisationId:org.id,permission:'members:manage'})).allowed,false);const y=await svcs.rotate(x.serviceIdentity.id,org.id);assert.notEqual(x.clientSecret,y.clientSecret);assert.equal(await svcs.authenticate(x.serviceIdentity.id,x.clientSecret),null);assert.ok(await svcs.authenticate(x.serviceIdentity.id,y.clientSecret));assert.equal(await svcs.revoke(x.serviceIdentity.id,org.id),true);assert.equal(await svcs.authenticate(x.serviceIdentity.id,y.clientSecret),null)});
 test('application client secret rotation and revocation invalidate previous secret',async()=>{const r=new InMemoryApplicationRegistry(),x=await r.create({ownerIdentityId:'x',name:'App',type:'confidential',redirectUris:['https://app.test/cb']}),y=await r.rotate(x.application.clientId,'x');assert.notEqual(x.clientSecret,y.clientSecret);assert.equal(await r.authenticate(x.application.clientId,x.clientSecret),null);assert.ok(await r.authenticate(x.application.clientId,y.clientSecret));await r.revoke(x.application.clientId,'x');assert.equal(await r.authenticate(x.application.clientId,y.clientSecret),null)});
 test('organisation creation requires an active existing identity',async()=>{const ids=new IdentityService(new InMemoryIdentityRepository()),s=new OrganisationService(new InMemoryOrganisationRegistry(),ids);await assert.rejects(s.create({name:'No Owner',ownerIdentityId:'mdi_missing'}),{code:'IDENTITY_NOT_FOUND'})});
+
+import { createIdentityHttpServer } from '../src/http-server.mjs';
+import { InMemorySessionService } from '../src/session-service.mjs';
+import { AuthenticationService } from '../src/authentication-service.mjs';
+
+test('HTTP API exposes application, organisation, membership and central policy operations', async (t) => {
+  const identities = new IdentityService(new InMemoryIdentityRepository());
+  const owner = await identities.register({ email: 'api-owner@example.test', displayName: 'API Owner', password: 'correct horse battery' });
+  const member = await identities.register({ email: 'api-member@example.test', displayName: 'API Member', password: 'correct horse battery' });
+  const repository = identities.repository;
+  const sessions = new InMemorySessionService();
+  const authentication = new AuthenticationService({ identityRepository: repository, identityService: identities, sessions });
+  const apps = new InMemoryApplicationRegistry();
+  const orgs = new InMemoryOrganisationRegistry();
+  const orgService = new OrganisationService(orgs, identities);
+  const services = new InMemoryServiceIdentityRegistry();
+  const authz = new AuthorizationService({ organisationRegistry: orgs, serviceIdentityRegistry: services });
+  const server = createIdentityHttpServer({ identityService: identities, authenticationService: authentication, applicationRegistry: apps, organisationRegistry: orgs, organisationService: orgService, serviceIdentityRegistry: services, authorizationService: authz });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const ownerSession = sessions.create(owner.id);
+  const memberSession = sessions.create(member.id);
+  const request = (path, token, method = 'GET', body) => fetch(base + path, { method, headers: { authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const createdOrg = await request('/v1/organisations', ownerSession.token, 'POST', { name: 'API Organisation' });
+  assert.equal(createdOrg.status, 201);
+  const org = (await createdOrg.json()).organisation;
+  const createdApp = await request('/v1/applications', ownerSession.token, 'POST', { name: 'Admin Console', type: 'confidential', redirectUris: ['https://admin.example.test/callback'] });
+  assert.equal(createdApp.status, 201);
+  const appPayload = await createdApp.json();
+  assert.ok(appPayload.clientSecret);
+  assert.equal((await request('/v1/applications', ownerSession.token)).status, 200);
+  const added = await request('/v1/organisations/' + org.id + '/members', ownerSession.token, 'POST', { identityId: member.id, role: 'member' });
+  assert.equal(added.status, 201);
+  const decision = await request('/v1/authorization/decisions', memberSession.token, 'POST', { organisationId: org.id, permission: 'members:manage' });
+  assert.equal((await decision.json()).decision.allowed, false);
+  const service = await request('/v1/organisations/' + org.id + '/service-identities', ownerSession.token, 'POST', { name: 'CI Bot', scopes: ['applications:manage'] });
+  assert.equal(service.status, 201);
+  assert.ok((await service.json()).clientSecret);
+  const denied = await request('/v1/organisations/' + org.id + '/members', memberSession.token);
+  assert.equal(denied.status, 403);
+});
