@@ -8,27 +8,82 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 });
 
 const INTERNAL_ORIGIN = "https://metadusk-identity-backend.internal";
+const HOP_BY_HOP_HEADERS = Object.freeze([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+function stripHopByHopHeaders(headers) {
+  const nominated = (headers.get("connection") ?? "")
+    .split(",")
+    .map(value => value.trim().toLowerCase())
+    .filter(Boolean);
+  for (const name of HOP_BY_HOP_HEADERS) headers.delete(name);
+  for (const name of nominated) {
+    if (/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name)) headers.delete(name);
+  }
+}
 
 function backendRequest(request) {
   const incoming = new URL(request.url);
-  const target = new URL(incoming.pathname + incoming.search, INTERNAL_ORIGIN);
+  // Assign path components after constructing the fixed origin. Passing a
+  // pathname beginning with "//" as a URL reference could replace the host.
+  const target = new URL(INTERNAL_ORIGIN);
+  target.pathname = incoming.pathname;
+  target.search = incoming.search;
+
   const headers = new Headers(request.headers);
+  stripHopByHopHeaders(headers);
   headers.delete("host");
-  headers.delete("connection");
-  headers.delete("keep-alive");
-  headers.delete("proxy-authenticate");
-  headers.delete("proxy-authorization");
-  headers.delete("te");
-  headers.delete("trailer");
-  headers.delete("transfer-encoding");
-  headers.delete("upgrade");
+  headers.delete("forwarded");
+  headers.delete("x-forwarded-for");
+  headers.set("x-forwarded-host", incoming.host);
+  headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
   headers.set("cache-control", "no-store");
+
   return new Request(target, {
     method: request.method,
     headers,
     body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
     redirect: "manual",
     duplex: "half",
+  });
+}
+
+function backendResponse(response, publicOrigin) {
+  const headers = new Headers(response.headers);
+  stripHopByHopHeaders(headers);
+  headers.set("cache-control", "no-store");
+  headers.set("x-content-type-options", "nosniff");
+
+  // Never expose the private service-binding hostname in a redirect.
+  const location = headers.get("location");
+  if (location) {
+    try {
+      const redirect = new URL(location, INTERNAL_ORIGIN);
+      if (redirect.origin === INTERNAL_ORIGIN) {
+        const publicUrl = new URL(publicOrigin);
+        publicUrl.pathname = redirect.pathname;
+        publicUrl.search = redirect.search;
+        publicUrl.hash = redirect.hash;
+        headers.set("location", publicUrl.toString());
+      }
+    } catch {
+      headers.delete("location");
+    }
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
   });
 }
 
@@ -63,14 +118,7 @@ export default {
 
     try {
       const response = await backend.fetch(backendRequest(request));
-      const headers = new Headers(response.headers);
-      headers.set("cache-control", "no-store");
-      headers.set("x-content-type-options", "nosniff");
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
+      return backendResponse(response, url.origin);
     } catch {
       return json({
         error: "identity_backend_unavailable",
