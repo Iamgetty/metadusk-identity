@@ -103,6 +103,17 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
   }
 }
 
+/** Drop parsed evidence string references after validation; JS strings cannot be zeroized. */
+function clearParsedEvidence(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const evidence = item as { mediaType?: unknown; data?: unknown };
+    if (typeof evidence.data === 'string') evidence.data = '';
+    if (typeof evidence.mediaType === 'string') evidence.mediaType = '';
+  }
+}
+
 async function validateEvidence(parsed: unknown): Promise<boolean> {
   if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 4) return false;
   for (const item of parsed) {
@@ -148,14 +159,16 @@ process.stdin.on('data', (chunk: Buffer) => {
 process.stdin.on('end', async () => {
   ended = true;
   let input: Buffer | undefined;
+  let parsed: unknown;
   let valid = false;
   try {
     input = Buffer.concat(chunks, total);
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input));
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input)) as unknown;
     valid = await validateEvidence(parsed);
   } catch {
     valid = false;
   } finally {
+    clearParsedEvidence(parsed);
     input?.fill(0);
     finish(valid);
   }
