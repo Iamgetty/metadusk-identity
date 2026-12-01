@@ -11,7 +11,7 @@
 - Batch 14 — Runtime readiness, bounded operations and graceful shutdown.
 - Batch 15 — Production release gate and cross-cutting security/acceptance checks.
 
-This report is now included in the combined integration branch based on the verified Run 1–2 head. Draft PR #22 remains open as the Run 1–2 audit record; PR #24 will be the combined Run 1–3 review target. The combined branch must pass its own exact-head CI before it can be considered ready.
+This report is included in the combined integration branch based on the verified Run 1–2 head. Draft PR #22 remains open as the Run 1–2 audit record; PR #24 is the combined Run 1–3 review target. The 2 MiB request-limit change from the standalone Run 3 branch was deliberately not carried forward: code review confirmed there is no verification-evidence ingestion endpoint, and the registration service ignores unknown evidence metadata. The combined branch retains the 16 KiB JSON limit until a dedicated evidence upload/storage contract exists.
 
 ## Confirmed findings and fixes
 
@@ -36,7 +36,7 @@ This report is now included in the combined integration branch based on the veri
 
 ### Batch 13 — Self-hosted deployment
 
-1. **Evidence payloads were incompatible with the 16 KiB request cap.** The SDK supports base64 verification evidence and passport-chip data, but the API and Nginx example both rejected requests above 16 KiB. The bounded JSON request limit is now 2 MiB and the Nginx example is aligned at 2 MiB. Added HTTP coverage for accepted payloads above 16 KiB and rejection above the cap.
+1. **Request-size expansion was not justified by an implemented API.** The standalone Run 3 change raised the global JSON limit to 2 MiB based on a claimed evidence payload requirement. Review of the actual HTTP routes and registration service found no evidence-ingestion endpoint; the added test sent an unknown `evidenceMetadata` field to registration, where it was silently ignored. The combined branch therefore restores the 16 KiB application and Nginx limits and tests rejection of oversized registration requests. Evidence support requires a separately authenticated upload/storage contract.
 2. Reviewed systemd hardening, root-controlled provider modules, container non-root execution, read-only filesystem, loopback publishing, TLS proxy settings and the staging-only preflight. No additional confirmed deployment defect was found in those reviewed paths.
 
 ### Batch 14 — Runtime reliability
@@ -52,6 +52,6 @@ This report is now included in the combined integration branch based on the veri
 
 ## Verification
 
-- Code and regression tests have been committed to this branch.
-- **CI status: pending exact-head workflow execution.** Do not treat this audit as verified until Verification Platform CI and security scanning/SBOM complete successfully on the final branch head.
+- Standalone Run 3 source branch passed [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754301) and [security scanning/SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754311).
+- The combined branch has an additional review correction to the HTTP/Nginx request-size limit; exact-head CI and security scanning must be re-run after that correction.
 - No merge or deployment has been performed.
