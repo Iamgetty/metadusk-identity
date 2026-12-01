@@ -59,9 +59,9 @@ jobs:
           PY
           fi
           exit "$scan_status"
-      - name: Create identity-core audit lockfile
+      - name: Install locked identity-core dependencies
         working-directory: apps/identity-core
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Audit identity-core dependencies
         working-directory: apps/identity-core
         run: npm audit --package-lock-only --audit-level=high
