@@ -15,6 +15,15 @@ test('authorization code exchange refuses inactive identity before issuing token
 
 test('consent approval fails if client becomes inactive while consent is pending',async()=>{const f=await fixture(),r=await f.start();await f.apps.revoke(f.app.application.clientId,'mdi_owner');await assert.rejects(f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:r.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});});
 
+test('authorization-code client and redirect binding failures do not consume the code',async()=>{
+ const f=await fixture(),r=await f.start(),approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:r.consent_request_id,decision:'approve'}),code=new URL(approved.redirect_url).searchParams.get('code');
+ const other=await f.apps.create({ownerIdentityId:'mdi_owner',name:'Other public client',type:'public',redirectUris:['https://other.example.test/callback'],scopes:['openid']});
+ await assert.rejects(f.oidc.exchangeCode({code,clientId:other.application.clientId,redirectUri:other.application.redirectUris[0],codeVerifier:f.verifier}),{code:'INVALID_GRANT'});
+ await assert.rejects(f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:'https://attacker.example.test/callback',codeVerifier:f.verifier}),{code:'INVALID_GRANT'});
+ const tokens=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});
+ assert.ok(tokens.access_token);
+});
+
 test('confidential client authentication failure does not consume an authorization code',async()=>{
  const f=await fixture();
  const confidential=await f.apps.create({ownerIdentityId:'mdi_owner',name:'Confidential OIDC app',type:'confidential',redirectUris:['https://confidential.example.test/callback'],scopes:['openid']});
