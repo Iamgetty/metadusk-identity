@@ -7,7 +7,7 @@ test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and re
  const server=createIdentityHttpServer({identityService:ids,authenticationService:authentication,applicationRegistry:apps,organisationRegistry:orgs,organisationService:orgService,serviceIdentityRegistry:services,authorizationService:authz,oauthServer:oauth});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port,auth='Basic '+Buffer.from(app.application.clientId+':'+app.clientSecret).toString('base64');
- const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.equal((await meta.json()).grant_types_supported[0],'client_credentials');
+ const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.ok((await meta.json()).grant_types_supported.includes('client_credentials'));
  const jwks=await fetch(base+'/oauth2/jwks');assert.equal((await jwks.json()).keys[0].alg,'EdDSA');
  const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'organisation:read'})});assert.equal(tokenResponse.status,200);const token=(await tokenResponse.json()).access_token;
  const introspect=async()=>fetch(base+'/oauth2/introspect',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
