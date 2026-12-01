@@ -91,13 +91,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
 
 
     const signingKeyRepository=new PostgresSigningKeyRepository(pool),publicJwk=new Ed25519SigningKeyStore().jwks().keys[0];
-    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_private_test',JSON.stringify({...publicJwk,d:'not-a-real-private-key'}),'kms://metadusk/identity/test-key-private']),{code:'23514'});
-    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_symmetric_test',JSON.stringify({...publicJwk,k:'not-a-real-symmetric-key'}),'kms://metadusk/identity/test-key-symmetric']),{code:'23514'});
+    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_private_test',JSON.stringify({...publicJwk,kid:'mdi_kid_private_test',d:'not-a-real-private-key'}),'kms://metadusk/identity/test-key-private']),{code:'23514'});
+    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_symmetric_test',JSON.stringify({...publicJwk,kid:'mdi_kid_symmetric_test',k:'not-a-real-symmetric-key'}),'kms://metadusk/identity/test-key-symmetric']),{code:'23514'});
     await assert.rejects(signingKeyRepository.create({kid:'mdi_kid_symmetric_test',publicJwk:{...publicJwk,k:'not-a-real-symmetric-key'},privateKeyReference:'kms://metadusk/identity/test-key-symmetric'}),/valid public Ed25519 JWK/);
-    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_wrong_alg_test',JSON.stringify({...publicJwk,alg:'HS256'}),'kms://metadusk/identity/test-key-wrong-alg']),{code:'23514'});
+    await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_wrong_alg_test',JSON.stringify({...publicJwk,kid:'mdi_kid_wrong_alg_test',alg:'HS256'}),'kms://metadusk/identity/test-key-wrong-alg']),{code:'23514'});
     await assert.rejects(pool.query('INSERT INTO oauth_signing_keys(kid,public_jwk,private_key_reference,status) VALUES($1,$2::jsonb,$3,\'retiring\')',['mdi_kid_mismatch_test',JSON.stringify({...publicJwk,kid:'mdi_kid_another_key'}),'kms://metadusk/identity/test-key-mismatch']),{code:'23514'});
-    const keyA=await signingKeyRepository.create({kid:'mdi_kid_test_0001',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-a'});
-    const keyB=await signingKeyRepository.create({kid:'mdi_kid_test_0002',publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-b'});
+    const publicJwkB=new Ed25519SigningKeyStore().jwks().keys[0];
+    const keyA=await signingKeyRepository.create({kid:publicJwk.kid,publicJwk,privateKeyReference:'kms://metadusk/identity/test-key-a'});
+    const keyB=await signingKeyRepository.create({kid:publicJwkB.kid,publicJwk:publicJwkB,privateKeyReference:'kms://metadusk/identity/test-key-b'});
     assert.equal(keyA.publicJwk.d,undefined);
     assert.equal((await signingKeyRepository.activate(keyA.kid)).status,'active');
     assert.equal((await signingKeyRepository.activate(keyB.kid)).status,'active');
