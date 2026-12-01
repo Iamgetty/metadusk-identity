@@ -153,7 +153,7 @@ export class ProductFederationService {
 
   async revokeAsync(token, clientId) {
     if (!this.revocationStore) return this.revoke(token, clientId);
-    const claims = this.#verify(token);
+    const claims = this.#verify(token, { requireAudience: false });
     if (!claims || claims.client_id !== clientId) return false;
     await this.revocationStore.revokeToken(claims.jti, clientId, 'federated_access', claims.exp);
     return true;
