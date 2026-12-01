@@ -64,3 +64,10 @@ Candidate code and regression tests are in this branch. Exact-head CI is pending
 Batch 07 remains OPEN pending exact-head CI, independent cryptography review, provider contract acceptance, customer-controlled KMS/HSM evidence, rotation/overlap proof, issuer trust review and approved recovery/compromise procedures.
 
 **Production remains NOT APPROVED.**
+
+
+## Exact-head CI verification — 2026-12-01
+
+Source/test head `839531ab37161647c1e05017add01e87932ec115` passed all seven jobs in both push workflow run `46693582843` and PR workflow run `46693599275`. The runs passed Identity Core/PostgreSQL tests, verification service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks and the production-release gate. The earlier candidate had one failing regression fixture: the mutated Ed25519 coordinate was still a canonical valid coordinate, so the test reached the active-key/published-key mismatch assertion. The fixture was corrected to use a guaranteed non-canonical final base64url quantum; the exact corrected head passed. The report update itself is documentation-only and needs its own CI. No local test execution is claimed.
+
+PR #48 remains draft and unmerged. Independent cryptography review and actual customer KMS/HSM qualification remain outstanding. Production remains NOT APPROVED.
