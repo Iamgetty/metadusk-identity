@@ -4,7 +4,7 @@
 **Target baseline:** `feature/production-hardening-batch-15` at `a85945bdad58a7975dd2910fad0bbfcaf9116efa`
 **Run 1–2 source:** draft PR #22, head `7b51a933d949f862822c4f3e9ce3b20dca8fc21a`
 **Run 3 source:** `feature/audit-run-3-batches-11-15`, verified code head `5975f9eb107b1dc2e4198f1b70ba3a2e9e3c91ca`
-**Combined verification:** pending on the final integration head.
+**Combined verification:** passed on integration code head `f90ef4501f5a4db437db16a57033fc36ab513648`.
 
 ## Reconciliation method
 
@@ -36,7 +36,17 @@ The standalone Run 3 source code passed:
 - [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754301)
 - [Security scanning and SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754311) and [pull-request security scan](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608760493)
 
-The combined integration branch has not yet been verified. It must pass Verification Platform CI and security scanning/SBOM on its exact final head before review or merge.
+The combined integration branch passed exact-head verification:
+- **Verification Platform CI: passed** — [push run 46609993719](https://github.com/Iamgetty/metadusk-identity/actions/runs/46609993719) and [PR run 46610007287](https://github.com/Iamgetty/metadusk-identity/actions/runs/46610007287).
+  - Identity Core unit and PostgreSQL integration tests: passed
+  - Service typecheck and tests: passed
+  - SDK build and tests: passed
+  - CLI tests: passed
+  - Self-hosted container build and Compose validation: passed
+  - Production release gate: passed
+- **Security scanning and SBOM: passed** — [run 46610007387](https://github.com/Iamgetty/metadusk-identity/actions/runs/46610007387).
+
+The report-only commit updating this evidence must be re-verified before the combined PR is considered ready for merge.
 
 ## Safety
 
