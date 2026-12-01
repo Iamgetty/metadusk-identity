@@ -17,6 +17,7 @@ export async function runCustomerIdentityProviderConformance({
   provider,
   tenantId,
   credentials,
+  invalidCredentials,
   expectedSubject,
   allowTestWrites = false,
   requireHealthCheck = false,
