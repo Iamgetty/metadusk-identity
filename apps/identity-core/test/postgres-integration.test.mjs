@@ -205,7 +205,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await pool.query('INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) VALUES($1,$2,$3,$4)',['expired-oauth-revocation',created.application.clientId,'oidc_access',expiredAt]);
     await pool.query('INSERT INTO federation_token_revocations(jti,client_id,expires_at) VALUES($1,$2,$3)',['expired-federation-revocation',created.application.clientId,expiredAt]);
     const pruned=await new PostgresMaintenanceService(pool).pruneExpiredState({batchSize:10});
-    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,oauthRevocations:1,federationRevocations:1});
+    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,oauthRevocations:1,federationRevocations:1,accountSecurityRateLimits:0});
   } finally {
     await pool.end();
   }
