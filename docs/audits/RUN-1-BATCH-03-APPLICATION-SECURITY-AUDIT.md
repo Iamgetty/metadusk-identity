@@ -29,9 +29,9 @@ The OIDC service itself checks that pending consent is bound to the supplied ide
 
 ### Verification
 
-- GitHub Actions run: https://github.com/Iamgetty/metadusk-identity/actions/runs/46668891094
-- Candidate head: `eb6dc2754a0dbf2436c9322f53faef3423c9fdc5`
-- At report creation, CLI, SDK, container/Compose, and secret/dependency/SBOM jobs had passed; service and identity-core test jobs were still running. Final CI result must be checked before acceptance.
+- The initial workflow run and candidate SHA above are historical; they are superseded by the exact-head verification recorded under B03-002 below.
+- The current branch head `99ca68a6267b16e75453ff0ce3c1f10262e71d75` has completed CI successfully: all seven distinct jobs passed, including identity-core tests, service typecheck/tests, CLI, SDK, container/Compose validation, secret/dependency/SBOM checks, and the production-release gate.
+- The application-source fixes were tested at `294390b71065d254e2023ca6c14325bb7143525f`; the later commit to `99ca68a...` changed only this audit report.
 - No local test execution is claimed.
 
 ## Finding B03-002 — Authorization code consumed before PKCE verification
@@ -53,9 +53,10 @@ The authorization-code exchange path marked a code as redeemed (or deleted it fr
 
 ### Verification
 
-- Exact candidate head: `294390b71065d254e2023ca6c14325bb7143525f`.
-- Pull-request workflow run #947 (`46670650561`) completed successfully on that exact head; all seven jobs passed, including identity-core unit and PostgreSQL integration tests, service typecheck/tests, container/Compose validation, CLI, SDK, security/SBOM, and production-release gate.
-- Push workflow run #946 (`46670641415`) was still pending at the time of this report update; the exact-head pull-request workflow is green.
+- Application-source candidate head: `294390b71065d254e2023ca6c14325bb7143525f`.
+- Pull-request workflow run #947 (`46670650561`) completed successfully on that exact source head.
+- Current branch head: `99ca68a6267b16e75453ff0ce3c1f10262e71d75`. The later commit updates this audit report only; no application source changed after the successful source-head run.
+- Exact-current-head check-runs were independently re-queried: all seven distinct jobs completed successfully (the API returns duplicate workflow entries for push and pull-request events).
 - No local test execution is claimed.
 
 ## Remaining Batch 03 audit scope
@@ -76,3 +77,31 @@ The following still require systematic review and test evidence before Batch 03 
 - This is a repository source review and automated-test effort, not an external penetration test.
 - No production environment, customer records, production credentials, live customer identity provider, or trust-anchor configuration was accessed or changed.
 - The candidate is draft and unmerged. Production remains NOT APPROVED.
+
+
+## Additional source-review coverage (2026-12-01)
+
+After the two confirmed findings were fixed, the candidate was reviewed further across OIDC token issuance and validation, token and consent revocation, PostgreSQL state-store locking, client lifecycle, product federation, and the HTTP OAuth endpoints.
+
+### Concurrency and lifecycle observations
+
+- PostgreSQL OIDC state creation, consent persistence, authorization-code redemption, and token recording use transactions and lock active identities and applications. Authorization-code redemption checks the PKCE challenge again in the atomic one-time update.
+- Identity suspension/closure revokes sessions, pending consents, unredeemed authorization codes, active consents, and recorded OIDC access tokens in the PostgreSQL identity-status transaction.
+- Application revocation marks the client inactive and revokes its consents, pending requests, unredeemed codes, and recorded OIDC access tokens in one transaction. Subsequent client and token validation also checks active client/identity state.
+- Product-federation validation rechecks resource status, allowed client membership, client status, identity status, and token revocation; revoking a resource therefore causes validation to reject its outstanding federated tokens.
+- The durable adapters use row locks and transactional checks to serialize the reviewed identity/client lifecycle operations against OIDC state creation and token recording.
+
+No additional confirmed vulnerability was established in this pass. These observations are limited to the reviewed source paths and do not replace concurrency testing under a live PostgreSQL deployment, external penetration testing, or independent reviewer acceptance.
+
+### Remaining scope
+
+The following areas remain open for systematic review and test evidence before Batch 03 can be accepted:
+
+1. Customer identity-provider adapters: trust boundaries, claim validation, error handling, and lifecycle consistency.
+2. Account recovery and MFA: reset/verification tokens, WebAuthn/TOTP challenge binding, rate limiting, and replay protection.
+3. HTTP/API hardening: request limits, content types, parser errors, CORS/CSRF assumptions, security headers, and logging redaction.
+4. Authentication/session edge cases: cookie attributes, fixation, replay, logout and concurrent expiry/revocation.
+5. Federation and tenant isolation: negative tests for resource/client/owner cross-tenant combinations and race behavior.
+6. Dependency and configuration risks beyond the automated supply-chain workflow.
+
+The candidate remains draft and unmerged. Independent review from `deukleinz` is still pending. Production remains NOT APPROVED.
