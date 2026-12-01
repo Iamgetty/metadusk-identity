@@ -140,7 +140,7 @@ test('customer identity claims are allow-listed and never expose provider creden
     status: 'active', passwordHash: 'must-not-escape', recoverySecret: 'must-not-escape', mfaSeed: 'must-not-escape',
   });
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
-  const login = await services.authenticationService.login({});
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' });
   assert.deepEqual(Object.keys(login.identity).sort(), ['displayName', 'email', 'id', 'status']);
   assert.equal(JSON.stringify(login.identity).includes('must-not-escape'), false);
 });
