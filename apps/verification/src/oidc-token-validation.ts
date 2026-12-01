@@ -241,10 +241,12 @@ export class OidcTokenValidator {
         if (done) break;
         totalBytes += value.byteLength;
         if (totalBytes > JWKS_MAX_BYTES) {
+          value.fill(0);
           await reader.cancel();
           throw new Error('JWKS response exceeds the permitted size.');
         }
         chunks.push(Buffer.from(value));
+        value.fill(0);
       }
       const payload = Buffer.concat(chunks, totalBytes);
       try { document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) as JwkSet; }
