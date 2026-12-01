@@ -49,8 +49,8 @@ export class OpenIdConnectServer {
     if(typeof consentRequestId!=='string'||!['approve','deny'].includes(decision))throw fail('A valid consent request and decision are required.','INVALID_CONSENT');
     const key=digest(consentRequestId);
     let request;
-    if(this.stateStore)request=await this.stateStore.consumePending(Buffer.from(key,'hex'));
-    else {request=this.#pending.get(key);this.#pending.delete(key);}
+    if(this.stateStore)request=await this.stateStore.consumePending(Buffer.from(key,'hex'),identityId);
+    else {request=this.#pending.get(key);if(request?.identityId===identityId)this.#pending.delete(key);}
     if(!request||request.createdAt+300<this.now())throw fail('Consent request is invalid or expired.','INVALID_CONSENT');
     if(request.identityId!==identityId)throw fail('Consent request is not assigned to this identity.','INVALID_CONSENT');
     if(decision==='deny')return{approved:false,redirect_url:this.#redirect(request.redirectUri,{error:'access_denied',state:request.state})};
