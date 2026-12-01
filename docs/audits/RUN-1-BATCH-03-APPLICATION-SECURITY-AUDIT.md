@@ -215,3 +215,8 @@ The candidate now sets, clears and reads only `__Host-mdi_session`, with Secure 
 Push-triggered workflow run #1012 (`46676794724`) completed successfully on exact candidate SHA `c3b921eb320121f312864f19912a3d12b002b6de`. All seven jobs passed, including identity-core/PostgreSQL tests, service typecheck/tests, SDK, CLI, container/Compose validation, secret/dependency/SBOM checks, and the production-release gate. This exact source head includes the strict ISO authTime checks, the duplicate OAuth form-parameter rejection, the `__Host-mdi_session` cookie change and the related regression tests. The PR-triggered workflow for this SHA was pending when checked; the completed push workflow is the exact-SHA evidence. No local test execution is claimed.
 
 The candidate remains draft and unmerged. Independent reviewer submission is still outstanding. Batch 03 remains in progress until independent review and remaining provider/tenant negative tests are complete. Production remains NOT APPROVED.
+
+
+## Customer-provider conformance enhancement — session tenant isolation
+
+The existing customer-provider conformance runner checked provider-side tenant isolation for identity lookup, but did not independently test that a session issued in one tenant is rejected when verified with another tenant context. The runner now adds a dedicated `session-tenant-isolation` check using a foreign synthetic tenant context. A regression test deliberately supplies a provider implementation that ignores tenant context during `verifySession()` and confirms the conformance report fails. This remains synthetic-fixture coverage; a customer-owned provider must still be qualified in its own isolated tenant.
