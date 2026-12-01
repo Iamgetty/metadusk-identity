@@ -123,3 +123,12 @@ The API service still needs outbound HTTPS to its configured issuer and customer
 
 
 The Compose profile also caps memory at 1 GiB, sets memory+swap equal to 1 GiB (no additional swap), caps CPU at two cores, limits open descriptors to 4096 and disables core dumps. These limits should be load-tested with the customer's approved synthetic workload before changing them.
+
+
+### Host and edge prerequisites
+
+- Use systemd 252 or later on a Linux host with unified cgroup v2 and the memory/CPU controllers enabled; the service unit's memory, swap and CPU controls depend on those facilities.
+- Confirm the effective unit with `systemd-analyze security metadusk-identity.service` and `systemd-analyze verify /etc/systemd/system/metadusk-identity.service`. Treat the score as a review aid, not an approval; document every exception and verify the actual runtime behavior after installation.
+- If Cloudflare fronts the origin, configure the reverse proxy real-IP module using only the current Cloudflare-published IPv4/IPv6 ranges and the documented `CF-Connecting-IP` header. Do not copy a stale range list into this repository, and do not trust arbitrary client-supplied forwarding headers. Restrict origin ingress to Cloudflare or the approved private network and use authenticated origin pulls/mTLS where the customer plan and topology support it.
+- Configure Cloudflare WAF managed rules, DDoS protections, bot controls and rate limits separately in the customer's zone. These repository examples do not modify a Cloudflare zone or prove that a rule is active.
+- Configure AWS security groups, network ACLs, host firewall and outbound egress controls separately. The API requires outbound HTTPS to its configured issuer and customer providers; use a customer-managed egress proxy or maintained allowlist, not an invented static range. Keep inbound Node access loopback-only.
