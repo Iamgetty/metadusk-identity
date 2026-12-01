@@ -20,7 +20,7 @@ async function fixture() {
   const federation = new ProductFederationService({ registry, applications:apps, identities, oidcServer:oidc, signingKeys:keys, issuer:'https://identity.example.test' });
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
-  const start = await oidc.beginAuthorization({ identityId:owner.id, clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], scope:'openid profile', state:randomBytes(16).toString('base64url'), nonce:randomBytes(16).toString('base64url'), codeChallenge:challenge, codeChallengeMethod:'S256' });
+  const start = await oidc.beginAuthorization({ identityId:owner.id, authTime:new Date().toISOString(), clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], scope:'openid profile', state:randomBytes(16).toString('base64url'), nonce:randomBytes(16).toString('base64url'), codeChallenge:challenge, codeChallengeMethod:'S256' });
   const consent = await oidc.completeConsent({ identityId:owner.id, consentRequestId:start.consent_request_id, decision:'approve' });
   const code = new URL(consent.redirect_url).searchParams.get('code');
   const tokens = await oidc.exchangeCode({ code, clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], codeVerifier:verifier });
