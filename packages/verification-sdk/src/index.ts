@@ -7,6 +7,8 @@ export interface OpenIdConfiguration { issuer:string; authorization_endpoint:str
 export interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; exp:number; iat:number; nonce:string; auth_time:number; }
 
 export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
+export interface FederatedAccessToken { access_token:string; issued_token_type:string; token_type:'Bearer'; expires_in:number; scope:string; }
+export interface FederatedResource { id:string; ownerIdentityId:string; name:string; audience:string; clientIds:string[]; scopes:string[]; status:'active'|'revoked'; createdAt:string; updatedAt:string; }
 export interface OAuthAuthorizationServerMetadata { issuer:string; token_endpoint:string; jwks_uri:string; revocation_endpoint:string; introspection_endpoint:string; grant_types_supported:string[]; token_endpoint_auth_methods_supported:string[]; }
 
 export interface RegisteredApplication {
@@ -286,6 +288,29 @@ export class MetaduskIdentityClient {
     const result=payload as ClientCredentialsToken;
     if(result.token_type!=='Bearer'||typeof result.access_token!=='string'||!JWT_BEARER_PATTERN.test(result.access_token)||!Number.isInteger(result.expires_in)||result.expires_in<1)throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid access token.');
     return result;
+  }
+
+  async createFederationResource(input:{name:string;audience:string;clientIds:string[];scopes:string[]}):Promise<FederatedResource>{
+    const result=await this.request<{resource:FederatedResource}>('/v1/federation/resources',{method:'POST',body:JSON.stringify(input)});return result.resource;
+  }
+
+  async listFederationResources():Promise<FederatedResource[]>{
+    const result=await this.request<{resources:FederatedResource[]}>('/v1/federation/resources');return result.resources;
+  }
+
+  async revokeFederationResource(resourceId:string):Promise<void>{
+    if(!/^mdi_res_[a-f0-9]{32}$/.test(resourceId))throw new TypeError('Invalid federation resource ID.');
+    await this.request<void>('/v1/federation/resources/'+encodeURIComponent(resourceId),{method:'DELETE'});
+  }
+
+  async exchangeFederatedToken(input:{clientId:string;clientSecret:string;subjectToken:string;audience:string;scope?:string[]}):Promise<FederatedAccessToken>{
+    if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||typeof input.clientSecret!=='string'||input.clientSecret.length<32||!JWT_BEARER_PATTERN.test(input.subjectToken))throw new TypeError('Valid confidential client credentials and subject token are required.');
+    const body=new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',subject_token:input.subjectToken,subject_token_type:'urn:ietf:params:oauth:token-type:access_token',requested_token_type:'urn:ietf:params:oauth:token-type:access_token',audience:input.audience});
+    if(input.scope?.length)body.set('scope',input.scope.join(' '));
+    let response:Response;try{response=await this.fetcher(new URL('/oauth2/token',this.baseUrl),{method:'POST',headers:{authorization:'Basic '+btoa(encodeURIComponent(input.clientId)+':'+encodeURIComponent(input.clientSecret)),'content-type':'application/x-www-form-urlencoded',accept:'application/json'},body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The federation token endpoint could not be reached.')}
+    let payload:unknown;try{payload=await readBoundedJson(response)}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The federation token endpoint returned an invalid response.')}
+    if(!response.ok){const e=payload as {error?:string;error_description?:string};throw new MetaduskIdentityError(response.status,e.error??'token_exchange_failed',e.error_description??'The federation token exchange failed.')}
+    const result=payload as FederatedAccessToken;if(result.token_type!=='Bearer'||!JWT_BEARER_PATTERN.test(result.access_token)||!Number.isInteger(result.expires_in))throw new MetaduskIdentityError(response.status,'invalid_response','The federation endpoint returned an invalid token.');return result;
   }
 
   async getOAuthMetadata(): Promise<OAuthAuthorizationServerMetadata> {
