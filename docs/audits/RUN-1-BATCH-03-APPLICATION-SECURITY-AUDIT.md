@@ -176,3 +176,10 @@ A defense-in-depth review found that OpenIdConnectServer.beginAuthorization() in
 The OIDC service now requires a valid, non-future authTime and stores that original timestamp in the authorization request; it no longer falls back to the current time. Unit coverage rejects missing and future values, and the OIDC/PostgreSQL fixtures now supply their authenticated timestamp explicitly.
 
 This additional change is in the candidate after the earlier parser-test discrepancy. CI on the latest exact head is pending and must pass before the expanded remediation is considered verified.
+
+
+## Customer recovery and MFA provider-boundary review
+
+Reviewed apps/identity-core/src/customer-account-security.mjs and its HTTP tests. The adapter validates input shapes, constrains WebAuthn response fields, delegates customer-owned operations with tenant context, maps provider failures to generic errors, and exposes only normalized results. The HTTP routes have rate-limit hooks and tests for rejection/fail-closed behavior. The platform does not itself own customer reset tokens, TOTP seeds, recovery codes, WebAuthn credential state or provider-side session records.
+
+The critical semantics therefore remain the responsibility of each customer provider: purpose/tenant/subject-bound single-use reset and verification tokens; password-reset session revocation; one-time MFA challenges; TOTP replay prevention; WebAuthn origin/RP ID/challenge/credential/counter verification; and rate limiting at the provider. The generic customer-provider conformance runner does not yet exercise these account-security semantics against a live or customer-owned provider. A new provider qualification section records the mandatory tests and evidence. This is an open qualification gate, not a claim that any external provider has passed.
