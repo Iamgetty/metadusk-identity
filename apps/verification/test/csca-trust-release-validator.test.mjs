@@ -8,7 +8,7 @@ import { validateCscaTrustRelease } from '../dist/csca-trust-release-validator.j
 const now = new Date('2026-12-01T12:00:00.000Z');
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 
-async function makeCertificate(isCa = true, extensionOptions = {}) {
+async function makeCertificate(isCa = true, extensionOptions = {}, subjectCountry = 'NG') {
   const keys = await import('node:crypto').then(({ webcrypto }) => webcrypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1,0,1]), hash: 'SHA-256' },
     true, ['sign','verify']));
@@ -16,6 +16,7 @@ async function makeCertificate(isCa = true, extensionOptions = {}) {
   cert.version = 2;
   cert.serialNumber = new asn1js.Integer({ value: 10 });
   cert.subject.typesAndValues.push(new pkijs.AttributeTypeAndValue({ type:'2.5.4.3', value:new asn1js.Utf8String({value:'Test CSCA'}) }));
+  cert.subject.typesAndValues.push(new pkijs.AttributeTypeAndValue({ type:'2.5.4.6', value:new asn1js.PrintableString({value:subjectCountry}) }));
   cert.issuer = cert.subject;
   cert.notBefore.value = new Date('2026-01-01T00:00:00Z');
   cert.notAfter.value = new Date('2030-01-01T00:00:00Z');
@@ -56,7 +57,7 @@ function makeEnvelope(anchors, patch = {}) {
 }
 
 async function anchor(country='NG', isCa=true, extensionOptions={}) {
-  const der = await makeCertificate(isCa, extensionOptions);
+  const der = await makeCertificate(isCa, extensionOptions, extensionOptions.subjectCountry ?? country);
   return {
     countryCode:country,
     certificateBase64:Buffer.from(der).toString('base64'),
@@ -83,6 +84,7 @@ test('rejects sequence rollback', async()=>{ const a=await anchor(); const {enve
 test('rejects expired release', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{expiresAt:'2026-11-30T00:00:00Z'}); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects release not yet effective', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{effectiveFrom:'2026-12-02T00:00:00Z'}); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects anchor for wrong country scope', async()=>{ const a=await anchor('US'); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects a CSCA certificate whose subject country conflicts with the signed release scope', async()=>{ const a=await anchor('NG',true,{subjectCountry:'US'}); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects fingerprint mismatch', async()=>{ const a=await anchor(); a.sha256Fingerprint='0'.repeat(64); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects duplicate anchor fingerprints', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a,{...a}]); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects non-CA certificate anchor', async()=>{ const a=await anchor('NG',false); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
