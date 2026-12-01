@@ -27,7 +27,13 @@ export function validateCustomerMetadataStore(provider) {
 function createDelegatedGroup(provider, group, context) {
   return Object.freeze(Object.fromEntries(GROUPS[group].map(method => [
     method,
-    async (...args) => provider[group][method](...args, context),
+    async (...args) => {
+      const result = await provider[group][method](...args, context);
+      if (group === 'oauthState' && method === 'isTokenRevoked' && typeof result !== 'boolean') {
+        throw new TypeError('Customer OAuth state store isTokenRevoked() must return a boolean.');
+      }
+      return result;
+    },
   ])));
 }
 
