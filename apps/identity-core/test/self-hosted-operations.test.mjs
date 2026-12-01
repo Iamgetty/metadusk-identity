@@ -101,3 +101,14 @@ test('container profile is read-only, capability-free and published only on loop
     'max-size: "10m"',
   ]) assert.ok(compose.includes(line), 'missing Compose control: ' + line);
 });
+
+
+test('systemd unit contains no duplicate directives', () => {
+  const directives = serviceUnit.split('\n').map(line => line.trim()).filter(line => /^[A-Za-z][A-Za-z0-9]*=/.test(line));
+  const seen = new Set();
+  for (const directive of directives) {
+    const key = directive.slice(0, directive.indexOf('='));
+    assert.equal(seen.has(key), false, 'duplicate systemd directive: ' + key);
+    seen.add(key);
+  }
+});
