@@ -106,8 +106,8 @@ test('inactive customer identities cannot authenticate or retain active sessions
 });
 
 test('provider contract is validated before adapter use', () => {
-  assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'tenant-a' }), /missing required methods: authenticate/);
-  assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'invalid tenant' }), /tenant identifier/);
+  assert.throws(() => createCustomerIdentityServices({ provider: { contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }, tenantId: 'tenant-a' }), /missing required methods: authenticate/);
+  assert.throws(() => createCustomerIdentityServices({ provider: { contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }, tenantId: 'invalid tenant' }), /tenant identifier/);
 });
 
 test('customer profile updates are delegated without creating a local identity record', async () => {
@@ -232,7 +232,7 @@ test('provider integration kit exposes a versioned contract and optional capabil
   assert.equal(contract.optionalCapabilities.healthCheck, false);
   provider.healthCheck = async () => true;
   assert.equal(validateCustomerIdentityProvider(provider).optionalCapabilities.healthCheck, true);
-  assert.throws(() => validateCustomerIdentityProvider({}), /authenticate/);
+  assert.throws(() => validateCustomerIdentityProvider({ contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION }), /authenticate/);
 });
 
 
