@@ -159,6 +159,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
     assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
     assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
+
+    const preReplacementToken=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    assert.ok(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}));
+    assert.equal(await federationForTokens.revoke(tokenResource.id,owner.id),true);
+    const replacementTokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Replacement durable resource',audience:tokenResource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']});
+    assert.notEqual(replacementTokenResource.id,tokenResource.id);
+    assert.equal(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}),null);
+
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
     await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
     assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
