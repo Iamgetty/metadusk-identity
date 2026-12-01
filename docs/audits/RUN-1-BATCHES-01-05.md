@@ -11,14 +11,17 @@ This audit is separate from the 15 implementation batches. Existing completed wo
 
 | Audit area | Finding | Severity | Status |
 |---|---|---:|---|
-| Authentication | The unauthenticated `POST /v1/sessions` login route did not invoke the configured account-security rate limiter. The self-hosted profile requires a distributed limiter, but login attempts bypassed it, leaving password verification exposed to repeated credential-guessing and CPU-exhaustion attempts. | High | Fix committed; CI verification pending |
-| Identity Core / Account Security | The public `POST /v1/identities` registration route did not invoke the configured rate limiter before password hashing, allowing repeated unauthenticated scrypt work. | Medium | Fix committed; CI verification pending |\n| OAuth 2.0 / OIDC | In the in-memory OIDC state path, consent revocation invalidated issued access tokens but left pending consent requests and unredeemed authorization codes usable. This differed from the PostgreSQL state-store behavior and allowed a code issued before revocation to be redeemed afterward. | High | Fix committed; CI verification pending |\n| Account Security | TOTP enrollment accepted an `otpauth://hotp/` provisioning URI even when the requested MFA method was TOTP. | Medium | Fix committed; CI verification pending |\n| Identity Core / Sessions | In-memory identity suspension did not revoke existing sessions or OIDC grants. A session or token that was not used during the suspended period could become valid again after reactivation. PostgreSQL lifecycle handling already revokes these records; the in-memory adapter did not match it. | High | Fix committed; CI verification pending |
+| Authentication | The unauthenticated `POST /v1/sessions` login route did not invoke the configured account-security rate limiter. The self-hosted profile requires a distributed limiter, but login attempts bypassed it, leaving password verification exposed to repeated credential-guessing and CPU-exhaustion attempts. | High | Fixed with hashed account key + request-IP context; CI pending |
+| Identity Core / Account Security | The public `POST /v1/identities` registration route did not invoke the configured rate limiter before password hashing, allowing repeated unauthenticated scrypt work. | Medium | Fixed with hashed account key + request-IP context; CI pending |\n| OAuth 2.0 / OIDC | In the in-memory OIDC state path, consent revocation invalidated issued access tokens but left pending consent requests and unredeemed authorization codes usable. This differed from the PostgreSQL state-store behavior and allowed a code issued before revocation to be redeemed afterward. | High | Fix committed; CI verification pending |\n| Account Security | TOTP enrollment accepted an `otpauth://hotp/` provisioning URI even when the requested MFA method was TOTP. | Medium | Fixed; CI pending |\n| Identity Core / Sessions | In-memory identity suspension did not revoke existing sessions or OIDC grants. A session or token that was not used during the suspended period could become valid again after reactivation. PostgreSQL lifecycle handling already revoked sessions/tokens; the in-memory adapter did not match it. | High | Fixed in memory and aligned PostgreSQL consent revocation; CI pending |
+
+| OAuth 2.0 / OIDC | After identity suspension, PostgreSQL retained a revoked consent row; renewing consent merged the old scope list into the new grant, potentially restoring scopes the user had not re-approved. | High | Fixed; renewed consent replaces revoked scope set; CI pending |
+| Sessions & Access Control | Authorization decisions checked membership/service status but did not check whether the organisation itself was active. | High | Fixed; both human and service decisions now fail closed for inactive organisations; CI pending |
 
 ## Changes made
 
 - Added the `authentication_login` limiter action to `POST /v1/sessions`, before request-body processing and password verification.
 - Added the `identity_registration` limiter action to `POST /v1/identities`, before request-body processing and password hashing.
-- Both actions use the request IP context and a null pre-authentication subject; limiter denial returns the existing 429 response and limiter failure returns the existing fail-closed 503 response.
+- Both actions use a SHA-256 pseudonymous account identifier plus request IP context; raw email addresses are not passed to the limiter. Limiter denial returns the existing 429 response and limiter failure returns the existing fail-closed 503 response.
 - Added regression tests asserting that denied login and registration requests never reach the authentication or identity service.\n- Updated in-memory OIDC consent revocation to remove pending consent requests and unredeemed authorization codes for the revoked identity/client pair, matching the durable PostgreSQL state-store behavior.\n- Added regression coverage proving that an authorization code and pending consent request cannot be used after consent revocation.\n- Tightened TOTP enrollment response validation to accept only `otpauth://totp/` provisioning URIs; added a regression test rejecting HOTP URIs.\n- Added an identity lifecycle hook for the in-memory runtime. Suspension/closure now revokes all sessions, pending OIDC consent, unused authorization codes, stored consent and active OIDC access tokens; reactivation cannot revive old credentials. The PostgreSQL adapter retains its existing transactional lifecycle handling.
 
 ## Verification
@@ -27,6 +30,14 @@ This audit is separate from the 15 implementation batches. Existing completed wo
 - Regression tests added; execution is pending CI.
 - No production provider, database, trust anchor, or deployment was accessed.
 - No merge or deployment performed.
+
+## Open gaps and hardening recommendations
+
+These are not being reported as confirmed vulnerabilities; they require product/contract decisions or follow-up implementation:
+
+- **Service identities:** credentials can be created, rotated, revoked and verified by the registry, but there is no HTTP authentication/token-issuance route for service-identity credentials. The public authorization-decision route currently evaluates the signed-in human identity only. Machine-identity authentication and authorization therefore remain an integration gap.
+- **Session response model:** `POST /v1/sessions` sets an HttpOnly cookie and also returns the bearer token in JSON. This supports bearer-token clients, but browser JavaScript can read the token; decide whether browser and native clients need separate response modes.
+- **Password hashing profile:** the local adapter uses scrypt `N=16384, r=8, p=1` with a 64 MiB max-memory setting. Compare this with the current password-storage standard for the intended deployment hardware and add a versioned rehash/migration strategy before production enablement.
 
 ## Remaining work in this run
 
