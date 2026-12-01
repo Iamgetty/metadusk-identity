@@ -99,7 +99,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
   if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
     throw new TypeError('A valid customer tenant identifier is required.');
   }
-  for (const method of ['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile', 'healthCheck']) {
+  for (const method of ['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']) {
     requiredMethod(provider, method);
   }
 
@@ -137,7 +137,9 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     },
   };
 
-  const healthCheck = async () => (await provider.healthCheck(context)) === true;\n\n  const authenticationService = {
+  const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
+
+  const authenticationService = {
     async login(credentials, requestContext = {}) {
       const result = validSession(await provider.authenticate(credentials, { ...context, request: requestContext }));
       const identityRecord = await provider.getIdentity(result.subject, context);

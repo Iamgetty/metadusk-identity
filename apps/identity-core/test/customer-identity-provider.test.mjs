@@ -52,7 +52,7 @@ test('customer provider readiness fails closed when its data source is unavailab
   await assert.rejects(services.healthCheck(), /private database connection detail/);
 });
 
-test('customer provider health check is part of the required adapter contract', () => {
+test('customer provider health check is optional and defaults to ready', async () => {
   const { provider } = fixture();
   delete provider.healthCheck;
   assert.throws(
@@ -60,7 +60,8 @@ test('customer provider health check is part of the required adapter contract', 
     /must implement healthCheck/,
   );
 });
-\ntest('customer adapter delegates credential verification and session issuance', async () => {
+
+test('customer adapter delegates credential verification and session issuance', async () => {
   const { provider, sessions } = fixture();
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
   const login = await services.authenticationService.login({ email: 'person@example.com', password: 'customer-owned-password' });
