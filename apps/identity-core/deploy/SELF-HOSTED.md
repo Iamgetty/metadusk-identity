@@ -72,7 +72,7 @@ The service handles SIGTERM and SIGINT by stopping the HTTP listener before clos
 - Restart after a reviewed upgrade: `systemctl restart metadusk-identity`.
 - Confirm readiness after restart before returning traffic.
 - Use a reverse proxy with TLS, strict upstream access controls, request-size limits and security headers. Keep the service listener private.
-- The service emits newline-delimited JSON request-completion records containing only a generated request ID, method, status code and duration. It deliberately omits URL paths, query strings, headers, IP addresses, identity claims and request bodies.
+- The service emits newline-delimited JSON request-completion records containing only a generated request ID, method, status code and duration. Startup failures are logged using a constrained error code rather than provider exception text. It deliberately omits URL paths, query strings, headers, IP addresses, identity claims and request bodies.
 - Monitor process restarts, readiness failures, provider health, signing failures, rate-limit failures, latency and 5xx rates. Do not log credentials, tokens, authorization headers, customer claims or provider payloads.
 - Apply OS and Node.js security updates through the customer's normal change process. Keep provider modules and environment configuration root-controlled and review every change.
 - Back up and test recovery of customer-owned identity data, metadata, signing-key configuration and provider-specific state using the customer's approved backup policy. Metadusk Identity does not back up customer databases or private signing keys.
