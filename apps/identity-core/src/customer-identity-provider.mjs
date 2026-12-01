@@ -159,10 +159,13 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       let identityRecord;
       try {
         identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
-        if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
+        if (!identityRecord || identityRecord.subject !== result.subject) {
           throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
         }
         const identity = publicIdentity(identityRecord, tenantId);
+        if (identity.status !== 'active') {
+          throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+        }
         return {
           identity,
           token: result.sessionToken,
