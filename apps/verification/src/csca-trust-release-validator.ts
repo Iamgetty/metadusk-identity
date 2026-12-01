@@ -76,8 +76,14 @@ function exactKeys(obj: Record<string, unknown>, keys: readonly string[]): boole
 
 function isAcceptableCa(cert: pkijs.Certificate, at: Date): boolean {
   if (!pkijs.checkCA(cert) || cert.notBefore.value.getTime() > at.getTime() || cert.notAfter.value.getTime() <= at.getTime()) return false;
-  const extensions = cert.extensions ?? [];
-  const basicConstraints = extensions.filter(ext => ext.extnID === '2.5.29.19');
+  // PKIjs exposes certificate extensions through a nested schema type in
+  // some published declarations; normalize to the runtime Extension shape.
+  const extensions = (cert.extensions ?? []) as unknown as Array<{
+    extnID: string;
+    critical: boolean;
+    parsedValue?: unknown;
+  }>;
+  const basicConstraints = extensions.filter(ext => ext.extnID === BASIC_CONSTRAINTS_OID);
   const keyUsages = extensions.filter(ext => ext.extnID === KEY_USAGE_OID);
   if (basicConstraints.length !== 1 || !basicConstraints[0]?.critical ||
       keyUsages.length !== 1 || !keyUsages[0]?.critical ||
