@@ -7,7 +7,7 @@ This guide covers the initial Batch 15 conformance harness. It is designed for s
 The identity conformance runner is exported from `apps/identity-core/src/customer-identity-provider-conformance.mjs`. Invoke it from the customer's integration test harness after provisioning a reserved `mdi-conformance-*` tenant and a synthetic subject whose name starts with `synthetic-` or `conformance-`.
 
 Pass:
-- the loaded provider object declaring contract version `1.0.0`;
+- the loaded provider object declaring contract version `2.0.0`;
 - the reserved conformance tenant ID;
 - credentials for a dedicated synthetic identity;
 - explicit invalid credentials for negative authentication testing;
@@ -19,7 +19,7 @@ The runner checks provider contract version, credential success/failure semantic
 
 The provider-side tenant-isolation test calls `getIdentity(subject, { tenantId: foreignTenant })` directly. This is intentional: testing only the Metadusk adapter's encoded identity IDs would not prove that the provider itself enforces tenant context.
 
-## Customer identity session authentication time
+## Customer identity session authentication time (contract 2.0.0)
 
 The customer identity provider's `authenticate()` and `verifySession()` methods must return the original authentication timestamp as an ISO-8601 `authTime` value. It represents when the customer identity provider actually authenticated the user, remains stable for the lifetime of that session, and must not be later than the current time. The Metadusk adapter rejects missing, malformed or future values and never substitutes the current time during login or session verification. Customer providers must persist this timestamp with their own session record and return it unchanged from `verifySession()`.
 
@@ -71,3 +71,8 @@ The signing-key conformance command is `npm run conformance:signing` from `apps/
 The runner checks the provider contract version, public-only Ed25519 key metadata, active-key publication, health, synthetic JWT signing/verification, signature tampering rejection, unknown-key rejection and rotation overlap. It verifies that the previous public key remains available for verification after rotation and that a new token uses the new active key. Reports contain test IDs and outcomes only.
 
 Do not run this command against production keys or a production KMS/HSM namespace. Passing the local synthetic fixture proves the adapter contract and test harness; it does not qualify a vendor's KMS/HSM configuration, access policy, key custody, backup, region failover or compromise-recovery process.
+
+
+### Contract 1.x migration note
+
+Customer identity provider contract 2.0.0 is a breaking change from 1.x: both `authenticate()` and `verifySession()` must return the original, strict ISO-8601 `authTime`, and the adapter no longer synthesizes it. Existing 1.x provider modules must be updated and explicitly declare `contractVersion: '2.0.0'`; 1.x modules are rejected rather than silently treated as compatible. No production provider is currently selected or activated.
