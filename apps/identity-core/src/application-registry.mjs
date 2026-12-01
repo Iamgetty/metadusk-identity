@@ -18,7 +18,8 @@ export class InMemoryApplicationRegistry{
  const secret=type==='confidential'?randomBytes(32).toString('base64url'):null,clientId='mdi_app_'+randomBytes(16).toString('hex'),now=new Date().toISOString();
  const a={id:clientId,clientId,ownerIdentityId,name:name.trim(),type,redirectUris:validateRedirectUris(redirectUris),scopes:validateScopes(scopes),secretHash:secret?hash(secret).toString('hex'):null,status:'active',createdAt:now,updatedAt:now};this.#apps.set(clientId,a);return{application:this.#safe(a),clientSecret:secret};}
  async list(owner){return[...this.#apps.values()].filter(a=>a.ownerIdentityId===owner).map(a=>this.#safe(a))}
- async find(id){const a=this.#apps.get(id);return a?this.#safe(a):null}
+ findSync(id){const a=this.#apps.get(id);return a?this.#safe(a):null}
+ async find(id){return this.findSync(id)}
  async authenticate(id,secret){const a=this.#apps.get(id);if(!a||a.status!=='active'||a.type!=='confidential'||typeof secret!=='string')return null;const x=hash(secret),y=Buffer.from(a.secretHash,'hex');return x.length===y.length&&timingSafeEqual(x,y)?this.#safe(a):null}
  async rotate(id,owner){const a=this.#apps.get(id);if(!a||a.ownerIdentityId!==owner||a.type!=='confidential'||a.status!=='active')return null;const secret=randomBytes(32).toString('base64url');a.secretHash=hash(secret).toString('hex');a.updatedAt=new Date().toISOString();return{application:this.#safe(a),clientSecret:secret}}
  async revoke(id,owner){const a=this.#apps.get(id);if(!a||a.ownerIdentityId!==owner)return false;a.status='revoked';a.secretHash=null;a.updatedAt=new Date().toISOString();return true}

@@ -41,7 +41,9 @@ Alternatively, set `MDI_ACCESS_TOKEN` in the calling process environment for com
 
 - `mdi init --url <origin>` — configure the project API origin
 - `mdi config` — show the active API origin and config path
-- `mdi doctor` — check API reachability
+- `mdi doctor` — check API liveness and readiness
+- `mdi provider init` — generate a customer-provider adapter scaffold
+- `mdi provider validate` — load a local adapter and validate its required contract
 - `mdi identity create` — create an identity through the API
 - `mdi identity me` — retrieve the authenticated central identity
 - `mdi auth login` — create an API session
@@ -49,3 +51,24 @@ Alternatively, set `MDI_ACCESS_TOKEN` in the calling process environment for com
 - `mdi --version` — print the CLI version
 
 The CLI does not create local user accounts, issue credentials independently, or grant product access. Identity, authentication and authorization remain controlled by the central Metadusk Identity service.
+
+
+## Customer-owned provider development
+
+Create a starter adapter in your application repository:
+
+```sh
+mdi provider init --module ./customer-identity-provider.mjs
+```
+
+The generated module is a scaffold, not a functioning adapter. Replace each TODO with calls to your existing identity, authentication and session systems. It does not create a database or copy identity records.
+
+Validate the local module's required methods and optional readiness probe:
+
+```sh
+mdi provider validate --module ./customer-identity-provider.mjs --tenant-id acme
+```
+
+The command loads and executes the local module factory. Only validate code you trust. It reports contract shape and optional health-check readiness; it does not authenticate a test identity or prove session revocation. Use the identity-core customer-provider conformance runner with a dedicated non-production test identity for behavioral verification. The optional `healthCheck()` method may be omitted.
+
+The generated adapter receives `{ tenantId, env }` in its factory. Required methods are `authenticate`, `verifySession`, `revokeSession`, `getIdentity` and `updateProfile`. Customer records, credentials, password hashes, MFA seeds, recovery secrets and session storage remain in the customer's existing systems.
