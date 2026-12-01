@@ -112,6 +112,8 @@ export function validateCscaTrustRelease(input: {
   if (!payloadBytes || !signatureBytes || signatureBytes.length !== 64) {
     payloadBytes?.fill(0); signatureBytes?.fill(0); return unavailable();
   }
+  const allocatedAnchorBuffers: Uint8Array[] = [];
+  let anchorsTransferredToCaller = false;
   try {
     if (!verifySignature(null, payloadBytes, input.releaseSigningPublicKey, signatureBytes)) return unavailable();
     const payloadText = new TextDecoder('utf-8', { fatal: true }).decode(payloadBytes);
@@ -143,6 +145,7 @@ export function validateCscaTrustRelease(input: {
           !validIso(record.acquiredAt) || !validIso(record.effectiveFrom) || !validIso(record.expiresAt)) return unavailable();
       const der = strictBase64(record.certificateBase64, MAX_CERT_BYTES);
       if (!der) return unavailable();
+      allocatedAnchorBuffers.push(der);
       const fingerprint = createHash('sha256').update(der).digest('hex');
       const uniqueKey = record.countryCode + ':' + fingerprint;
       if (seen.has(uniqueKey) || fingerprint !== record.sha256Fingerprint ||
@@ -154,6 +157,7 @@ export function validateCscaTrustRelease(input: {
       seen.add(uniqueKey);
       anchors.push({ countryCode: record.countryCode, certificateDer: der, sha256Fingerprint: fingerprint });
     }
+    anchorsTransferredToCaller = true;
     return { status: 'passed', reasonCode: 'TRUST_RELEASE_VALID', release: {
       releaseId: payload.releaseId, sequence: payload.sequence as number,
       effectiveFrom: new Date(effective), expiresAt: new Date(expiry), issuer: payload.issuer, anchors,
@@ -163,5 +167,8 @@ export function validateCscaTrustRelease(input: {
   } finally {
     payloadBytes.fill(0);
     signatureBytes.fill(0);
+    if (!anchorsTransferredToCaller) {
+      for (const anchorBuffer of allocatedAnchorBuffers) anchorBuffer.fill(0);
+    }
   }
 }
