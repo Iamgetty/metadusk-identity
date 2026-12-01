@@ -4,7 +4,7 @@ import {
   createPostgresPool, PostgresIdentityRepository, PostgresSessionService,
   PostgresApplicationRegistry, PostgresOrganisationRegistry,
   PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
-  PostgresSigningKeyRepository, PostgresAuditEventRepository,
+  PostgresSigningKeyRepository, PostgresAuditEventRepository, PostgresMaintenanceService,
 } from '../src/postgres-persistence.mjs';
 import { migrate } from '../src/migrations.mjs';
 import { OpenIdConnectServer } from '../src/oidc-server.mjs';
@@ -184,6 +184,17 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await pool.query('SELECT revoked_at FROM oauth_consents WHERE identity_id=$1 AND client_id=$2',[owner.id,revocableApp.application.clientId])).rows[0].revoked_at!==null,true);
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_pending_consents WHERE client_id=$1',[revocableApp.application.clientId])).rows[0].count,0);
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_authorization_codes WHERE client_id=$1 AND redeemed_at IS NULL',[revocableApp.application.clientId])).rows[0].count,0);
+
+    const expiredCreatedAt=new Date('1999-12-31T23:58:00.000Z');
+    const expiredAt=new Date('1999-12-31T23:59:00.000Z');
+    await pool.query('INSERT INTO identity_sessions(token_hash,identity_id,created_at,expires_at) VALUES($1,$2,$3,$4)',[Buffer.alloc(32,11),owner.id,expiredCreatedAt,expiredAt]);
+    await pool.query('INSERT INTO oauth_pending_consents(request_hash,identity_id,client_id,payload,expires_at) VALUES($1,$2,$3,$4::jsonb,$5)',[Buffer.alloc(32,12),owner.id,created.application.clientId,'{}',expiredAt]);
+    await pool.query('INSERT INTO oauth_authorization_codes(code_hash,client_id,identity_id,redirect_uri,scopes,code_challenge,nonce,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[Buffer.alloc(32,13),created.application.clientId,owner.id,created.application.redirectUris[0],['openid'],'A'.repeat(43),'expired-code-nonce',expiredCreatedAt,expiredAt]);
+    await pool.query('INSERT INTO oauth_issued_tokens(jti,identity_id,client_id,expires_at) VALUES($1,$2,$3,$4)',['expired-issued-token',owner.id,created.application.clientId,expiredAt]);
+    await pool.query('INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) VALUES($1,$2,$3,$4)',['expired-oauth-revocation',created.application.clientId,'oidc_access',expiredAt]);
+    await pool.query('INSERT INTO federation_token_revocations(jti,client_id,expires_at) VALUES($1,$2,$3)',['expired-federation-revocation',created.application.clientId,expiredAt]);
+    const pruned=await new PostgresMaintenanceService(pool).pruneExpiredState({batchSize:10});
+    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,oauthRevocations:1,federationRevocations:1});
   } finally {
     await pool.end();
   }
