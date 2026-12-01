@@ -108,3 +108,9 @@ test('container profile allows wildcard bind only with explicit container networ
   }), '24.0.0');
   assert.ok(invalid.errors.some(error => error.includes('loopback')));
 });
+
+
+test('self-hosted preflight rejects provider modules not owned by root or trusted deployment account', () => {
+  const result = validateSelfHostedEnvironment(validEnvironment(), '24.0.0', trustedOwnerUid + 1);
+  assert.ok(result.errors.some(error => error.includes('owned by root or the trusted deployment account')));
+});
