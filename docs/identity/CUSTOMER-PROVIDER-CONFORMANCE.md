@@ -38,3 +38,18 @@ The current metadata conformance runner exercises consent round-trip, pending-co
 **Important limitation:** the current runner validates the presence/version of application, organisation, service-identity and federation registry methods but does not yet execute their full CRUD/rotation/revocation semantics. Those checks remain open in the 100-task checklist. It also cannot prove multi-process durability or provider restart behavior from a single invocation; run it against a customer-owned test store and repeat from a separate process/instance to produce that evidence.
 
 Never run these commands against production. The explicit write flag is a safety guard, not a substitute for a dedicated test tenant and synthetic test application.
+
+
+## Customer KMS/HSM signing-key provider
+
+The signing-key conformance command is `npm run conformance:signing` from `apps/identity-core`. It is restricted to `NODE_ENV=staging` or `test` and requires all of the following:
+
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` pointing to a trusted provider module;
+- `IDENTITY_ALLOW_CONFORMANCE_SIGNING=true`;
+- `IDENTITY_ALLOW_CONFORMANCE_ROTATION=true`;
+- a provider factory exported as `createSigningKeyProvider()` or the default export;
+- a dedicated non-production KMS/HSM key namespace where signing and rotation are safe.
+
+The runner checks the provider contract version, public-only Ed25519 key metadata, active-key publication, health, synthetic JWT signing/verification, signature tampering rejection, unknown-key rejection and rotation overlap. It verifies that the previous public key remains available for verification after rotation and that a new token uses the new active key. Reports contain test IDs and outcomes only.
+
+Do not run this command against production keys or a production KMS/HSM namespace. Passing the local synthetic fixture proves the adapter contract and test harness; it does not qualify a vendor's KMS/HSM configuration, access policy, key custody, backup, region failover or compromise-recovery process.
