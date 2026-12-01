@@ -1,0 +1,31 @@
+services:
+  identity:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: metadusk-identity:staging
+    env_file:
+      - /etc/metadusk-identity/identity.env
+    environment:
+      HOST: 0.0.0.0
+      IDENTITY_SELF_HOSTED_NETWORK_MODE: container
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - /etc/metadusk-identity:/etc/metadusk-identity:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
