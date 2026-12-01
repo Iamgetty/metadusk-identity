@@ -19,6 +19,10 @@ The runner checks provider contract version, credential success/failure semantic
 
 The provider-side tenant-isolation test calls `getIdentity(subject, { tenantId: foreignTenant })` directly. This is intentional: testing only the Metadusk adapter's encoded identity IDs would not prove that the provider itself enforces tenant context.
 
+## Customer identity session authentication time
+
+The customer identity provider's `authenticate()` and `verifySession()` methods must return the original authentication timestamp as an ISO-8601 `authTime` value. It represents when the customer identity provider actually authenticated the user, remains stable for the lifetime of that session, and must not be later than the current time. The Metadusk adapter rejects missing, malformed or future values and never substitutes the current time during login or session verification. Customer providers must persist this timestamp with their own session record and return it unchanged from `verifySession()`.
+
 ## Customer metadata and OAuth/OIDC state provider
 
 The guarded CLI command is `npm run conformance:metadata` from `apps/identity-core`.
