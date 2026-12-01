@@ -36,3 +36,23 @@ test('readiness configuration rejects malformed dependencies', () => {
   assert.throws(() => createRuntimeReadinessCheck({ checks: [true] }), /array of functions/);
   assert.throws(() => createRuntimeReadinessCheck({ databasePool: {} }), /query/);
 });
+
+
+test('readiness bounds hung provider and database health checks', async () => {
+  const providerCheck = createRuntimeReadinessCheck({
+    timeoutMs: 100,
+    checks: [() => new Promise(() => {})],
+  });
+  assert.equal(await providerCheck(), false);
+
+  const databaseCheck = createRuntimeReadinessCheck({
+    timeoutMs: 100,
+    databasePool: { query: () => new Promise(() => {}) },
+  });
+  assert.equal(await databaseCheck(), false);
+});
+
+test('readiness rejects invalid timeout configuration', () => {
+  assert.throws(() => createRuntimeReadinessCheck({ timeoutMs: 99 }), /between 100 and 30000/);
+  assert.throws(() => createRuntimeReadinessCheck({ timeoutMs: 30_001 }), /between 100 and 30000/);
+});
