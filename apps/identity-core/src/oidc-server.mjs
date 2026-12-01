@@ -146,8 +146,18 @@ export class OpenIdConnectServer {
   async revokeConsent(identityId,clientId) {
     if(this.stateStore)return this.stateStore.revokeConsent(identityId,clientId);
     const removed=this.#consents.delete(identityId+':'+clientId);
+    for(const[key,value]of this.#pending)if(value.identityId===identityId&&value.clientId===clientId)this.#pending.delete(key);
+    for(const[key,value]of this.#codes)if(value.identityId===identityId&&value.clientId===clientId)this.#codes.delete(key);
     for(const[jti,value]of this.#issued)if(value.identityId===identityId&&value.clientId===clientId&&value.exp>this.now())this.#revoked.set(jti,value.exp);
     return removed;
+  }
+
+  async revokeIdentity(identityId) {
+    if (this.stateStore) throw new Error('Durable identity lifecycle revocation must be handled by the customer state provider.');
+    for (const [key, value] of this.#pending) if (value.identityId === identityId) this.#pending.delete(key);
+    for (const [key, value] of this.#codes) if (value.identityId === identityId) this.#codes.delete(key);
+    for (const key of this.#consents.keys()) if (key.startsWith(identityId + ':')) this.#consents.delete(key);
+    for (const [jti, value] of this.#issued) if (value.identityId === identityId && value.exp > this.now()) this.#revoked.set(jti, value.exp);
   }
 
   metadata() {
