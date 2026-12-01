@@ -21,7 +21,10 @@ export async function createPostgresPool({connectionString=process.env.DATABASE_
 export async function verifyPostgres(pool){const{rows}=await pool.query("SELECT current_database() AS database,current_user AS role,current_setting('server_version') AS version");return rows[0]}
 
 import { timingSafeEqual } from 'node:crypto';
-import { validateRedirectUris, validateScopes } from './application-registry.mjs';
+import { validateRedirectUris } from './application-registry.mjs';
+import { ALL_PERMISSIONS } from './permissions.mjs';
+const OIDC_APP_SCOPES=['openid','profile','email'];
+function validateAppScopes(scopes){if(!Array.isArray(scopes)||scopes.length>ALL_PERMISSIONS.length||new Set(scopes).size!==scopes.length||scopes.some(scope=>!ALL_PERMISSIONS.includes(scope)&&!OIDC_APP_SCOPES.includes(scope)))throw fail('Application scopes must be unique permissions from the central catalogue.','INVALID_APPLICATION_SCOPES');return [...scopes]}
 
 const fail=(message,code)=>Object.assign(new Error(message),{code});
 const applicationFromRow=row=>row?({
@@ -34,7 +37,7 @@ export class PostgresApplicationRegistry {
  async create({ownerIdentityId,name,type,redirectUris,scopes=[]}) {
   if(typeof name!=='string'||name.trim().length<2||name.trim().length>100)throw fail('Application name must contain 2 to 100 characters.','INVALID_APPLICATION_NAME');
   if(!['public','confidential'].includes(type))throw fail('Application type must be public or confidential.','INVALID_APPLICATION_TYPE');
-  const uris=validateRedirectUris(redirectUris),grants=validateScopes(scopes),secret=type==='confidential'?randomBytes(32).toString('base64url'):null;
+  const uris=validateRedirectUris(redirectUris),grants=validateAppScopes(scopes),secret=type==='confidential'?randomBytes(32).toString('base64url'):null;
   const clientId='mdi_app_'+randomBytes(16).toString('hex');
   try {
    const {rows}=await this.pool.query('INSERT INTO applications(client_id,owner_identity_id,name,client_type,redirect_uris,scopes,secret_hash) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING *',
