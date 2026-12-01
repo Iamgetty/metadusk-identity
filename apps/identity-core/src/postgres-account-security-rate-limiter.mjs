@@ -62,3 +62,5 @@ export function createPostgresAccountSecurityRateLimiter({ pool, now = Date.now,
   };
   return limiter;
 }
+
+export const createAccountSecurityRateLimiter = createPostgresAccountSecurityRateLimiter;
