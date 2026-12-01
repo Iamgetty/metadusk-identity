@@ -1,0 +1,169 @@
+import { createHash, verify as verifySignature } from 'node:crypto';
+import * as asn1js from 'asn1js';
+import * as pkijs from 'pkijs';
+
+const MAX_RELEASE_BYTES = 4 * 1024 * 1024;
+const MAX_CERT_BYTES = 1024 * 1024;
+const MAX_ANCHORS = 256;
+const RELEASE_FORMAT = 'metadusk-csca-trust-release-v1';
+
+export interface CscaTrustAnchorRecord {
+  countryCode: string;
+  certificateBase64: string;
+  sha256Fingerprint: string;
+  sourceReference: string;
+  acquiredAt: string;
+  effectiveFrom: string;
+  expiresAt: string;
+}
+
+export interface CscaTrustReleasePayload {
+  format: typeof RELEASE_FORMAT;
+  releaseId: string;
+  sequence: number;
+  createdAt: string;
+  effectiveFrom: string;
+  expiresAt: string;
+  issuer: string;
+  anchors: CscaTrustAnchorRecord[];
+}
+
+export interface CscaValidatedTrustRelease {
+  releaseId: string;
+  sequence: number;
+  effectiveFrom: Date;
+  expiresAt: Date;
+  issuer: string;
+  anchors: Array<{ countryCode: string; certificateDer: Uint8Array; sha256Fingerprint: string }>;
+}
+
+export type CscaTrustReleaseValidation =
+  | { status: 'passed'; reasonCode: 'TRUST_RELEASE_VALID'; release: CscaValidatedTrustRelease }
+  | { status: 'unavailable'; reasonCode: 'TRUST_RELEASE_INVALID' };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function strictBase64(value: unknown, maxBytes: number): Uint8Array | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null;
+  const decoded = Buffer.from(value, 'base64');
+  if (decoded.length > maxBytes || decoded.toString('base64') !== value) {
+    decoded.fill(0);
+    return null;
+  }
+  const result = new Uint8Array(decoded);
+  decoded.fill(0);
+  return result;
+}
+
+function validIso(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().replace(/\.000Z$/, 'Z') === value.replace(/\.\d+Z$/, 'Z');
+}
+
+function certificateFromDer(bytes: Uint8Array): pkijs.Certificate | null {
+  const parsed = asn1js.fromBER(bytes);
+  if (parsed.offset < 0 || parsed.offset !== bytes.length) return null;
+  try { return new pkijs.Certificate({ schema: parsed.result }); } catch { return null; }
+}
+
+function exactKeys(obj: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(obj).length === keys.length && keys.every(key => Object.hasOwn(obj, key));
+}
+
+/**
+ * Validates a detached-signature trust release. Signature verification is over
+ * the exact decoded payload bytes; JSON must be canonical (sorted keys, no
+ * insignificant whitespace) to reject ambiguous representations.
+ *
+ * The caller must persist the anti-rollback high-water mark safely and supply
+ * an externally configured Ed25519 release-verification public key.
+ */
+export function validateCscaTrustRelease(input: {
+  envelope: unknown;
+  releaseSigningPublicKey: string | Buffer;
+  highestAcceptedSequence: number;
+  countryCode: string;
+  validationTime: Date;
+}): CscaTrustReleaseValidation {
+  const unavailable = (): CscaTrustReleaseValidation => ({ status: 'unavailable', reasonCode: 'TRUST_RELEASE_INVALID' };
+  if (!isRecord(input.envelope) ||
+      !exactKeys(input.envelope, ['payloadBase64', 'signatureBase64']) ||
+      !Number.isSafeInteger(input.highestAcceptedSequence) || input.highestAcceptedSequence < 0 ||
+      !/^[A-Z]{2}$/.test(input.countryCode) ||
+      !(input.validationTime instanceof Date) || !Number.isFinite(input.validationTime.getTime())) return unavailable();
+
+  const payloadBytes = strictBase64(input.envelope.payloadBase64, MAX_RELEASE_BYTES);
+  const signatureBytes = strictBase64(input.envelope.signatureBase64, 1024);
+  if (!payloadBytes || !signatureBytes || signatureBytes.length !== 64) {
+    payloadBytes?.fill(0); signatureBytes?.fill(0); return unavailable();
+  }
+
+  try {
+    if (!verifySignature(null, payloadBytes, input.releaseSigningPublicKey, signatureBytes)) return unavailable();
+    const payloadText = Buffer.from(payloadBytes).toString('utf8');
+    const payload = JSON.parse(payloadText) as unknown;
+    if (!isRecord(payload) ||
+        !exactKeys(payload, ['format', 'releaseId', 'sequence', 'createdAt', 'effectiveFrom', 'expiresAt', 'issuer', 'anchors']) ||
+        JSON.stringify(payload) !== payloadText ||
+        payload.format !== RELEASE_FORMAT ||
+        typeof payload.releaseId !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(payload.releaseId) ||
+        !Number.isSafeInteger(payload.sequence) || (payload.sequence as number) <= input.highestAcceptedSequence ||
+        typeof payload.issuer !== 'string' || payload.issuer.length < 1 || payload.issuer.length > 100 ||
+        !validIso(payload.createdAt) || !validIso(payload.effectiveFrom) || !validIso(payload.expiresAt) ||
+        !Array.isArray(payload.anchors) || payload.anchors.length < 1 || payload.anchors.length > MAX_ANCHORS) return unavailable();
+
+    const now = input.validationTime.getTime();
+    const created = Date.parse(payload.createdAt);
+    const effective = Date.parse(payload.effectiveFrom);
+    const expiry = Date.parse(payload.expiresAt);
+    if (created > now || effective > now || expiry <= now || expiry <= effective || created > expiry) return unavailable();
+
+    const seen = new Set<string>();
+    const anchors: CscaValidatedTrustRelease['anchors'] = [];
+    const anchorKeys = ['countryCode', 'certificateBase64', 'sha256Fingerprint', 'sourceReference', 'acquiredAt', 'effectiveFrom', 'expiresAt'];
+    for (const record of payload.anchors) {
+      if (!isRecord(record) || !exactKeys(record, anchorKeys) ||
+          typeof record.countryCode !== 'string' || !/^[A-Z]{2}$/.test(record.countryCode) ||
+          typeof record.sha256Fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256Fingerprint) ||
+          typeof record.sourceReference !== 'string' || record.sourceReference.length < 1 || record.sourceReference.length > 500 ||
+          !validIso(record.acquiredAt) || !validIso(record.effectiveFrom) || !validIso(record.expiresAt)) return unavailable();
+      const der = strictBase64(record.certificateBase64, MAX_CERT_BYTES);
+      if (!der) return unavailable();
+      const fingerprint = createHash('sha256').update(der).digest('hex');
+      const uniqueKey = record.countryCode + ':' + fingerprint;
+      if (seen.has(uniqueKey) || fingerprint !== record.sha256Fingerprint ||
+          Date.parse(record.effectiveFrom) > now || Date.parse(record.expiresAt) <= now ||
+          Date.parse(record.expiresAt) <= Date.parse(record.effectiveFrom) ||
+          record.countryCode !== input.countryCode) {
+        der.fill(0); return unavailable();
+      }
+      const cert = certificateFromDer(der);
+      if (!cert || !pkijs.checkCA(cert)) { der.fill(0); return unavailable(); }
+      seen.add(uniqueKey);
+      anchors.push({ countryCode: record.countryCode, certificateDer: der, sha256Fingerprint: fingerprint });
+    }
+    return {
+      status: 'passed',
+      reasonCode: 'TRUST_RELEASE_VALID',
+      release: {
+        releaseId: payload.releaseId,
+        sequence: payload.sequence as number,
+        effectiveFrom: new Date(effective),
+        expiresAt: new Date(expiry),
+        issuer: payload.issuer,
+        anchors,
+      },
+    };
+  } catch {
+    return unavailable();
+  } finally {
+    payloadBytes.fill(0);
+    signatureBytes.fill(0);
+  }
+}
