@@ -51,3 +51,11 @@ test('WebAuthn enrollment and step-up accept bounded credential response objects
  await assert.rejects(s.confirmMfaEnrollment(identity,'challenge-1',{id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID'}}),{code:'INVALID_MFA_RESPONSE'});
  await assert.rejects(s.disableMfa(identity,'webauthn','123456'),{code:'INVALID_MFA_RESPONSE'});
 });
+
+test('WebAuthn enrollment requires attestation and disable requires an assertion',async()=>{
+ const s=createCustomerAccountSecurityServices({provider:{async confirmMfaEnrollment(){return true},async disableMfa(){return true}},tenantId:'tenant-a'});
+ const registration={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',attestationObject:'BAUG'}};
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ await assert.rejects(s.confirmMfaEnrollment(identity,'challenge-1',assertion),{code:'INVALID_MFA_RESPONSE'});
+ await assert.rejects(s.disableMfa(identity,'webauthn',registration),{code:'INVALID_MFA_RESPONSE'});
+});
