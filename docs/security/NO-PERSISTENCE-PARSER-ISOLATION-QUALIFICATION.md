@@ -38,6 +38,18 @@ apps/verification/scripts/evidence-parser-launcher.c currently:
 
 These are source observations, not proof that the launcher is the executable used by a running service or that the service is correctly isolated.
 
+### Automated native-launcher regression probe
+
+A Linux CI integration test compiles the launcher and a minimal synthetic probe, then executes the probe through the launcher. It asserts that:
+- The launcher supplies a clean environment (no inherited PATH).
+- PR_SET_NO_NEW_PRIVS is active in the executed process.
+- A seccomp filter is active.
+- Creating an IPv4 network socket fails with EPERM.
+- AF_UNIX socketpair remains available for local IPC.
+
+This verifies the selected launcher behavior on the CI runner architecture only. It does not prove the deployed binary hash, systemd namespace, socket ownership/peer identity, host policy, or behavior on every supported architecture. Dedicated-host evidence remains mandatory.
+
+
 ## Remaining qualification findings
 
 ### NP07-02 — Unix socket trust and access control not proven
