@@ -114,7 +114,7 @@ The module exports `createCustomerMetadataStore({ tenantId, env })` (or a defaul
 
 Each method receives the normal registry arguments followed by a frozen `{ tenantId }` context. The provider owns durable storage, transactionality, tenant isolation, uniqueness constraints, credential/client-secret hashing, and atomic revocation behavior. Provider errors fail the operation; there is no in-memory fallback. The adapter does not receive customer passwords, password hashes, MFA secrets, recovery tokens or customer session tokens.
 
-Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The provider object must declare `contractVersion: "1.1.0"`; its `oauthState` group must separately declare `contractVersion: "1.1.0"`. Missing or mismatched versions are rejected before runtime delegation. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
+Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The provider object must declare `contractVersion: "1.1.0"`; its `oauthState` group must separately declare `contractVersion: "1.0.0"`. Missing or mismatched versions are rejected before runtime delegation. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
 
 This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence are now covered by Batch 13's customer-owned `oauthState` contract; real customer-store conformance and multi-instance concurrency verification remain required before production use.
 
@@ -125,7 +125,7 @@ The customer metadata-store contract is version `1.1.0`. In addition to the appl
 
 - `getConsent(identityId, clientId)` and `saveConsent(identityId, clientId, scopes)`
 - `createPending(requestHash, request, expiresAt)` and `consumePending(requestHash, identityId)`
-- `createAuthorizationCode(codeHash, record)` and `redeemAuthorizationCode(codeHash, expectedClientId, expectedRedirectUri)`
+- `createAuthorizationCode(codeHash, record)` and `redeemAuthorizationCode(codeHash)`
 - `recordIssuedToken(jti, identityId, clientId, expiresAt)`
 - `isTokenRevoked(jti)` and `revokeToken(jti, clientId, tokenUse, expiresAt)`
 - `revokeConsent(identityId, clientId)`
