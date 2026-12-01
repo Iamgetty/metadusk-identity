@@ -18,3 +18,8 @@ Include only the affected component/version/commit, concise impact, reproducible
 ## Product security boundary
 
 Metadusk Identity is not production-ready solely because code or CI tests pass. Production verification remains disabled until issuer, provider, legal/privacy, runtime-isolation, document/biometric assurance and independent security gates are approved.
+
+
+## Incident response
+
+The operational response template is maintained in [`docs/security/INCIDENT-RESPONSE.md`](docs/security/INCIDENT-RESPONSE.md). It must be adopted with named owners, verified escalation channels and customer/provider-specific notification obligations before production.
