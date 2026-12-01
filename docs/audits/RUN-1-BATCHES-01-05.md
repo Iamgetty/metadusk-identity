@@ -1,0 +1,39 @@
+# Audit Run 1 — Batches 01–05
+
+**Status:** In progress  
+**Audit target:** `feature/production-hardening-batch-15` at `0e04edbb91d27cbb56a9c0b786ba14b4055bd13b`  
+**Working branch:** `feature/audit-run-1-batches-01-05`  
+**Scope:** Identity Core, Authentication, Account Security, Sessions & Access Control, OAuth 2.0.
+
+This audit is separate from the 15 implementation batches. Existing completed work is not reopened unless a defect is found.
+
+## Confirmed findings
+
+| Audit area | Finding | Severity | Status |
+|---|---|---:|---|
+| Authentication | The unauthenticated `POST /v1/sessions` login route did not invoke the configured account-security rate limiter. The self-hosted profile requires a distributed limiter, but login attempts bypassed it, leaving password verification exposed to repeated credential-guessing and CPU-exhaustion attempts. | High | Fix committed; CI verification pending |
+| Identity Core / Account Security | The public `POST /v1/identities` registration route did not invoke the configured rate limiter before password hashing, allowing repeated unauthenticated scrypt work. | Medium | Fix committed; CI verification pending |
+
+## Changes made
+
+- Added the `authentication_login` limiter action to `POST /v1/sessions`, before request-body processing and password verification.
+- Added the `identity_registration` limiter action to `POST /v1/identities`, before request-body processing and password hashing.
+- Both actions use the request IP context and a null pre-authentication subject; limiter denial returns the existing 429 response and limiter failure returns the existing fail-closed 503 response.
+- Added regression tests asserting that denied login and registration requests never reach the authentication or identity service.
+
+## Verification
+
+- Source-level review completed for the first-pass findings.
+- Regression tests added; execution is pending CI.
+- No production provider, database, trust anchor, or deployment was accessed.
+- No merge or deployment performed.
+
+## Remaining work in this run
+
+- Batch 01: complete identity-core validation, lifecycle, persistence-boundary and data-exposure review.
+- Batch 02: finish authentication flow, credential handling, login/session issuance and abuse-control review.
+- Batch 03: review recovery, email verification, MFA/WebAuthn and account-security provider delegation.
+- Batch 04: review session lifecycle, revocation, organisation membership and authorization enforcement.
+- Batch 05: review OAuth 2.0 token issuance, validation, introspection, revocation and durable-state behavior.
+
+Each batch will be marked Passed, In progress, Failed or Blocked only after relevant tests and evidence have been checked.
