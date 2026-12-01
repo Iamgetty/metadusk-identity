@@ -129,14 +129,20 @@ async function validateEvidence(parsed: unknown): Promise<boolean> {
 }
 
 process.stdin.on('data', (chunk: Buffer) => {
-  if (failed) return;
+  if (failed) {
+    chunk.fill(0);
+    return;
+  }
   total += chunk.length;
   if (total > MAX_INPUT_BYTES) {
     failed = true;
+    chunk.fill(0);
     process.stdin.destroy();
     return;
   }
+  // Keep only an owned copy for parsing; overwrite the stream-delivered chunk.
   chunks.push(Buffer.from(chunk));
+  chunk.fill(0);
 });
 
 process.stdin.on('end', async () => {
