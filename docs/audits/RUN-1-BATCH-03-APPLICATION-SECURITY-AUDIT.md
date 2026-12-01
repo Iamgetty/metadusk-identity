@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress. Source review has identified and patched two OIDC security defects: an authenticated identity override in HTTP authorization/consent routes, and premature authorization-code consumption before PKCE verification. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
+In progress. Source review has identified and patched three security defects: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
 
 Candidate PR: https://github.com/Iamgetty/metadusk-identity/pull/44
 
@@ -81,7 +81,7 @@ The following still require systematic review and test evidence before Batch 03 
 
 ## Additional source-review coverage (2026-12-01)
 
-After the two confirmed findings were fixed, the candidate was reviewed further across OIDC token issuance and validation, token and consent revocation, PostgreSQL state-store locking, client lifecycle, product federation, and the HTTP OAuth endpoints.
+After the first two findings were fixed, the candidate was reviewed further across OIDC token issuance and validation, token and consent revocation, PostgreSQL state-store locking, client lifecycle, product federation, and the HTTP OAuth endpoints.
 
 ### Concurrency and lifecycle observations
 
@@ -91,7 +91,7 @@ After the two confirmed findings were fixed, the candidate was reviewed further 
 - Product-federation validation rechecks resource status, allowed client membership, client status, identity status, and token revocation; revoking a resource therefore causes validation to reject its outstanding federated tokens.
 - The durable adapters use row locks and transactional checks to serialize the reviewed identity/client lifecycle operations against OIDC state creation and token recording.
 
-No additional confirmed vulnerability was established in this pass. These observations are limited to the reviewed source paths and do not replace concurrency testing under a live PostgreSQL deployment, external penetration testing, or independent reviewer acceptance.
+The additional review established B03-003 above. The lifecycle and concurrency observations below are limited to the reviewed source paths and do not replace concurrency testing under a live PostgreSQL deployment, external penetration testing, or independent reviewer acceptance.
 
 ### Remaining scope
 
@@ -105,3 +105,27 @@ The following areas remain open for systematic review and test evidence before B
 6. Dependency and configuration risks beyond the automated supply-chain workflow.
 
 The candidate remains draft and unmerged. Independent review from `deukleinz` is still pending. Production remains NOT APPROVED.
+
+
+## Finding B03-003 — Federated tokens could survive resource revocation after audience re-registration
+
+**Severity:** Moderate  
+**Affected component:** `apps/identity-core/src/product-federation.mjs` and federation registry validation
+
+### Evidence
+
+Federated access tokens previously carried the audience and client ID but not the identity of the resource registration that authorized issuance. Validation looked up the current resource by audience. The PostgreSQL registry intentionally permits a revoked audience to be registered again and returns the active registration first. Consequently, a token issued under a revoked registration could be evaluated against a replacement registration with the same audience and client allow-list, contrary to the existing invariant that resource revocation invalidates its outstanding tokens.
+
+### Remediation applied in candidate
+
+- Federated tokens now include a signed `resource_id` claim identifying the exact resource registration used for issuance.
+- Validation requires the current active resource registration ID to equal the signed `resource_id`; matching audience alone is insufficient.
+- The token verifier rejects federated tokens without a string `resource_id`.
+- Added an in-memory regression test that revokes a resource, registers a replacement with the same audience and client, and verifies the old token remains invalid.
+- Extended the PostgreSQL integration test to exercise the same revoke-and-re-register sequence against the durable registry.
+
+### Verification status
+
+- Source and regression-test changes are committed to the Batch 03 candidate branch.
+- The latest candidate head and CI results are being rechecked after these changes; this report does not yet claim that the new tests have passed.
+- PostgreSQL integration coverage is present but requires the configured CI PostgreSQL service to execute it.
