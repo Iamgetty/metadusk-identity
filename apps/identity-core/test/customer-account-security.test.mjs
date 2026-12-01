@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCustomerAccountSecurityServices } from '../src/customer-account-security.mjs';
+const identity='mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItdXNlci0x';
+test('account security capabilities delegate to customer provider and sanitize session metadata',async()=>{
+ const calls=[];
+ const provider={
+  async requestPasswordReset(input,ctx){calls.push(['reset',input.email,ctx.tenantId]);},
+  async completePasswordReset(input){calls.push(['complete',input.token]);return true;},
+  async requestEmailVerification(subject){calls.push(['email',subject]);},
+  async completeEmailVerification(input){calls.push(['verify',input.token]);return true;},
+  async listSessions(subject){calls.push(['sessions',subject]);return[{id:'session-1',createdAt:'2026-01-01T00:00:00Z',current:true,ipAddress:'private'}]},
+  async revokeSession(subject,id){calls.push(['revoke',subject,id]);return true;},
+  async beginMfaEnrollment(subject,method){calls.push(['mfa',subject,method]);return{challengeId:'challenge-1',provisioningUri:'otpauth://private'}},
+  async confirmMfaEnrollment(){return true;},async disableMfa(){return true;}
+ };
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ assert.deepEqual(await s.requestPasswordReset('person@example.com'),{accepted:true});
+ assert.deepEqual(await s.completePasswordReset('a'.repeat(32),'a sufficiently long password'),{completed:true});
+ assert.deepEqual(await s.requestEmailVerification(identity),{accepted:true});
+ assert.deepEqual(await s.completeEmailVerification('b'.repeat(32)),{verified:true});
+ const sessions=await s.listSessions(identity);assert.equal(sessions[0].id,'session-1');assert.equal('ipAddress'in sessions[0],false);
+ assert.deepEqual(await s.revokeSession(identity,'session-1'),{revoked:true});
+ assert.equal((await s.beginMfaEnrollment(identity,'totp')).challengeId,'challenge-1');
+ assert.deepEqual(await s.confirmMfaEnrollment(identity,'challenge-1','123456'),{enabled:true});
+ assert.deepEqual(await s.disableMfa(identity,'totp','123456'),{disabled:true});
+ assert.equal(calls.length,7);
+});
+test('account security validates input and does not silently create local fallback capabilities',async()=>{
+ const s=createCustomerAccountSecurityServices({provider:{},tenantId:'tenant-a'});
+ await assert.rejects(s.requestPasswordReset('bad'),{code:'INVALID_EMAIL'});
+ await assert.rejects(s.completePasswordReset('bad','short'),{code:'INVALID_RECOVERY_REQUEST'});
+ await assert.rejects(s.beginMfaEnrollment(identity,'sms'),{code:'INVALID_MFA_METHOD'});
+ await assert.rejects(s.requestPasswordReset('person@example.com'),{code:'CAPABILITY_NOT_CONFIGURED'});
+});
+test('provider failures are sanitized',async()=>{
+ const s=createCustomerAccountSecurityServices({provider:{async requestPasswordReset(){throw new Error('private host and password')}},tenantId:'tenant-a'});
+ await assert.rejects(s.requestPasswordReset('person@example.com'),e=>e.code==='CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE'&&!e.message.includes('private host'));
+});
