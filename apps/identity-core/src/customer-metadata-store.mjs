@@ -9,6 +9,9 @@ const GROUPS = Object.freeze({
 export const CUSTOMER_METADATA_STORE_CONTRACT_VERSION = '1.1.0';
 
 export function validateCustomerMetadataStore(provider) {
+  if (provider?.contractVersion !== CUSTOMER_METADATA_STORE_CONTRACT_VERSION) {
+    throw new TypeError('Customer metadata store contractVersion must equal ' + CUSTOMER_METADATA_STORE_CONTRACT_VERSION + '.');
+  }
   const missing = [];
   for (const [group, methods] of Object.entries(GROUPS)) {
     for (const method of methods) {
