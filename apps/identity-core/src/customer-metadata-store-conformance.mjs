@@ -156,8 +156,8 @@ export async function runCustomerMetadataStoreConformance({
     const codeHash = hash();
     const recordForCode = codeRecord();
     await state.createAuthorizationCode(codeHash, recordForCode);
-    const redeemed = await state.redeemAuthorizationCode(codeHash);
-    const replayedCode = await state.redeemAuthorizationCode(codeHash);
+    const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
+    const replayedCode = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
     record('authorization-code-single-use', redeemed?.identityId === testIdentityId &&
       redeemed?.clientId === testClientId && replayedCode === null,
     'Authorization codes are bound to the test identity/client and redeemed at most once.');
@@ -167,17 +167,18 @@ export async function runCustomerMetadataStoreConformance({
     'Authorization-code redemption preserves PKCE challenge, OIDC nonce, redirect URI and scopes.');
 
     const concurrentCodeHash = hash();
-    await state.createAuthorizationCode(concurrentCodeHash, codeRecord());
+    const concurrentCodeRecord = codeRecord();
+    await state.createAuthorizationCode(concurrentCodeHash, concurrentCodeRecord);
     const concurrentCodes = await Promise.all([
-      state.redeemAuthorizationCode(concurrentCodeHash),
-      state.redeemAuthorizationCode(concurrentCodeHash),
+      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri),
+      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri),
     ]);
     record('authorization-code-concurrency', concurrentCodes.filter(Boolean).length === 1,
       'Concurrent authorization-code redemption produces exactly one successful result.');
 
     const expiredCodeHash = hash();
     await state.createAuthorizationCode(expiredCodeHash, { ...codeRecord(), expiresAt: nowSeconds() - 1 });
-    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash);
+    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
     record('authorization-code-expiry', expiredCode === null,
       'Expired authorization codes cannot be redeemed.');
 
@@ -200,7 +201,7 @@ export async function runCustomerMetadataStoreConformance({
     const consentRevoked = await state.revokeConsent(testIdentityId, testClientId);
     const consentAfterRevoke = await state.getConsent(testIdentityId, testClientId);
     const pendingAfterRevoke = await state.consumePending(cascadePendingHash, testIdentityId);
-    const codeAfterRevoke = await state.redeemAuthorizationCode(cascadeCodeHash);
+    const codeAfterRevoke = await state.redeemAuthorizationCode(cascadeCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
     const tokenAfterRevoke = await state.isTokenRevoked(cascadeJti);
     record('consent-revocation-cascade', consentRevoked === true &&
       Array.isArray(consentAfterRevoke) && consentAfterRevoke.length === 0 &&
