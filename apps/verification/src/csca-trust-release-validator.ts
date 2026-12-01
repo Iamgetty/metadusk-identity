@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto';
 import { verify as verifySignature } from 'node:crypto';
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
+import { validateDefiniteDerFraming } from './der-framing.js';
 
 const MAX_RELEASE_BYTES = 4 * 1024 * 1024;
 const MAX_CERT_BYTES = 1024 * 1024;
@@ -66,6 +67,7 @@ function validIso(value: unknown): value is string {
 }
 
 function certificateFromDer(bytes: Uint8Array): pkijs.Certificate | null {
+  if (!validateDefiniteDerFraming(bytes)) return null;
   const parsed = asn1js.fromBER(bytes);
   if (parsed.offset < 0 || parsed.offset !== bytes.length) return null;
   try { return new pkijs.Certificate({ schema: parsed.result }); } catch { return null; }
