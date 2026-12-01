@@ -100,7 +100,7 @@ test('federated token revocation is bound to the exchanging client', async () =>
   const result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience});
   assert.equal(f.federation.revoke(result.access_token,'mdi_app_'+'f'.repeat(32)),false);
   assert.equal(f.federation.revoke(result.access_token,f.caller.application.clientId),true);
-  assert.equal(await f.federation.validate(result.access_token),null);
+  assert.equal(await f.federation.validate(result.access_token,{audience:f.resource.audience}),null);
 });
 
 test('federation metadata advertises only implemented token exchange capabilities', async () => {
@@ -165,3 +165,5 @@ test('synchronous federation revocation refuses process-local fallback with dura
   });
   assert.throws(() => federation.revoke(issued.access_token, f.caller.application.clientId), /Use revokeAsync/);
 });
+
+test('federated token validation requires an explicit canonical audience',async()=>{const f=await fixture(),result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience,scope:'records:read'});assert.equal(await f.federation.validate(result.access_token),null);assert.equal(await f.federation.validate(result.access_token,{audience:'https://api.target.example.test/'}),null);assert.ok(await f.federation.validate(result.access_token,{audience:f.resource.audience}));});
