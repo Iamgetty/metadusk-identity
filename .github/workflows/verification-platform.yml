@@ -2,9 +2,9 @@ name: Verification platform CI
 
 on:
   push:
-    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**", "governance/**"]
+    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**", "governance/**", "security/**"]
   pull_request:
-    branches: [main, "feature/**"]
+    branches: [main, "feature/**", "integration/**", "governance/**", "security/**"]
   workflow_dispatch:
 
 permissions:
