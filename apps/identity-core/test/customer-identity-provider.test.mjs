@@ -358,3 +358,18 @@ test('customer login rejects future original authentication times', async () => 
   );
   assert.equal(sessions.size, 0);
 });
+
+test('customer login rejects non-ISO authentication timestamps and revokes the session', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => ({
+    ...(await authenticate(...args)),
+    authTime: '2026-12-01',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
