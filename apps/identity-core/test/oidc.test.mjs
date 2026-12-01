@@ -14,3 +14,15 @@ test('consent approval fails if identity becomes inactive while consent is pendi
 test('authorization code exchange refuses inactive identity before issuing tokens',async()=>{const f=await fixture(),r=await f.start(),a=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:r.consent_request_id,decision:'approve'}),code=new URL(a.redirect_url).searchParams.get('code');await f.identityService.setStatus?.(f.identity.id,'suspended');await assert.rejects(f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier}),{code:'INVALID_IDENTITY'});});
 
 test('consent approval fails if client becomes inactive while consent is pending',async()=>{const f=await fixture(),r=await f.start();await f.apps.revoke(f.app.application.clientId,'mdi_owner');await assert.rejects(f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:r.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});});
+
+test('confidential client authentication failure does not consume an authorization code',async()=>{
+ const f=await fixture();
+ const confidential=await f.apps.create({ownerIdentityId:'mdi_owner',name:'Confidential OIDC app',type:'confidential',redirectUris:['https://confidential.example.test/callback'],scopes:['openid']});
+ const verifier=randomBytes(32).toString('base64url'),challenge=createHash('sha256').update(verifier).digest('base64url');
+ const request=await f.oidc.beginAuthorization({identityId:f.identity.id,clientId:confidential.application.clientId,redirectUri:confidential.application.redirectUris[0],scope:'openid',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:challenge,codeChallengeMethod:'S256'});
+ const approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:request.consent_request_id,decision:'approve'});
+ const code=new URL(approved.redirect_url).searchParams.get('code');
+ await assert.rejects(f.oidc.exchangeCode({code,clientId:confidential.application.clientId,clientSecret:'incorrect-secret',redirectUri:confidential.application.redirectUris[0],codeVerifier:verifier}),{code:'INVALID_CLIENT'});
+ const tokens=await f.oidc.exchangeCode({code,clientId:confidential.application.clientId,clientSecret:confidential.clientSecret,redirectUri:confidential.application.redirectUris[0],codeVerifier:verifier});
+ assert.ok(tokens.access_token);
+});
