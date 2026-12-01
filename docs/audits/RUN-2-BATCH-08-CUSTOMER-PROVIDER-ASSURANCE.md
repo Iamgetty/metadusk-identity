@@ -51,3 +51,10 @@ Candidate source and tests are in this branch. Exact-head CI is pending. No loca
 Batch 08 remains OPEN pending exact-head CI, independent provider-boundary review, synthetic customer-provider conformance reports, external provider contract/privacy/security acceptance and operational recovery evidence.
 
 **Production remains NOT APPROVED.**
+
+
+## Exact-head CI verification — 2026-12-01
+
+Source/test head `68c098099b6842716f8eae9e60404764f0afd10c` passed all seven jobs in both push workflow run `46695097138` and PR workflow run `46695112940`. The earlier candidate failed because the newly introduced ISO timestamp regular expression had been double-escaped, causing valid provider session expiry timestamps to be rejected. The source regex was corrected and the exact corrected head passed identity-core/PostgreSQL tests, service typecheck/tests, SDK, CLI, container/Compose, secret/dependency/SBOM and the production-release gate. This report update is documentation-only; CI for the new report head must complete. No local test execution is claimed.
+
+PR #49 remains draft and unmerged. Actual customer provider, account-security, WebAuthn, recovery, data-retention and legal/privacy qualification remain outstanding. Production remains NOT APPROVED.
