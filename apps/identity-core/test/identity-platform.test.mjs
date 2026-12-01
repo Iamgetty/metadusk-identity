@@ -52,3 +52,14 @@ test('HTTP API exposes application, organisation, membership and central policy 
   const denied = await request('/v1/organisations/' + org.id + '/members', memberSession.token);
   assert.equal(denied.status, 403);
 });
+
+test('confidential application secret rotation and revocation invalidate credentials', async () => {
+  const apps = new InMemoryApplicationRegistry();
+  const created = await apps.create({ ownerIdentityId: 'mdi_owner', name: 'Backend API', type: 'confidential', redirectUris: ['https://backend.example.test/callback'] });
+  const rotated = await apps.rotate(created.application.clientId, 'mdi_owner');
+  assert.notEqual(rotated.clientSecret, created.clientSecret);
+  assert.equal(await apps.authenticate(created.application.clientId, created.clientSecret), null);
+  assert.ok(await apps.authenticate(created.application.clientId, rotated.clientSecret));
+  assert.equal(await apps.revoke(created.application.clientId, 'mdi_owner'), true);
+  assert.equal(await apps.authenticate(created.application.clientId, rotated.clientSecret), null);
+});
