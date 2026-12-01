@@ -1,6 +1,6 @@
 # Audit Run 2 — Batches 06–10
 
-**Status:** In progress; confirmed OIDC lifecycle defects fixed, exact-head CI pending.
+**Status:** In progress; OIDC and federation defects patched; exact-head CI pending after corrective test updates.
 **Audit branch:** `feature/audit-run-2-batches-06-10`
 **Base:** Batch 15 current head `a85945bdad58a7975dd2910fad0bbfcaf9116efa`
 **Scope:** 06 OIDC, 07 Federation, 08 Customer-Owned Infrastructure, 09 Signing Keys/Cryptography, 10 API & HTTP Security.
@@ -29,3 +29,8 @@ Verification platform CI and security/SBOM checks have been triggered for the cu
 
 ## Integration guard
 No production providers, customer databases, trust anchors or deployments were accessed. No merge or deployment performed.
+
+## Additional findings and corrective work (Dec 1)
+4. **Federated-token revocation was broken after audience became mandatory:** both synchronous and durable revocation paths called the verifier without an expected audience, so tokens could not be revoked. The verifier now has an internal revocation-only mode that still validates the signed token, canonical token audience, issuer, token-use, and expiry, while external validation still requires an explicit audience. Both revocation paths updated.
+5. **CI exposed outdated integration test expectations:** the PostgreSQL OIDC integration passed a client secret when exchanging a code for a public client, which is now correctly rejected. Removed that secret from the public-client exchange fixture. Federation validation tests now pass the explicit expected audience.
+
