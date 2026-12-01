@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress. Source review has identified and patched one high-severity identity-binding flaw in the OIDC HTTP authorization and consent routes. The regression suite is running in GitHub Actions; this report does not claim a completed independent penetration test or a full application security sign-off.
+In progress. Source review has identified and patched two OIDC security defects: an authenticated identity override in HTTP authorization/consent routes, and premature authorization-code consumption before PKCE verification. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
 
 Candidate PR: https://github.com/Iamgetty/metadusk-identity/pull/44
 
@@ -32,6 +32,28 @@ The OIDC service itself checks that pending consent is bound to the supplied ide
 - GitHub Actions run: https://github.com/Iamgetty/metadusk-identity/actions/runs/46668891094
 - Candidate head: `eb6dc2754a0dbf2436c9322f53faef3423c9fdc5`
 - At report creation, CLI, SDK, container/Compose, and secret/dependency/SBOM jobs had passed; service and identity-core test jobs were still running. Final CI result must be checked before acceptance.
+- No local test execution is claimed.
+
+## Finding B03-002 — Authorization code consumed before PKCE verification
+
+**Severity:** Moderate (authorization-flow denial of service)  
+**Affected components:** `apps/identity-core/src/oidc-server.mjs`, `apps/identity-core/src/postgres-persistence.mjs`
+
+### Evidence
+
+The authorization-code exchange path marked a code as redeemed (or deleted it from the in-memory map) before validating the supplied PKCE verifier. A party that obtained an authorization code could submit a wrong verifier first and invalidate the legitimate client's code. The PostgreSQL state-store path had the same ordering: `redeemAuthorizationCode` updated `redeemed_at` before the OIDC service checked the verifier.
+
+### Remediation applied in candidate
+
+- In-memory authorization codes are now checked against the PKCE S256 challenge before being deleted.
+- PostgreSQL state storage exposes a non-consuming challenge lookup.
+- PostgreSQL redemption now requires the already-verified challenge and repeats that challenge match inside the atomic update predicate, preserving one-time redemption under concurrent requests.
+- Updated the unit test: a wrong verifier must fail without consuming the code; the correct verifier may then exchange it once; replay must fail.
+- Updated the PostgreSQL integration test to exercise a wrong verifier followed by a successful correct-verifier exchange.
+
+### Verification
+
+- These changes are committed on the Batch 03 candidate branch. Final-head CI is required before acceptance.
 - No local test execution is claimed.
 
 ## Remaining Batch 03 audit scope
