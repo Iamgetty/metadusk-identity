@@ -28,7 +28,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     process.exitCode = 1;
   } else {
     const host = process.env.HOST ?? '127.0.0.1';
-    const originHost = host === '::1' ? '[::1]' : host;
+    const originHost = host === '::' || host === '::1' ? '[::1]' : host === '0.0.0.0' ? '127.0.0.1' : host;
     verifySelfHostedHealth({ origin: 'http://' + originHost + ':' + port }).then(results => {
       process.stdout.write(JSON.stringify({ service: 'metadusk-identity-core', results }) + '\n');
     }).catch(() => {
