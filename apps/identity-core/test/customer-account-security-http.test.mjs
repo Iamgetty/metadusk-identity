@@ -24,13 +24,13 @@ async function withServer(t, options) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test('account recovery rate limiter rejects before processing the request body', async (t) => {
+test('account recovery rate limiter rejects before invoking the customer provider', async (t) => {
   let serviceCalls = 0;
   const base = await withServer(t, {
     accountSecurityService: { async requestPasswordReset() { serviceCalls++; return { accepted: true }; } },
     async accountSecurityRateLimiter({ action, subject, requestContext }) {
       assert.equal(action, 'password_reset_request');
-      assert.equal(subject, null);
+      assert.equal(subject, 'email:' + createHash('sha256').update('person@example.com').digest('hex'));
       assert.equal(requestContext.ipAddress, '127.0.0.1');
       return false;
     },
