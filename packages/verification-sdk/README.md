@@ -83,3 +83,16 @@ Non-2xx API responses throw `MetaduskIdentityError` with `status`, `code` and op
 npm install
 npm test
 ```
+
+
+## Customer-owned identity providers
+
+In delegated customer-provider mode, `getAccessToken` may return the customer's opaque session token (40–128 URL-safe characters) as well as a signed JWT used by other service integrations. The SDK passes the token to the configured API for each request; it does not persist or cache it. Keep this SDK on the integrator's server and do not expose customer session tokens to browser or mobile code.
+
+For the delegated identity surface:
+
+```ts
+const identity = await client.getCurrentIdentity();
+```
+
+The customer remains responsible for credential verification, session issuance/revocation, identity records and account lifecycle. Metadusk Identity does not create or migrate customer identity records in this mode.

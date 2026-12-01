@@ -184,3 +184,20 @@ test('discovers OIDC metadata and verifies EdDSA ID token signature, issuer, aud
  const client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async url=>url.pathname==='/oauth2/jwks'?Response.json({keys:[{...jwk,kid,use:'sig',alg:'EdDSA'}]}):Response.json({issuer:'https://identity.example.test',authorization_endpoint:'https://identity.example.test/oauth2/authorize',token_endpoint:'https://identity.example.test/oauth2/token',userinfo_endpoint:'https://identity.example.test/oauth2/userinfo',jwks_uri:'https://identity.example.test/oauth2/jwks',response_types_supported:['code'],code_challenge_methods_supported:['S256'],id_token_signing_alg_values_supported:['EdDSA']})});
  assert.equal((await client.getOpenIdConfiguration()).issuer,'https://identity.example.test');const claims=await client.verifyOpenIdIdToken(idToken,{clientId,expectedNonce:nonce});assert.equal(claims.sub,'mdi_identity_123');await assert.rejects(client.verifyOpenIdIdToken(idToken,{clientId,expectedNonce:'wrong-nonce-value-12345'}),e=>e.code==='invalid_id_token');
 });
+
+
+test('accepts customer-owned opaque session tokens for delegated identity API calls', async () => {
+  const customerSession = 'customer-owned-session-token'.padEnd(48, 'x');
+  let authorization;
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => customerSession,
+    fetcher: async (_url, init) => {
+      authorization = new Headers(init.headers).get('authorization');
+      return Response.json({ identity: { id: 'mdi_ext_dGVuYW50.Y3VzdG9tZXI', status: 'active' } });
+    },
+  });
+  const result = await client.getCurrentIdentity();
+  assert.equal(result.identity.status, 'active');
+  assert.equal(authorization, 'Bearer ' + customerSession);
+});

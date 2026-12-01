@@ -56,3 +56,10 @@ Proprietary. All rights reserved. Public repository visibility does not grant pe
 ### Customer provider integration contract
 
 The adapter contract is versioned as `1.0.0`. Import `validateCustomerIdentityProvider` and `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` from the customer-provider module when building an integration. The validator checks the five required methods and reports optional capabilities such as `healthCheck`; it does not prescribe a database, schema, ORM, or credential format. `healthCheck(context)` is optional. Providers that omit it remain valid; providers that supply it must return exactly `true` for readiness. A false result or thrown error makes `/health/ready` return HTTP 503.
+
+
+## Customer provider conformance
+
+A reusable, non-destructive conformance runner is available from `apps/identity-core/src/customer-identity-provider-conformance.mjs`. It requires a dedicated test identity and checks the required provider contract, optional health check, credential authentication, identity lookup, session verification, session revocation and revocation enforcement. Its report excludes credentials, session tokens, identity claims and provider exception messages. Do not run it against real customer accounts or production data.
+
+The TypeScript SDK accepts both signed JWT bearer tokens and customer-issued opaque session tokens in delegated mode. Use `getCurrentIdentity()` to resolve the current customer identity through the configured provider.

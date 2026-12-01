@@ -179,7 +179,7 @@ export class MetaduskIdentityClient {
       // Token-provider exceptions can contain secrets; never propagate them.
       throw new MetaduskIdentityError(0, 'token_provider_error', 'A server-side access token could not be obtained.');
     }
-    if (typeof token !== 'string' || token.length < 32 || token.length > 16_384 || !JWT_BEARER_PATTERN.test(token)) {
+    if (typeof token !== 'string' || token.length > 16_384 ||\n        !(JWT_BEARER_PATTERN.test(token) || CUSTOMER_SESSION_TOKEN_PATTERN.test(token))) {
       throw new TypeError('The access-token provider returned an invalid bearer token.');
     }
     const headers = new Headers(init.headers);
@@ -216,6 +216,10 @@ export class MetaduskIdentityClient {
 
 
 
+
+  async getCurrentIdentity(): Promise<{ identity: { id: string; email: string | null; displayName: string | null; status: 'active' | 'suspended' | 'closed' } }> {
+    return this.request('/v1/identities/me');
+  }
 
   async getOpenIdConfiguration():Promise<OpenIdConfiguration>{
     let response:Response;try{response=await this.fetcher(new URL('/.well-known/openid-configuration',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect discovery endpoint could not be reached.')}

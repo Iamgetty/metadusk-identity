@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runCustomerIdentityProviderConformance } from '../src/customer-identity-provider-conformance.mjs';
+
+function providerFixture() {
+  const identities = new Map([['conformance-user', {
+    subject: 'conformance-user',
+    email: 'conformance@example.test',
+    displayName: 'Conformance User',
+    status: 'active',
+  }]]);
+  const sessions = new Map();
+  const provider = {
+    async authenticate(credentials) {
+      if (credentials?.password !== 'test-only-password') throw new Error('invalid credentials');
+      const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
+      sessions.set(sessionToken, 'conformance-user');
+      return { subject: 'conformance-user', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    },
+    async verifySession(token) {
+      const subject = sessions.get(token);
+      return subject ? { subject, expiresAt: new Date(Date.now() + 60_000).toISOString() } : null;
+    },
+    async revokeSession(token) {
+      return sessions.delete(token);
+    },
+    async getIdentity(subject) {
+      return identities.get(subject) ?? null;
+    },
+    async updateProfile(subject, patch) {
+      const identity = identities.get(subject);
+      if (!identity) return null;
+      const updated = { ...identity, ...patch };
+      identities.set(subject, updated);
+      return updated;
+    },
+  };
+  return { provider, sessions };
+}
+
+test('provider conformance runner verifies customer authentication, identity and revocation', async () => {
+  const { provider, sessions } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-conformance',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+  });
+  assert.equal(report.passed, true);
+  assert.equal(report.contractVersion, '1.0.0');
+  assert.deepEqual(report.checks.map(check => check.name), [
+    'provider-contract',
+    'optional-health-check',
+    'credential-authentication',
+    'session-verification',
+    'identity-lookup',
+    'session-revocation',
+    'revocation-enforcement',
+  ]);
+  assert.equal(sessions.size, 0);
+  assert.equal(JSON.stringify(report).includes('test-only-password'), false);
+  assert.equal(JSON.stringify(report).includes('customer-conformance-session'), false);
+});
+
+test('provider conformance runner treats healthCheck as optional', async () => {
+  const { provider } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-conformance',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+  });
+  assert.equal(report.checks.find(check => check.name === 'optional-health-check').passed, true);
+});
+
+test('provider conformance runner reports a failed optional health check without leaking details', async () => {
+  const { provider } = providerFixture();
+  provider.healthCheck = async () => { throw new Error('private database host and password'); };
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-conformance',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(check => check.name === 'optional-health-check').passed, false);
+  assert.equal(JSON.stringify(report).includes('private database host'), false);
+});
+
+test('provider conformance runner rejects missing required methods safely', async () => {
+  const report = await runCustomerIdentityProviderConformance({
+    provider: {},
+    tenantId: 'tenant-conformance',
+    credentials: {},
+    expectedSubject: 'conformance-user',
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks[0].name, 'provider-contract');
+  assert.equal(JSON.stringify(report).includes('credentials'), false);
+});
