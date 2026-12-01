@@ -11,6 +11,7 @@ function providerFixture() {
   }]]);
   const sessions = new Map();
   const provider = {
+    contractVersion: '1.0.0',
     async authenticate(credentials) {
       if (credentials?.password !== 'test-only-password') throw new Error('invalid credentials');
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
