@@ -99,3 +99,48 @@ test('customer profile updates are delegated without creating a local identity r
   assert.equal(updated.displayName, 'Updated by customer store');
   assert.ok(calls.some(([name]) => name === 'updateProfile'));
 });
+
+test('provider session tokens must be URL-safe and match the HTTP cookie contract', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({
+    subject: 'customer-user-1',
+    sessionToken: 'not a safe session token'.padEnd(48, 'x'),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_SESSION' });
+});
+
+test('provider session verification rejects expired and malformed results', async () => {
+  const { provider } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  provider.verifySession = async () => ({
+    subject: 'customer-user-1',
+    expiresAt: new Date(Date.now() - 1_000).toISOString(),
+  });
+  assert.equal(await services.authenticationService.authenticate('x'.repeat(48)), null);
+  provider.verifySession = async () => ({
+    subject: 'customer-user-1',
+    expiresAt: 'not-a-date',
+  });
+  assert.equal(await services.authenticationService.authenticate('x'.repeat(48)), null);
+});
+
+test('customer provider must explicitly report account status', async () => {
+  const { provider } = fixture();
+  provider.getIdentity = async () => ({ subject: 'customer-user-1', email: 'person@example.com' });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_IDENTITY' });
+});
+
+test('customer identity claims are allow-listed and never expose provider credential fields', async () => {
+  const { provider } = fixture();
+  provider.getIdentity = async () => ({
+    subject: 'customer-user-1', email: 'person@example.com', displayName: 'Customer User',
+    status: 'active', passwordHash: 'must-not-escape', recoverySecret: 'must-not-escape', mfaSeed: 'must-not-escape',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({});
+  assert.deepEqual(Object.keys(login.identity).sort(), ['displayName', 'email', 'id', 'status']);
+  assert.equal(JSON.stringify(login.identity).includes('must-not-escape'), false);
+});

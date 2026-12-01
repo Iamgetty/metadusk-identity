@@ -18,10 +18,10 @@ Metadusk Identity is an identity authority and protocol layer, not a customer da
 
 Configure `IDENTITY_CUSTOMER_PROVIDER_MODULE` with an absolute or working-directory-relative module path and set `IDENTITY_CUSTOMER_TENANT_ID`. The module must export `createCustomerIdentityProvider({ tenantId, env })` (or a default factory). The factory returns an adapter implementing:
 
-- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`.
-- `verifySession(token, context)` — validate a customer-issued session and return `{ subject, expiresAt, authTime? }` or `null`.
+- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`. Session tokens must be URL-safe opaque values of 40–128 characters; expiry must be a future timestamp.
+- `verifySession(token, context)` — validate a customer-issued session and return `{ subject, expiresAt, authTime? }` or `null`. The adapter rejects expired or malformed session results.
 - `revokeSession(token, context)` — revoke the session in the customer system.
-- `getIdentity(subject, context)` — retrieve the customer-owned identity record with `subject`, optional `email`, `displayName` and `status`.
+- `getIdentity(subject, context)` — retrieve the customer-owned identity record with `subject` and an explicit `status` (`active`, `suspended` or `closed`), plus optional `email` and `displayName`.
 - `updateProfile(subject, patch, context)` — update profile data in the customer system.
 
 The adapter exposes the identity and authentication service interfaces expected by the protocol layer. It does not expose registration or account-status mutation: those remain customer-owned operations. The provider must never return password hashes, recovery secrets, MFA seeds, or other credential material in identity claims.

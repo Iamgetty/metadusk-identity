@@ -1,6 +1,6 @@
 const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SUBJECT_MAX = 256;
-const SESSION_TOKEN_MAX = 16_384;
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
 
 function fail(message, code) {
   return Object.assign(new Error(message), { code });
@@ -51,7 +51,7 @@ function publicIdentity(record, tenantId) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     throw fail('Customer identity provider returned an invalid identity.', 'INVALID_CUSTOMER_IDENTITY');
   }
-  const { subject, email = null, displayName = null, status = 'active' } = record;
+  const { subject, email = null, displayName = null, status } = record;
   const id = customerIdentityId(tenantId, subject);
   if (email !== null && (typeof email !== 'string' || email.length > 254)) {
     throw fail('Customer identity provider returned an invalid email claim.', 'INVALID_CUSTOMER_IDENTITY');
@@ -68,13 +68,25 @@ function publicIdentity(record, tenantId) {
 function validSession(result) {
   if (!result || typeof result !== 'object' ||
       typeof result.sessionToken !== 'string' ||
-      result.sessionToken.length < 32 ||
-      result.sessionToken.length > SESSION_TOKEN_MAX ||
+      !SESSION_TOKEN_PATTERN.test(result.sessionToken) ||
+      typeof result.subject !== 'string' || result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
       typeof result.expiresAt !== 'string' ||
       !Number.isFinite(Date.parse(result.expiresAt)) ||
       Date.parse(result.expiresAt) <= Date.now()) {
     throw fail('Customer identity provider returned an invalid session.', 'INVALID_CUSTOMER_SESSION');
   }
+  if (result.authTime !== undefined && (typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)))) {
+    throw fail('Customer identity provider returned an invalid authentication time.', 'INVALID_CUSTOMER_SESSION');
+  }
+  return result;
+}
+
+function validVerifiedSession(result) {
+  if (!result || typeof result !== 'object' || typeof result.subject !== 'string' ||
+      result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
+      typeof result.expiresAt !== 'string' || !Number.isFinite(Date.parse(result.expiresAt)) ||
+      Date.parse(result.expiresAt) <= Date.now()) return null;
+  if (result.authTime !== undefined && (typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)))) return null;
   return result;
 }
 
@@ -130,9 +142,9 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       };
     },
     async authenticate(token, requestContext = {}) {
-      if (typeof token !== 'string' || token.length < 32 || token.length > SESSION_TOKEN_MAX) return null;
-      const result = await provider.verifySession(token, { ...context, request: requestContext });
-      if (!result || typeof result.subject !== 'string') return null;
+      if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
+      const result = validVerifiedSession(await provider.verifySession(token, { ...context, request: requestContext }));
+      if (!result) return null;
       const identityRecord = await provider.getIdentity(result.subject, context);
       if (!identityRecord || identityRecord.subject !== result.subject ||
           identityRecord.status === 'suspended' || identityRecord.status === 'closed') return null;
@@ -143,7 +155,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       };
     },
     async logout(token, requestContext = {}) {
-      if (typeof token !== 'string' || token.length < 32 || token.length > SESSION_TOKEN_MAX) return false;
+      if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return false;
       return Boolean(await provider.revokeSession(token, { ...context, request: requestContext }));
     },
   };
