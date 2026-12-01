@@ -85,7 +85,7 @@ This service unit is a staging reference. It enables `PrivateDevices=true`; if a
 
 ## Container staging profile
 
-A Dockerfile and Compose profile are provided for a self-hosted staging container:
+A Dockerfile and Compose profile are provided for a self-hosted staging container. Run the following commands from the `apps/identity-core` directory:
 
 - Set the provider-module read group: `export METADUSK_IDENTITY_GID=$(getent group metadusk-identity | cut -d: -f3)`.
 - Build: `docker compose -f deploy/docker-compose.yml build`.
