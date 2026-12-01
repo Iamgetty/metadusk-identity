@@ -53,13 +53,25 @@ test('rejects altered data-group bytes', () => {
   );
 });
 
-test('does not pass when a data group is missing or duplicated', () => {
+test('verifies selected groups without requiring every group listed in the LDS object', () => {
   const dg1 = Buffer.from('DG1');
   const dg2 = Buffer.from('DG2');
-  const sodContent = ldsObject([{ number: 1, data: dg1 }, { number: 2, data: dg2 }]);
+  const dg3 = Buffer.from('DG3');
+  const sodContent = ldsObject([
+    { number: 1, data: dg1 },
+    { number: 2, data: dg2 },
+    { number: 3, data: dg3 },
+  ]);
   assert.deepEqual(
     verifyLdsSecurityObjectDataGroupHashes(sodContent, [{ number: 1, data: dg1 }]),
-    { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' },
+    { status: 'passed', reasonCode: 'DATA_GROUP_HASHES_MATCH' },
+  );
+  assert.deepEqual(
+    verifyLdsSecurityObjectDataGroupHashes(sodContent, [
+      { number: 1, data: dg1 },
+      { number: 2, data: dg2 },
+    ]),
+    { status: 'passed', reasonCode: 'DATA_GROUP_HASHES_MATCH' },
   );
   assert.deepEqual(
     verifyLdsSecurityObjectDataGroupHashes(sodContent, [
@@ -67,6 +79,10 @@ test('does not pass when a data group is missing or duplicated', () => {
       { number: 1, data: dg1 },
     ]),
     { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' },
+  );
+  assert.deepEqual(
+    verifyLdsSecurityObjectDataGroupHashes(sodContent, [{ number: 4, data: Buffer.from('DG4') }]),
+    { status: 'failed', reasonCode: 'DATA_GROUP_HASH_MISMATCH' },
   );
 });
 
