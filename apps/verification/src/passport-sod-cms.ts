@@ -36,6 +36,8 @@ export type PassportSodSignatureResult =
       authenticatedLdsSecurityObject: Uint8Array;
       /** Embedded signer certificate; never trusted solely because it is embedded. */
       signerCertificate: pkijs.Certificate;
+      /** Other embedded X.509 certificates are path-building candidates only. */
+      embeddedCertificates: readonly pkijs.Certificate[];
     }
   | {
       status: 'failed' | 'unavailable';
@@ -243,6 +245,9 @@ export async function verifyPassportSodSignature(
       reasonCode: 'SOD_SIGNATURE_VALID',
       authenticatedLdsSecurityObject,
       signerCertificate: verification.signerCertificate,
+      embeddedCertificates: (signedData.certificates ?? []).filter(
+        (certificate): certificate is pkijs.Certificate => certificate instanceof pkijs.Certificate,
+      ),
     };
   } catch {
     return { status: 'unavailable', reasonCode: 'INSUFFICIENT_EVIDENCE' };
