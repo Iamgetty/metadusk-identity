@@ -24,6 +24,30 @@ async function walk(directory) {
   return files;
 }
 
+async function assertWorkflowActionPins() {
+  const workflowRoot = join(repositoryRoot, '.github/workflows');
+  for (const entry of await readdir(workflowRoot, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\\.ya?ml$/i.test(entry.name)) continue;
+    const source = await readFile(join(workflowRoot, entry.name), 'utf8');
+    for (const [index, line] of source.split('\\n').entries()) {
+      const match = /^\\s*uses:\\s*([^\\s#]+)\\s*$/.exec(line);
+      if (!match) continue;
+      const reference = match[1];
+      if (reference.startsWith('./.github/workflows/')) continue;
+      if (reference.startsWith('docker://')) {
+        if (!/@sha256:[a-f0-9]{64}$/i.test(reference)) {
+          throw new Error(`Unpinned container action in ${entry.name}:${index + 1}`);
+        }
+        continue;
+      }
+      const separator = reference.lastIndexOf('@');
+      if (separator < 1 || !/^[a-f0-9]{40}$/i.test(reference.slice(separator + 1))) {
+        throw new Error(`GitHub Action is not pinned to a full commit SHA in ${entry.name}:${index + 1}`);
+      }
+    }
+  }
+}
+
 async function assertNoTradeMateCoupling() {
   for (const root of sourceRoots) {
     for (const file of await walk(join(repositoryRoot, root))) {
@@ -81,6 +105,7 @@ function validatePackage(relativePath, expectedName, requiredFiles, allowedPath)
 }
 
 await assertNoTradeMateCoupling();
+await assertWorkflowActionPins();
 validatePackage(
   'packages/verification-sdk',
   '@metadusk/identity-sdk',
