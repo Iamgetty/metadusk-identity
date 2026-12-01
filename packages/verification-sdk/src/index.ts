@@ -1,3 +1,16 @@
+
+export interface RegisteredApplication {
+  id: string; clientId: string; ownerIdentityId: string; name: string;
+  type: 'public' | 'confidential'; redirectUris: string[];
+  status: 'active' | 'revoked'; createdAt: string; updatedAt: string;
+}
+export interface Organisation {
+  id: string; name: string; status: 'active' | 'suspended'; createdAt: string; updatedAt: string;
+}
+export interface PermissionDecision {
+  allowed: boolean; reason: string; permission: string; organisationId: string; policyVersion: string;
+}
+
 export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
   | 'business_registry' | 'business_ownership';
@@ -186,6 +199,33 @@ export class MetaduskIdentityClient {
       );
     }
     return body as T;
+  }
+
+
+  async createApplication(input: { name: string; type: 'public' | 'confidential'; redirectUris: string[] }): Promise<{ application: RegisteredApplication; clientSecret: string | null }> {
+    const result = await this.request<{ application: RegisteredApplication; clientSecret: string | null }>('/v1/applications', { method: 'POST', body: JSON.stringify(input) });
+    return result;
+  }
+
+  async listApplications(): Promise<RegisteredApplication[]> {
+    const result = await this.request<{ applications: RegisteredApplication[] }>('/v1/applications');
+    return result.applications;
+  }
+
+  async createOrganisation(name: string): Promise<Organisation> {
+    const result = await this.request<{ organisation: Organisation }>('/v1/organisations', { method: 'POST', body: JSON.stringify({ name }) });
+    return result.organisation;
+  }
+
+  async listOrganisations(): Promise<Organisation[]> {
+    const result = await this.request<{ organisations: Organisation[] }>('/v1/organisations');
+    return result.organisations;
+  }
+
+  async decidePermission(organisationId: string, permission: string): Promise<PermissionDecision> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId)) throw new TypeError('Invalid organisation ID.');
+    const result = await this.request<{ decision: PermissionDecision }>('/v1/authorization/decisions', { method: 'POST', body: JSON.stringify({ organisationId, permission }) });
+    return result.decision;
   }
 
   async listProducts(): Promise<Product[]> {
