@@ -1,0 +1,164 @@
+name: Verification platform CI
+
+on:
+  push:
+    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**"]
+  pull_request:
+    branches: [main, "feature/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-platform-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  service:
+    name: Service typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/verification/package-lock.json
+      - name: Install synthetic-fixture system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core
+      - name: Install locked dependencies
+        working-directory: apps/verification
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: apps/verification
+        run: npm run typecheck
+      - name: Test
+        working-directory: apps/verification
+        run: npm test
+
+  identity-core:
+    name: Identity core tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: metadusk_identity_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d metadusk_identity_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      IDENTITY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/metadusk_identity_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/identity-core/package-lock.json
+      - name: Install locked identity core dependencies
+        working-directory: apps/identity-core
+        run: npm ci --no-audit --no-fund
+      - name: Run identity core unit and PostgreSQL integration tests
+        working-directory: apps/identity-core
+        run: npm test
+
+  sdk:
+    name: SDK build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/verification-sdk/package-lock.json
+      - name: Install locked dependencies
+        working-directory: packages/verification-sdk
+        run: npm ci --no-audit --no-fund
+      - name: Build and test
+        working-directory: packages/verification-sdk
+        run: npm test
+
+  cli:
+    name: CLI tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Test
+        working-directory: packages/verification-cli
+        run: npm test
+
+  security:
+    name: Secret, dependency and SBOM checks
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+
+  release-boundary:
+    name: Verify production release remains gated
+    needs: [service, identity-core, sdk, cli, self-hosted-container, security]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require every verification and security job to pass
+        env:
+          SERVICE_RESULT: ${{ needs.service.result }}
+          IDENTITY_CORE_RESULT: ${{ needs.identity-core.result }}
+          SDK_RESULT: ${{ needs.sdk.result }}
+          CLI_RESULT: ${{ needs.cli.result }}
+          CONTAINER_RESULT: ${{ needs.self-hosted-container.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+        run: |
+          set -euo pipefail
+          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$SECURITY_RESULT"; do
+            if [ "$result" != "success" ]; then
+              echo "Required verification dependency did not succeed: $result"
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Install SDK build dependencies
+        working-directory: packages/verification-sdk
+        run: npm ci --no-audit --no-fund
+      - name: Verify release boundary
+        working-directory: apps/verification
+        run: node scripts/verify-release-boundary.mjs
+
+
+  self-hosted-container:
+    name: Self-hosted container build and Compose validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      METADUSK_IDENTITY_GID: "1000"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build delegated staging image
+        run: docker build --pull --tag metadusk-identity:ci apps/identity-core
+      - name: Prepare example environment file
+        run: |
+          sudo install -d -m 0755 /etc/metadusk-identity
+          sudo install -m 0644 apps/identity-core/deploy/identity.env.example /etc/metadusk-identity/identity.env
+      - name: Validate Docker Compose configuration
+        run: docker compose -f apps/identity-core/deploy/docker-compose.yml config --quiet

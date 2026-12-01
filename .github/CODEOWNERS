@@ -1,0 +1,7 @@
+# Repository ownership and routing. This does not replace an independent approval.
+* @Iamgetty
+/.github/ @Iamgetty
+/apps/verification/src/ @Iamgetty
+/apps/verification/scripts/ @Iamgetty
+/packages/ @Iamgetty
+/docs/ @Iamgetty

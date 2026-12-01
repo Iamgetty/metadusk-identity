@@ -1,0 +1,66 @@
+# Release gates
+
+## Current state
+
+The repository is an extraction/preflight snapshot. The production verification route must remain disabled and return HTTP 503 with `verification_disabled_by_no_persistence_policy`.
+
+The successful CI workflow validates selected code and the disabled-release boundary. It is not an independent security assessment, privacy assessment, legal approval, parser qualification or production-readiness attestation.
+
+## Gate 1 — repository and change governance
+
+- [x] Configure a GitHub ruleset for `main` requiring pull requests and one independent approval.
+- [x] Dismiss stale approvals, require review-thread resolution and prevent non-fast-forward updates.
+- [x] Require the existing `Verify production release remains gated` status check; it aggregates service, Identity Core, SDK, CLI, container/Compose and security/SBOM jobs and fails if any dependency does not succeed.
+- [ ] Require code-owner review where appropriate; CODEOWNERS routes review but the active ruleset does not require code-owner approval.
+- [ ] Confirm repository administration and reviewer access are limited to authorized maintainers.
+- [ ] Obtain a fresh independent review of the complete current PR head, including source, documentation, licensing and security boundary.
+
+The active ruleset has one required approval and stale-review dismissal. A previous approval becomes stale after new commits; PR #1 still requires a fresh approval on its current head. A CODEOWNERS file does not itself enforce branch protection or make an owner review independent.
+
+## Gate 2 — source and supply-chain security
+
+- [x] Run Gitleaks against the complete repository history.
+- [x] Commit the Identity Core dependency lockfile and use `npm ci` in CI, security scanning, container build and self-hosted installation instructions.
+- [x] Run dependency audits for Identity Core, verification service, SDK and CLI.
+- [x] Generate and retain an SPDX SBOM artifact with Syft.
+- [x] Pin third-party GitHub Actions to verified commit SHAs.
+- [x] Review container base image pinning and runtime privileges; container build and Compose validation pass in CI.
+- [ ] Enable and test GitHub private vulnerability reporting and designate a verified security contact/response owner.
+- [ ] Complete an independent human review of the SBOM, package provenance and licence inventory.
+- [ ] Complete independent application security testing and remediation.
+
+Dedicated scanning and automated dependency checks are complete for the current repository snapshot. They are not equivalent to a full independent security audit.
+
+## Gate 3 — privacy and no-persistence
+
+- [ ] Independently verify that identity evidence, biometrics, identifiers and provider responses are not persisted in databases, object storage, caches, queues, logs, traces, metrics, analytics, crash reports or backups.
+- [ ] Verify transient processing and memory-handling controls in the actual runtime.
+- [ ] Verify abuse controls do not introduce durable state.
+- [ ] Review data flows, subprocess boundaries, crash behaviour and operational telemetry.
+- [ ] Obtain documented privacy/legal review for each intended jurisdiction and processing purpose.
+
+Strict no-persistence is mandatory. A future change that requires durable evidence or result storage is out of scope unless the product privacy decision is formally changed and re-approved.
+
+## Gate 4 — parser and verification assurance
+
+- [ ] Qualify full image/PDF decoding in an isolated runtime.
+- [ ] Complete fuzzing, malformed/polyglot file testing and decompression-bomb testing.
+- [ ] Independently qualify OCR/MRZ extraction and error handling.
+- [ ] Integrate and qualify genuine document-authenticity, face-match and liveness engines where required.
+- [ ] Complete provider security, contractual, jurisdiction and data-residency approvals.
+- [ ] Complete issuer trust, key custody, rotation and compromise exercises.
+
+## Gate 5 — operational and production approval
+
+- [ ] Approve a dedicated isolated runtime and deployment architecture.
+- [ ] Approve monitoring that does not retain identity evidence or sensitive verification results.
+- [ ] Complete incident response, recovery and operational exercises.
+- [ ] Approve production keys and provider credentials through an authorized secrets-management process.
+- [ ] Obtain explicit release approval from authorized product, security, privacy/legal and operational owners.
+- [ ] Verify the production-disabled state before any release and enable verification only through a separately approved change.
+
+The incident-response and production-operations templates are available at [Security incident response](../security/INCIDENT-RESPONSE.md) and [Production operations](../operations/PRODUCTION-OPERATIONS.md). They are not operational evidence until named owners, on-call contacts, thresholds and exercises are approved.
+
+## Current release decision
+
+**Not approved for production.** Passing CI does not waive any gate above. No provider activation, production deployment, issuer-key provisioning or production verification enablement is authorized by this repository.

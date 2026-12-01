@@ -1,0 +1,269 @@
+import { createPublicKey, verify as verifySignature } from 'node:crypto';
+import { isIP } from 'node:net';
+
+export interface OidcIssuerConfiguration { issuer: string; audience: string; jwksUri: string }
+export interface ValidatedOidcIdentity {
+  issuer: string; subject: string; audience: string; issuedAt: number; expiresAt: number;
+  tenantId?: string; productIds?: readonly string[]; scopes?: readonly string[];
+}
+interface JwtHeader { alg: string; kid: string; typ?: string; crit?: unknown; b64?: unknown }
+interface JwtClaims { iss: string; sub: string; aud: string | string[]; exp: number; iat: number; nbf?: number; azp?: string; tenant_id?: string; products?: string[]; scopes?: string[] }
+interface JwkSet { keys: Array<JsonWebKey & { kid?: string; use?: string; alg?: string }> }
+export interface OidcTokenValidatorOptions {
+  issuers: readonly OidcIssuerConfiguration[]; fetcher?: typeof fetch; now?: () => number;
+  jwksCacheTtlMs?: number; clockSkewSeconds?: number; maxTokenLifetimeSeconds?: number;
+}
+export class OidcTokenValidationError extends Error {
+  constructor() { super('The supplied identity token is invalid or not authorized.'); this.name = 'OidcTokenValidationError'; }
+}
+
+/** Identity-provider/JWKS availability failures are operational errors, not bad credentials. */
+export class OidcTokenInfrastructureError extends Error {
+  constructor() { super('The identity provider could not be reached or returned unavailable key data.'); this.name = 'OidcTokenInfrastructureError'; }
+}
+const TOKEN_MAX_LENGTH = 16_384;
+const JWKS_MAX_BYTES = 256 * 1024;
+const JWKS_MAX_KID_LENGTH = 128;
+const JWKS_MAX_MODULUS_LENGTH = 2_048;
+const JWKS_MAX_EXPONENT_LENGTH = 16;
+const MIN_RSA_MODULUS_BITS = 2_048;
+const MAX_CONFIGURED_ISSUERS = 64;
+const MAX_JWKS_CACHE_TTL_MS = 3_600_000;
+const UNKNOWN_KID_REFRESH_COOLDOWN_MS = 30_000;
+function decode(segment: string): Buffer {
+  if (!/^[A-Za-z0-9_-]+$/.test(segment) || segment.length % 4 === 1) throw new OidcTokenValidationError();
+  const decoded = Buffer.from(segment, 'base64url');
+  if (decoded.toString('base64url') !== segment) throw new OidcTokenValidationError();
+  return decoded;
+}
+function parse<T>(segment: string): T {
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decode(segment))) as T; }
+  catch { throw new OidcTokenValidationError(); }
+}
+function secureUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return url.protocol === 'https:' && !url.username && !url.password && !url.hash && !url.search &&
+      hostname.length > 0 && isIP(hostname) === 0 && hostname !== 'localhost' &&
+      !hostname.endsWith('.localhost') && !hostname.endsWith('.local') && !hostname.endsWith('.internal');
+  } catch { return false; }
+}
+function hasAudience(value: string | string[], expected: string): boolean {
+  return typeof value === 'string' ? value === expected :
+    Array.isArray(value) && value.length > 0 && value.length <= 16 &&
+    value.every((entry) => typeof entry === 'string' && entry.length > 0 && entry.length <= 256) &&
+    new Set(value).size === value.length && value.includes(expected);
+}
+
+/** Explicit OIDC issuer/audience/JWKS allowlist; no discovery or implicit trust. */
+export class OidcTokenValidator {
+  private readonly configurations = new Map<string, OidcIssuerConfiguration>();
+  private readonly fetcher: typeof fetch;
+  private readonly now: () => number;
+  private readonly cacheTtlMs: number;
+  private readonly skew: number;
+  private readonly maxTokenLifetimeSeconds: number;
+  private readonly cache = new Map<string, { expiresAt: number; keys: JwkSet['keys'] }>();
+  private readonly refreshes = new Map<string, Promise<{ expiresAt: number; keys: JwkSet['keys'] }>>();
+  private readonly lastKidMissRefreshAt = new Map<string, number>();
+  private readonly issuerGenerations = new Map<string, number>();
+
+  constructor(options: OidcTokenValidatorOptions) {
+    if (!Array.isArray(options.issuers) || options.issuers.length === 0 || options.issuers.length > MAX_CONFIGURED_ISSUERS)
+      throw new Error('At least one explicit OIDC issuer configuration is required.');
+    for (const item of options.issuers) {
+      if (typeof item.issuer !== 'string' || typeof item.audience !== 'string' || typeof item.jwksUri !== 'string' ||
+          !item.issuer || !item.audience || item.issuer.length > 512 || item.audience.length > 256 || item.jwksUri.length > 2_048 ||
+          item.issuer.trim() !== item.issuer || item.audience.trim() !== item.audience || item.jwksUri.trim() !== item.jwksUri ||
+          /[\u0000-\u0020\u007f]/.test(item.audience) || !secureUrl(item.issuer) || !secureUrl(item.jwksUri) || this.configurations.has(item.issuer))
+        throw new Error('OIDC issuer configuration is invalid.');
+      this.configurations.set(item.issuer, { ...item });
+    }
+    this.fetcher = options.fetcher ?? fetch;
+    this.now = options.now ?? Date.now;
+    this.cacheTtlMs = options.jwksCacheTtlMs ?? 300_000;
+    this.skew = options.clockSkewSeconds ?? 60;
+    this.maxTokenLifetimeSeconds = options.maxTokenLifetimeSeconds ?? 3_600;
+    if (!Number.isInteger(this.cacheTtlMs) || this.cacheTtlMs < 1_000 || this.cacheTtlMs > MAX_JWKS_CACHE_TTL_MS ||
+        !Number.isInteger(this.skew) || this.skew < 0 || this.skew > 300 ||
+        !Number.isInteger(this.maxTokenLifetimeSeconds) || this.maxTokenLifetimeSeconds < 60 || this.maxTokenLifetimeSeconds > 86_400)
+      throw new Error('OIDC validator cache, clock-skew or token-lifetime configuration is invalid.');
+  }
+
+  /**
+   * Immediately invalidate this process's cached signing keys for an allowlisted
+   * issuer. Fleet-wide emergency revocation still requires restarting every
+   * verifier process because this service deliberately has no shared state.
+   */
+  invalidateIssuer(issuer: string): boolean {
+    if (!this.configurations.has(issuer)) return false;
+    this.issuerGenerations.set(issuer, (this.issuerGenerations.get(issuer) ?? 0) + 1);
+    this.cache.delete(issuer);
+    this.lastKidMissRefreshAt.delete(issuer);
+    this.refreshes.delete(issuer);
+    return true;
+  }
+
+  async validate(token: string): Promise<ValidatedOidcIdentity> {
+    try { return await this.validateToken(token); }
+    catch (error) {
+      if (error instanceof OidcTokenInfrastructureError) throw error;
+      throw new OidcTokenValidationError();
+    }
+  }
+
+  private async validateToken(token: string): Promise<ValidatedOidcIdentity> {
+    if (typeof token !== 'string' || token.length < 32 || token.length > TOKEN_MAX_LENGTH) throw new OidcTokenValidationError();
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new OidcTokenValidationError();
+    const header = parse<JwtHeader>(parts[0]!);
+    const claims = parse<JwtClaims>(parts[1]!);
+    // Critical JOSE extensions and detached/unencoded payloads are unsupported;
+    // rejecting them avoids accepting a token under semantics we do not implement.
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid || header.kid.length > JWKS_MAX_KID_LENGTH || /[\u0000-\u001f\u007f]/.test(header.kid) ||
+        (header.typ !== undefined && header.typ !== 'JWT') ||
+        Object.hasOwn(header, 'crit') || Object.hasOwn(header, 'b64') ||
+        typeof claims.iss !== 'string') throw new OidcTokenValidationError();
+    const config = this.configurations.get(claims.iss);
+    if (!config || !hasAudience(claims.aud, config.audience) ||
+        (claims.azp !== undefined && claims.azp !== config.audience) ||
+        (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== config.audience) ||
+        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 255 ||
+        /[\u0000-\u001f\u007f]/.test(claims.sub) || !Number.isSafeInteger(claims.exp) ||
+        !Number.isSafeInteger(claims.iat) || (claims.nbf !== undefined && !Number.isSafeInteger(claims.nbf))) throw new OidcTokenValidationError();
+    const now = Math.floor(this.now() / 1000);
+    if (claims.exp <= now - this.skew || claims.iat > now + this.skew ||
+        (claims.nbf !== undefined && claims.nbf > now + this.skew) || claims.exp <= claims.iat || claims.exp - claims.iat > this.maxTokenLifetimeSeconds) throw new OidcTokenValidationError();
+    const jwk = await this.signingKey(config, header.kid);
+    if (jwk.kty !== 'RSA' || (jwk.use !== undefined && jwk.use !== 'sig') || (jwk.alg !== undefined && jwk.alg !== 'RS256'))
+      throw new OidcTokenValidationError();
+    const key = createPublicKey({ key: jwk as unknown as import('node:crypto').JsonWebKey, format: 'jwk' });
+    if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < MIN_RSA_MODULUS_BITS)
+      throw new OidcTokenValidationError();
+    if (!verifySignature('RSA-SHA256', Buffer.from(parts.slice(0, 2).join('.'), 'ascii'), key, decode(parts[2]!)))
+      throw new OidcTokenValidationError();
+    const tenantId = claims.tenant_id;
+    const productIds = claims.products;
+    const scopes = claims.scopes;
+    if ((tenantId !== undefined && (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId))) ||
+        (productIds !== undefined && (!Array.isArray(productIds) || productIds.length > 64 ||
+          !productIds.every((value) => typeof value === 'string' && /^[a-z][a-z0-9-]{1,63}$/.test(value)) ||
+          new Set(productIds).size !== productIds.length)) ||
+        (scopes !== undefined && (!Array.isArray(scopes) || scopes.length > 64 ||
+          !scopes.every((value) => typeof value === 'string' && /^[a-z][a-z0-9:_-]{1,63}$/.test(value)) ||
+          new Set(scopes).size !== scopes.length))) throw new OidcTokenValidationError();
+    return {
+      issuer: claims.iss, subject: claims.sub, audience: config.audience,
+      issuedAt: claims.iat, expiresAt: claims.exp,
+      ...(tenantId === undefined ? {} : { tenantId }),
+      ...(productIds === undefined ? {} : { productIds: [...productIds] }),
+      ...(scopes === undefined ? {} : { scopes: [...scopes] }),
+    };
+  }
+
+  private async signingKey(config: OidcIssuerConfiguration, kid: string): Promise<JwkSet['keys'][number]> {
+    let cached = this.cache.get(config.issuer);
+    if (!cached || cached.expiresAt <= this.now()) cached = await this.refresh(config);
+    let matches = cached.keys.filter((entry) => entry.kid === kid);
+    if (matches.length === 0) {
+      // Unknown kid values are attacker-controlled. Refresh at most once per
+      // cooldown window so random kid floods cannot turn into outbound JWKS
+      // request floods. A legitimate key rotation is picked up within 30s.
+      const current = this.now();
+      const lastRefresh = this.lastKidMissRefreshAt.get(config.issuer) ?? current;
+      if (current - lastRefresh >= UNKNOWN_KID_REFRESH_COOLDOWN_MS) {
+        this.lastKidMissRefreshAt.set(config.issuer, current);
+        cached = await this.refresh(config);
+        matches = cached.keys.filter((entry) => entry.kid === kid);
+      }
+    }
+    // A duplicated kid makes key selection ambiguous and must fail closed.
+    if (matches.length !== 1) throw new OidcTokenValidationError();
+    return matches[0]!;
+  }
+
+  /** Coalesce concurrent JWKS refreshes per allowlisted issuer to prevent request bursts. */
+  private async refresh(config: OidcIssuerConfiguration): Promise<{ expiresAt: number; keys: JwkSet['keys'] }> {
+    const pending = this.refreshes.get(config.issuer);
+    if (pending) return pending;
+    const operation = this.fetchAndCache(config);
+    this.refreshes.set(config.issuer, operation);
+    try { return await operation; }
+    finally { if (this.refreshes.get(config.issuer) === operation) this.refreshes.delete(config.issuer); }
+  }
+
+  private async fetchAndCache(config: OidcIssuerConfiguration): Promise<{ expiresAt: number; keys: JwkSet['keys'] }> {
+    const generation = this.issuerGenerations.get(config.issuer) ?? 0;
+    let response: Response;
+    try {
+      response = await this.fetcher(config.jwksUri, {
+        method: 'GET', headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5_000),
+      });
+    } catch {
+      throw new OidcTokenInfrastructureError();
+    }
+    if (!response.ok) throw new OidcTokenInfrastructureError();
+    const declaredLength = response.headers.get('content-length');
+    if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > JWKS_MAX_BYTES)) {
+      await response.body?.cancel();
+      throw new OidcTokenInfrastructureError();
+    }
+
+    let document: JwkSet;
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    try {
+      if (!response.body) throw new Error('JWKS response body is missing.');
+      const reader = response.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > JWKS_MAX_BYTES) {
+          await reader.cancel();
+          throw new Error('JWKS response exceeds the permitted size.');
+        }
+        chunks.push(Buffer.from(value));
+      }
+      const payload = Buffer.concat(chunks, totalBytes);
+      try { document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) as JwkSet; }
+      finally { payload.fill(0); }
+    } catch {
+      throw new OidcTokenInfrastructureError();
+    } finally {
+      for (const chunk of chunks) chunk.fill(0);
+    }
+
+    if (!document || !Array.isArray(document.keys) || document.keys.length < 1 || document.keys.length > 100)
+      throw new OidcTokenInfrastructureError();
+    const privateParameters = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth'];
+    if (document.keys.some((key) => key && privateParameters.some((name) => Object.hasOwn(key, name))))
+      throw new OidcTokenInfrastructureError();
+    // Copy only the public RSA fields we consume. Never retain arbitrary JWKS
+    // extensions, certificate chains or private parameters in the key cache.
+    const keys = document.keys.filter((key) => key && key.kty === 'RSA' &&
+      typeof key.kid === 'string' && key.kid.length > 0 && key.kid.length <= JWKS_MAX_KID_LENGTH &&
+      (key.use === undefined || key.use === 'sig') && (key.alg === undefined || key.alg === 'RS256') &&
+      typeof key.n === 'string' && key.n.length > 0 && key.n.length <= JWKS_MAX_MODULUS_LENGTH &&
+      typeof key.e === 'string' && key.e.length > 0 && key.e.length <= JWKS_MAX_EXPONENT_LENGTH)
+      .map((key) => ({
+        kty: 'RSA',
+        kid: key.kid!,
+        n: key.n!,
+        e: key.e!,
+        ...(key.use === undefined ? {} : { use: key.use }),
+        ...(key.alg === undefined ? {} : { alg: key.alg }),
+      }));
+    if (keys.length === 0) throw new OidcTokenInfrastructureError();
+    const refreshedAt = this.now();
+    const result = { expiresAt: refreshedAt + this.cacheTtlMs, keys };
+    // A response that began before an emergency invalidation must never restore
+    // a compromised/stale key set after the invalidation has completed.
+    if ((this.issuerGenerations.get(config.issuer) ?? 0) !== generation)
+      throw new OidcTokenInfrastructureError();
+    this.lastKidMissRefreshAt.set(config.issuer, refreshedAt);
+    this.cache.set(config.issuer, result);
+    return result;
+  }
+}
