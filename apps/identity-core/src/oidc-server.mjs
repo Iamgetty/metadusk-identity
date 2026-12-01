@@ -5,7 +5,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const scopePattern=/^[a-z][a-z0-9:_-]{0,79}$/;
 const oidcScopes=new Set(['openid','profile','email']);
 const verifierPattern=/^[A-Za-z0-9_-]{43,128}$/;
-const isoTimestampPattern=/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/;
+const isoTimestampPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export class OpenIdConnectServer {
   #codes=new Map();
