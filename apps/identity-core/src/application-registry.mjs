@@ -1,4 +1,5 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
+import { ALL_PERMISSIONS } from './permissions.mjs';
 const hash=s=>createHash('sha256').update(s).digest();
 const fail=(message,code)=>Object.assign(new Error(message),{code});
 export function validateRedirectUris(uris){
