@@ -76,7 +76,7 @@ test('customer account-security conformance verifies recovery, tenant binding, r
     allowTestWrites: true,
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks));
-  assert.equal(report.checks.length, 21);
+  assert.equal(report.checks.length, 22);
   assert.equal(JSON.stringify(report).includes(f.fixtures.passwordResetToken), false);
   assert.equal(JSON.stringify(report).includes('mdi-conformance-security'), false);
 });
