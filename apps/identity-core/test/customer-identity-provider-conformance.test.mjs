@@ -11,7 +11,7 @@ function providerFixture() {
   }]]);
   const sessions = new Map();
   const provider = {
-    contractVersion: '1.0.0',
+    contractVersion: '2.0.0',
     async authenticate(credentials, context) {
       if (!['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId)) throw new Error('wrong tenant context');
       if (credentials?.password !== 'test-only-password') return null;
@@ -55,7 +55,7 @@ test('provider conformance runner verifies customer authentication, identity and
     allowTestWrites: true,
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
-  assert.equal(report.contractVersion, '1.0.0');
+  assert.equal(report.contractVersion, '2.0.0');
   assert.deepEqual(report.checks.map(check => check.id), [
     'isolated-test-write-authorization',
     'provider-contract',
