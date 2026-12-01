@@ -220,3 +220,8 @@ The candidate remains draft and unmerged. Independent reviewer submission is sti
 ## Customer-provider conformance enhancement — session tenant isolation
 
 The existing customer-provider conformance runner checked provider-side tenant isolation for identity lookup, but did not independently test that a session issued in one tenant is rejected when verified with another tenant context. The runner now adds a dedicated `session-tenant-isolation` check using a foreign synthetic tenant context. A regression test deliberately supplies a provider implementation that ignores tenant context during `verifySession()` and confirms the conformance report fails. This remains synthetic-fixture coverage; a customer-owned provider must still be qualified in its own isolated tenant.
+
+
+## Customer identity provider contract versioning
+
+The stricter original-authTime requirement is backward-incompatible with customer identity provider contract 1.x. The candidate therefore bumps `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` to `2.0.0`, updates the synthetic conformance fixtures and capability matrix, and documents the migration. Providers declaring 1.x are rejected rather than silently treated as compatible. No live provider is configured or activated. Exact-head CI is pending for this versioned change.
