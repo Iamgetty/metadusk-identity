@@ -49,6 +49,7 @@ The environment template uses these settings:
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
 - `IDENTITY_AUTO_MIGRATE=false`: no database migrations are run in this profile.
+- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: startup requires the customer identity provider, metadata store, managed signing-key provider and distributed rate limiter to expose health checks.
 
 Do not put passwords, client secrets, private keys, access tokens, reset tokens, MFA secrets or recovery codes in this file. Use the approved secret manager and least-privilege access. Never commit a populated environment file.
 
@@ -57,7 +58,7 @@ Do not put passwords, client secrets, private keys, access tokens, reset tokens,
 - `GET /health/live` reports that the process and HTTP server are responding. It does not assert dependency health.
 - The HTTP server applies bounded defaults: 10-second header timeout, 30-second request timeout, 5-second keep-alive timeout, 1,000 requests per socket and 64 headers.
 - `GET /health/ready` requires every configured dependency health check to return exactly `true`.
-- Readiness checks include the customer identity provider, customer metadata store, managed signing-key provider when it exposes `healthCheck()`, and an optional distributed limiter health check.
+- The self-hosted profile requires health checks from the customer identity provider, customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
 - When the optional PostgreSQL development adapter is configured, readiness also runs `SELECT 1`.
 - Any false result, non-true result, or thrown dependency error returns HTTP 503. Do not expose dependency exception details in health responses.
 
