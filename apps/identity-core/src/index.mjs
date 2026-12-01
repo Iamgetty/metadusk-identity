@@ -75,7 +75,7 @@ async function main() {
   });
   const server = createIdentityHttpServer({
     federationRegistry, federationService, identityService, authenticationService,
-    applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
+    applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,\n    readinessCheck: customerServices ? customerServices.healthCheck : async () => true,
     authorizationService, oauthServer, oidcServer,
   });
   const port = Number(process.env.PORT ?? 8788);

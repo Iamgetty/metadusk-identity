@@ -41,7 +41,26 @@ function fixture() {
   return { provider, identities, sessions, calls };
 }
 
-test('customer adapter delegates credential verification and session issuance', async () => {
+
+test('customer provider readiness fails closed when its data source is unavailable', async () => {
+  const { provider } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  assert.equal(await services.healthCheck(), true);
+  provider.healthCheck = async () => false;
+  assert.equal(await services.healthCheck(), false);
+  provider.healthCheck = async () => { throw new Error('private database connection detail'); };
+  await assert.rejects(services.healthCheck(), /private database connection detail/);
+});
+
+test('customer provider health check is part of the required adapter contract', () => {
+  const { provider } = fixture();
+  delete provider.healthCheck;
+  assert.throws(
+    () => createCustomerIdentityServices({ provider, tenantId: 'tenant-a' }),
+    /must implement healthCheck/,
+  );
+});
+\ntest('customer adapter delegates credential verification and session issuance', async () => {
   const { provider, sessions } = fixture();
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
   const login = await services.authenticationService.login({ email: 'person@example.com', password: 'customer-owned-password' });
