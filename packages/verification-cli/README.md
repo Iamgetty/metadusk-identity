@@ -2,17 +2,17 @@
 
 The CLI is the terminal interface for the headless Metadusk Identity infrastructure. It configures a project to use an Identity API and invokes the same API used by server-side integrations. It is not a consumer account application and does not replace the API or SDK.
 
-## Install
+## Install from the repository
 
-After the package is published to the npm registry:
+Clone the repository, then install the CLI globally from its package directory:
 
 ```sh
-npm install --global @metadusk/identity-cli
+git clone https://github.com/Iamgetty/metadusk-identity.git
+cd metadusk-identity
+npm install --global ./packages/verification-cli
 ```
 
-The executable is `mdi` (also available as `metadusk-identity`). Node.js 24 or later is required.
-
-This repository change prepares the package for publication; it does not publish it to npm or activate a hosted identity service.
+The executable is `mdi` (also available as `metadusk-identity`). Node.js 24 or later is required. The package remains private and is not published to npm; registry publication requires a separate release decision.
 
 ## Configure a project
 

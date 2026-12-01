@@ -79,7 +79,9 @@ test('init writes only a validated service origin with restrictive permissions',
     const config = JSON.parse(await readFile(join(cwd, '.metadusk-identity.json'), 'utf8'));
     assert.equal(config.serviceUrl, 'https://identity.example.test');
     assert.equal((await stat(join(cwd, '.metadusk-identity.json'))).mode & 0o777, 0o600);
-    const duplicate = await run(cwd, ['init', '--url', 'https://other.example.test']);\n    assert.notEqual(duplicate.code, 0);\n    const invalid = await run(cwd, ['init', '--url', 'http://identity.example.test']);
+    const duplicate = await run(cwd, ['init', '--url', 'https://other.example.test']);
+    assert.notEqual(duplicate.code, 0);
+    const invalid = await run(cwd, ['init', '--url', 'http://identity.example.test']);
     assert.notEqual(invalid.code, 0);
   });
 });

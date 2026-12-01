@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
-import { runInit } from '../src/commands/init.mjs';
-import { runIdentity } from '../src/commands/identity.mjs';
-import { runAuth } from '../src/commands/auth.mjs';
-import { runDoctor } from '../src/commands/doctor.mjs';
-import { readConfig } from '../src/config.mjs';\nimport { resolve } from 'node:path';\nimport { pathToFileURL } from 'node:url';
-import { IdentityCliError } from '../src/errors.mjs';
+import { runInit } from './internal/commands/init.mjs';
+import { runIdentity } from './internal/commands/identity.mjs';
+import { runAuth } from './internal/commands/auth.mjs';
+import { runDoctor } from './internal/commands/doctor.mjs';
+import { readConfig } from './internal/config.mjs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { IdentityCliError } from './internal/errors.mjs';
 
 const VERSION = '0.3.0';
 
