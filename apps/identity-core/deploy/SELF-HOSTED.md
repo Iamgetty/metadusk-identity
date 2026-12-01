@@ -1,0 +1,80 @@
+# Self-hosted installation and operations
+
+This guide describes a Linux/systemd **staging** installation of the headless identity service. It is not a production deployment approval. The runtime deliberately exits when `NODE_ENV=production` until the independent production release gate is approved.
+
+## Runtime requirements
+
+- Linux with systemd.
+- Node.js 24 or later.
+- A customer-owned identity provider module.
+- A customer-owned durable metadata store implementing contract 1.1.0.
+- A managed Ed25519 signing-key provider (KMS/HSM or approved remote signer).
+- A distributed account-security rate limiter.
+- TLS termination at an approved reverse proxy or load balancer.
+- Customer-owned backups, recovery procedures and monitoring for the identity and metadata systems.
+
+Metadusk Identity does not provision or own customer credential storage. In delegated mode, set `IDENTITY_PERSISTENCE=memory`: customer identity/session and metadata providers remain the durable systems of record. PostgreSQL is an optional development adapter and is not needed for this profile.
+
+## Install a staging instance
+
+1. Obtain a reviewed source snapshot or release artifact from the repository. Do not deploy an unreviewed branch or a developer working tree.
+2. Install Node.js 24 from an approved distribution source and verify `node --version`.
+3. Create a non-login service account named `metadusk-identity`.
+4. Install the source under `/opt/metadusk-identity`, owned by root and readable but not writable by the service account.
+5. Create `/etc/metadusk-identity` with mode `0750`, owned by root and group `metadusk-identity`.
+6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
+7. Install the four trusted provider modules at the absolute paths configured in the environment file. They must be readable by the service account and not world-writable. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
+8. Install runtime dependencies from the reviewed artifact. The PostgreSQL driver is an optional dependency; omit optional dependencies for the delegated customer-provider profile. Do not run database migrations for this profile.
+9. Run the self-hosted preflight as the service account with the same environment variables systemd will load:
+   `node scripts/self-hosted-preflight.mjs`.
+10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
+11. Run `systemctl daemon-reload`, then `systemctl enable --now metadusk-identity`.
+12. Verify `/health/live` and `/health/ready` through the local listener and the TLS reverse proxy before registering clients.
+
+The preflight validates Node version, staging-only mode, tenant ID, HTTPS issuer, audiences, bind address, persistence mode, and trusted absolute provider-module paths. It does not execute provider modules and does not prove that their remote services are healthy.
+
+## Configuration
+
+The environment template uses these settings:
+
+- `NODE_ENV=staging`: production mode is intentionally blocked.
+- `HOST=127.0.0.1`: bind to loopback behind a local TLS reverse proxy. Use a specific private interface only when the deployment topology requires it.
+- `PORT=8788`: local HTTP listener.
+- `IDENTITY_ISSUER`: canonical HTTPS issuer URL exposed to clients.
+- `IDENTITY_TOKEN_AUDIENCES`: comma-separated, explicitly approved token audiences.
+- `IDENTITY_PERSISTENCE=memory`: delegated customer providers own identity/session and metadata persistence.
+- `IDENTITY_CUSTOMER_TENANT_ID`: same tenant identifier for identity and metadata providers.
+- `IDENTITY_CUSTOMER_PROVIDER_MODULE`: absolute path to customer identity/session adapter.
+- `IDENTITY_CUSTOMER_METADATA_STORE_MODULE`: absolute path to customer metadata/OAuth-state adapter.
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
+- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
+- `IDENTITY_AUTO_MIGRATE=false`: no database migrations are run in this profile.
+
+Do not put passwords, client secrets, private keys, access tokens, reset tokens, MFA secrets or recovery codes in this file. Use the approved secret manager and least-privilege access. Never commit a populated environment file.
+
+## Health and readiness
+
+- `GET /health/live` reports that the process and HTTP server are responding. It does not assert dependency health.
+- `GET /health/ready` requires every configured dependency health check to return exactly `true`.
+- Readiness checks include the customer identity provider, customer metadata store, managed signing-key provider when it exposes `healthCheck()`, and an optional distributed limiter health check.
+- When the optional PostgreSQL development adapter is configured, readiness also runs `SELECT 1`.
+- Any false result, non-true result, or thrown dependency error returns HTTP 503. Do not expose dependency exception details in health responses.
+
+The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing the optional PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window.
+
+## Operations
+
+- Inspect status: `systemctl status metadusk-identity`.
+- Follow logs: `journalctl -u metadusk-identity -f`.
+- Restart after a reviewed upgrade: `systemctl restart metadusk-identity`.
+- Confirm readiness after restart before returning traffic.
+- Use a reverse proxy with TLS, strict upstream access controls, request-size limits and security headers. Keep the service listener private.
+- Monitor process restarts, readiness failures, provider health, signing failures, rate-limit failures, latency and 5xx rates. Do not log credentials, tokens, authorization headers, customer claims or provider payloads.
+- Apply OS and Node.js security updates through the customer's normal change process. Keep provider modules and environment configuration root-controlled and review every change.
+- Back up and test recovery of customer-owned identity data, metadata, signing-key configuration and provider-specific state using the customer's approved backup policy. Metadusk Identity does not back up customer databases or private signing keys.
+- Test restore and key-rotation procedures in staging. Retain previous public signing keys until all tokens they signed have expired, including clock-skew allowance.
+- For upgrades, preserve the previous reviewed artifact and environment file so the operator can roll back the code without rolling back customer data or weakening token/revocation state.
+
+## Production status
+
+This service unit is a staging reference. Production startup remains blocked in code. Do not remove that gate or use `NODE_ENV=production` until customer-store conformance, distributed concurrency and revocation tests, KMS/HSM signing verification, rate-limit enforcement, network isolation, monitoring, backups/restore, disaster recovery, privacy/legal review and independent security testing have been approved. Passing CI or completing this guide does not constitute production approval.
