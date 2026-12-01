@@ -38,6 +38,10 @@ apps/verification/scripts/evidence-parser-launcher.c currently:
 
 These are source observations, not proof that the launcher is the executable used by a running service or that the service is correctly isolated.
 
+### Parser socket response buffer lifecycle
+
+The API-side Unix-socket response reader now copies bounded response chunks into a replacement buffer, then overwrites both the prior accumulated buffer and the delivered chunk. The overflow path overwrites the incoming chunk before failing closed. The final response buffer is also overwritten when the request settles. This is best-effort cleanup of mutable Node buffers; it does not prove zeroization of kernel socket buffers, runtime copies, or immutable strings.
+
 ### Automated native-launcher regression probe
 
 A Linux CI integration test compiles the launcher and a minimal synthetic probe, then executes the probe through the launcher. It asserts that:
