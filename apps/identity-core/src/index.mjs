@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { InMemoryIdentityRepository } from './identity-repository.mjs';
 import { IdentityService } from './identity-service.mjs';
@@ -130,7 +131,9 @@ async function main() {
     authorizationService, oauthServer, oidcServer,
   });
   const port = Number(process.env.PORT ?? 8788);
+  const host = process.env.HOST ?? '127.0.0.1';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid TCP port.');
+  if (typeof host !== 'string' || isIP(host) === 0) throw new Error('HOST must be a valid IPv4 or IPv6 address.');
   const shutdown = createGracefulShutdown({ server, pool });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
@@ -140,7 +143,7 @@ async function main() {
       });
     });
   }
-  server.listen(port, '0.0.0.0', () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\\n`));
+  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\\n`));
 }
 
 main().catch(error => { process.stderr.write('Metadusk Identity startup failed: ' + error.message + '\\n'); process.exitCode = 1; });
