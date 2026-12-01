@@ -12,6 +12,14 @@ const PARSER_CPU_SECONDS = 2;
 const PARSER_MAX_OPEN_FILES = 64;
 let activeParserProcesses = 0;
 
+/** Copy a streamed chunk, then overwrite both superseded mutable buffers. */
+function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
+  const next = Buffer.concat([current, chunk]);
+  current.fill(0);
+  chunk.fill(0);
+  return next;
+}
+
 export class EvidenceParserUnavailableError extends Error {
   constructor() {
     super('The evidence validation service is temporarily unavailable.');
@@ -64,7 +72,7 @@ function validateEvidenceViaSocket(
         chunk.fill(0);
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     connectedSocket.once('end', () => {
       const result = output.toString('ascii');
@@ -211,7 +219,7 @@ export function validateEvidenceInIsolatedProcess(
         chunk.fill(0);
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     child.once('error', () => {
       const error = new EvidenceParserUnavailableError();
