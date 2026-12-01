@@ -9,3 +9,11 @@ test('JWKS contains public Ed25519 keys only and retains previous keys during ro
 test('revocation invalidates token and introspection is client-bound',async()=>{const{apps,oauth}=setup(),a=await client(apps),b=await client(apps),t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});assert.equal(oauth.introspect(t.access_token,b.application.clientId).active,false);assert.equal(oauth.introspect(t.access_token,a.application.clientId).active,true);assert.equal(oauth.revoke(t.access_token,a.application.clientId),true);assert.equal(oauth.validate(t.access_token),null);assert.equal(oauth.introspect(t.access_token,a.application.clientId).active,false)});
 test('expired and malformed tokens are rejected',async()=>{const{apps,oauth,setNow}=setup(),a=await client(apps),t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});setNow(1800000301);assert.equal(oauth.validate(t.access_token),null);assert.equal(oauth.validate('bad.token.value'),null)});
 test('revoked applications cannot mint new tokens',async()=>{const{apps,oauth}=setup(),a=await client(apps);await apps.revoke(a.application.clientId,'mdi_owner');await assert.rejects(oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret}),{code:'INVALID_CLIENT'})});
+
+test('synchronous OAuth revocation refuses process-local fallback when durable storage is configured',async()=>{
+ const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),revocationStore={isTokenRevoked:async()=>false,revokeToken:async()=>{}};
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test',revocationStore});
+ const a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});
+ assert.throws(()=>oauth.revoke(token.access_token,a.application.clientId),/Use revokeAsync/);
+ assert.equal(await oauth.revokeAsync(token.access_token,a.application.clientId),true);
+});
