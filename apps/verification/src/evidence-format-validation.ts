@@ -86,8 +86,17 @@ function validatePng(data: Buffer): boolean {
     const rowBytes = Math.ceil(width * channels * bitDepth / 8);
     const expectedBytes = height * (rowBytes + 1);
     if (expectedBytes > MAX_PNG_DECOMPRESSED_BYTES) return false;
-    const raw = inflateSync(Buffer.concat(compressed), { maxOutputLength: MAX_PNG_DECOMPRESSED_BYTES });
-    if (raw.length !== expectedBytes) return false;
+    const compressedData = Buffer.concat(compressed);
+    let raw: Buffer;
+    try {
+      raw = inflateSync(compressedData, { maxOutputLength: MAX_PNG_DECOMPRESSED_BYTES });
+    } finally {
+      compressedData.fill(0);
+    }
+    if (raw.length !== expectedBytes) {
+      raw.fill(0);
+      return false;
+    }
 
     // Reconstruct every scanline according to PNG filters. Merely checking the
     // filter byte accepts streams that inflate but are not valid PNG pixels.
