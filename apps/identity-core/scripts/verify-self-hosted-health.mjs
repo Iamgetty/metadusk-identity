@@ -1,9 +1,11 @@
-import { isIP } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
 export async function verifySelfHostedHealth({ origin = 'http://127.0.0.1:8788', fetchImpl = fetch } = {}) {
   let base;
   try { base = new URL(origin); } catch { throw new TypeError('Health-check origin must be a valid URL.'); }
-  if (base.protocol !== 'http:' || !['127.0.0.1', '::1', 'localhost'].includes(base.hostname)) {
+  const hostname = base.hostname.replace(/^\\[|\\]$/g, '');
+  if (base.protocol !== 'http:' || base.username || base.password || base.search || base.hash || !['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
     throw new TypeError('Local health verification must target an HTTP loopback listener.');
   }
   const results = [];
@@ -19,7 +21,7 @@ export async function verifySelfHostedHealth({ origin = 'http://127.0.0.1:8788',
   return Object.freeze(results);
 }
 
-if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const port = Number(process.env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     process.stderr.write('Health verification failed: invalid PORT.\n');
