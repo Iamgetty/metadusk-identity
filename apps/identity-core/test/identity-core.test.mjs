@@ -116,5 +116,5 @@ test('HTTP API rejects JSON request bodies larger than the configured 16 KiB lim
     }),
   });
   assert.equal(oversized.status, 413);
-  assert.equal(await services.identities.getById('oversized-payload@example.test'), null);
+  assert.equal(await services.repository.findByEmail('oversized-payload@example.test'), null);
 });
