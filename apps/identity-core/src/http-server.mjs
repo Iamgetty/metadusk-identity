@@ -16,7 +16,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
  const method=req.method??'GET',requestUrl=new URL(req.url??'/','http://localhost'),path=requestUrl.pathname;
  try{
   if(method==='GET'&&path==='/oauth2/jwks')return send(res,200,oauthServer.keys.jwks());
-  if(method==='GET'&&path==='/.well-known/oauth-authorization-server')return send(res,200,{...oauthServer.metadata(),...oidcServer.metadata(),grant_types_supported:['authorization_code','client_credentials'],response_types_supported:['code'],code_challenge_methods_supported:['S256']});
+  if(method==='GET'&&path==='/.well-known/oauth-authorization-server')return send(res,200,oidcServer?{...oauthServer.metadata(),...oidcServer.metadata(),grant_types_supported:['authorization_code','client_credentials'],response_types_supported:['code'],code_challenge_methods_supported:['S256']}:oauthServer.metadata());
   if(method==='GET'&&path==='/.well-known/openid-configuration')return send(res,200,oidcServer.metadata());
   if((method==='GET'||method==='POST')&&path==='/oauth2/userinfo'){const access=oauthBearer(req);if(!access)return send(res,401,{error:{error:'invalid_token'}});return send(res,200,await oidcServer.userInfo(access))}
   if(method==='POST'&&['/oauth2/token','/oauth2/revoke','/oauth2/introspect'].includes(path)){
