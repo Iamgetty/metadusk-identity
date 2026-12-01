@@ -1,4 +1,7 @@
 
+export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
+export interface OAuthAuthorizationServerMetadata { issuer:string; token_endpoint:string; jwks_uri:string; revocation_endpoint:string; introspection_endpoint:string; grant_types_supported:string[]; token_endpoint_auth_methods_supported:string[]; }
+
 export interface RegisteredApplication {
   id: string; clientId: string; ownerIdentityId: string; name: string;
   type: 'public' | 'confidential'; redirectUris: string[];
@@ -202,7 +205,36 @@ export class MetaduskIdentityClient {
   }
 
 
-  async createApplication(input: { name: string; type: 'public' | 'confidential'; redirectUris: string[] }): Promise<{ application: RegisteredApplication; clientSecret: string | null }> {
+
+  async getClientCredentialsToken(input: { clientId: string; clientSecret: string; scope?: string[]; audience?: string }): Promise<ClientCredentialsToken> {
+    if (!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId) || typeof input.clientSecret !== 'string' || input.clientSecret.length < 32) throw new TypeError('Valid confidential application credentials are required.');
+    const body = new URLSearchParams({ grant_type: 'client_credentials' });
+    if (input.scope?.length) body.set('scope', input.scope.join(' '));
+    if (input.audience) body.set('audience', input.audience);
+    let response: Response;
+    try { response = await this.fetcher(new URL('/oauth2/token', this.baseUrl), { method:'POST', headers:{ authorization:'Basic '+btoa(encodeURIComponent(input.clientId)+':'+encodeURIComponent(input.clientSecret)), 'content-type':'application/x-www-form-urlencoded', accept:'application/json' }, body, cache:'no-store', redirect:'error', signal:AbortSignal.timeout(this.timeoutMs) }); }
+    catch { throw new MetaduskIdentityError(0,'transport_error','The Metadusk Identity token endpoint could not be reached.'); }
+    let payload: unknown;
+    try { payload=await readBoundedJson(response); } catch { throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid response.'); }
+    if(!response.ok){const e=payload as {error?:string;error_description?:string};throw new MetaduskIdentityError(response.status,e.error??'token_request_failed',e.error_description??'The token request failed.')}
+    const result=payload as ClientCredentialsToken;
+    if(result.token_type!=='Bearer'||typeof result.access_token!=='string'||!JWT_BEARER_PATTERN.test(result.access_token)||!Number.isInteger(result.expires_in)||result.expires_in<1)throw new MetaduskIdentityError(response.status,'invalid_response','The token endpoint returned an invalid access token.');
+    return result;
+  }
+
+  async getOAuthMetadata(): Promise<OAuthAuthorizationServerMetadata> {
+    const response=await this.fetcher(new URL('/.well-known/oauth-authorization-server',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)});
+    if(!response.ok)throw new MetaduskIdentityError(response.status,'metadata_unavailable','OAuth metadata could not be retrieved.');
+    try{return await readBoundedJson(response) as OAuthAuthorizationServerMetadata}catch{throw new MetaduskIdentityError(response.status,'invalid_response','OAuth metadata was invalid.')}
+  }
+
+  async getSigningKeys(): Promise<{keys:Array<{kty:string;crv:string;x:string;use:string;alg:string;kid:string}>}> {
+    const response=await this.fetcher(new URL('/oauth2/jwks',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)});
+    if(!response.ok)throw new MetaduskIdentityError(response.status,'jwks_unavailable','Signing keys could not be retrieved.');
+    try{return await readBoundedJson(response) as {keys:Array<{kty:string;crv:string;x:string;use:string;alg:string;kid:string}>}}catch{throw new MetaduskIdentityError(response.status,'invalid_response','The signing-key set was invalid.')}
+  }
+
+  async createApplication(input: { name: string; type: 'public' | 'confidential'; redirectUris: string[]; scopes?: string[] }): Promise<{ application: RegisteredApplication; clientSecret: string | null }> {
     const result = await this.request<{ application: RegisteredApplication; clientSecret: string | null }>('/v1/applications', { method: 'POST', body: JSON.stringify(input) });
     return result;
   }
