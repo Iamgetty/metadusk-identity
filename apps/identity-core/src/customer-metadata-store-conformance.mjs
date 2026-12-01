@@ -121,6 +121,14 @@ export async function runCustomerMetadataStoreConformance({
     record('consent-roundtrip', Array.isArray(savedScopes) && scopes.every(scope => savedScopes.includes(scope)),
       'Granted scopes are durably readable for the same tenant, identity and client.');
 
+    const revoked = await state.revokeConsent(testIdentityId, testClientId);
+    await state.saveConsent(testIdentityId, testClientId, ['openid']);
+    const renewedScopes = await state.getConsent(testIdentityId, testClientId);
+    record('revoked-consent-scope-reset', revoked === true &&
+      Array.isArray(renewedScopes) && renewedScopes.length === 1 && renewedScopes[0] === 'openid',
+    'After consent revocation, renewed consent contains only newly approved scopes and does not restore previously revoked scopes.');
+    await state.saveConsent(testIdentityId, testClientId, scopes);
+
     const pendingHash = hash();
     const pending = pendingPayload();
     await state.createPending(pendingHash, pending, expiresAt);
