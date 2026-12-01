@@ -49,7 +49,7 @@ export function parsePassportDg1(
             (byte >= 0x41 && byte <= 0x5a) || byte === 0x3c)) return null;
       mrz += String.fromCharCode(byte);
     }
-    return parseTd3PassportMrz(mrz.slice(0, 44) + '\\n' + mrz.slice(44), referenceDate);
+    return parseTd3PassportMrz(mrz.slice(0, 44) + '\n' + mrz.slice(44), referenceDate);
   } catch {
     return null;
   }
