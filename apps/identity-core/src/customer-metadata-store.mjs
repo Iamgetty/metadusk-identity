@@ -3,9 +3,10 @@ const GROUPS = Object.freeze({
   organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
   serviceIdentities: ['create', 'find', 'authenticate', 'rotate', 'revoke'],
   federation: ['create', 'list', 'find', 'findByAudience', 'revoke'],
+  oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
 });
 
-export const CUSTOMER_METADATA_STORE_CONTRACT_VERSION = '1.0.0';
+export const CUSTOMER_METADATA_STORE_CONTRACT_VERSION = '1.1.0';
 
 export function validateCustomerMetadataStore(provider) {
   const missing = [];
@@ -31,10 +32,10 @@ function createDelegatedGroup(provider, group, context) {
 }
 
 /**
- * Delegates non-customer-credential identity metadata to the integrator's own
- * durable store. The provider owns persistence, transactionality, tenant
- * isolation, uniqueness and secret-hash handling. This adapter never falls
- * back to a process-local registry.
+ * Delegates identity metadata and OAuth/OIDC protocol state to the integrator's
+ * own durable store. The provider owns persistence, transactionality, tenant
+ * isolation, uniqueness, expiry and atomic single-use/revocation semantics.
+ * This adapter never falls back to a process-local registry.
  */
 export function createCustomerMetadataRegistries({ provider, tenantId }) {
   if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) {
@@ -42,10 +43,13 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   }
   validateCustomerMetadataStore(provider);
   const context = Object.freeze({ tenantId });
+  const oauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
   return Object.freeze({
     applicationRegistry: createDelegatedGroup(provider, 'applications', context),
     organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
     serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),
     federationRegistry: createDelegatedGroup(provider, 'federation', context),
+    oauthStateStore,
+    revocationStore: oauthStateStore,
   });
 }
