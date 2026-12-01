@@ -57,12 +57,12 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
       const linkStat = lstatSync(modulePath);
       const stat = statSync(modulePath);
       if (linkStat.isSymbolicLink() || !stat.isFile()) errors.push(name + ' must point directly to a regular file, not a symbolic link.');
-      else if (stat.uid !== trustedOwnerUid) errors.push(name + ' must be owned by the trusted deployment account.');
+      else if (stat.uid !== trustedOwnerUid && stat.uid !== 0) errors.push(name + ' must be owned by root or the trusted deployment account.');
       else if ((stat.mode & 0o022) !== 0) errors.push(name + ' must not be group-writable or world-writable.');
       let directory = dirname(modulePath);
       while (true) {
         const directoryStat = statSync(directory);
-        if (directoryStat.uid !== trustedOwnerUid) {
+        if (directoryStat.uid !== trustedOwnerUid && directoryStat.uid !== 0) {
           errors.push(name + ' must be stored under directories owned by the trusted deployment account.');
           break;
         }
