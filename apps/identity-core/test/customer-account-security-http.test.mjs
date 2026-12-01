@@ -85,3 +85,54 @@ test('authenticated account-security routes still require a valid bearer session
   assert.equal(response.status, 401);
   assert.equal(limiterCalls, 0);
 });
+
+
+test('unauthenticated login is rate-limited before password verification', async (t) => {
+  let loginCalls = 0;
+  let observed;
+  const base = await withServer(t, {
+    authenticationService: {
+      async authenticate() { return null; },
+      async login() { loginCalls++; throw new Error('password verification must not run'); },
+      async logout() { return true; },
+    },
+    async accountSecurityRateLimiter(input) {
+      observed = input;
+      return false;
+    },
+  });
+  const response = await fetch(`${base}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error.code, 'rate_limited');
+  assert.equal(observed.action, 'authentication_login');
+  assert.equal(observed.subject, null);
+  assert.equal(observed.requestContext.ipAddress, '127.0.0.1');
+  assert.equal(loginCalls, 0);
+});
+
+test('identity registration is rate-limited before password hashing', async (t) => {
+  let registrationCalls = 0;
+  let observed;
+  const base = await withServer(t, {
+    identityService: {
+      async register() { registrationCalls++; throw new Error('password hashing must not run'); },
+    },
+    async accountSecurityRateLimiter(input) {
+      observed = input;
+      return false;
+    },
+  });
+  const response = await fetch(`${base}/v1/identities`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error.code, 'rate_limited');
+  assert.equal(observed.action, 'identity_registration');
+  assert.equal(observed.subject, null);
+  assert.equal(observed.requestContext.ipAddress, '127.0.0.1');
+  assert.equal(registrationCalls, 0);
+});
