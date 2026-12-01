@@ -114,3 +114,33 @@ test('self-hosted preflight rejects provider modules not owned by root or truste
   const result = validateSelfHostedEnvironment(validEnvironment(), '24.0.0', trustedOwnerUid + 1);
   assert.ok(result.errors.some(error => error.includes('owned by root or the trusted deployment account')));
 });
+
+test('self-hosted preflight accepts first-party Metadusk PostgreSQL authority without customer identity adapters', () => {
+  const result = validate(validEnvironment({
+    IDENTITY_AUTHORITY: 'metadusk',
+    IDENTITY_PERSISTENCE: 'postgres',
+    IDENTITY_AUTO_MIGRATE: 'true',
+    IDENTITY_CUSTOMER_TENANT_ID: '',
+    IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
+    IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
+  }), '24.0.0');
+  assert.deepEqual(result, { ok: true, errors: [] });
+});
+
+test('first-party Metadusk authority rejects delegated providers and missing durable persistence', () => {
+  const delegated = validate(validEnvironment({
+    IDENTITY_AUTHORITY: 'metadusk',
+    IDENTITY_PERSISTENCE: 'postgres',
+    IDENTITY_AUTO_MIGRATE: 'true',
+  }), '24.0.0');
+  assert.ok(delegated.errors.some(error => error.includes('must not configure customer-owned')));
+  const memory = validate(validEnvironment({
+    IDENTITY_AUTHORITY: 'metadusk',
+    IDENTITY_PERSISTENCE: 'memory',
+    IDENTITY_AUTO_MIGRATE: 'true',
+    IDENTITY_CUSTOMER_TENANT_ID: '',
+    IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
+    IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
+  }), '24.0.0');
+  assert.ok(memory.errors.some(error => error.includes('IDENTITY_PERSISTENCE=postgres')));
+});

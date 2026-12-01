@@ -63,7 +63,10 @@ async function loadCustomerMetadataRegistries(customerServices) {
 
 async function loadAccountSecurityRateLimiter() {
   const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE;
-  if (!modulePath) return undefined;
+  if (!modulePath) {
+    if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a distributed account-security rate limiter.');
+    return undefined;
+  }
   const loaded = await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createAccountSecurityRateLimiter ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
@@ -77,7 +80,10 @@ async function loadAccountSecurityRateLimiter() {
 
 async function loadSigningKeyStore() {
   const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
-  if (!modulePath) return new Ed25519SigningKeyStore();
+  if (!modulePath) {
+    if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a managed Ed25519 signing-key provider.');
+    return new Ed25519SigningKeyStore();
+  }
   const loaded = await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createSigningKeyProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
@@ -97,12 +103,30 @@ async function main() {
     throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
   }
 
-  const customerServices = await loadCustomerIdentityServices();
-  const customerMetadata = await loadCustomerMetadataRegistries(customerServices);
+  const authority = process.env.IDENTITY_AUTHORITY ?? 'customer';
+  if (!['customer', 'metadusk'].includes(authority)) throw new Error('IDENTITY_AUTHORITY must be customer or metadusk.');
   const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
   if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
-  if (customerServices && mode === 'postgres') {
-    throw new Error('Customer-provider mode cannot use the Metadusk PostgreSQL identity repository. Use the customer-owned provider adapter.');
+
+  let customerServices = null;
+  let customerMetadata = null;
+  if (authority === 'metadusk') {
+    if (process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE || process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE ||
+        process.env.IDENTITY_CUSTOMER_TENANT_ID) {
+      throw new Error('Metadusk authority cannot load customer-owned identity or metadata providers.');
+    }
+    if (mode !== 'postgres' || process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
+      throw new Error('Metadusk authority requires PostgreSQL persistence and explicit staging migrations.');
+    }
+    if (!process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || !process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE) {
+      throw new Error('Metadusk authority requires managed signing-key and distributed rate-limiter providers.');
+    }
+  } else {
+    customerServices = await loadCustomerIdentityServices();
+    customerMetadata = await loadCustomerMetadataRegistries(customerServices);
+    if (customerServices && mode === 'postgres') {
+      throw new Error('Customer-provider mode cannot use the Metadusk PostgreSQL identity repository. Use the customer-owned provider adapter.');
+    }
   }
 
   let pool = null;
