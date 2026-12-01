@@ -1,5 +1,6 @@
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
+import { assessPassportDocumentSignerProfile } from './passport-document-signer-profile.js';
 
 const MAX_TRUST_ANCHORS = 256;
 const MAX_CERTIFICATE_BYTES = 1024 * 1024;
@@ -10,30 +11,10 @@ const MAX_CRL_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_CRL_BYTES = 8 * 1024 * 1024;
 
 export type PassportSignerChainAssessment =
-  | {
-      status: 'inconclusive';
-      reasonCode: 'REVOCATION_NOT_ASSESSED';
-      pathStatus: 'passed';
-      revocationStatus: 'unavailable';
-    }
-  | {
-      status: 'inconclusive';
-      reasonCode: 'DOCUMENT_SIGNER_PROFILE_PENDING';
-      pathStatus: 'passed';
-      revocationStatus: 'passed';
-    }
-  | {
-      status: 'failed';
-      reasonCode: 'DOCUMENT_SIGNER_UNTRUSTED';
-      pathStatus: 'failed';
-      revocationStatus: 'unavailable';
-    }
-  | {
-      status: 'unavailable';
-      reasonCode: 'INSUFFICIENT_EVIDENCE';
-      pathStatus: 'unavailable';
-      revocationStatus: 'unavailable';
-    };
+  | { status: 'passed'; reasonCode: 'SIGNER_PATH_PROFILE_AND_CRL_VALID'; pathStatus: 'passed'; profileStatus: 'passed'; revocationStatus: 'passed' }
+  | { status: 'inconclusive'; reasonCode: 'REVOCATION_NOT_ASSESSED' | 'DOCUMENT_SIGNER_PROFILE_UNAVAILABLE'; pathStatus: 'passed'; profileStatus: 'passed' | 'unavailable'; revocationStatus: 'unavailable' }
+  | { status: 'failed'; reasonCode: 'DOCUMENT_SIGNER_UNTRUSTED' | 'DOCUMENT_SIGNER_REVOKED' | 'DOCUMENT_SIGNER_PROFILE_INVALID'; pathStatus: 'failed' | 'passed'; profileStatus: 'failed' | 'passed' | 'unavailable'; revocationStatus: 'failed' | 'unavailable' | 'passed' }
+  | { status: 'unavailable'; reasonCode: 'INSUFFICIENT_EVIDENCE'; pathStatus: 'unavailable'; profileStatus: 'unavailable'; revocationStatus: 'unavailable' };
 
 function parseCertificate(der: Uint8Array): pkijs.Certificate | null {
   if (!(der instanceof Uint8Array) || der.byteLength < 8 || der.byteLength > MAX_CERTIFICATE_BYTES) {
@@ -62,10 +43,10 @@ function parseCrl(der: Uint8Array): pkijs.CertificateRevocationList | null {
 }
 
 /**
- * Validates a document-signer certification path only against caller-supplied,
- * independently provisioned CSCA anchors. It deliberately never returns a
- * fully trusted/pass result because revocation and the full DSC profile are
- * not assessed by this component.
+ * Validates the signer path against explicit CSCA anchors, applies the
+ * conservative core DSC profile, and requires CRL coverage for the path.
+ * A pass is limited to these checks; it is not a complete country-policy or
+ * trust-store governance decision.
  */
 export async function assessPassportSignerCertificationPath(input: {
   signerCertificate: pkijs.Certificate;
@@ -85,6 +66,7 @@ export async function assessPassportSignerCertificationPath(input: {
       status: 'unavailable',
       reasonCode: 'INSUFFICIENT_EVIDENCE',
       pathStatus: 'unavailable',
+      profileStatus: 'unavailable',
       revocationStatus: 'unavailable',
     };
   }
@@ -108,6 +90,7 @@ export async function assessPassportSignerCertificationPath(input: {
         status: 'unavailable',
         reasonCode: 'INSUFFICIENT_EVIDENCE',
         pathStatus: 'unavailable',
+        profileStatus: 'unavailable',
         revocationStatus: 'unavailable',
       };
     }
@@ -117,6 +100,7 @@ export async function assessPassportSignerCertificationPath(input: {
         status: 'unavailable',
         reasonCode: 'INSUFFICIENT_EVIDENCE',
         pathStatus: 'unavailable',
+        profileStatus: 'unavailable',
         revocationStatus: 'unavailable',
       };
     }
@@ -126,6 +110,7 @@ export async function assessPassportSignerCertificationPath(input: {
         status: 'unavailable',
         reasonCode: 'INSUFFICIENT_EVIDENCE',
         pathStatus: 'unavailable',
+        profileStatus: 'unavailable',
         revocationStatus: 'unavailable',
       };
     }
@@ -152,8 +137,17 @@ export async function assessPassportSignerCertificationPath(input: {
         status: 'failed',
         reasonCode: 'DOCUMENT_SIGNER_UNTRUSTED',
         pathStatus: 'failed',
+        profileStatus: 'unavailable',
         revocationStatus: 'unavailable',
       };
+    }
+
+    const profile = assessPassportDocumentSignerProfile(input.signerCertificate);
+    if (profile.status === 'failed') {
+      return { status: 'failed', reasonCode: 'DOCUMENT_SIGNER_PROFILE_INVALID', pathStatus: 'passed', profileStatus: 'failed', revocationStatus: 'unavailable' };
+    }
+    if (profile.status !== 'passed') {
+      return { status: 'inconclusive', reasonCode: 'DOCUMENT_SIGNER_PROFILE_UNAVAILABLE', pathStatus: 'passed', profileStatus: 'unavailable', revocationStatus: 'unavailable' };
     }
 
     const rawCrls = input.crls ?? [];
@@ -162,6 +156,7 @@ export async function assessPassportSignerCertificationPath(input: {
         status: 'inconclusive',
         reasonCode: 'REVOCATION_NOT_ASSESSED',
         pathStatus: 'passed',
+        profileStatus: 'passed',
         revocationStatus: 'unavailable',
       };
     }
@@ -206,20 +201,13 @@ export async function assessPassportSignerCertificationPath(input: {
     });
     const revocation = await revocationEngine.verify({ passedWhenNotRevValues: false });
     if (!revocation.result) {
-      return {
-        status: 'inconclusive',
-        reasonCode: 'REVOCATION_NOT_ASSESSED',
-        pathStatus: 'passed',
-        revocationStatus: 'unavailable',
-      };
+      if (revocation.resultCode === 12) {
+        return { status: 'failed', reasonCode: 'DOCUMENT_SIGNER_REVOKED', pathStatus: 'passed', profileStatus: 'passed', revocationStatus: 'failed' };
+      }
+      return { status: 'inconclusive', reasonCode: 'REVOCATION_NOT_ASSESSED', pathStatus: 'passed', profileStatus: 'passed', revocationStatus: 'unavailable' };
     }
 
-    return {
-      status: 'inconclusive',
-      reasonCode: 'DOCUMENT_SIGNER_PROFILE_PENDING',
-      pathStatus: 'passed',
-      revocationStatus: 'passed',
-    };
+    return { status: 'passed', reasonCode: 'SIGNER_PATH_PROFILE_AND_CRL_VALID', pathStatus: 'passed', profileStatus: 'passed', revocationStatus: 'passed' };
   } catch {
     return {
       status: 'unavailable',
