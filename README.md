@@ -29,7 +29,21 @@ The adapter exposes the identity and authentication service interfaces expected 
 
 In customer-provider mode, the Metadusk PostgreSQL identity repository is explicitly rejected. The provider implementation is customer-specific; this repository does not provision or migrate customer databases.
 
-## Signing-key provider integration\n\nOAuth access tokens, OpenID Connect ID/access tokens and product-federation tokens use Ed25519 (EdDSA). The in-memory `Ed25519SigningKeyStore` is a development/test implementation only. For a customer-selected KMS/HSM or remote signing service, set `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` to a trusted local ES module exporting `createSigningKeyProvider({ env })` (or a default factory). This is independent of the customer identity database and does not require customer credential storage.\n\nThe provider contract is version `1.0.0` and requires:\n\n- `getActiveKey()` — synchronously return `{ kid, publicJwk }` for the current Ed25519 signing key.\n- `getPublicKeys()` — synchronously return the active key and still-valid previous public keys for JWKS publication and local verification. Retain old public keys until every token they signed has expired, including clock-skew allowance.\n- `sign({ kid, signingInput })` — asynchronously sign the exact UTF-8 JWS signing input with the identified Ed25519 private key and return the 86-character base64url signature. Private key bytes must never leave the KMS/HSM.\n\nOptional `rotate()` returns the new active `{ kid, publicJwk }`; rotation must publish the new public key before issuing tokens with it and retain old public keys through their token lifetime. Optional `healthCheck()` must return exactly `true`; it is an operational signal, not a substitute for signing and verification tests. Provider modules execute trusted local code and must be protected from untrusted modification.\n\nThe `ManagedEd25519SigningKeyStore` validates public-key metadata, rejects duplicate/unknown key IDs and malformed signatures, verifies JWTs locally against published public keys, and never requests or stores private key material. The interface is provider-neutral; no AWS, Azure, GCP or other KMS/HSM integration is activated by this batch. Production startup remains gated.\n\n## Repository layout
+## Signing-key provider integration
+
+OAuth access tokens, OpenID Connect ID/access tokens and product-federation tokens use Ed25519 (EdDSA). The in-memory `Ed25519SigningKeyStore` is a development/test implementation only. For a customer-selected KMS/HSM or remote signing service, set `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` to a trusted local ES module exporting `createSigningKeyProvider({ env })` (or a default factory). This is independent of the customer identity database and does not require customer credential storage.
+
+The provider contract is version `1.0.0` and requires:
+
+- `getActiveKey()` — synchronously return `{ kid, publicJwk }` for the current Ed25519 signing key.
+- `getPublicKeys()` — synchronously return the active key and still-valid previous public keys for JWKS publication and local verification. Retain old public keys until every token they signed has expired, including clock-skew allowance.
+- `sign({ kid, signingInput })` — asynchronously sign the exact UTF-8 JWS signing input with the identified Ed25519 private key and return the 86-character base64url signature. Private key bytes must never leave the KMS/HSM.
+
+Optional `rotate()` returns the new active `{ kid, publicJwk }`; rotation must publish the new public key before issuing tokens with it and retain old public keys through their token lifetime. Optional `healthCheck()` must return exactly `true`; it is an operational signal, not a substitute for signing and verification tests. Provider modules execute trusted local code and must be protected from untrusted modification.
+
+The `ManagedEd25519SigningKeyStore` validates public-key metadata, rejects duplicate/unknown key IDs and malformed signatures, verifies JWTs locally against published public keys, and never requests or stores private key material. The interface is provider-neutral; no AWS, Azure, GCP or other KMS/HSM integration is activated by this batch. Production startup remains gated.
+
+## Repository layout
 
 - `apps/identity-core` — headless identity and protocol services
 - `packages/identity-sdk` — typed integration client
@@ -76,3 +90,10 @@ Endpoints: `POST /v1/account-recovery/requests`, `POST /v1/account-recovery/comp
 
 For WebAuthn, `confirmMfaEnrollment` receives a bounded browser credential-creation JSON object (`id`, `rawId`, `type: public-key`, and `response.clientDataJSON` plus `response.attestationObject`); `beginMfaDisable` first returns a fresh customer-generated challenge and public options; the client submits its assertion to `disableMfa` with that challenge ID. `disableMfa` receives a credential assertion object containing `clientDataJSON`, `authenticatorData`, and `signature`. The adapter validates shape and size only. The customer provider must perform the WebAuthn cryptographic verification and enforce expected challenge, origin, RP ID, user binding, credential status and user-verification policy before enabling or disabling a factor. TOTP continues to use a short string proof. The provider must enforce enrolled MFA during its own authentication flow.
  Session metadata is allow-listed and excludes tokens, IP addresses, secrets, and provider-specific fields.
+
+
+### Account-security rate limiting
+
+The HTTP server accepts an optional `accountSecurityRateLimiter` integration callback. It receives `{ action, subject, requestContext }`; `subject` is null for unauthenticated recovery operations and is the authenticated tenant-scoped identity for signed-in operations. The request context contains only the socket peer IP and bounded user-agent. Recovery email addresses, reset tokens, passwords, MFA proofs, cookies and authorization headers are never passed to the limiter.
+
+The callback must return exactly `true` to allow a request. A false or non-true result returns HTTP 429; a thrown error fails closed with HTTP 503. Use a shared/distributed limiter or an appropriately configured edge/WAF policy in production—never rely on process-local counters for multi-instance deployments. The callback is optional for development/test use; production remains release-gated until a production-grade rate-limit control is configured and verified.
