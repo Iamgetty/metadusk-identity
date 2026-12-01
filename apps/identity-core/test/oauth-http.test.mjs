@@ -7,7 +7,7 @@ test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and re
  const server=createIdentityHttpServer({identityService:ids,authenticationService:authentication,applicationRegistry:apps,organisationRegistry:orgs,organisationService:orgService,serviceIdentityRegistry:services,authorizationService:authz,oauthServer:oauth});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port,auth='Basic '+Buffer.from(app.application.clientId+':'+app.clientSecret).toString('base64');
- const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.equal((await meta.json()).grant_types_supported[0],'client_credentials');
+ const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.ok((await meta.json()).grant_types_supported.includes('client_credentials'));
  const jwks=await fetch(base+'/oauth2/jwks');assert.equal((await jwks.json()).keys[0].alg,'EdDSA');
  const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'organisation:read'})});assert.equal(tokenResponse.status,200);const token=(await tokenResponse.json()).access_token;
  const introspect=async()=>fetch(base+'/oauth2/introspect',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
@@ -15,4 +15,16 @@ test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and re
  const revoke=await fetch(base+'/oauth2/revoke',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});assert.equal(revoke.status,200);
  assert.equal((await(await introspect()).json()).active,false);
  const wrongGrant=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password'})});assert.equal(wrongGrant.status,400);
+});
+
+
+test('OAuth federation endpoint maps unsupported token type and untrusted target to client errors',async t=>{
+ const federationService={async exchange({subjectTokenType}){const code=subjectTokenType==='unsupported'?'INVALID_TOKEN_TYPE':'INVALID_TARGET';throw Object.assign(new Error('Rejected federation request.'),{code});}};
+ const server=createIdentityHttpServer({identityService:{},authenticationService:{},federationService});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port,authorization='Basic '+Buffer.from('mdi_client:client-secret').toString('base64');
+ for(const [subjectTokenType,expected] of [['unsupported',400],['urn:ietf:params:oauth:token-type:access_token',400]]){
+  const response=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',subject_token_type:subjectTokenType})});
+  assert.equal(response.status,expected);
+ }
 });

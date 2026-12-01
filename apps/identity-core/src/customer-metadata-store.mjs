@@ -1,0 +1,71 @@
+const GROUPS = Object.freeze({
+  applications: ['create', 'list', 'find', 'authenticate', 'rotate', 'revoke'],
+  organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
+  serviceIdentities: ['create', 'find', 'authenticate', 'rotate', 'revoke'],
+  federation: ['create', 'list', 'find', 'findByAudience', 'revoke'],
+  oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
+});
+
+export const CUSTOMER_METADATA_STORE_CONTRACT_VERSION = '1.1.0';
+export const CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION = '1.1.0';
+
+export function validateCustomerMetadataStore(provider) {
+  if (provider?.contractVersion !== CUSTOMER_METADATA_STORE_CONTRACT_VERSION) {
+    throw new TypeError('Customer metadata store contractVersion must equal ' + CUSTOMER_METADATA_STORE_CONTRACT_VERSION + '.');
+  }
+  if (provider?.oauthState?.contractVersion !== CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION) {
+    throw new TypeError('Customer OAuth/OIDC state store contractVersion must equal ' + CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION + '.');
+  }
+  const missing = [];
+  for (const [group, methods] of Object.entries(GROUPS)) {
+    for (const method of methods) {
+      if (typeof provider?.[group]?.[method] !== 'function') missing.push(group + '.' + method);
+    }
+  }
+  if (missing.length) {
+    throw new TypeError('Customer metadata store is missing required methods: ' + missing.join(', ') + '.');
+  }
+  return Object.freeze({
+    contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
+    oauthStateContractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION,
+    groups: Object.freeze(Object.fromEntries(Object.entries(GROUPS).map(([name, methods]) => [name, Object.freeze([...methods])]))),
+  });
+}
+
+function createDelegatedGroup(provider, group, context) {
+  return Object.freeze(Object.fromEntries(GROUPS[group].map(method => [
+    method,
+    async (...args) => {
+      const result = await provider[group][method](...args, context);
+      if (group === 'oauthState' && method === 'isTokenRevoked' && typeof result !== 'boolean') {
+        throw new TypeError('Customer OAuth state store isTokenRevoked() must return a boolean.');
+      }
+      return result;
+    },
+  ])));
+}
+
+/**
+ * Delegates identity metadata and OAuth/OIDC protocol state to the integrator's
+ * own durable store. The provider owns persistence, transactionality, tenant
+ * isolation, uniqueness, expiry and atomic single-use/revocation semantics.
+ * This adapter never falls back to a process-local registry.
+ */
+export function createCustomerMetadataRegistries({ provider, tenantId }) {
+  if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) {
+    throw new TypeError('A valid customer tenant identifier is required.');
+  }
+  validateCustomerMetadataStore(provider);
+  const context = Object.freeze({ tenantId });
+  const oauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
+  const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
+  return Object.freeze({
+    healthCheck,
+    applicationRegistry: createDelegatedGroup(provider, 'applications', context),
+    organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
+    serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),
+    federationRegistry: createDelegatedGroup(provider, 'federation', context),
+    oauthStateStore,
+    revocationStore: oauthStateStore,
+  });
+}

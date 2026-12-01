@@ -14,13 +14,17 @@ function publicIdentity(record) {
 }
 
 export class IdentityService {
-  constructor(repository) {
+  constructor(repository, { onStatusChange } = {}) {
     if (!repository || typeof repository.create !== 'function' ||
         typeof repository.findById !== 'function' ||
         typeof repository.findByEmail !== 'function') {
       throw new TypeError('An identity repository implementation is required.');
     }
+    if (onStatusChange !== undefined && typeof onStatusChange !== 'function') {
+      throw new TypeError('Identity status-change handler must be a function.');
+    }
     this.repository = repository;
+    this.onStatusChange = onStatusChange;
   }
 
   async register({ email: rawEmail, displayName, password }) {
@@ -55,6 +59,10 @@ export class IdentityService {
     if (!['active', 'suspended', 'closed'].includes(status)) {
       throw Object.assign(new Error('Identity status is invalid.'), { code: 'INVALID_STATUS' });
     }
-    return publicIdentity(await this.repository.setStatus(id, status));
+    const updated = await this.repository.setStatus(id, status);
+    if (updated && this.onStatusChange && status !== 'active') {
+      await this.onStatusChange(id, status, updated.status);
+    }
+    return publicIdentity(updated);
   }
 }
