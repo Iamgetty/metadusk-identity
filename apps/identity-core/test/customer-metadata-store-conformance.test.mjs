@@ -161,7 +161,7 @@ test('metadata conformance CLI is staging-only and requires explicit write autho
       encoding: 'utf8',
     });
     assert.equal(production.status, 1);
-    assert.equal(production.stderr.includes('Provider conformance is restricted'), true);
+    assert.equal(production.stderr.includes('Customer metadata conformance failed.'), true);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
