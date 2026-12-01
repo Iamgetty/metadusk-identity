@@ -36,7 +36,9 @@ export class OpenIdConnectServer {
     const consentKey=identityId+':'+clientId;
     const priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):[...(this.#consents.get(consentKey)??[])];
     const prior=new Set(priorScopes);
-    const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:typeof authTime==='string'&&Number.isFinite(Date.parse(authTime))?Math.floor(Date.parse(authTime)/1000):this.now()};
+    const authTimeMs=typeof authTime==='string'?Date.parse(authTime):NaN;
+    if(!Number.isFinite(authTimeMs)||authTimeMs>Date.now())throw fail('A valid original authentication time is required.','INVALID_AUTH_TIME');
+    const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:Math.floor(authTimeMs/1000)};
     if(scopes.every(s=>prior.has(s)))return this.#issueCode(request);
     const id=randomBytes(24).toString('base64url'),key=Buffer.from(digest(id),'hex');
     if(this.stateStore)await this.stateStore.createPending(key,request,request.createdAt+300);
