@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCustomerMetadataRegistries, validateCustomerMetadataStore, CUSTOMER_METADATA_STORE_CONTRACT_VERSION } from '../src/customer-metadata-store.mjs';
+import { createCustomerMetadataRegistries, validateCustomerMetadataStore, CUSTOMER_METADATA_STORE_CONTRACT_VERSION, CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } from '../src/customer-metadata-store.mjs';
 
 function fixture() {
   const calls = [];
@@ -13,7 +13,7 @@ function fixture() {
     oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
   };
   for (const [group, names] of Object.entries(methods)) {
-    provider[group] = {};
+    provider[group] = group === 'oauthState' ? { contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } : {};
     for (const name of names) {
       provider[group][name] = async (...args) => {
         calls.push({ group, name, args });
@@ -130,4 +130,13 @@ test('customer metadata store rejects missing and unsupported contract versions'
   assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
   provider.contractVersion = '1.0.0';
   assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
+});
+
+
+test('customer metadata store rejects missing and unsupported OAuth state contract versions', () => {
+  const { provider } = fixture();
+  delete provider.oauthState.contractVersion;
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.0.0/);
+  provider.oauthState.contractVersion = '0.9.0';
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.0.0/);
 });
