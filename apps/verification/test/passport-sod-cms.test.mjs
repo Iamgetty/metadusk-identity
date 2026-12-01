@@ -75,7 +75,20 @@ async function createSignedSod({
     contentType: pkijs.ContentInfo.SIGNED_DATA,
     content: signedData.toSchema(true),
   });
-  return { bytes: new Uint8Array(contentInfo.toSchema().toBER(false)), contentBytes };
+  const bytes = new Uint8Array(contentInfo.toSchema().toBER(false));
+  const reparsed = asn1js.fromBER(bytes);
+  const parsedInfo = new pkijs.ContentInfo({ schema: reparsed.result });
+  const parsedSignedData = new pkijs.SignedData({ schema: parsedInfo.content });
+  const parsedSigner = parsedSignedData.signerInfos[0];
+  console.log('SOD_PARSED_ALGORITHMS', JSON.stringify({
+    digestOid: parsedSigner.digestAlgorithm.algorithmId,
+    signatureOid: parsedSigner.signatureAlgorithm.algorithmId,
+    digestParams: parsedSigner.digestAlgorithm.algorithmParams?.constructor?.name ?? null,
+    digestIsNull: parsedSigner.digestAlgorithm.algorithmParams instanceof asn1js.Null,
+    signatureParams: parsedSigner.signatureAlgorithm.algorithmParams?.constructor?.name ?? null,
+    signatureIsNull: parsedSigner.signatureAlgorithm.algorithmParams instanceof asn1js.Null,
+  }));
+  return { bytes, contentBytes };
 }
 
 test('verifies a synthetic EF.SOD signature and returns only authenticated LDS bytes plus signer certificate', async () => {
