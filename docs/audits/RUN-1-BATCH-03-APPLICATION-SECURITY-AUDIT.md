@@ -208,3 +208,10 @@ The PR remains draft and unmerged. Independent review has not yet been submitted
 The browser OIDC authorization endpoint reads the `mdi_session` cookie. Although the cookie was Secure, HttpOnly and SameSite=Lax, the name did not use the browser-enforced `__Host-` prefix. A sibling subdomain could therefore set a parent-domain cookie with the same name; when both cookies are sent, the parser selected the first matching value. This creates a cookie-tossing/session-confusion risk for browser authorization requests in deployments with less-trusted sibling subdomains.
 
 The candidate now sets, clears and reads only `__Host-mdi_session`, with Secure and Path=/ and no Domain attribute. Regression coverage checks the prefix/attributes and verifies the legacy cookie name is not accepted by the OIDC authorization endpoint. This change is in the candidate; exact-head CI is pending.
+
+
+## Candidate verification update — 2026-12-01 (host-cookie revision)
+
+Push-triggered workflow run #1012 (`46676794724`) completed successfully on exact candidate SHA `c3b921eb320121f312864f19912a3d12b002b6de`. All seven jobs passed, including identity-core/PostgreSQL tests, service typecheck/tests, SDK, CLI, container/Compose validation, secret/dependency/SBOM checks, and the production-release gate. This exact source head includes the strict ISO authTime checks, the duplicate OAuth form-parameter rejection, the `__Host-mdi_session` cookie change and the related regression tests. The PR-triggered workflow for this SHA was pending when checked; the completed push workflow is the exact-SHA evidence. No local test execution is claimed.
+
+The candidate remains draft and unmerged. Independent reviewer submission is still outstanding. Batch 03 remains in progress until independent review and remaining provider/tenant negative tests are complete. Production remains NOT APPROVED.
