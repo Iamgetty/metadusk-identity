@@ -81,6 +81,7 @@ export class ProductFederationService {
   }
 
   async createResource(input) {
+    if (!validAudience(input?.audience)) throw fail('Resource audience must be a canonical HTTPS origin.', 'INVALID_RESOURCE_AUDIENCE');
     const owner = await this.identities.getById(input.ownerIdentityId);
     if (!owner || owner.status !== 'active') throw fail('An active owner identity is required.', 'INVALID_RESOURCE_OWNER');
     const ids = input.clientIds;
@@ -114,15 +115,16 @@ export class ProductFederationService {
     const claims = { iss: this.issuer, sub: identity.id, aud: resource.audience, iat, exp, jti,
       client_id: clientId, scope: requested.join(' '), token_use: 'federated_access',
       act: { sub: clientId }, may_act: { sub: clientId } };
-    return { access_token: this.keys.signClaims(claims), issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+    return { access_token: await this.keys.signClaims(claims), issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
       token_type: 'Bearer', expires_in: this.ttl, scope: claims.scope };
   }
 
-  #verify(token, { audience, scope } = {}) {
+  #verify(token, { audience, scope, requireAudience = true } = {}) {
     this.#prune();
     if (typeof token !== 'string' || token.length > 16384) return null;
     const claims = this.keys.verifyToken(token), now = this.now();
-    if (!claims || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
+    if ((requireAudience && (typeof audience !== 'string' || !validAudience(audience))) ||
+        !claims || !validAudience(claims.aud) || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
         typeof claims.sub !== 'string' || typeof claims.client_id !== 'string' ||
         typeof claims.jti !== 'string' || !Number.isInteger(claims.iat) ||
         !Number.isInteger(claims.exp) || claims.iat > now + 30 || claims.exp <= now ||
@@ -143,7 +145,8 @@ export class ProductFederationService {
   }
 
   revoke(token, clientId) {
-    const claims = this.#verify(token);
+    if (this.revocationStore) throw new Error('Use revokeAsync() when a durable revocation store is configured.');
+    const claims = this.#verify(token, { requireAudience: false });
     if (!claims || claims.client_id !== clientId) return false;
     this.#revoked.set(claims.jti, claims.exp);
     return true;
@@ -151,7 +154,7 @@ export class ProductFederationService {
 
   async revokeAsync(token, clientId) {
     if (!this.revocationStore) return this.revoke(token, clientId);
-    const claims = this.#verify(token);
+    const claims = this.#verify(token, { requireAudience: false });
     if (!claims || claims.client_id !== clientId) return false;
     await this.revocationStore.revokeToken(claims.jti, clientId, 'federated_access', claims.exp);
     return true;

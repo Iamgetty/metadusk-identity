@@ -25,6 +25,7 @@ async function run(cwd, args) {
 }
 const validProvider = `export async function createCustomerIdentityProvider({ tenantId }) {
   return {
+    contractVersion: '1.0.0',
     async authenticate() { return null; },
     async verifySession() { return null; },
     async revokeSession() { return false; },
@@ -33,14 +34,16 @@ const validProvider = `export async function createCustomerIdentityProvider({ te
   };
 }`;
 
-test('provider init creates a private starter and never overwrites an existing module', async () => {
+test('provider init creates a private starter with the exact contract version and never overwrites an existing module', async () => {
   await withProject(async cwd => {
     const file = join(cwd, 'provider.mjs');
     const created = await run(cwd, ['provider', 'init', '--module', file]);
     assert.equal(created.code, 0, created.stderr);
     assert.match(created.stdout, /scaffold, not a working adapter/);
-    assert.match(await readFile(file, 'utf8'), /TODO: implement customer-owned authentication/);
-    const before = await readFile(file, 'utf8');
+    const scaffold = await readFile(file, 'utf8');
+    assert.match(scaffold, /contractVersion: '1\.0\.0'/);
+    assert.match(scaffold, /TODO: implement customer-owned authentication/);
+    const before = scaffold;
     const duplicate = await run(cwd, ['provider', 'init', '--module', file]);
     assert.notEqual(duplicate.code, 0);
     assert.equal(await readFile(file, 'utf8'), before);
@@ -56,6 +59,20 @@ test('provider validate accepts required methods and omitted optional healthChec
     assert.match(result.stdout, /contract validation passed/);
     assert.match(result.stdout, /not implemented \(optional\)/);
     assert.match(result.stdout, /does not authenticate a test user/);
+  });
+});
+
+test('provider validate rejects missing or mismatched contract versions', async () => {
+  await withProject(async cwd => {
+    const file = join(cwd, 'provider.mjs');
+    await writeFile(file, validProvider.replace("contractVersion: '1.0.0'", "contractVersion: '0.9.0'"));
+    const mismatch = await run(cwd, ['provider', 'validate', '--module', file, '--tenant-id', 'tenant-a']);
+    assert.notEqual(mismatch.code, 0);
+    assert.match(mismatch.stderr, /contractVersion must equal 1\.0\.0/);
+    await writeFile(file, validProvider.replace("    contractVersion: '1.0.0',\n", ''));
+    const missing = await run(cwd, ['provider', 'validate', '--module', file, '--tenant-id', 'tenant-a']);
+    assert.notEqual(missing.code, 0);
+    assert.match(missing.stderr, /contractVersion must equal 1\.0\.0/);
   });
 });
 
@@ -83,7 +100,7 @@ test('provider validate rejects false healthCheck and suppresses provider except
 test('provider validate rejects incomplete contracts and invalid tenant IDs', async () => {
   await withProject(async cwd => {
     const file = join(cwd, 'provider.mjs');
-    await writeFile(file, 'export async function createCustomerIdentityProvider() { return { authenticate() {} }; }');
+    await writeFile(file, 'export async function createCustomerIdentityProvider() { return { contractVersion: "1.0.0", authenticate() {} }; }');
     const invalidTenant = await run(cwd, ['provider', 'validate', '--module', file, '--tenant-id', '../other']);
     assert.notEqual(invalidTenant.code, 0);
     assert.match(invalidTenant.stderr, /valid --tenant-id/);

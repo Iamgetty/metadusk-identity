@@ -219,3 +219,56 @@ test('uses an opaque customer-owned session token for delegated identity lookup'
   assert.equal(result.identity.status, 'active');
   assert.equal(authorization, 'Bearer ' + customerSession);
 });
+
+
+test('requires the OIDC authorized-party claim when an ID token has multiple audiences', async () => {
+  const { generateKeyPairSync, sign } = await import('node:crypto');
+  const pair = generateKeyPairSync('ed25519');
+  const jwk = pair.publicKey.export({ format: 'jwk' });
+  const kid = 'multi-audience-key';
+  const nonce = 'multi-audience-nonce-12345';
+  const clientId = 'mdi_app_0123456789abcdef0123456789abcdef';
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const createToken = claims => {
+    const header = encode({ alg: 'EdDSA', typ: 'JWT', kid });
+    const payload = encode({
+      iss: 'https://identity.example.test',
+      sub: 'mdi_identity_123',
+      iat: now,
+      exp: now + 600,
+      nonce,
+      auth_time: now,
+      ...claims,
+    });
+    const input = header + '.' + payload;
+    return input + '.' + sign(null, Buffer.from(input), pair.privateKey).toString('base64url');
+  };
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async url => url.pathname === '/oauth2/jwks'
+      ? Response.json({ keys: [{ ...jwk, kid, use: 'sig', alg: 'EdDSA' }] })
+      : Response.json({
+          issuer: 'https://identity.example.test',
+          authorization_endpoint: 'https://identity.example.test/oauth2/authorize',
+          token_endpoint: 'https://identity.example.test/oauth2/token',
+          userinfo_endpoint: 'https://identity.example.test/oauth2/userinfo',
+          jwks_uri: 'https://identity.example.test/oauth2/jwks',
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+          id_token_signing_alg_values_supported: ['EdDSA'],
+        }),
+  });
+  const input = { clientId, expectedNonce: nonce };
+  const audiences = [clientId, 'https://resource.example.test'];
+  assert.equal((await client.verifyOpenIdIdToken(createToken({ aud: audiences, azp: clientId }), input)).sub, 'mdi_identity_123');
+  await assert.rejects(
+    client.verifyOpenIdIdToken(createToken({ aud: audiences }), input),
+    error => error.code === 'invalid_id_token',
+  );
+  await assert.rejects(
+    client.verifyOpenIdIdToken(createToken({ aud: audiences, azp: 'mdi_app_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }), input),
+    error => error.code === 'invalid_id_token',
+  );
+});
