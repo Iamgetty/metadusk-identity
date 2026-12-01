@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { CreateVerificationRequest } from './contracts.js';
 import { readBearerToken, BearerTokenError } from './bearer-token.js';
-import { OidcTokenValidator, OidcTokenInfrastructureError, OidcTokenValidationError } from './oidc-token-validation.js';
+import { OidcTokenValidator, OidcTokenInfrastructureError, OidcTokenValidationError, type ValidatedOidcIdentity } from './oidc-token-validation.js';
 import { authorizeStatelessVerification, StatelessAuthorizationError } from './stateless-authorization.js';
 import { executeStatelessVerification } from './stateless-verification.js';
 import { VerificationRequestValidationError, isVerificationKindSupportedByProduct } from './request-validation.js';
