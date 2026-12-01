@@ -71,7 +71,9 @@ test('customer account-security conformance verifies recovery, tenant binding, r
     email: 'security-user@example.test',
     unknownEmail: 'unknown-user@example.test',
     fixtures: f.fixtures,
-    checkPasswordResetSubject: f.checkPasswordResetSubject,\n    checkEmailVerificationSubject: f.checkEmailVerificationSubject,\n    checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
+    checkPasswordResetSubject: f.checkPasswordResetSubject,
+    checkEmailVerificationSubject: f.checkEmailVerificationSubject,
+    checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
     checkSessionsAfterMfaDisable: f.checkSessionsAfterMfaDisable,
     allowTestWrites: true,
   });
@@ -90,7 +92,9 @@ test('customer account-security conformance rejects providers that ignore tenant
     email: 'security-user@example.test',
     unknownEmail: 'unknown-user@example.test',
     fixtures: f.fixtures,
-    checkPasswordResetSubject: f.checkPasswordResetSubject,\n    checkEmailVerificationSubject: f.checkEmailVerificationSubject,\n    checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
+    checkPasswordResetSubject: f.checkPasswordResetSubject,
+    checkEmailVerificationSubject: f.checkEmailVerificationSubject,
+    checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
     checkSessionsAfterMfaDisable: f.checkSessionsAfterMfaDisable,
     allowTestWrites: true,
   });
@@ -107,7 +111,9 @@ test('customer account-security conformance refuses writes without explicit synt
     email: 'customer@example.com',
     unknownEmail: 'unknown-customer@example.test',
     fixtures: f.fixtures,
-    checkPasswordResetSubject: f.checkPasswordResetSubject,\n    checkEmailVerificationSubject: f.checkEmailVerificationSubject,\n    checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
+    checkPasswordResetSubject: f.checkPasswordResetSubject,
+    checkEmailVerificationSubject: f.checkEmailVerificationSubject,
+    checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
     checkSessionsAfterMfaDisable: f.checkSessionsAfterMfaDisable,
     allowTestWrites: true,
   });
