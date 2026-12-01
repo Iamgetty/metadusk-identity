@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac, randomBytes } from 'node:crypto';
+import { createPostgresPool, PostgresIdentityRepository, PostgresSessionService } from '../src/postgres-persistence.mjs';
+import { migrate } from '../src/migrations.mjs';
+import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
+import { hashPassword, verifyPassword } from '../src/passwords.mjs';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+
+function totp(secret, at = Date.now()) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, value = 0;
+  const bytes = [];
+  for (const character of secret) {
+    const digit = alphabet.indexOf(character);
+    if (digit < 0) throw new Error('Invalid base32 secret in test fixture.');
+    value = (value << 5) | digit;
+    bits += 5;
+    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+  const hmac = createHmac('sha1', Buffer.from(bytes)).update(counter).digest();
+  const offset = hmac[hmac.length - 1] & 15;
+  const number = ((hmac[offset] & 127) << 24) | ((hmac[offset + 1] & 255) << 16) |
+    ((hmac[offset + 2] & 255) << 8) | (hmac[offset + 3] & 255);
+  return String(number % 1_000_000).padStart(6, '0');
+}
+
+test('first-party account security persists MFA, recovery, password reset and email verification in PostgreSQL',
+  { skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a dedicated disposable PostgreSQL test database.' : false },
+  async () => {
+    const parsed = new URL(databaseUrl);
+    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+    assert.match(databaseName, /(^|[_-])(test|testing)([_-]|$)/i,
+      'Refusing to run integration migrations unless the database name clearly identifies a test database.');
+
+    const pool = await createPostgresPool({ connectionString: databaseUrl, max: 3 });
+    let identity;
+    try {
+      await migrate(pool);
+      const identities = new PostgresIdentityRepository(pool);
+      const sessions = new PostgresSessionService(pool, { ttlSeconds: 600 });
+      const sent = { passwordReset: null, emailVerification: null };
+      const emailDelivery = {
+        async sendPasswordReset(payload) { sent.passwordReset = payload; },
+        async sendEmailVerification(payload) { sent.emailVerification = payload; },
+        async healthCheck() {},
+      };
+      const security = createFirstPartyAccountSecurityService({
+        pool, identityRepository: identities, sessions, encryptionKey: randomBytes(32), emailDelivery,
+      });
+
+      identity = await identities.create({
+        email: `account-security-${randomBytes(8).toString('hex')}@example.test`,
+        displayName: 'Account Security Integration',
+        passwordHash: await hashPassword('Initial integration password 2026!'),
+      });
+
+      // Enrollment persists encrypted authenticator material and one-time recovery digests.
+      const enrollment = await security.beginMfaEnrollment(identity.id, 'totp');
+      const secret = new URL(enrollment.provisioningUri).searchParams.get('secret');
+      assert.ok(secret);
+      const enabled = await security.confirmMfaEnrollment(identity.id, enrollment.challengeId, totp(secret));
+      assert.equal(enabled.enabled, true);
+      assert.equal(enabled.recoveryCodes.length, 10);
+      assert.equal(await security.isMfaEnabled(identity.id), true);
+      const credential = await pool.query(
+        'SELECT secret_ciphertext,secret_nonce,secret_tag,enabled_at FROM identity_mfa_credentials WHERE identity_id=$1',
+        [identity.id],
+      );
+      assert.equal(credential.rows.length, 1);
+      assert.ok(Buffer.isBuffer(credential.rows[0].secret_ciphertext));
+      assert.ok(credential.rows[0].enabled_at);
+
+      // TOTP completes the MFA login challenge and only then creates a persisted session.
+      const loginChallenge = await security.createMfaLoginChallenge(identity.id);
+      const loggedIn = await security.completeMfaLogin(loginChallenge.challengeToken, totp(secret));
+      assert.equal(loggedIn.identity.id, identity.id);
+      assert.ok(await sessions.get(loggedIn.token));
+
+      // A recovery code is single-use and cannot be replayed on a fresh challenge.
+      const recovery = enabled.recoveryCodes[0];
+      const recoveryChallenge = await security.createMfaLoginChallenge(identity.id);
+      const recovered = await security.completeMfaLogin(recoveryChallenge.challengeToken, recovery);
+      assert.equal(recovered.identity.id, identity.id);
+      const replayChallenge = await security.createMfaLoginChallenge(identity.id);
+      assert.equal(await security.completeMfaLogin(replayChallenge.challengeToken, recovery), null);
+
+      // MFA removal requires a current valid TOTP and clears credential/recovery state.
+      await assert.rejects(security.disableMfa(identity.id, 'totp', '000000'), { code: 'INVALID_MFA_RESPONSE' });
+      assert.deepEqual(await security.disableMfa(identity.id, 'totp', totp(secret)), { disabled: true });
+      assert.equal(await security.isMfaEnabled(identity.id), false);
+      assert.equal((await pool.query('SELECT 1 FROM identity_recovery_codes WHERE identity_id=$1', [identity.id])).rowCount, 0);
+
+      // Email verification uses an opaque one-time token; its digest, not the token, is stored.
+      await security.requestEmailVerification(identity.id);
+      assert.ok(sent.emailVerification?.token);
+      const verificationStored = await pool.query(
+        "SELECT token_hash FROM identity_account_tokens WHERE identity_id=$1 AND purpose='email_verification'",
+        [identity.id],
+      );
+      assert.equal(verificationStored.rowCount, 1);
+      assert.equal(verificationStored.rows[0].token_hash.length, 32);
+      assert.deepEqual(await security.completeEmailVerification(sent.emailVerification.token), { verified: true });
+      assert.deepEqual(await security.completeEmailVerification(sent.emailVerification.token), { verified: false });
+      assert.ok((await identities.findById(identity.id)).emailVerifiedAt);
+
+      // Password reset consumes the token once, updates the hash and revokes existing sessions.
+      const activeSession = await sessions.create(identity.id);
+      await security.requestPasswordReset(identity.email);
+      assert.ok(sent.passwordReset?.token);
+      const resetStored = await pool.query(
+        "SELECT token_hash FROM identity_account_tokens WHERE identity_id=$1 AND purpose='password_reset'",
+        [identity.id],
+      );
+      assert.equal(resetStored.rowCount, 1);
+      assert.equal(resetStored.rows[0].token_hash.length, 32);
+      assert.deepEqual(await security.completePasswordReset(sent.passwordReset.token, 'Replacement integration password 2026!'),
+        { completed: true });
+      assert.equal(await sessions.get(activeSession.token), null);
+      assert.deepEqual(await security.completePasswordReset(sent.passwordReset.token, 'Another replacement password 2026!'),
+        { completed: false });
+      const updated = await identities.findById(identity.id);
+      assert.equal(await verifyPassword('Replacement integration password 2026!', updated.passwordHash), true);
+      assert.equal(await verifyPassword('Initial integration password 2026!', updated.passwordHash), false);
+    } finally {
+      if (identity?.id) {
+        await pool.query('DELETE FROM identities WHERE id=$1', [identity.id]);
+      }
+      await pool.end();
+    }
+  });
