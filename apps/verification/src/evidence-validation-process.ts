@@ -34,7 +34,7 @@ function validateEvidenceViaSocket(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
-    let output = Buffer.alloc(0);
+    let output: Buffer<ArrayBufferLike> = Buffer.alloc(0);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let socket: ReturnType<typeof createConnection> | undefined;
     const finish = (error?: Error, valid?: boolean): void => {
