@@ -90,7 +90,7 @@ test('requested scopes cannot exceed resource grants', async () => {
 test('federated token validation checks audience and required scopes', async () => {
   const f=await fixture();
   const result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience,scope:'records:read'});
-  assert.ok(f.federation.validate(result.access_token,{audience:f.resource.audience,scope:'records:read'}));
+  assert.ok(await f.federation.validate(result.access_token,{audience:f.resource.audience,scope:'records:read'}));
   assert.equal(f.federation.validate(result.access_token,{audience:'https://wrong.example.test/'}),null);
   assert.equal(f.federation.validate(result.access_token,{scope:'records:write'}),null);
 });
@@ -108,4 +108,13 @@ test('federation metadata advertises only implemented token exchange capabilitie
   assert.deepEqual(metadata.grant_types_supported,['urn:ietf:params:oauth:grant-type:token-exchange']);
   assert.deepEqual(metadata.token_endpoint_auth_methods_supported,['client_secret_basic']);
   assert.ok(metadata.jwks_uri.endsWith('/oauth2/jwks'));
+});
+
+test('unsupported token types are rejected and revoked resources invalidate existing tokens', async () => {
+  const f=await fixture();
+  await assert.rejects(f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,subjectTokenType:'urn:ietf:params:oauth:token-type:id_token',audience:f.resource.audience}),{code:'INVALID_TOKEN_TYPE'});
+  const result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience,scope:'records:read'});
+  assert.ok(await f.federation.validate(result.access_token,{audience:f.resource.audience}));
+  await f.registry.revoke(f.resource.id,f.owner.id);
+  assert.equal(await f.federation.validate(result.access_token,{audience:f.resource.audience}),null);
 });
