@@ -5,7 +5,8 @@ import { runCustomerAccountSecurityConformance } from '../src/customer-account-s
 function fixture({ ignoreTenant = false } = {}) {
   const state = {
     resetUsed: false, verificationUsed: false, challengeUsed: false,
-    disableUsed: false, sessionValid: true, resetSubject: null, verifiedSubject: null,
+    disableUsed: false, resetSessionValid: true, mfaSessionValid: true,
+    resetSubject: null, verifiedSubject: null,
     challenge: 'synthetic-mfa-challenge',
   };
   const provider = {
@@ -16,7 +17,7 @@ function fixture({ ignoreTenant = false } = {}) {
           input.token !== 'synthetic-password-reset-token-123456' || state.resetUsed) return false;
       state.resetUsed = true;
       state.resetSubject = 'synthetic-security-user';
-      state.sessionValid = false;
+      state.resetSessionValid = false;
       return true;
     },
     async completeEmailVerification(input, context) {
@@ -40,7 +41,7 @@ function fixture({ ignoreTenant = false } = {}) {
       if (context.tenantId !== 'mdi-conformance-security' || subject !== 'synthetic-security-user' ||
           method !== 'totp' || proof !== '654321' || state.disableUsed) return false;
       state.disableUsed = true;
-      state.sessionValid = false;
+      state.mfaSessionValid = false;
       return true;
     },
   };
@@ -57,8 +58,8 @@ function fixture({ ignoreTenant = false } = {}) {
     provider, state, fixtures,
     checkPasswordResetSubject: async () => state.resetSubject,
     checkEmailVerificationSubject: async () => state.verifiedSubject,
-    checkSessionAfterPasswordReset: async () => state.sessionValid,
-    checkSessionsAfterMfaDisable: async () => state.sessionValid,
+    checkSessionAfterPasswordReset: async () => state.resetSessionValid,
+    checkSessionsAfterMfaDisable: async () => state.mfaSessionValid,
   };
 }
 
