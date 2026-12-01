@@ -6,10 +6,6 @@
 
 A provider adapter is a server-side boundary between an approved identity source and the Metadusk Identity normalized result model. It is not permission to call a provider. An adapter may be enabled only after country/product legal, provider-contract, security, privacy/transfer and operational approvals are complete.
 
-## Customer identity session contract
-
-For the customer-owned identity provider adapter in `apps/identity-core`, both `authenticate()` and `verifySession()` must return the original authentication timestamp as an ISO-8601 `authTime` value. It must represent the time the customer identity provider actually authenticated the user, remain stable for the lifetime of that session, and must not be later than the adapter's current time. The adapter rejects missing, malformed or future values and never substitutes the current time during session verification or login. Customer providers must persist this timestamp with their own session record and return it unchanged from `verifySession()`.
-
 ## Data handling
 
 - Accept only the minimum evidence and context required for the requested check.
