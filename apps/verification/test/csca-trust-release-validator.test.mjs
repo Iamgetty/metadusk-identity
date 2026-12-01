@@ -46,10 +46,15 @@ function makeEnvelope(anchors, patch = {}) {
 
 async function anchor(country='NG', isCa=true) {
   const der = await makeCertificate(isCa);
-  return { countryCode:country, certificateBase64:Buffer.from(der).toString('base64',
+  return {
+    countryCode:country,
+    certificateBase64:Buffer.from(der).toString('base64'),
     sha256Fingerprint:createHash('sha256').update(der).digest('hex'),
-    sourceReference:'source:test-bundle', acquiredAt:'2026-11-30T00:00:00Z',
-    effectiveFrom:'2026-12-01T00:00:00Z', expiresAt:'2027-12-01T00:00:00Z' };
+    sourceReference:'source:test-bundle',
+    acquiredAt:'2026-11-30T00:00:00Z',
+    effectiveFrom:'2026-12-01T00:00:00Z',
+    expiresAt:'2027-12-01T00:00:00Z',
+  };
 }
 
 function validate(envelope, overrides={}) {
