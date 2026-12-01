@@ -36,6 +36,9 @@ async function loadCustomerIdentityServices() {
     throw new Error('Customer provider module must export createCustomerIdentityProvider().');
   }
   const provider = await factory({ tenantId, env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires customer identity provider healthCheck().');
+  }
   return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
 }
 
@@ -51,6 +54,9 @@ async function loadCustomerMetadataRegistries(customerServices) {
   const factory = loaded.createCustomerMetadataStore ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Customer metadata store module must export createCustomerMetadataStore().');
   const provider = await factory({ tenantId, env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires customer metadata store healthCheck().');
+  }
   return createCustomerMetadataRegistries({ provider, tenantId });
 }
 
@@ -62,6 +68,9 @@ async function loadAccountSecurityRateLimiter() {
   if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
   const limiter = await factory({ env: process.env });
   if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof limiter.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires distributed rate limiter healthCheck().');
+  }
   return limiter;
 }
 
@@ -72,6 +81,9 @@ async function loadSigningKeyStore() {
   const factory = loaded.createSigningKeyProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
   const provider = await factory({ env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires managed signing-key provider healthCheck().');
+  }
   return new ManagedEd25519SigningKeyStore(provider);
 }
 
