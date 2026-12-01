@@ -4,13 +4,26 @@ const MAX_BODY_BYTES=16*1024;
 function send(res,status,body){const payload=JSON.stringify(body);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(payload)});res.end(payload)}
 async function readBody(req){if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){const e=new Error('A JSON request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY_BYTES){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}if(!size){const e=new Error('Request body is required.');e.status=400;throw e}const body=Buffer.concat(chunks,size);try{const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value}catch{const e=new Error('Request body must be a valid JSON object.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
 function bearer(req){const m=typeof req.headers.authorization==='string'?/^Bearer ([A-Za-z0-9_-]{40,128})$/.exec(req.headers.authorization):null;return m?.[1]??null}
+async function readForm(req){if(!/^application\\/x-www-form-urlencoded(?:\\s*;.*)?$/i.test(req.headers['content-type']??'')){const e=new Error('A form-encoded request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>8192){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}const body=Buffer.concat(chunks,size);try{return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(body))}catch{const e=new Error('Invalid form encoding.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
+function basicClient(req){const h=req.headers.authorization;if(typeof h!=='string'||!h.startsWith('Basic '))return null;try{const raw=Buffer.from(h.slice(6),'base64').toString('utf8'),i=raw.indexOf(':');if(i<1)return null;return{clientId:decodeURIComponent(raw.slice(0,i)),clientSecret:decodeURIComponent(raw.slice(i+1))}}catch{return null}}
 const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
-export function createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService}){
+export function createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer}){
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
  return createServer(async(req,res)=>{
  const method=req.method??'GET',path=new URL(req.url??'/','http://localhost').pathname;
  try{
+  if(method==='GET'&&path==='/oauth2/jwks')return send(res,200,oauthServer.keys.jwks());
+  if(method==='GET'&&path==='/.well-known/oauth-authorization-server')return send(res,200,oauthServer.metadata());
+  if(method==='POST'&&['/oauth2/token','/oauth2/revoke','/oauth2/introspect'].includes(path)){
+   const credentials=basicClient(req);if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication is required.'}});
+   const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
+   const form=await readForm(req);
+   if(path==='/oauth2/token'){if(form.get('grant_type')!=='client_credentials')return send(res,400,{error:{error:'unsupported_grant_type'}});const result=await oauthServer.issueClientCredentials({clientId:credentials.clientId,clientSecret:credentials.clientSecret,scope:form.get('scope')??'',audience:form.get('audience')??undefined});return send(res,200,result)}
+   const value=form.get('token')??'';
+   if(path==='/oauth2/revoke'){oauthServer.revoke(value,credentials.clientId);return send(res,200,{})}
+   return send(res,200,oauthServer.introspect(value,credentials.clientId));
+  }
   if(method==='GET'&&path==='/health/live')return send(res,200,{status:'ok',service:'metadusk-identity-core'});
   if(method==='POST'&&path==='/v1/identities')return send(res,201,{identity:await identityService.register(await readBody(req))});
   if(method==='POST'&&path==='/v1/sessions'){const s=await authenticationService.login(await readBody(req));return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
@@ -22,7 +35,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='PATCH'&&path==='/v1/identities/me'){const b=await readBody(req);if(Object.keys(b).some(k=>k!=='displayName'))return send(res,400,{error:{code:'invalid_profile',message:'Only displayName can be updated.'}});return send(res,200,{identity:await identityService.updateProfile(actor,b)})}
   if(method==='GET'&&path==='/v1/authorization/catalogue')return send(res,200,authorizationService.catalogue());
   if(method==='POST'&&path==='/v1/authorization/decisions'){const b=await readBody(req);if(b.subjectIdentityId&&b.subjectIdentityId!==actor)return denied(res);const decision=await authorizationService.decide({identityId:actor,organisationId:b.organisationId,permission:b.permission});return send(res,200,{decision})}
-  if(method==='POST'&&path==='/v1/applications'){const b=await readBody(req);const created=await applicationRegistry.create({ownerIdentityId:actor,name:b.name,type:b.type,redirectUris:b.redirectUris});return send(res,201,created)}
+  if(method==='POST'&&path==='/v1/applications'){const b=await readBody(req);const created=await applicationRegistry.create({ownerIdentityId:actor,name:b.name,type:b.type,redirectUris:b.redirectUris,scopes:b.scopes??[]});return send(res,201,created)}
   if(method==='GET'&&path==='/v1/applications')return send(res,200,{applications:await applicationRegistry.list(actor)});
   let m=/^\/v1\/applications\/([^/]+)\/secret\/rotate$/.exec(path);if(m&&method==='POST'){const result=await applicationRegistry.rotate(m[1],actor);return result?send(res,200,result):send(res,404,{error:{code:'application_not_found',message:'Application not found.'}})}
   m=/^\/v1\/applications\/([^/]+)$/.exec(path);if(m&&method==='DELETE')return await applicationRegistry.revoke(m[1],actor)?send(res,204,{}):send(res,404,{error:{code:'application_not_found',message:'Application not found.'}});
@@ -41,6 +54,6 @@ export function createIdentityHttpServer({identityService,authenticationService,
   m=/^\/v1\/organisations\/([^/]+)\/service-identities\/([^/]+)$/.exec(path);
   if(m&&method==='DELETE'){if(!await authorize(actor,m[1],'service-identities:manage'))return denied(res);return await serviceIdentityRegistry.revoke(m[2],m[1])?send(res,204,{}):send(res,404,{error:{code:'service_identity_not_found',message:'Service identity not found.'}})}
   return send(res,404,{error:{code:'not_found',message:'The requested endpoint does not exist.'}});
- }catch(error){const code=error?.code??'request_failed';const status=error?.status??({IDENTITY_EXISTS:409,INVALID_EMAIL:400,INVALID_DISPLAY_NAME:400,INVALID_PASSWORD:400,INVALID_CREDENTIALS:401,INVALID_STATUS:400,INVALID_APPLICATION_NAME:400,INVALID_APPLICATION_TYPE:400,INVALID_REDIRECT_URIS:400,INVALID_ORGANISATION_NAME:400,INVALID_MEMBER_ROLE:400,INVALID_SERVICE_IDENTITY_NAME:400,INVALID_SERVICE_SCOPES:400,INVALID_ORGANISATION_ID:400,MEMBERSHIP_EXISTS:409,OWNER_ROLE_PROTECTED:409,IDENTITY_NOT_FOUND:404}[code]??500);return send(res,status,{error:{code:status>=500?'internal_error':code.toLowerCase(),message:status>=500?'The request could not be completed.':error.message}})}
+ }catch(error){const code=error?.code??'request_failed';const status=error?.status??({IDENTITY_EXISTS:409,INVALID_EMAIL:400,INVALID_DISPLAY_NAME:400,INVALID_PASSWORD:400,INVALID_CREDENTIALS:401,INVALID_STATUS:400,INVALID_APPLICATION_NAME:400,INVALID_APPLICATION_TYPE:400,INVALID_REDIRECT_URIS:400,INVALID_APPLICATION_SCOPES:400,INVALID_ORGANISATION_NAME:400,INVALID_MEMBER_ROLE:400,INVALID_SERVICE_IDENTITY_NAME:400,INVALID_SERVICE_SCOPES:400,INVALID_ORGANISATION_ID:400,MEMBERSHIP_EXISTS:409,OWNER_ROLE_PROTECTED:409,IDENTITY_NOT_FOUND:404}[code]??500);return send(res,status,{error:{code:status>=500?'internal_error':code.toLowerCase(),message:status>=500?'The request could not be completed.':error.message}})}
  });
 }
