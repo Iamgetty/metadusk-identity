@@ -58,3 +58,13 @@ test('verification service manifest has no persistence or object-storage depende
   const forbidden = new Set(['pg', 'postgres', 'mysql', 'mysql2', 'redis', 'ioredis', 'sqlite3', 'better-sqlite3', 'mongodb', 'mongoose', 'prisma', '@prisma/client', 'typeorm', 'sequelize', 'knex', 'drizzle-orm', 'level', 'levelup', 'lmdb', 'rocksdb', 'nedb', 'lowdb', '@aws-sdk/client-s3', '@aws-sdk/client-dynamodb', '@aws-sdk/client-sqs', '@aws-sdk/client-kinesis', '@aws-sdk/client-secrets-manager', '@google-cloud/storage', '@google-cloud/firestore', '@google-cloud/bigquery', '@azure/storage-blob', '@azure/cosmos', 'firebase-admin', '@opentelemetry/api', '@sentry/node', 'pino', 'winston', 'bunyan', 'log4js', 'datadog-lambda-js']);
   for (const name of Object.keys(dependencies)) assert.equal(forbidden.has(name), false, name);
 });
+
+test('no-persistence guard patterns detect representative storage and sensitive logging APIs', () => {
+  assert.match("import('node:sqlite')", forbiddenStorageImports);
+  assert.match("const db = require('mongodb')", forbiddenStorageImports);
+  assert.match("import { writeFile as save } from 'node:fs/promises'", forbiddenWriteImports);
+  assert.match("fs.writeFile('/tmp/evidence.json', body)", forbiddenWriteCalls);
+  assert.match("fileHandle.write(bytes)", forbiddenFilesystemMethodCalls);
+  assert.match("window.localStorage.setItem('evidence', value)", forbiddenBrowserPersistence);
+  assert.match("logger.error('request payload', evidence)", forbiddenSensitiveLogging);
+});
