@@ -11,7 +11,7 @@ const dpia = await readFile(resolve(root, 'docs/privacy/DPIA-AND-TRANSFER-ASSESS
 const releaseGates = await readFile(resolve(root, 'docs/verification-platform/RELEASE-GATES.md'), 'utf8');
 
 test('privacy data-flow register preserves the strict no-persistence boundary', () => {
-  for (const phrase of ['strict no-persistence','identity evidence','raw verification responses','Private signing keys','Retention/deletion record','cross-border','No MCS retention','request/response bodies','crash dumps']) {
+  for (const phrase of ['strict no-persistence','identity evidence','raw verification responses','Private keys/KMS credentials','Retention/deletion record','cross-border','No MCS retention','request/response bodies','crash dumps']) {
     assert.ok(dataFlow.toLowerCase().includes(phrase.toLowerCase()), 'missing privacy data-flow requirement: ' + phrase);
   }
 });
@@ -31,6 +31,6 @@ test('DPIA and transfer checklist includes no-persistence and transfer impact ev
 
 test('production release gates require privacy/legal acceptance before processing', () => {
   assert.match(releaseGates, /privacy\/legal review/i);
-  assert.match(releaseGates, /production verification remains disabled/i);
+  assert.match(releaseGates, /production verification route must remain disabled/i);
   assert.match(releaseGates, /Passing CI does not waive any gate/i);
 });
