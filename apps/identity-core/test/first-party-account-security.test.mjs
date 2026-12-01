@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AuthenticationService } from '../src/authentication-service.mjs';
+import { hashPassword } from '../src/passwords.mjs';
+
+test('first-party MFA pauses password login before issuing a session', async () => {
+  const passwordHash = await hashPassword('a sufficiently long test password');
+  const record = { id: 'mdi_test_identity', email: 'person@example.com', displayName: 'Person', status: 'active', passwordHash };
+  let sessionCreates = 0;
+  const service = new AuthenticationService({
+    identityRepository: { async findByEmail() { return record; }, async findById() { return record; } },
+    identityService: { async getById() { return { id: record.id, email: record.email }; } },
+    sessions: { async create() { sessionCreates++; return { token: 'x'.repeat(43), expiresAt: new Date(Date.now()+3600000).toISOString() }; } },
+    accountSecurityService: {
+      async isMfaEnabled(id) { assert.equal(id, record.id); return true; },
+      async createMfaLoginChallenge(id) { return { mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 }; },
+      async completeMfaLogin(token, code) { assert.equal(token, 'c'.repeat(43)); assert.equal(code, '123456'); return { identity: record, token: 'x'.repeat(43), expiresAt: new Date(Date.now()+3600000).toISOString() }; },
+    },
+  });
+  const result = await service.login({ email: record.email, password: 'a sufficiently long test password' });
+  assert.equal(result.mfaRequired, true);
+  assert.equal(sessionCreates, 0);
+  const completed = await service.completeMfaLogin(result.challengeToken, '123456');
+  assert.deepEqual(completed.identity, { id: record.id, email: record.email });
+});
+
+test('invalid MFA login challenge does not issue a session', async () => {
+  const service = new AuthenticationService({
+    identityRepository: { async findByEmail() { return null; }, async findById() { return null; } },
+    identityService: { async getById() { return null; } },
+    sessions: { async create() { throw new Error('must not issue a session'); } },
+    accountSecurityService: { async completeMfaLogin() { return null; } },
+  });
+  assert.equal(await service.completeMfaLogin('invalid', '000000'), null);
+});
