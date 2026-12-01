@@ -80,6 +80,6 @@ test('MFA enrollment metadata is method-specific and bounded',async()=>{
  assert.deepEqual(await webauthn.beginMfaEnrollment(identity,'webauthn'),{challengeId:'challenge-1',method:'webauthn',publicOptions:{challenge:'AQID',rp:{id:'identity.example',name:'Metadusk'}}});
  const oversized=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',publicOptions:{challenge:'x'.repeat(9000)}}}},tenantId:'tenant-a'});
  await assert.rejects(oversized.beginMfaEnrollment(identity,'webauthn'),{code:'INVALID_MFA_RESPONSE'});
- const invalidTotp=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'https://example.com/secret'}}},tenantId:'tenant-a'});
+ const invalidTotp=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'otpauth://hotp/issuer:person?secret=JBSWY3DPEHPK3PXP'}}},tenantId:'tenant-a'});
  await assert.rejects(invalidTotp.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
 });
