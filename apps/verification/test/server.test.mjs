@@ -86,10 +86,15 @@ test('standalone executable enforces production no-persistence policy for hostil
     } finally {
       if (!exited) {
         child.kill('SIGTERM');
-        await Promise.race([
-          once(child, 'exit'),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Standalone service did not stop after SIGTERM.')), 5_000)),
-        ]);
+        let stopTimer;
+        try {
+          await Promise.race([
+            once(child, 'exit'),
+            new Promise((_, reject) => { stopTimer = setTimeout(() => reject(new Error('Standalone service did not stop after SIGTERM.')), 5_000); }),
+          ]);
+        } finally {
+          if (stopTimer) clearTimeout(stopTimer);
+        }
       }
     }
   }
