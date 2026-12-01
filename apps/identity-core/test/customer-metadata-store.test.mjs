@@ -17,6 +17,7 @@ function fixture() {
     for (const name of names) {
       provider[group][name] = async (...args) => {
         calls.push({ group, name, args });
+        if (group === 'oauthState' && name === 'isTokenRevoked') return false;
         return { group, name };
       };
     }
