@@ -27,7 +27,7 @@ test('PostgreSQL identity repository maps unique email conflicts to stable domai
 test('PostgreSQL session service persists only a SHA-256 token digest and returns opaque bearer token once', async () => {
   const calls=[];
   const client={query:async(sql,values)=>{calls.push({sql,values});if(sql.includes('SELECT id FROM identities'))return{rows:[{id:'mdi_identity'}]};return{rowCount:1,rows:[]};},release(){}};
-  const pool={connect:async()=>client};
+  const pool={query:async()=>({rows:[]}),connect:async()=>client};
   const sessions=new PostgresSessionService(pool,{ttlSeconds:600,now:()=>Date.parse('2026-01-01T00:00:00Z')});
   const created=await sessions.create('mdi_identity');
   const insert=calls.find(call=>call.sql.includes('INSERT INTO identity_sessions'));
