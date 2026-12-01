@@ -1,0 +1,118 @@
+# No-Persistence Parser Isolation Qualification (NP-07)
+
+**Status: OPEN — source-level bypass closed; deployment and isolation evidence required.**  
+**Production status: NOT APPROVED.**
+
+## Scope
+
+NP-07 reviews the boundary between the verification API and the disposable evidence parser: production launch selection, Unix-domain socket trust, process identity, kernel restrictions, and the effective systemd/container isolation profile.
+
+This is a source review and regression change only. No production host, shared TradeMate infrastructure, customer evidence, production credentials, or provider was accessed or changed.
+
+## Finding NP07-01 — production inline-parser override bypass
+
+### Evidence
+
+apps/verification/src/evidence-validation-process.ts previously allowed the inline child-process path when both NODE_ENV=production and METADUSK_PARSER_ALLOW_INLINE_CHILD=true.
+
+That contradicted the documented production requirement that the parser must be reached through the isolated METADUSK_PARSER_SOCKET service. The inline child process receives resource limits through the native launcher when configured, but it does not establish the separately documented systemd socket-activated service boundary, per-connection service cgroup, or network namespace.
+
+### Change made
+
+The production check now rejects the request whenever NODE_ENV=production and METADUSK_PARSER_SOCKET is absent. The inline override no longer weakens this rule.
+
+A regression test explicitly sets METADUSK_PARSER_ALLOW_INLINE_CHILD=true, removes the socket configuration, and asserts that the parser rejects with EvidenceParserUnavailableError.
+
+This is a source-level fix. It does not prove that the configured socket points to the intended service.
+
+## Existing native launcher controls observed
+
+apps/verification/scripts/evidence-parser-launcher.c currently:
+
+- Supports explicit seccomp audit architectures for x86_64 and aarch64; compilation fails on other architectures.
+- Applies hard CPU, open-file, file-size, and core-dump resource limits.
+- Sets PR_SET_NO_NEW_PRIVS and PR_SET_DUMPABLE=0.
+- Closes file descriptors from 3 upward before executing Node.
+- Installs a seccomp filter that denies socket creation, connect, bind, listen, accept/accept4, and io_uring setup/entry/registration syscalls.
+- Fails closed if any required setup step fails.
+
+These are source observations, not proof that the launcher is the executable used by a running service or that the service is correctly isolated.
+
+## Remaining qualification findings
+
+### NP07-02 — Unix socket trust and access control not proven
+
+The API validates that METADUSK_PARSER_SOCKET is an absolute, bounded path. The source does not itself verify the socket's owner, group, mode, parent-directory ownership/mode, or the identity of the connected peer.
+
+Required evidence:
+- Dedicated, non-world-writable socket directory owned by the intended service account.
+- Socket mode/group restrict connection to the API identity only.
+- No symlink or path-replacement opportunity in the socket directory.
+- Peer identity is constrained by OS permissions and, where supported, verified with peer credentials.
+- Only the expected parser service can receive the evidence IPC payload.
+
+Do not treat a successful connection to an arbitrary Unix socket as parser isolation.
+
+### NP07-03 — systemd socket/service boundary not deployment-qualified
+
+Source comments describe systemd socket activation, per-connection parser processes, cgroups and a no-network namespace. No effective host unit state or deployed configuration was inspected in this audit.
+
+Required evidence from a dedicated non-production Metadusk host:
+- Exact .socket and .service/template unit files and their hashes.
+- systemctl cat, systemctl show, and systemd-analyze security output for the effective units.
+- Accept=yes/per-connection behavior confirmed, with the expected accepted socket passed through the configured standard descriptor.
+- PrivateNetwork=yes or an equivalently verified network namespace; do not infer a namespace from seccomp alone.
+- Dedicated User/Group, NoNewPrivileges, filesystem protections, capability restrictions, syscall policy, cgroup limits, and restart/timeout behavior.
+- A runtime test proving the parser cannot reach external network destinations and cannot access unrelated host paths or services.
+
+### NP07-04 — native seccomp profile not runtime-qualified
+
+The launcher denies selected network and io_uring syscalls, but a seccomp filter is not a complete substitute for namespace isolation or descriptor hygiene.
+
+Required evidence:
+- Exact launcher binary hash and build provenance on the host.
+- Runtime confirmation that the launcher executes before Node and that the filter is active in the parser process.
+- Architecture-specific tests for every supported CPU architecture.
+- Negative tests for socket/connect/bind/listen/accept and io_uring syscalls.
+- Verification that no privileged or network-capable file descriptors are inherited as stdin/stdout/stderr.
+- Review of any additional syscalls or file descriptors required by the parser libraries.
+
+### NP07-05 — production socket configuration and lifecycle not proven
+
+Required evidence:
+- METADUSK_PARSER_SOCKET is injected from an approved deployment configuration and cannot be overridden by untrusted request data.
+- Socket path is stable, private and protected from replacement.
+- API and parser service restart, crash, timeout, overload and socket-rotation tests fail closed.
+- The API does not fall back to inline parsing when the socket is missing, inaccessible, misconfigured or returns an invalid response.
+- Synthetic canary payloads only; no real identity documents or biometrics.
+
+## Verification plan
+
+Run only on a dedicated, approved non-production Metadusk host:
+
+1. Record OS/kernel/systemd versions, architecture, service account IDs, unit files, launcher hash and effective service properties.
+2. Inspect socket directory ownership, permissions, symlink status and service activation behavior.
+3. Confirm one parser process is created per accepted connection and is terminated after the request.
+4. Verify namespace isolation and seccomp restrictions with safe negative tests.
+5. Inspect inherited file descriptors and process capabilities.
+6. Exercise valid, invalid, oversized, timed-out, aborted, disconnected, overloaded and restarted parser cases using synthetic payloads.
+7. Confirm missing socket configuration and all parser startup/connection failures return a closed failure without inline fallback.
+8. Have an independent reviewer inspect the evidence and sign off.
+
+Do not run these checks on a shared TradeMate host. Do not send production/customer data, provider credentials, or real identity evidence to the test service.
+
+## Acceptance criteria
+
+NP-07 can be closed only when:
+- The production inline override is removed and regression tests pass on the exact reviewed commit.
+- The socket directory, socket ACLs and peer boundary are proven.
+- Effective systemd socket/service configuration and per-connection lifecycle are verified on the dedicated host.
+- Network namespace and seccomp restrictions are demonstrated with negative runtime tests.
+- Failure modes remain fail-closed with no inline fallback.
+- Independent security review accepts the evidence.
+
+## Decision
+
+The source-level inline-parser bypass is addressed. NP-07 remains OPEN because socket trust, deployed systemd configuration, namespace isolation, inherited descriptor review and runtime seccomp evidence are not available.
+
+**Production remains NOT APPROVED.** No deployment, production host, customer data, provider activation, key, or trust-anchor change was performed.
