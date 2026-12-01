@@ -67,7 +67,7 @@ export class InMemoryFederationRegistry {
 export class ProductFederationService {
   #revoked = new Map();
 
-  constructor({ registry, applications, identities, oidcServer, signingKeys, issuer,
+  constructor({ registry, applications, identities, oidcServer, signingKeys, issuer, revocationStore,
     now = () => Math.floor(Date.now() / 1000), ttlSeconds = 300 }) {
     if (!registry || !applications || !identities || !oidcServer || !signingKeys) {
       throw new TypeError('Federation dependencies are required.');
@@ -77,7 +77,7 @@ export class ProductFederationService {
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 900) throw new TypeError('Federated token lifetime must be 60 to 900 seconds.');
     this.registry = registry; this.apps = applications; this.identities = identities;
     this.oidc = oidcServer; this.keys = signingKeys; this.issuer = url.href.replace(/\/$/, '');
-    this.now = now; this.ttl = ttlSeconds;
+    this.now = now; this.ttl = ttlSeconds; this.revocationStore = revocationStore;
   }
 
   async createResource(input) {
@@ -136,7 +136,7 @@ export class ProductFederationService {
 
   async validate(token, { audience, scope } = {}) {
     const claims = this.#verify(token, { audience, scope });
-    if (!claims) return null;
+    if (!claims || (this.revocationStore && await this.revocationStore.isTokenRevoked(claims.jti))) return null;
     const [resource, identity, app] = await Promise.all([this.registry.findByAudience(claims.aud), this.identities.getById(claims.sub), this.apps.find(claims.client_id)]);
     if (!resource || resource.status !== 'active' || !resource.clientIds.includes(claims.client_id) || !identity || identity.status !== 'active' || !app || app.status !== 'active') return null;
     return claims;
@@ -146,6 +146,14 @@ export class ProductFederationService {
     const claims = this.#verify(token);
     if (!claims || claims.client_id !== clientId) return false;
     this.#revoked.set(claims.jti, claims.exp);
+    return true;
+  }
+
+  async revokeAsync(token, clientId) {
+    if (!this.revocationStore) return this.revoke(token, clientId);
+    const claims = this.#verify(token);
+    if (!claims || claims.client_id !== clientId) return false;
+    await this.revocationStore.revokeToken(claims.jti, clientId, 'federated_access', claims.exp);
     return true;
   }
 
