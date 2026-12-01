@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 const directory=join(dirname(fileURLToPath(import.meta.url)),'..','migrations');
 export async function migrate(pool) {
-  const files=(await readdir(directory)).filter(name=>/^\\d+_[a-z0-9_-]+\\.sql$/.test(name)).sort();
+  const files=(await readdir(directory)).filter(name=>/^\d+_[a-z0-9_-]+\.sql$/.test(name)).sort();
   const applied=[];
   for(const file of files) {
     const version=file.slice(0,-4),sql=await readFile(join(directory,file),'utf8');
