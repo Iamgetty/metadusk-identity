@@ -99,6 +99,68 @@ test('enforces the parser socket deadline and releases local capacity', async ()
   }
 });
 
+test('rejects oversized parser socket responses', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-output-limit-'));
+  const socketPath = join(directory, 'parser.sock');
+  const server = createServer(socket => {
+    socket.on('data', () => socket.end('123456789'));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, resolve);
+  });
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects malformed parser socket responses', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-output-invalid-'));
+  const socketPath = join(directory, 'parser.sock');
+  const server = createServer(socket => {
+    socket.on('data', () => socket.end('x'));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, resolve);
+  });
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('fails closed in production when the isolated parser socket is not configured', async () => {
   const previousSocket = process.env.METADUSK_PARSER_SOCKET;
   const previousNodeEnv = process.env.NODE_ENV;
@@ -122,6 +184,31 @@ test('fails closed in production when the isolated parser socket is not configur
     else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
   }
 });
+
+test('does not allow the inline-child override to bypass the production parser socket requirement', async () => {
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousInline = process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+  delete process.env.METADUSK_PARSER_SOCKET;
+  process.env.NODE_ENV = 'production';
+  process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = 'true';
+  try {
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousInline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
+  }
+});
+
 
 test('validates PNG containers in a disposable child process', async () => {
   const valid = await validateEvidenceInIsolatedProcess([
