@@ -64,9 +64,11 @@ It:
 - Bounds the trust-anchor set to 256 certificates, 1 MiB per certificate and 8 MiB total; requires each supplied anchor to parse and pass PKIjs CA-flag checking.
 - Uses the verified signer certificate and bounded certificates embedded in EF.SOD as path-building candidates only. Only the separately supplied CSCA set is passed as trusted.
 - Validates the certification path at an explicit caller-supplied date.
-- Separates path validity from revocation: PKIjs is instructed to assess the path even when revocation objects are absent, but the helper ALWAYS reports revocation as unavailable. A valid path therefore returns `inconclusive`, never `passed`.
+- Accepts a bounded set of independently obtained CRLs (maximum 32, 2 MiB each and 8 MiB total) and performs a second PKIjs chain validation with missing revocation treated as failure. It reports revocation as passed only when that validation succeeds.
+- Missing, malformed, stale, incomplete or otherwise unacceptable CRL evidence remains unavailable/inconclusive. A revoked certificate cannot produce a passing revocation assessment.
+- Even when the path and supplied CRL evidence pass, the overall result remains `inconclusive` pending the document-signer certificate profile.
 
-**Critical limitation:** this is not a complete document-signer trust policy. It does not assess CRL/OCSP status, enforce the full document-signer profile or key-usage policy, apply country/document-type rules, qualify CSCA trust-store provenance, or wire into the authenticity stage. Its result cannot authorize a passport verification. Revocation evidence and independent trust-store operations remain mandatory.
+**Critical limitation:** this is not a complete document-signer trust policy. OCSP response processing is not implemented yet; full document-signer profile and key-usage policy, country/document-type rules, CSCA trust-store provenance and production-stage wiring are also outstanding. Its result cannot authorize a passport verification.
 
 ## Qualification gates before connecting a production stage
 
