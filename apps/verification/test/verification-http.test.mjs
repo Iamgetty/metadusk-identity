@@ -6,6 +6,8 @@ import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 import { ProviderEvidenceValidationError } from '../dist/provider-adapter.js';
 import { StatelessTenantConcurrencyLimiter } from '../dist/stateless-concurrency-limiter.js';
 
+process.env.NODE_ENV = 'test';
+
 const now = new Date('2026-11-29T10:00:00.000Z');
 const validJpeg = createSyntheticJpeg().toString('base64');
 const approvals = { legal: true, providerContract: true, security: true, operations: true, privacyAndTransfer: true };
