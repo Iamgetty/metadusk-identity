@@ -12,7 +12,7 @@ This change is stacked on the NP-02 runtime-gate branch because both qualify the
 
 The Dockerfile sets `NODE_ENV=production`, but the executable entrypoint in `apps/verification/src/server.ts` previously trusted the inherited process environment. A direct `node dist/server.js` invocation, or a supervisor that omitted or mis-set `NODE_ENV`, could construct the server with a non-production policy snapshot. In that case, a configured runtime could pass the request boundary instead of receiving the production 503.
 
-The npm `start` script runs this same executable entrypoint. The exported `createVerificationServer()` factory is also used by tests and can be embedded by other code; it is not itself a deployment launcher.
+The npm `start` script (`node dist/server.js`) runs this same executable entrypoint; invoking `node dist/server.js` directly does too. The exported `createVerificationServer()` factory is also used by tests and can be embedded by other code; it is not itself a deployment launcher. Production deployment manifests must not replace the image command with a custom bootstrap that constructs the factory independently.
 
 ## Source-level changes
 
