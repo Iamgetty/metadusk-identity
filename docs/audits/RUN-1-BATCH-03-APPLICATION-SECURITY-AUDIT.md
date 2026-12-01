@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress. Source review has identified and patched four security defects: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
+In progress. Source review has identified seven security findings (six moderate/high and one low) and applied candidate remediations: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
 
 Candidate PR: https://github.com/Iamgetty/metadusk-identity/pull/44
 
@@ -234,3 +234,10 @@ The stricter original-authTime requirement is backward-incompatible with custome
 The authorization endpoint reused the code-verifier length pattern for the S256 code challenge. A valid SHA-256 digest encoded as unpadded base64url is exactly 43 characters, whereas the verifier itself may be 43–128 characters. The endpoint therefore accepted malformed 44–128-character challenges that could never match a compliant verifier.
 
 The candidate now validates S256 challenges with a separate exact-43-character base64url pattern while retaining the 43–128-character verifier rule. Regression coverage rejects a 44-character challenge. Exact-head CI is pending for this change.
+
+
+## Candidate verification update — 2026-12-01 (provider v2 / PKCE revision)
+
+Push-triggered workflow run #1016 (`46678073058`) completed successfully on exact candidate SHA `0909cadc5cd20b8b66e962f3d598b2bc5102aa37`. All seven jobs passed: identity-core tests (including PostgreSQL integration and the new session-tenant-isolation conformance test), service typecheck/tests, SDK, CLI, container/Compose validation, secret/dependency/SBOM checks, and production-release gate. This exact source head includes customer identity provider contract 2.0.0, strict ISO authTime enforcement, duplicate OAuth form rejection, host-prefixed browser session cookie, and exact S256 PKCE challenge validation. The PR-triggered workflow for the same SHA had all six verification jobs pass, with its production-release gate still running when checked. No local test execution is claimed.
+
+The PR remains draft and unmerged. Independent reviewer submission remains outstanding. Provider-side recovery/MFA semantics and real customer-provider qualification remain open. Production remains NOT APPROVED.
