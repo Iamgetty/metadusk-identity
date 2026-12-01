@@ -14,6 +14,8 @@ export async function runCustomerAccountSecurityConformance({
   email,
   unknownEmail,
   fixtures,
+  checkPasswordResetSubject,
+  checkEmailVerificationSubject,
   checkSessionAfterPasswordReset,
   checkSessionsAfterMfaDisable,
   allowTestWrites = false,
@@ -42,7 +44,9 @@ export async function runCustomerAccountSecurityConformance({
       'Explicit write authorization, reserved synthetic tenant/identity/email and all synthetic token fixtures are required.');
     return report();
   }
-  if (typeof checkSessionAfterPasswordReset !== 'function' ||
+  if (typeof checkPasswordResetSubject !== 'function' ||
+      typeof checkEmailVerificationSubject !== 'function' ||
+      typeof checkSessionAfterPasswordReset !== 'function' ||
       typeof checkSessionsAfterMfaDisable !== 'function') {
     record('session-revocation-observation', false,
       'Callbacks that verify the synthetic sessions are invalid after password reset and MFA disablement are required.');
@@ -55,12 +59,14 @@ export async function runCustomerAccountSecurityConformance({
   let foreignServices;
   let identityId;
   let foreignIdentityId;
+  let otherIdentityId;
   try {
     services = createCustomerAccountSecurityServices({ provider, tenantId });
     const foreignTenantId = 'mdi-conformance-foreign-' + randomUUID();
     foreignServices = createCustomerAccountSecurityServices({ provider, tenantId: foreignTenantId });
     identityId = customerIdentityId(tenantId, expectedSubject);
     foreignIdentityId = customerIdentityId(foreignTenantId, expectedSubject);
+    otherIdentityId = customerIdentityId(tenantId, 'synthetic-other-' + randomUUID());
   } catch {
     record('provider-contract', false, 'The customer account-security provider or synthetic tenant is invalid.');
     return report();
@@ -111,6 +117,9 @@ export async function runCustomerAccountSecurityConformance({
   record('password-reset-replay', falseResult(resetReplay),
     'A successfully redeemed password-reset token cannot be replayed.');
 
+  const resetSubject = await invoke(() => checkPasswordResetSubject());
+  record('password-reset-subject-binding', resetSubject === expectedSubject,
+    'Password reset changes only the identity bound to the synthetic reset token.');
   const sessionAfterReset = await invoke(() => checkSessionAfterPasswordReset());
   record('password-reset-session-revocation', sessionAfterReset === false,
     'A pre-existing synthetic session is no longer valid after password reset.');
@@ -127,6 +136,9 @@ export async function runCustomerAccountSecurityConformance({
   const verificationSuccesses = verificationAttempts.filter(value => value?.verified === true).length;
   record('email-verification-single-use-concurrency', verificationSuccesses === 1,
     'Concurrent redemption of one email-verification token succeeds exactly once.');
+  const verifiedSubject = await invoke(() => checkEmailVerificationSubject());
+  record('email-verification-subject-binding', verifiedSubject === expectedSubject,
+    'Email verification applies only to the identity and email bound to the synthetic token.');
   const verificationReplay = await invoke(() =>
     services.completeEmailVerification(fixtures.emailVerificationToken));
   record('email-verification-replay', falseResult(verificationReplay),
@@ -141,8 +153,11 @@ export async function runCustomerAccountSecurityConformance({
     ? await invoke(() => foreignServices.confirmMfaEnrollment(
       foreignIdentityId, challengeId, fixtures.totpProof))
     : null;
-  record('mfa-challenge-tenant-subject-binding', falseResult(foreignChallenge),
-    'An MFA challenge issued for one tenant/subject is rejected for another tenant/subject.');
+  const otherSubjectChallenge = typeof challengeId === 'string'
+    ? await invoke(() => services.confirmMfaEnrollment(otherIdentityId, challengeId, fixtures.totpProof))
+    : null;
+  record('mfa-challenge-tenant-subject-binding', falseResult(foreignChallenge) && falseResult(otherSubjectChallenge),
+    'An MFA challenge issued for one tenant/subject is rejected for both a foreign tenant and a different subject in the same tenant.');
 
   const expiredChallenge = await invoke(() => services.confirmMfaEnrollment(
     identityId, fixtures.expiredMfaChallengeId, fixtures.totpProof));
