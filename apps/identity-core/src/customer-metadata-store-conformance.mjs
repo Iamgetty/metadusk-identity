@@ -206,6 +206,13 @@ export async function runCustomerMetadataStoreConformance({
       Array.isArray(consentAfterRevoke) && consentAfterRevoke.length === 0 &&
       pendingAfterRevoke === null && codeAfterRevoke === null && tokenAfterRevoke === true,
     'Consent revocation clears pending/unused codes and revokes outstanding test tokens.');
+    let postRevokeTokenAccepted = false;
+    try {
+      await state.recordIssuedToken('mdi-conformance-post-revoke-' + runId, testIdentityId, testClientId, expiresAt);
+      postRevokeTokenAccepted = true;
+    } catch {}
+    record('issued-token-after-consent-revocation', postRevokeTokenAccepted === false,
+      'The store refuses to record new OIDC tokens after consent has been revoked.');
 
     await state.saveConsent(testIdentityId, testClientId, scopes);
     const raceJti = 'mdi-conformance-race-' + runId;
