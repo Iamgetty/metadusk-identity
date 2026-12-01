@@ -37,3 +37,17 @@ test('provider failures are sanitized',async()=>{
  const s=createCustomerAccountSecurityServices({provider:{async requestPasswordReset(){throw new Error('private host and password')}},tenantId:'tenant-a'});
  await assert.rejects(s.requestPasswordReset('person@example.com'),e=>e.code==='CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE'&&!e.message.includes('private host'));
 });
+
+test('WebAuthn enrollment and step-up accept bounded credential response objects',async()=>{
+ const received=[];
+ const credential={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',attestationObject:'BAUG'}};
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ',userHandle:null}};
+ const provider={async confirmMfaEnrollment(subject,challenge,response,ctx){received.push({subject,challenge,response,tenant:ctx.tenantId});return true;},async disableMfa(subject,method,response){received.push({subject,method,response});return true;}};
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ assert.deepEqual(await s.confirmMfaEnrollment(identity,'challenge-1',credential),{enabled:true});
+ assert.deepEqual(await s.disableMfa(identity,'webauthn',assertion),{disabled:true});
+ assert.equal(received[0].response.response.attestationObject,'BAUG');
+ assert.equal(received[1].response.response.signature,'BwgJ');
+ await assert.rejects(s.confirmMfaEnrollment(identity,'challenge-1',{id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID'}}),{code:'INVALID_MFA_RESPONSE'});
+ await assert.rejects(s.disableMfa(identity,'webauthn','123456'),{code:'INVALID_MFA_RESPONSE'});
+});
