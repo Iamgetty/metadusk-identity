@@ -166,8 +166,8 @@ test('does not trust an unrelated CA anchor', async () => {
 
 test('rejects indefinite-length BER trust-anchor certificates', async () => {
   const { caDer, signer } = await makeChain();
-  const count = caDer[1]! & 0x7f;
-  const headerLength = (caDer[1]! & 0x80) === 0 ? 2 : 2 + count;
+  const count = caDer[1] & 0x7f;
+  const headerLength = (caDer[1] & 0x80) === 0 ? 2 : 2 + count;
   const ber = Buffer.concat([Buffer.from(caDer.subarray(0, 1)), Buffer.from([0x80]), Buffer.from(caDer.subarray(headerLength)), Buffer.from([0, 0])]);
   const result = await assessPassportSignerCertificationPath({
     signerCertificate: signer,
