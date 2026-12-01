@@ -74,11 +74,12 @@ It:
 - Bounds the trust-anchor set to 256 certificates, 1 MiB per certificate and 8 MiB total; requires each supplied anchor to parse and pass PKIjs CA-flag checking.
 - Uses the verified signer certificate and bounded certificates embedded in EF.SOD as path-building candidates only. Only the separately supplied CSCA set is passed as trusted.
 - Validates the certification path at an explicit caller-supplied date.
-- Accepts a bounded set of independently obtained CRLs (maximum 32, 2 MiB each and 8 MiB total) and performs a second PKIjs chain validation with missing revocation treated as failure. It reports revocation as passed only when that validation succeeds.
-- Missing, malformed, stale, incomplete or otherwise unacceptable CRL evidence remains unavailable/inconclusive. A revoked certificate cannot produce a passing revocation assessment.
-- Even when the path and supplied CRL evidence pass, the overall result remains `inconclusive` pending the document-signer certificate profile.
+- Applies the conservative core Document Signer profile helper after path validation.
+- Accepts independently obtained CRLs (maximum 32, 2 MiB each and 8 MiB total) and performs a second PKIjs chain validation with missing revocation treated as failure.
+- Returns `failed` with `DOCUMENT_SIGNER_REVOKED` when PKIjs reports a revoked certificate; missing, malformed, stale, incomplete or otherwise unacceptable CRL evidence remains unavailable/inconclusive.
+- Returns `passed` only when the explicit CSCA path, core DSC profile and CRL coverage all pass. The result fields separately report path, profile and revocation status.
 
-**Critical limitation:** this is not a complete document-signer trust policy. OCSP response processing is not implemented yet; full document-signer profile and key-usage policy, country/document-type rules, CSCA trust-store provenance and production-stage wiring are also outstanding. Its result cannot authorize a passport verification.
+**Critical limitation:** this is a combined core path/profile/CRL assessment, not the complete production trust policy. OCSP is still an isolated helper and is not composed into this result. Full Doc 9303 profile and country/document-type rules, CRL/OCSP source qualification and conflict policy, CSCA trust-store provenance, and production-stage wiring remain outstanding. A pass from this component alone cannot authorize passport verification.
 
 ### Document Signer certificate profile core checks
 
@@ -90,7 +91,7 @@ It checks a bounded core of the ICAO eMRTD Document Signer profile:
 - Exactly one two-letter uppercase country attribute in both issuer and subject, with the country values matching.
 - Duplicate extensions and missing/unparseable country identity fail closed or return unavailable.
 
-**Critical limitation:** this is a core profile subset, not complete Doc 9303 or issuing-country policy validation. It does not yet validate every mandatory/forbidden extension, name encoding, signature/key algorithm strength, private-key usage period, country-specific policy, or the current normative appendix/supplements. The ICAO PKI guidance distinguishes CSCA and Document Signer profiles and specifies key usage and end-entity constraints; production policy must be checked against the current normative Doc 9303 edition and applicable country rules. This helper is not yet wired into the signer-chain result or authenticity stage. [ICAO PKI guidance](https://www.icao.int/Security/FAL/PKD/Documents/PKDTechnicalDocuments/GuidanceDocument-PKIforMachineReadableTravelDocuments.pdf)
+**Critical limitation:** this is a core profile subset, not complete Doc 9303 or issuing-country policy validation. It does not yet validate every mandatory/forbidden extension, name encoding, signature/key algorithm strength, private-key usage period, country-specific policy, or the current normative appendix/supplements. The ICAO PKI guidance distinguishes CSCA and Document Signer profiles and specifies key usage and end-entity constraints; production policy must be checked against the current normative Doc 9303 edition and applicable country rules. This helper is now composed into the signer-chain assessment, but the complete authenticity stage remains unwired. [ICAO PKI guidance](https://www.icao.int/Security/FAL/PKD/Documents/PKDTechnicalDocuments/GuidanceDocument-PKIforMachineReadableTravelDocuments.pdf)
 
 ### Isolated OCSP response assessment
 
@@ -103,7 +104,7 @@ It:
 - Requires producedAt/thisUpdate to be within a five-minute clock-skew allowance, thisUpdate to be no more than 24 hours old, and nextUpdate to be present and later than the validation time.
 - Returns passed only for an authenticated, fresh `good` status; `revoked` returns failed; unknown, unmatched, stale, malformed or unauthenticated responses remain unavailable.
 
-**Critical limitation:** the helper accepts an already obtained response; it does not fetch OCSP data from AIA URLs, qualify responder endpoints, manage nonce policy, or establish source provenance. It currently requires one SingleResponse and a strict nextUpdate freshness window. It is not composed with the CRL assessment, signer-chain helper or production authenticity stage. CRL/OCSP conflict resolution, fallback policy and trust-store operations remain to be specified. PKIjs documents that status extraction must follow successful response authentication, and its BasicOCSPResponse verification checks responder signature, chain and authorization. [PKIjs OCSPResponse API](https://pkijs.org/docs/api/classes/OCSPResponse/) [PKIjs BasicOCSPResponse API](https://pkijs.org/docs/api/classes/BasicOCSPResponse/)
+**Critical limitation:** the helper accepts an already obtained response; it does not fetch OCSP data from AIA URLs, qualify responder endpoints, manage nonce policy, or establish source provenance. It currently requires one SingleResponse and a strict nextUpdate freshness window. It is not yet composed with the signer-chain decision. CRL/OCSP conflict resolution, fallback policy and trust-store operations remain to be specified. PKIjs documents that status extraction must follow successful response authentication, and its BasicOCSPResponse verification checks responder signature, chain and authorization. [PKIjs OCSPResponse API](https://pkijs.org/docs/api/classes/OCSPResponse/) [PKIjs BasicOCSPResponse API](https://pkijs.org/docs/api/classes/BasicOCSPResponse/)
 
 ## Qualification gates before connecting a production stage
 
