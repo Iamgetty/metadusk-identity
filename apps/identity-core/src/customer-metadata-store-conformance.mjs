@@ -111,8 +111,14 @@ export async function runCustomerMetadataStoreConformance({
     const wrongIdentity = await state.consumePending(pendingHash, testIdentityId + '-wrong');
     const consumed = await state.consumePending(pendingHash, testIdentityId);
     const replay = await state.consumePending(pendingHash, testIdentityId);
-    record('pending-consent-identity-binding', wrongIdentity === null && consumed?.state === pending.state,
+    record('pending-consent-identity-binding', wrongIdentity === null && consumed?.identityId === testIdentityId,
       'Pending consent is identity-bound and cannot be consumed by another subject.');
+    record('oidc-state-nonce-binding', consumed?.state === pending.state && consumed?.nonce === pending.nonce &&
+      consumed?.redirectUri === pending.redirectUri,
+    'OIDC state, nonce and redirect URI survive persistence without substitution.');
+    record('pkce-challenge-binding', consumed?.codeChallenge === pending.codeChallenge &&
+      consumed?.codeChallengeMethod === 'S256',
+    'The PKCE S256 challenge binding survives pending-consent persistence.');
     record('pending-consent-single-use', consumed !== null && replay === null,
       'Pending consent is consumed at most once.');
 
@@ -139,6 +145,10 @@ export async function runCustomerMetadataStoreConformance({
     record('authorization-code-single-use', redeemed?.identityId === testIdentityId &&
       redeemed?.clientId === testClientId && replayedCode === null,
     'Authorization codes are bound to the test identity/client and redeemed at most once.');
+    record('authorization-code-pkce-nonce-binding', redeemed?.codeChallenge === recordForCode.codeChallenge &&
+      redeemed?.nonce === recordForCode.nonce && redeemed?.redirectUri === recordForCode.redirectUri &&
+      Array.isArray(redeemed?.scopes) && redeemed.scopes.length === recordForCode.scopes.length,
+    'Authorization-code redemption preserves PKCE challenge, OIDC nonce, redirect URI and scopes.');
 
     const concurrentCodeHash = hash();
     await state.createAuthorizationCode(concurrentCodeHash, codeRecord());
@@ -149,13 +159,21 @@ export async function runCustomerMetadataStoreConformance({
     record('authorization-code-concurrency', concurrentCodes.filter(Boolean).length === 1,
       'Concurrent authorization-code redemption produces exactly one successful result.');
 
+    const expiredCodeHash = hash();
+    await state.createAuthorizationCode(expiredCodeHash, { ...codeRecord(), expiresAt: nowSeconds() - 1 });
+    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash);
+    record('authorization-code-expiry', expiredCode === null,
+      'Expired authorization codes cannot be redeemed.');
+
     const tokenJti = 'mdi-conformance-' + runId;
     await state.recordIssuedToken(tokenJti, testIdentityId, testClientId, expiresAt);
     const beforeRevoke = await state.isTokenRevoked(tokenJti);
     await state.revokeToken(tokenJti, testClientId, 'oidc_access', expiresAt);
     const afterRevoke = await state.isTokenRevoked(tokenJti);
-    record('token-revocation-persistence', beforeRevoke === false && afterRevoke === true,
-      'Issued-token state and revocation are durably observable through the provider contract.');
+    const reinitialized = createCustomerMetadataRegistries({ provider, tenantId });
+    const afterReinitialize = await reinitialized.revocationStore.isTokenRevoked(tokenJti);
+    record('token-revocation-persistence', beforeRevoke === false && afterRevoke === true && afterReinitialize === true,
+      'Issued-token state and revocation remain observable after adapter reinitialization.');
 
     const cascadePendingHash = hash();
     const cascadeCodeHash = hash();
