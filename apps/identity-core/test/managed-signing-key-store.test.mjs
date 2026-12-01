@@ -147,7 +147,7 @@ test('managed provider rejects non-canonical Ed25519 public key encodings', () =
   const active = provider.getActiveKey();
   provider.getActiveKey = () => ({
     kid: active.kid,
-    publicJwk: { ...active.publicJwk, x: active.publicJwk.x.slice(0, 42) + (active.publicJwk.x.endsWith('A') ? 'B' : 'A') },
+    publicJwk: { ...active.publicJwk, x: active.publicJwk.x.slice(0, 42) + 'B' },
   });
   assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /invalid Ed25519 public-key metadata/);
 });
