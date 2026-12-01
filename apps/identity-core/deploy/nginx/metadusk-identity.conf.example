@@ -6,12 +6,14 @@ upstream metadusk_identity_core {
 server {
     listen 80;
     server_name identity.customer.example;
+    access_log off;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl http2;
     server_name identity.customer.example;
+    access_log off;
 
     ssl_certificate /etc/letsencrypt/live/identity.customer.example/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/identity.customer.example/privkey.pem;
