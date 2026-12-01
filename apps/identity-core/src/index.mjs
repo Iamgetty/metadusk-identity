@@ -19,6 +19,7 @@ import { createPostgresPool, createPostgresPersistence } from './postgres-persis
 import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
+import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 
 async function loadCustomerIdentityServices() {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -32,6 +33,21 @@ async function loadCustomerIdentityServices() {
   }
   const provider = await factory({ tenantId, env: process.env });
   return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
+}
+
+async function loadCustomerMetadataRegistries(customerServices) {
+  const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
+  if (!modulePath) {
+    if (customerServices) throw new Error('Customer-provider mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    return null;
+  }
+  const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
+  if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required for the customer metadata store.');
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createCustomerMetadataStore ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Customer metadata store module must export createCustomerMetadataStore().');
+  const provider = await factory({ tenantId, env: process.env });
+  return createCustomerMetadataRegistries({ provider, tenantId });
 }
 
 async function loadAccountSecurityRateLimiter() {
@@ -61,6 +77,7 @@ async function main() {
   }
 
   const customerServices = await loadCustomerIdentityServices();
+  const customerMetadata = await loadCustomerMetadataRegistries(customerServices);
   const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
   if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
   if (customerServices && mode === 'postgres') {
@@ -81,10 +98,10 @@ async function main() {
   const sessions = persistence?.sessions ?? new InMemorySessionService();
   const authenticationService = customerServices?.authenticationService ??
     new AuthenticationService({ identityRepository, identityService, sessions });
-  const applicationRegistry = persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
-  const organisationRegistry = persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
+  const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
+  const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
-  const serviceIdentityRegistry = persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
+  const serviceIdentityRegistry = customerMetadata?.serviceIdentityRegistry ?? persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
   const signingKeys = await loadSigningKeyStore();
   const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
@@ -92,7 +109,7 @@ async function main() {
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: persistence?.revocationStore });
   const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: persistence?.oauthStateStore });
-  const federationRegistry = persistence?.federationRegistry ?? new InMemoryFederationRegistry();
+  const federationRegistry = customerMetadata?.federationRegistry ?? persistence?.federationRegistry ?? new InMemoryFederationRegistry();
   const federationService = new ProductFederationService({
     registry: federationRegistry, applications: applicationRegistry, identities: identityService,
     oidcServer, signingKeys, issuer, revocationStore: persistence?.revocationStore,
