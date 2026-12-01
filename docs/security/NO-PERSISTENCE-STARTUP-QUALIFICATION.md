@@ -18,7 +18,8 @@ The npm `start` script (`node dist/server.js`) runs this same executable entrypo
 
 - Added `enforceProductionLaunchPolicy()`, which forces `NODE_ENV=production`.
 - The standalone executable invokes it as its first action, before parsing launch configuration, loading the runtime, creating the server, or binding a listener.
-- Added a regression test for inherited `development`, `test`, and unset environment values.
+- Added a helper unit test for inherited `development`, `test`, and unset environment values.
+- Added a child-process integration test that executes the built `dist/server.js` entrypoint three times (inherited `development`, inherited `test`, and unset `NODE_ENV`), polls the loopback liveness endpoint, asserts readiness reports `blocked_no_persistence`, asserts a synthetic verification request receives HTTP 503 `verification_disabled_by_no_persistence_policy`, and shuts the child down with SIGTERM.
 - With NP-02's immutable policy snapshot, the server captures the enforced production policy when it is constructed. Verification remains disabled with the strict no-persistence 503; health and catalogue endpoints remain available.
 
 ## Launch paths that still require inventory
