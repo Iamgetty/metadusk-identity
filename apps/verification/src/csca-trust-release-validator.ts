@@ -10,6 +10,7 @@ const MAX_ANCHORS = 256;
 const RELEASE_FORMAT = 'metadusk-csca-trust-release-v1';
 const KEY_USAGE_OID = '2.5.29.15';
 const BASIC_CONSTRAINTS_OID = '2.5.29.19';
+const COUNTRY_NAME_OID = '2.5.4.6';
 
 export interface CscaTrustAnchorRecord {
   countryCode: string;
@@ -74,8 +75,12 @@ function exactKeys(obj: Record<string, unknown>, keys: readonly string[]): boole
   return Object.keys(obj).length === keys.length && keys.every(key => Object.hasOwn(obj, key));
 }
 
-function isAcceptableCa(cert: pkijs.Certificate, at: Date): boolean {
+function isAcceptableCa(cert: pkijs.Certificate, at: Date, countryCode: string): boolean {
   if (!pkijs.checkCA(cert) || cert.notBefore.value.getTime() > at.getTime() || cert.notAfter.value.getTime() <= at.getTime()) return false;
+  const countryAttributes = cert.subject.typesAndValues.filter(attribute => attribute.type === COUNTRY_NAME_OID);
+  if (countryAttributes.length !== 1) return false;
+  const subjectCountry = (countryAttributes[0]?.value as unknown as { valueBlock?: { value?: unknown } } | undefined)?.valueBlock?.value;
+  if (subjectCountry !== countryCode) return false;
   // PKIjs exposes certificate extensions through a nested schema type in
   // some published declarations; normalize to the runtime Extension shape.
   const extensions = (cert.extensions ?? []) as unknown as Array<{
@@ -159,7 +164,7 @@ export function validateCscaTrustRelease(input: {
           Date.parse(record.expiresAt) <= Date.parse(record.effectiveFrom) ||
           record.countryCode !== input.countryCode) { der.fill(0); return unavailable(); }
       const cert = certificateFromDer(der);
-      if (!cert || !isAcceptableCa(cert, input.validationTime)) { der.fill(0); return unavailable(); }
+      if (!cert || !isAcceptableCa(cert, input.validationTime, record.countryCode)) { der.fill(0); return unavailable(); }
       seen.add(uniqueKey);
       anchors.push({ countryCode: record.countryCode, certificateDer: der, sha256Fingerprint: fingerprint });
     }
