@@ -1,0 +1,40 @@
+# Customer-provider conformance execution
+
+This guide covers the initial Batch 15 conformance harness. It is designed for synthetic test tenants only and does not authorize testing production customer accounts.
+
+## Customer identity provider
+
+The identity conformance runner is exported from `apps/identity-core/src/customer-identity-provider-conformance.mjs`. Invoke it from the customer's integration test harness after provisioning a reserved `mdi-conformance-*` tenant and a synthetic subject whose name starts with `synthetic-` or `conformance-`.
+
+Pass:
+- the loaded provider object declaring contract version `1.0.0`;
+- the reserved conformance tenant ID;
+- credentials for a dedicated synthetic identity;
+- explicit invalid credentials for negative authentication testing;
+- the expected synthetic subject;
+- `allowTestWrites: true` only for that reserved tenant;
+- `requireHealthCheck: true` when qualifying the self-hosted profile.
+
+The runner checks provider contract version, credential success/failure semantics, health, session verification/revocation, invalid-session rejection, provider-side tenant isolation and a synthetic display-name update that it restores before returning. The report contains a run ID, contract version and test IDs/outcomes only; it excludes tenant IDs, subjects, profile data, credentials, session tokens and provider exception text.
+
+The provider-side tenant-isolation test calls `getIdentity(subject, { tenantId: foreignTenant })` directly. This is intentional: testing only the Metadusk adapter's encoded identity IDs would not prove that the provider itself enforces tenant context.
+
+## Customer metadata and OAuth/OIDC state provider
+
+The guarded CLI command is `npm run conformance:metadata` from `apps/identity-core`.
+
+Required environment:
+- `NODE_ENV=staging` or `test`;
+- `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` pointing to the trusted provider module;
+- `IDENTITY_CUSTOMER_TENANT_ID` for the isolated synthetic tenant;
+- `IDENTITY_CONFORMANCE_TEST_IDENTITY_ID` for a pre-provisioned synthetic identity;
+- `IDENTITY_CONFORMANCE_TEST_CLIENT_ID` for a dedicated test application;
+- `IDENTITY_ALLOW_CONFORMANCE_WRITES=true` to explicitly authorize test writes.
+
+The module must export `createCustomerMetadataStore()` or a default factory. The CLI refuses production mode, requires a provider health check, and never prints provider exceptions or tenant/identity/client identifiers.
+
+The current metadata conformance runner exercises consent round-trip, pending-consent identity binding/single-use/concurrency/expiry, authorization-code single-use/concurrency, token revocation, consent-revocation cascade, concurrent token-recording/revocation safety and tenant isolation. It hashes pending request and authorization-code handles before storage. Cleanup revokes the test consent and removes pending and unused authorization-code state; issued test-token records are left revoked and expire according to the provider's retention policy.
+
+**Important limitation:** the current runner validates the presence/version of application, organisation, service-identity and federation registry methods but does not yet execute their full CRUD/rotation/revocation semantics. Those checks remain open in the 100-task checklist. It also cannot prove multi-process durability or provider restart behavior from a single invocation; run it against a customer-owned test store and repeat from a separate process/instance to produce that evidence.
+
+Never run these commands against production. The explicit write flag is a safety guard, not a substitute for a dedicated test tenant and synthetic test application.
