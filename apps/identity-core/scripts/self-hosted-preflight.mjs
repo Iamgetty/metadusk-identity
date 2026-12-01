@@ -1,6 +1,6 @@
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, lstatSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
-import { isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MODULE_ENV_VARS = Object.freeze([
@@ -47,9 +47,21 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
     try {
       const modulePath = resolve(value);
       accessSync(modulePath, constants.R_OK);
+      const linkStat = lstatSync(modulePath);
       const stat = statSync(modulePath);
-      if (!stat.isFile()) errors.push(name + ' must point to a regular file.');
-      else if ((stat.mode & 0o002) !== 0) errors.push(name + ' must not be world-writable.');
+      if (linkStat.isSymbolicLink() || !stat.isFile()) errors.push(name + ' must point directly to a regular file, not a symbolic link.');
+      else if ((stat.mode & 0o022) !== 0) errors.push(name + ' must not be group-writable or world-writable.');
+      let directory = dirname(modulePath);
+      while (true) {
+        const directoryStat = statSync(directory);
+        if ((directoryStat.mode & 0o022) !== 0) {
+          errors.push(name + ' must be stored under directories that are not group-writable or world-writable.');
+          break;
+        }
+        const parent = dirname(directory);
+        if (parent === directory) break;
+        directory = parent;
+      }
     } catch {
       errors.push(name + ' does not point to a readable provider module.');
     }
