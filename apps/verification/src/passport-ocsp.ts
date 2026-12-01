@@ -1,5 +1,6 @@
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
+import { validateDefiniteDerFraming } from './der-framing.js';
 
 const MAX_OCSP_RESPONSE_BYTES = 1024 * 1024;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -31,8 +32,10 @@ export async function assessPassportOcspResponse(input: {
     return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
   }
 
+  let raw: Uint8Array | undefined;
   try {
-    const raw = Uint8Array.from(input.rawResponse);
+    raw = Uint8Array.from(input.rawResponse);
+    if (!validateDefiniteDerFraming(raw)) return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
     const decoded = asn1js.fromBER(raw);
     if (decoded.offset < 0 || decoded.offset !== raw.byteLength) {
       return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
@@ -49,6 +52,9 @@ export async function assessPassportOcspResponse(input: {
     if (!(basicBytes instanceof Uint8Array) ||
         basicBytes.byteLength < 8 ||
         basicBytes.byteLength > MAX_OCSP_RESPONSE_BYTES) {
+      return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
+    }
+    if (!validateDefiniteDerFraming(basicBytes)) {
       return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
     }
     const basicDecoded = asn1js.fromBER(basicBytes);
@@ -109,5 +115,7 @@ export async function assessPassportOcspResponse(input: {
     return { status: 'passed', reasonCode: 'OCSP_STATUS_GOOD' };
   } catch {
     return { status: 'unavailable', reasonCode: 'OCSP_STATUS_UNAVAILABLE' };
+  } finally {
+    raw?.fill(0);
   }
 }
