@@ -1,7 +1,8 @@
 # Audit Run 3 — Batches 11–15
 
-**Status:** Findings reviewed, fixes applied and CI passed on the final audited code head.
-**Branch:** `feature/audit-run-3-batches-11-15`
+**Status:** Run 3 fixes passed CI on their source branch and have been selectively reconciled with Run 1–2 on the combined integration branch.
+**Source audit branch:** `feature/audit-run-3-batches-11-15`
+**Combined integration branch:** `integration/audit-runs-1-3`
 **Base:** Batch 15 baseline `a85945bdad58a7975dd2910fad0bbfcaf9116efa`
 **Scope reviewed:**
 - Batch 11 — PostgreSQL persistence, migration integrity and durable OAuth/OIDC state.
@@ -10,7 +11,7 @@
 - Batch 14 — Runtime readiness, bounded operations and graceful shutdown.
 - Batch 15 — Production release gate and cross-cutting security/acceptance checks.
 
-This audit branch is based on the Batch 15 baseline. Run 1–2 reconciliation remains separately tracked in draft PR #22; the final integration must reconcile both branches before merge.
+This report is now included in the combined integration branch based on the verified Run 1–2 head. Draft PR #22 remains open as the Run 1–2 audit record; PR #24 will be the combined Run 1–3 review target. The combined branch must pass its own exact-head CI before it can be considered ready.
 
 ## Confirmed findings and fixes
 
