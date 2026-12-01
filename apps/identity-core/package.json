@@ -4,7 +4,16 @@
   "private": true,
   "type": "module",
   "description": "First-party Metadusk Identity account and session core",
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node src/index.mjs", "test": "node --test test/*.test.mjs", "migrate": "node scripts/migrate.mjs" },
-  "dependencies": { "pg": "^8.16.3" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test test/*.test.mjs",
+    "migrate": "node scripts/migrate.mjs",
+    "preflight": "node scripts/self-hosted-preflight.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
 }
