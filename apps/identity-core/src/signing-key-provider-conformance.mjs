@@ -48,12 +48,16 @@ export async function runSigningKeyProviderConformance({
     return report();
   }
 
-  try {
-    const healthy = await store.healthCheck();
-    record('provider-health', healthy === true || (!requireHealthCheck && typeof provider.healthCheck !== 'function'),
-      'Provider health check must return exactly true when required.');
-  } catch {
-    record('provider-health', false, 'Signing provider health check failed.');
+  if (typeof provider.healthCheck !== 'function') {
+    record('provider-health', !requireHealthCheck,
+      requireHealthCheck ? 'A signing-provider health check is required but not implemented.' : 'Optional signing-provider health check is not implemented.');
+  } else {
+    try {
+      const healthy = await store.healthCheck();
+      record('provider-health', healthy === true, 'Provider health check must return exactly true.');
+    } catch {
+      record('provider-health', false, 'Signing provider health check failed.');
+    }
   }
 
   let beforeKeys;
