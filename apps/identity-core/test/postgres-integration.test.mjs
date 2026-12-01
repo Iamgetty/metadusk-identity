@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {
   createPostgresPool, PostgresIdentityRepository, PostgresSessionService,
   PostgresApplicationRegistry, PostgresOrganisationRegistry,
-  PostgresServiceIdentityRegistry, PostgresFederationRegistry,
+  PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
 } from '../src/postgres-persistence.mjs';
 import { migrate } from '../src/migrations.mjs';
+import { OpenIdConnectServer } from '../src/oidc-server.mjs';
+import { Ed25519SigningKeyStore } from '../src/oauth-signing-keys.mjs';
+import { IdentityService } from '../src/identity-service.mjs';
 
 const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
 
@@ -63,6 +66,24 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret));
     assert.equal(await serviceIdentities.revoke(service.serviceIdentity.id,org.id),true);
     assert.equal(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret),null);
+
+
+    const stateStore=new PostgresOAuthStateStore(pool),keys=new Ed25519SigningKeyStore();
+    const oidcA=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    const verifier='v'.repeat(43),challenge=(await import('node:crypto')).createHash('sha256').update(verifier).digest('base64url');
+    const request=await oidcA.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
+    assert.equal(request.consent_required,true);
+    const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    const approved=await oidcB.completeConsent({identityId:owner.id,consentRequestId:request.consent_request_id,decision:'approve'});
+    const code=new URL(approved.redirect_url).searchParams.get('code');
+    const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    const tokens=await oidcC.exchangeCode({code,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
+    assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
+    const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
+    assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
+    assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
+    await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
+    assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
 
     const federation=new PostgresFederationRegistry(pool);
     const resource=await federation.create({ownerIdentityId:owner.id,name:'TradeMate API',audience:'https://api.trademate.example',clientIds:[created.application.clientId],scopes:['contracts:read']});
