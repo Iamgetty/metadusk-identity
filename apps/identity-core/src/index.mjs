@@ -23,6 +23,7 @@ import { createCustomerAccountSecurityServices } from './customer-account-securi
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown } from './runtime-lifecycle.mjs';
+import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
 
 async function loadCustomerIdentityServices() {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -130,6 +131,7 @@ async function main() {
     accountSecurityService: customerServices?.accountSecurityService, accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer,
   });
+  configureHttpServerPolicy(server);
   const port = Number(process.env.PORT ?? 8788);
   const host = process.env.HOST ?? '127.0.0.1';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid TCP port.');
