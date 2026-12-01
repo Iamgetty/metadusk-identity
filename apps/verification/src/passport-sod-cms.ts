@@ -187,8 +187,7 @@ export async function verifyPassportSodSignature(
     }
 
     if (signedData.encapContentInfo.eContentType !== ICAO_LDS_SECURITY_OBJECT_OID ||
-        !(signedData.encapContentInfo.eContent instanceof asn1js.OctetString) ||
-        signedData.encapContentInfo.eContent.idBlock.isConstructed) {
+        !(signedData.encapContentInfo.eContent instanceof asn1js.OctetString)) {
       return { status: 'unavailable', reasonCode: 'UNSUPPORTED_SOD_CONTENT' };
     }
 
