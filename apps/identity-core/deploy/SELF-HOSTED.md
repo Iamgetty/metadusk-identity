@@ -19,9 +19,9 @@ Metadusk Identity does not provision or own customer credential storage. In dele
 
 1. Obtain a reviewed source snapshot or release artifact from the repository. Do not deploy an unreviewed branch or a developer working tree.
 2. Install Node.js 24 from an approved distribution source and verify `node --version`.
-3. Create a non-login service account named `metadusk-identity`.
-4. Install the source under `/opt/metadusk-identity`, owned by root and readable but not writable by the service account.
-5. Create `/etc/metadusk-identity` with mode `0750`, owned by root and group `metadusk-identity`.
+3. Create the non-login service account: `sudo useradd --system --home-dir /var/lib/metadusk-identity --create-home --shell /usr/sbin/nologin metadusk-identity`.
+4. Install the reviewed source under `/opt/metadusk-identity`, owned by root and readable but not writable by the service account. Create the directories with `sudo install -d -o root -g metadusk-identity -m 0750 /opt/metadusk-identity` and `sudo install -d -o metadusk-identity -g metadusk-identity -m 0750 /var/lib/metadusk-identity` before copying the artifact.
+5. Create `/etc/metadusk-identity` with `sudo install -d -o root -g metadusk-identity -m 0750 /etc/metadusk-identity`.
 6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
 7. Install the four trusted provider modules at the absolute paths configured in the environment file. They must be readable by the service account and not world-writable. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
 8. From `/opt/metadusk-identity/apps/identity-core`, install the delegated-profile runtime set with `npm install --omit=optional --no-audit --no-fund --package-lock=false`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
