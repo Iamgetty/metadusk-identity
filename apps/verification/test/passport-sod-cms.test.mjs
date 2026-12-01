@@ -52,12 +52,8 @@ async function createSignedSod({
     certificates: [certificate],
   });
   await signedData.sign(keys.privateKey, 0, 'SHA-256');
-  console.log('SOD_TEST_ALGORITHMS', JSON.stringify({
-    digestOid: signedData.signerInfos[0].digestAlgorithm.algorithmId,
-    signatureOid: signedData.signerInfos[0].signatureAlgorithm.algorithmId,
-    digestParams: signedData.signerInfos[0].digestAlgorithm.algorithmParams?.constructor?.name ?? null,
-    signatureParams: signedData.signerInfos[0].signatureAlgorithm.algorithmParams?.constructor?.name ?? null,
-  }));
+  // RFC 3279 requires NULL parameters for sha256WithRSAEncryption.
+  signedData.signerInfos[0].signatureAlgorithm.algorithmParams = new asn1js.Null();
 
   if (digestOid !== SHA256_OID) {
     signedData.signerInfos[0].digestAlgorithm.algorithmId = digestOid;
@@ -76,18 +72,6 @@ async function createSignedSod({
     content: signedData.toSchema(true),
   });
   const bytes = new Uint8Array(contentInfo.toSchema().toBER(false));
-  const reparsed = asn1js.fromBER(bytes);
-  const parsedInfo = new pkijs.ContentInfo({ schema: reparsed.result });
-  const parsedSignedData = new pkijs.SignedData({ schema: parsedInfo.content });
-  const parsedSigner = parsedSignedData.signerInfos[0];
-  console.log('SOD_PARSED_ALGORITHMS', JSON.stringify({
-    digestOid: parsedSigner.digestAlgorithm.algorithmId,
-    signatureOid: parsedSigner.signatureAlgorithm.algorithmId,
-    digestParams: parsedSigner.digestAlgorithm.algorithmParams?.constructor?.name ?? null,
-    digestIsNull: parsedSigner.digestAlgorithm.algorithmParams instanceof asn1js.Null,
-    signatureParams: parsedSigner.signatureAlgorithm.algorithmParams?.constructor?.name ?? null,
-    signatureIsNull: parsedSigner.signatureAlgorithm.algorithmParams instanceof asn1js.Null,
-  }));
   return { bytes, contentBytes };
 }
 
