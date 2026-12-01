@@ -18,7 +18,7 @@ Metadusk Identity is an identity authority and protocol layer, not a customer da
 
 Configure `IDENTITY_CUSTOMER_PROVIDER_MODULE` with an absolute or working-directory-relative module path and set `IDENTITY_CUSTOMER_TENANT_ID`. The module must export `createCustomerIdentityProvider({ tenantId, env })` (or a default factory). The factory returns an adapter implementing:
 
-- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`. Session tokens must be URL-safe opaque values of 40–128 characters; expiry must be a future timestamp.
+- `healthCheck(context)` — verify that the customer-owned identity source is reachable and usable; return `true` only when ready. The `/health/ready` endpoint returns HTTP 503 when this check fails.\n- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`. Session tokens must be URL-safe opaque values of 40–128 characters; expiry must be a future timestamp.
 - `verifySession(token, context)` — validate a customer-issued session and return `{ subject, expiresAt, authTime? }` or `null`. The adapter rejects expired or malformed session results.
 - `revokeSession(token, context)` — revoke the session in the customer system.
 - `getIdentity(subject, context)` — retrieve the customer-owned identity record with `subject` and an explicit `status` (`active`, `suspended` or `closed`), plus optional `email` and `displayName`.
