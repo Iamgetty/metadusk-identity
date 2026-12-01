@@ -34,3 +34,5 @@ No production providers, customer databases, trust anchors or deployments were a
 4. **Federated-token revocation was broken after audience became mandatory:** both synchronous and durable revocation paths called the verifier without an expected audience, so tokens could not be revoked. The verifier now has an internal revocation-only mode that still validates the signed token, canonical token audience, issuer, token-use, and expiry, while external validation still requires an explicit audience. Both revocation paths updated.
 5. **CI exposed outdated integration test expectations:** the PostgreSQL OIDC integration passed a client secret when exchanging a code for a public client, which is now correctly rejected. Removed that secret from the public-client exchange fixture. Federation validation tests now pass the explicit expected audience.
 
+
+6. **Public OIDC client integration fixture:** the PostgreSQL durability test was incorrectly changed to send a client secret on a public-client code exchange. Both public-client exchanges now omit the secret; confidential-client authentication remains covered by the dedicated client-credentials and federation assertions.
