@@ -22,6 +22,7 @@ test('browser GET authorization endpoint uses the secure identity session cookie
  const base='http://127.0.0.1:'+server.address().port,loginResponse=await fetch(base+'/v1/sessions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'oidc-cookie@example.test',password:'correct horse battery'})}),cookie=loginResponse.headers.get('set-cookie');assert.match(cookie,/__Host-mdi_session=/);assert.match(cookie,/HttpOnly/);assert.match(cookie,/Secure/);assert.match(cookie,/SameSite=Lax/);assert.match(cookie,/Path=\//);assert.doesNotMatch(cookie,/Domain=/i);
  const q=new URLSearchParams({response_type:'code',client_id:app.application.clientId,redirect_uri:app.application.redirectUris[0],scope:'openid',state:'state-value-123456789',nonce:'nonce-value-123456789',code_challenge:'A'.repeat(43),code_challenge_method:'S256'});
  const legacyCookie=await fetch(base+'/oauth2/authorize?'+q,{headers:{cookie:'mdi_session='+cookie.split(';')[0].split('=')[1]},redirect:'manual'});assert.equal(legacyCookie.status,401);
+ const duplicateQuery=await fetch(base+'/oauth2/authorize?'+q+'&client_id=attacker-client',{headers:{cookie:cookie.split(';')[0]},redirect:'manual'});assert.equal(duplicateQuery.status,400);assert.equal((await duplicateQuery.json()).error.error,'invalid_request');
  const response=await fetch(base+'/oauth2/authorize?'+q,{headers:{cookie:cookie.split(';')[0]},redirect:'manual'});assert.equal(response.status,200);assert.equal((await response.json()).consent_required,true);
 });
 
