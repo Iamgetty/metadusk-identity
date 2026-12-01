@@ -166,6 +166,7 @@ test('propagates cancellation through request encoding and stops before auth or 
   assert.equal(encoderSignal.aborted, true);
   assert.equal(headerCalls, 0);
   assert.equal(networkCalls, 0);
+  assert.equal(authHeaders.authorization, '');
   assert.deepEqual([...encoded], Array(encoded.length).fill(0));
 });
 
@@ -173,13 +174,15 @@ test('propagates cancellation through authentication-header resolution and stops
   const controller = new AbortController();
   const encoded = new TextEncoder().encode('synthetic-auth-cancelled-request');
   let headerSignal;
+  let authHeaders;
   let networkCalls = 0;
   const adapter = createHttpProviderAdapter(options({
     encodeRequest: async () => encoded,
     getHeaders: async signal => {
       headerSignal = signal;
       controller.abort();
-      return { authorization: 'Bearer synthetic' };
+      authHeaders = { authorization: 'Bearer synthetic' };
+      return authHeaders;
     },
     fetcher: async () => { networkCalls += 1; return response({ outcome: 'verified' }); },
   }));
@@ -192,4 +195,14 @@ test('propagates cancellation through authentication-header resolution and stops
   assert.equal(headerSignal.aborted, true);
   assert.equal(networkCalls, 0);
   assert.deepEqual([...encoded], Array(encoded.length).fill(0));
+});
+
+test('scrubs provider authentication header objects after a successful request', async () => {
+  const authHeaders = { authorization: 'Bearer synthetic-provider-secret' };
+  const adapter = createHttpProviderAdapter(options({
+    getHeaders: async () => authHeaders,
+    fetcher: async () => response({ outcome: 'verified' }),
+  }));
+  await adapter.verify(request, context);
+  assert.equal(authHeaders.authorization, '');
 });
