@@ -390,3 +390,33 @@ test('customer login rejects impossible calendar dates in original authenticatio
   );
   assert.equal(sessions.size, 0);
 });
+
+
+test('customer login rejects non-ISO and impossible session expiry timestamps and revokes the session', async () => {
+  for (const expiresAt of ['tomorrow', '2026-12-01', '2026-02-30T12:00:00.000Z']) {
+    const { provider, sessions } = fixture();
+    const authenticate = provider.authenticate;
+    provider.authenticate = async (...args) => ({ ...(await authenticate(...args)), expiresAt });
+    const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+    await assert.rejects(
+      services.authenticationService.login({ password: 'customer-owned-password' }),
+      { code: 'INVALID_CUSTOMER_SESSION' },
+    );
+    assert.equal(sessions.size, 0);
+  }
+});
+
+test('customer session verification rejects non-ISO and impossible expiry timestamps and revokes the session', async () => {
+  for (const expiresAt of ['tomorrow', '2026-12-01', '2026-02-30T12:00:00.000Z']) {
+    const { provider, sessions } = fixture();
+    const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+    const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+    provider.verifySession = async () => ({
+      subject: 'customer-user-1',
+      authTime: login.authTime,
+      expiresAt,
+    });
+    assert.equal(await services.authenticationService.authenticate(login.token), null);
+    assert.equal(sessions.size, 0);
+  }
+});
