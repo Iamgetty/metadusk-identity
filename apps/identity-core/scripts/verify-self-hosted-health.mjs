@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 export async function verifySelfHostedHealth({ origin = 'http://127.0.0.1:8788', fetchImpl = fetch } = {}) {
   let base;
   try { base = new URL(origin); } catch { throw new TypeError('Health-check origin must be a valid URL.'); }
-  const hostname = base.hostname.replace(/^\\[|\\]$/g, '');
+  const hostname = base.hostname.startsWith('[') && base.hostname.endsWith(']') ? base.hostname.slice(1, -1) : base.hostname;
   if (base.protocol !== 'http:' || base.username || base.password || base.search || base.hash || !['127.0.0.1', '::1', 'localhost'].includes(hostname)) {
     throw new TypeError('Local health verification must target an HTTP loopback listener.');
   }
