@@ -205,3 +205,34 @@ test('rejects indexed PNG pixels that reference palette entries outside PLTE', (
   valid.fill(0);
   invalid.fill(0);
 });
+
+test('image container parsers remain total under deterministic malformed-input mutations', () => {
+  const png = createSyntheticMrzPng();
+  const rendered = spawnSync('convert', ['-size', '8x8', 'xc:white', '-quality', '80', 'jpeg:-'], {
+    encoding: null, maxBuffer: 1024 * 1024,
+  });
+  assert.equal(rendered.status, 0);
+  const jpeg = rendered.stdout;
+  let state = 0x5eed1234;
+  const next = limit => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state % limit;
+  };
+  try {
+    for (let index = 0; index < 128; index += 1) {
+      const mutatedPng = Buffer.from(png);
+      const mutatedJpeg = Buffer.from(jpeg);
+      mutatedPng[next(mutatedPng.length)] ^= 1 << next(8);
+      mutatedJpeg[next(mutatedJpeg.length)] ^= 1 << next(8);
+      assert.doesNotThrow(() => {
+        assert.equal(typeof hasValidImageContainer(mutatedPng, 'image/png'), 'boolean');
+        assert.equal(typeof hasValidImageContainer(mutatedJpeg, 'image/jpeg'), 'boolean');
+      });
+      mutatedPng.fill(0);
+      mutatedJpeg.fill(0);
+    }
+  } finally {
+    png.fill(0);
+    jpeg.fill(0);
+  }
+});
