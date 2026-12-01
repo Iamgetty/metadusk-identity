@@ -41,7 +41,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function strictBase64(value: unknown, maxBytes: number): Uint8Array | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 ||
+  // Bound encoded input before regex scanning or Buffer allocation. Checking
+  // decoded length only would allow an arbitrarily large attacker string to
+  // trigger a correspondingly large temporary allocation.
+  const maxEncodedLength = Math.ceil(maxBytes / 3) * 4;
+  if (typeof value !== 'string' || value.length === 0 ||
+      value.length > maxEncodedLength || value.length % 4 !== 0 ||
       !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return null;
   const decoded = Buffer.from(value, 'base64');
   if (decoded.length > maxBytes || decoded.toString('base64') !== value) {
