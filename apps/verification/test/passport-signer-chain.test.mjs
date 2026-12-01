@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import * as asn1js from 'asn1js';
+import * as pkijs from 'pkijs';
+import { assessPassportSignerCertificationPath } from '../dist/passport-signer-chain.js';
+
+async function makeCertificate({ subject, issuer, subjectPublicKey, signingKey, serial, isCa = false }) {
+  const certificate = new pkijs.Certificate();
+  certificate.version = 2;
+  certificate.serialNumber = new asn1js.Integer({ value: serial });
+  certificate.subject.typesAndValues.push(new pkijs.AttributeTypeAndValue({
+    type: '2.5.4.3',
+    value: new asn1js.Utf8String({ value: subject }),
+  }));
+  certificate.issuer = issuer ? issuer.subject : certificate.subject;
+  certificate.notBefore.value = new Date('2026-01-01T00:00:00.000Z');
+  certificate.notAfter.value = new Date('2031-01-01T00:00:00.000Z');
+  await certificate.subjectPublicKeyInfo.importKey(subjectPublicKey);
+  if (isCa) {
+    const constraints = new pkijs.BasicConstraints({ cA: true, pathLenConstraint: 0 });
+    certificate.extensions = [new pkijs.Extension({
+      extnID: '2.5.29.19',
+      critical: true,
+      extnValue: constraints.toSchema().toBER(false),
+      parsedValue: constraints,
+    })];
+  }
+  await certificate.sign(signingKey, 'SHA-256');
+  return certificate;
+}
+
+async function makeChain() {
+  const caKeys = await webcrypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const ca = await makeCertificate({
+    subject: 'Synthetic CSCA',
+    subjectPublicKey: caKeys.publicKey,
+    signingKey: caKeys.privateKey,
+    serial: 1,
+    isCa: true,
+  });
+  const signerKeys = await webcrypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const signer = await makeCertificate({
+    subject: 'Synthetic Document Signer',
+    issuer: ca,
+    subjectPublicKey: signerKeys.publicKey,
+    signingKey: caKeys.privateKey,
+    serial: 2,
+  });
+  const caDer = new Uint8Array(ca.toSchema().toBER(false));
+  return { ca, caDer, signer };
+}
+
+test('validates a signer path only to an explicitly supplied CA anchor and keeps revocation inconclusive', async () => {
+  const { caDer, signer } = await makeChain();
+  assert.ok(pkijs.checkCA(new pkijs.Certificate({ schema: asn1js.fromBER(caDer).result })));
+  assert.deepEqual(
+    await assessPassportSignerCertificationPath({
+      signerCertificate: signer,
+      trustedCscaCertificates: [caDer],
+      validationTime: new Date('2026-12-01T00:00:00.000Z'),
+    }),
+    {
+      status: 'inconclusive',
+      reasonCode: 'REVOCATION_NOT_ASSESSED',
+      pathStatus: 'passed',
+      revocationStatus: 'unavailable',
+    },
+  );
+});
+
+test('does not trust an unrelated CA anchor', async () => {
+  const { signer } = await makeChain();
+  const unrelated = await makeChain();
+  assert.deepEqual(
+    await assessPassportSignerCertificationPath({
+      signerCertificate: signer,
+      trustedCscaCertificates: [unrelated.caDer],
+      validationTime: new Date('2026-12-01T00:00:00.000Z'),
+    }),
+    {
+      status: 'failed',
+      reasonCode: 'DOCUMENT_SIGNER_UNTRUSTED',
+      pathStatus: 'failed',
+      revocationStatus: 'unavailable',
+    },
+  );
+});
+
+test('fails closed when the explicit trust-anchor set is absent or malformed', async () => {
+  const { signer } = await makeChain();
+  assert.deepEqual(
+    await assessPassportSignerCertificationPath({
+      signerCertificate: signer,
+      trustedCscaCertificates: [],
+      validationTime: new Date('2026-12-01T00:00:00.000Z'),
+    }),
+    {
+      status: 'unavailable',
+      reasonCode: 'INSUFFICIENT_EVIDENCE',
+      pathStatus: 'unavailable',
+      revocationStatus: 'unavailable',
+    },
+  );
+  assert.deepEqual(
+    await assessPassportSignerCertificationPath({
+      signerCertificate: signer,
+      trustedCscaCertificates: [new Uint8Array([0x30, 0x01, 0x00])],
+      validationTime: new Date('2026-12-01T00:00:00.000Z'),
+    }),
+    {
+      status: 'unavailable',
+      reasonCode: 'INSUFFICIENT_EVIDENCE',
+      pathStatus: 'unavailable',
+      revocationStatus: 'unavailable',
+    },
+  );
+});
