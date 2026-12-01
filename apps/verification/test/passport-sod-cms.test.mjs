@@ -77,6 +77,19 @@ async function createSignedSod({
 
 test('verifies a synthetic EF.SOD signature and returns only authenticated LDS bytes plus signer certificate', async () => {
   const { bytes, contentBytes } = await createSignedSod();
+  const decoded = asn1js.fromBER(bytes);
+  const contentInfo = new pkijs.ContentInfo({ schema: decoded.result });
+  const signedData = new pkijs.SignedData({ schema: contentInfo.content });
+  const direct = await signedData.verify({ signer: 0, checkChain: false, extendedMode: true });
+  console.log('SOD_DIRECT_VERIFY', JSON.stringify({
+    resultType: typeof direct,
+    resultKeys: typeof direct === 'object' && direct ? Object.keys(direct) : [],
+    signatureVerified: typeof direct === 'object' && direct ? direct.signatureVerified : null,
+    signerCertificateType: typeof direct === 'object' && direct ? direct.signerCertificate?.constructor?.name ?? null : null,
+    signerCertificateIsInstance: typeof direct === 'object' && direct ? direct.signerCertificate instanceof pkijs.Certificate : false,
+    embeddedCertificateCount: signedData.certificates?.length ?? 0,
+    embeddedCertificateTypes: signedData.certificates?.map(item => item.constructor.name) ?? [],
+  }));
   const result = await verifyPassportSodSignature(bytes);
   console.log('SOD_VERIFY_RESULT', JSON.stringify(result));
   assert.equal(result.status, 'passed');
