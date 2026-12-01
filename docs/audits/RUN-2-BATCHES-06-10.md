@@ -36,3 +36,5 @@ No production providers, customer databases, trust anchors or deployments were a
 
 
 6. **Public OIDC client integration fixture:** the PostgreSQL durability test was incorrectly changed to send a client secret on a public-client code exchange. Both public-client exchanges now omit the secret; confidential-client authentication remains covered by the dedicated client-credentials and federation assertions.
+
+7. **Confidential OIDC authorization-code exchange rejected valid client secrets:** the public-client secret rejection was attached as an `else if` to the identity-active check, so it ran for every active identity—including confidential clients that had just authenticated successfully. Scoped the rejection to `app.type === 'public'`; the PostgreSQL integration fixture's confidential-client exchange now exercises this path. Exact-head CI is pending.
