@@ -53,7 +53,7 @@ test('PostgreSQL session lookup rejects malformed tokens and maps active session
   const session=await sessions.get('A'.repeat(43));
   assert.equal(session.identityId,'mdi_identity');
   assert.equal(session.authTime,'2026-01-01T00:00:00.000Z');
-  assert.match(calls[0].sql,/revoked_at IS NULL AND expires_at>now\(\)/);
+  assert.match(calls[0].sql,/s\\.revoked_at IS NULL AND s\\.expires_at>now\\(\\)/);
 });
 
 test('PostgreSQL session revocation is idempotent and identity-wide revocation returns count', async () => {
