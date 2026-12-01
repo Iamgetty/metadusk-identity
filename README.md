@@ -46,8 +46,8 @@ The `ManagedEd25519SigningKeyStore` validates public-key metadata, rejects dupli
 ## Repository layout
 
 - `apps/identity-core` — headless identity and protocol services
-- `packages/identity-sdk` — typed integration client
-- `packages/identity-cli` — local configuration and developer CLI
+- `packages/verification-sdk` (package `@metadusk/identity-sdk`) — typed integration client
+- `packages/verification-cli` (package `@metadusk/identity-cli`) — local configuration and developer CLI
 
 ## Development
 
