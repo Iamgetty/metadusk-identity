@@ -167,3 +167,12 @@ The candidate now:
 - Adds regression tests for missing and future login timestamps and verifies rejected sessions are revoked.
 
 The push-triggered workflow on SHA 80a0230f6f8728de26e4640fc8658906cae635b7 failed one unrelated parser test: validates PNG containers in a disposable child process timed out with EvidenceParserUnavailableError. The PR-triggered workflow on the same SHA passed all seven jobs. This is recorded as a CI discrepancy/flaky parser-isolation test, not ignored. The later strict-login changes have a new exact-head CI run pending; no test success is claimed for those later commits yet.
+
+
+## B03-004 follow-up — OIDC authorization rejects missing authentication time
+
+A defense-in-depth review found that OpenIdConnectServer.beginAuthorization() independently replaced a missing or malformed authTime with the current server time. Although the customer provider adapter now requires the original timestamp, this fallback could still manufacture a recent auth_time if another authentication-service implementation or integration omitted it.
+
+The OIDC service now requires a valid, non-future authTime and stores that original timestamp in the authorization request; it no longer falls back to the current time. Unit coverage rejects missing and future values, and the OIDC/PostgreSQL fixtures now supply their authenticated timestamp explicitly.
+
+This additional change is in the candidate after the earlier parser-test discrepancy. CI on the latest exact head is pending and must pass before the expanded remediation is considered verified.
