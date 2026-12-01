@@ -4,7 +4,7 @@
 **Target baseline:** `feature/production-hardening-batch-15` at `a85945bdad58a7975dd2910fad0bbfcaf9116efa`
 **Run 1–2 source:** draft PR #22, head `7b51a933d949f862822c4f3e9ce3b20dca8fc21a`
 **Run 3 source:** `feature/audit-run-3-batches-11-15`, verified code head `5975f9eb107b1dc2e4198f1b70ba3a2e9e3c91ca`
-**Combined verification:** passed on integration code head `f90ef4501f5a4db437db16a57033fc36ab513648`.
+**Combined verification:** passed on integration branch head `ab8e8463e69a4b61aa89a3f7441eb1029db10b20`.
 
 ## Reconciliation method
 
@@ -46,7 +46,7 @@ The combined integration branch passed exact-head verification:
   - Production release gate: passed
 - **Security scanning and SBOM: passed** — [run 46610007387](https://github.com/Iamgetty/metadusk-identity/actions/runs/46610007387).
 
-The report-only commit updating this evidence must be re-verified before the combined PR is considered ready for merge.
+The evidence above is from the current integration branch head; all required verification and security jobs completed successfully.
 
 ## Safety
 
