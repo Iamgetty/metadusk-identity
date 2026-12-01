@@ -98,3 +98,33 @@ test('suspension revokes existing sessions so reactivation cannot revive them', 
   await identities.setStatus(identity.id, 'active');
   assert.equal(await authentication.authenticate(session.token), null);
 });
+
+test('HTTP API accepts bounded verification evidence payloads and rejects oversized JSON bodies', async (t) => {
+  const services = setup();
+  const server = createIdentityHttpServer({ identityService: services.identities, authenticationService: services.authentication });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const largeEvidenceMetadata = await fetch(`${base}/v1/identities`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'large-payload@example.test',
+      displayName: 'Large Payload',
+      password: 'correct horse battery',
+      evidenceMetadata: 'x'.repeat(32 * 1024),
+    }),
+  });
+  assert.equal(largeEvidenceMetadata.status, 201);
+  const oversized = await fetch(`${base}/v1/identities`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'oversized-payload@example.test',
+      displayName: 'Oversized Payload',
+      password: 'correct horse battery',
+      evidenceMetadata: 'x'.repeat(2 * 1024 * 1024 + 1),
+    }),
+  });
+  assert.equal(oversized.status, 413);
+});
