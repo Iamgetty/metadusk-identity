@@ -3,6 +3,8 @@ Description=Metadusk Identity Core (self-hosted staging)
 Documentation=file:/opt/metadusk-identity/apps/identity-core/deploy/SELF-HOSTED.md
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
 Type=simple
@@ -25,6 +27,8 @@ ProtectSystem=strict
 ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectHostname=true
 ProtectControlGroups=true
 ProtectClock=true
 LockPersonality=true
@@ -37,6 +41,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallArchitectures=native
 TasksMax=128
 LimitNOFILE=65536
+LimitCORE=0
 StandardOutput=journal
 StandardError=journal
 
