@@ -84,7 +84,7 @@ function providerFixture() {
   return { provider, consents, pending, codes, issued, revoked };
 }
 
-const tenantId = 'tenant-conformance';
+const tenantId = 'mdi-conformance-tenant';
 const identityId = customerIdentityId(tenantId, 'synthetic-user');
 const clientId = 'mdi_app_conformance_123';
 
@@ -102,6 +102,38 @@ test('metadata conformance runner qualifies consent, replay, expiry, concurrency
   assert.equal('tenantId' in report, false);
   assert.equal(JSON.stringify(report).includes(identityId), false);
   assert.equal(JSON.stringify(report).includes(clientId), false);
+});
+
+
+test('metadata conformance runner refuses writes outside reserved synthetic tenant and fixtures', async () => {
+  const { provider, consents, pending, codes, issued } = providerFixture();
+  let providerCalls = 0;
+  const originalHealthCheck = provider.healthCheck;
+  provider.healthCheck = async (...args) => { providerCalls++; return originalHealthCheck(...args); };
+  const rejected = await runCustomerMetadataStoreConformance({
+    provider, tenantId: 'customer-production-tenant', testIdentityId: identityId,
+    testClientId: clientId, allowTestWrites: true,
+  });
+  assert.equal(rejected.passed, false);
+  assert.equal(rejected.checks[0].id, 'synthetic-fixtures');
+  assert.equal(providerCalls, 0);
+  assert.equal(consents.size + pending.size + codes.size + issued.size, 0);
+
+  const mismatchedIdentity = await runCustomerMetadataStoreConformance({
+    provider, tenantId, testIdentityId: customerIdentityId('another-tenant', 'synthetic-user'),
+    testClientId: clientId, allowTestWrites: true,
+  });
+  assert.equal(mismatchedIdentity.passed, false);
+  assert.equal(mismatchedIdentity.checks[0].id, 'synthetic-fixtures');
+
+  const nonConformanceClient = await runCustomerMetadataStoreConformance({
+    provider, tenantId, testIdentityId: identityId, testClientId: 'mdi_app_customer_123',
+    allowTestWrites: true,
+  });
+  assert.equal(nonConformanceClient.passed, false);
+  assert.equal(nonConformanceClient.checks[0].id, 'synthetic-fixtures');
+  assert.equal(providerCalls, 0);
+  assert.equal(consents.size + pending.size + codes.size + issued.size, 0);
 });
 
 test('metadata conformance runner refuses test writes without explicit isolated-tenant authorization', async () => {
@@ -146,7 +178,7 @@ test('metadata conformance CLI is staging-only and requires explicit write autho
       ...process.env,
       NODE_ENV: 'staging',
       IDENTITY_CUSTOMER_METADATA_STORE_MODULE: modulePath,
-      IDENTITY_CUSTOMER_TENANT_ID: 'tenant-synthetic',
+      IDENTITY_CUSTOMER_TENANT_ID: 'mdi-conformance-synthetic',
       IDENTITY_CONFORMANCE_TEST_IDENTITY_ID: 'mdi_ext_synthetic',
       IDENTITY_CONFORMANCE_TEST_CLIENT_ID: 'mdi_app_synthetic',
       IDENTITY_ALLOW_CONFORMANCE_WRITES: 'false',
