@@ -1,3 +1,6 @@
+const MAX_DER_DEPTH = 32;
+const MAX_DER_NODES = 20_000;
+
 export function validateDefiniteDerFraming(input: Uint8Array): boolean {
   let nodeCount = 0;
 
