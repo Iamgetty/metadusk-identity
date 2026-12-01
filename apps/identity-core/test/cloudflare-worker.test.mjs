@@ -47,6 +47,35 @@ test("API requests use only the fixed service binding and preserve auth/cookie h
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
+test("client-supplied proxy metadata is removed before trusted forwarding values are set", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response("ok");
+  } } };
+  const request = new Request("https://identity.example/v1/check", {
+    headers: {
+      "forwarded": "for=203.0.113.99;host=attacker.example;proto=http",
+      "x-forwarded-for": "203.0.113.99",
+      "x-forwarded-host": "attacker.example",
+      "x-forwarded-proto": "http",
+      "x-forwarded-port": "81",
+      "x-forwarded-server": "attacker.example",
+      "x-forwarded-prefix": "/admin",
+      "x-real-ip": "203.0.113.99",
+    },
+  });
+  await worker.fetch(request, env);
+  assert.equal(observed.headers.has("forwarded"), false);
+  assert.equal(observed.headers.has("x-forwarded-for"), false);
+  assert.equal(observed.headers.get("x-forwarded-host"), "identity.example");
+  assert.equal(observed.headers.get("x-forwarded-proto"), "https");
+  assert.equal(observed.headers.has("x-forwarded-port"), false);
+  assert.equal(observed.headers.has("x-forwarded-server"), false);
+  assert.equal(observed.headers.has("x-forwarded-prefix"), false);
+  assert.equal(observed.headers.has("x-real-ip"), false);
+});
+
 test("path beginning with double slash cannot override the fixed backend origin", async () => {
   let observed;
   const env = { IDENTITY_BACKEND: { fetch: async request => {
