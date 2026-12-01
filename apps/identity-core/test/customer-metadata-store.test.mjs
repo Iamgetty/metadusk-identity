@@ -4,7 +4,7 @@ import { createCustomerMetadataRegistries, validateCustomerMetadataStore, CUSTOM
 
 function fixture() {
   const calls = [];
-  const provider = {};
+  const provider = { contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION };
   const methods = {
     applications: ['create', 'list', 'find', 'authenticate', 'rotate', 'revoke'],
     organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
@@ -121,4 +121,13 @@ test('customer metadata provider health check is optional and fails closed when 
   provider.healthCheck = async () => { throw new Error('private connection details'); };
   const failingStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
   await assert.rejects(failingStore.healthCheck(), /private connection details/);
+});
+
+
+test('customer metadata store rejects missing and unsupported contract versions', () => {
+  const { provider } = fixture();
+  delete provider.contractVersion;
+  assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
+  provider.contractVersion = '1.0.0';
+  assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
 });
