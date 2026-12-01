@@ -1,6 +1,6 @@
 const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SUBJECT_MAX = 256;
-export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0';
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '2.0.0';
 const REQUIRED_PROVIDER_METHODS = Object.freeze(['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']);
 
 export function validateCustomerIdentityProvider(provider) {
