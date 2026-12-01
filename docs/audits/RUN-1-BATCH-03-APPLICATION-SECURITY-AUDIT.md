@@ -225,3 +225,12 @@ The existing customer-provider conformance runner checked provider-side tenant i
 ## Customer identity provider contract versioning
 
 The stricter original-authTime requirement is backward-incompatible with customer identity provider contract 1.x. The candidate therefore bumps `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` to `2.0.0`, updates the synthetic conformance fixtures and capability matrix, and documents the migration. Providers declaring 1.x are rejected rather than silently treated as compatible. No live provider is configured or activated. Exact-head CI is pending for this versioned change.
+
+
+## Finding B03-007 — S256 PKCE challenge accepted verifier-length values
+
+**Severity:** Low (protocol validation/correctness)
+
+The authorization endpoint reused the code-verifier length pattern for the S256 code challenge. A valid SHA-256 digest encoded as unpadded base64url is exactly 43 characters, whereas the verifier itself may be 43–128 characters. The endpoint therefore accepted malformed 44–128-character challenges that could never match a compliant verifier.
+
+The candidate now validates S256 challenges with a separate exact-43-character base64url pattern while retaining the 43–128-character verifier rule. Regression coverage rejects a 44-character challenge. Exact-head CI is pending for this change.
