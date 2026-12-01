@@ -85,8 +85,10 @@ Batch 06 remains OPEN. The unit and proxy files are reference configurations onl
 **Production remains NOT APPROVED.**
 
 
-## Candidate verification update — 2026-12-01
 
-Exact source head `0ac61e8c6d71e30421f9a48c1a37b38bf4e06c17` passed all seven jobs in both push workflow run `46688469261` and PR workflow run `46688484363`. Both runs passed Identity Core/PostgreSQL tests (including the new systemd/Nginx/Compose hardening assertions), verification service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks and the production-release gate. The candidate is source/configuration validated only; no `systemd-analyze`, live Nginx deployment, host resource stress test, Cloudflare zone or AWS account was exercised. This report update is documentation-only; CI for the new head must complete before PR #47 is considered fully verified. No local test execution is claimed.
+
+## Exact-head verification — 2026-12-01
+
+The current PR head `21934d5d85c8dc1be7cc55efaa4f2a869ee699ee` passed all seven jobs in both push workflow run `46688819405` and PR workflow run `46688834873`. Both exact-head runs passed Identity Core/PostgreSQL tests, verification service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks and the production-release gate. The successful checks validate repository tests and build/configuration checks only; they do not replace installation on a dedicated host, systemd effective-unit verification, Nginx runtime testing, synthetic resource stress testing, or Cloudflare/AWS configuration evidence. No local test execution is claimed.
 
 PR #47 remains draft and unmerged. Independent review and dedicated-host/edge qualification remain outstanding. Production remains NOT APPROVED.
