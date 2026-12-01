@@ -27,3 +27,8 @@ The repository has CI, source-level hardening reports, provider conformance harn
 Batch 11 remains OPEN until an independent assessor is selected, independence and scope are documented, assessment is performed against the exact integrated candidate, findings are independently retested and a signed conclusion is received. This report establishes the process only; it is not the assessment.
 
 **Production remains NOT APPROVED.**
+
+
+## Candidate CI evidence — 2026-12-01
+
+Exact candidate head `b132f0db559a5c65506ae68f3de3fa079174714e` passed all seven jobs in PR workflow run `46697908175`. The corresponding push workflow run `46697875430` was still pending when this report was updated. The PR workflow passed Identity Core/PostgreSQL, service typecheck/tests, SDK, CLI, container/Compose, secret/dependency/SBOM and the production-release gate. This is repository CI only and is not the independent assessment described above. This report update is documentation-only and needs its own CI. No local test execution is claimed.
