@@ -12,7 +12,9 @@
     "test": "node --test test/*.test.mjs",
     "migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/self-hosted-preflight.mjs",
-    "smoke": "node scripts/verify-self-hosted-health.mjs"
+    "smoke": "node scripts/verify-self-hosted-health.mjs",
+    "conformance:metadata": "node scripts/run-customer-metadata-conformance.mjs",
+    "conformance:signing": "node scripts/run-signing-key-conformance.mjs"
   },
   "optionalDependencies": {
     "pg": "8.16.3"

@@ -11,23 +11,28 @@ function providerFixture() {
   }]]);
   const sessions = new Map();
   const provider = {
-    async authenticate(credentials) {
-      if (credentials?.password !== 'test-only-password') throw new Error('invalid credentials');
+    contractVersion: '1.0.0',
+    async authenticate(credentials, context) {
+      if (!['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId)) throw new Error('wrong tenant context');
+      if (credentials?.password !== 'test-only-password') return null;
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
-      sessions.set(sessionToken, 'conformance-user');
+      sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId });
       return { subject: 'conformance-user', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
     },
-    async verifySession(token) {
-      const subject = sessions.get(token);
-      return subject ? { subject, expiresAt: new Date(Date.now() + 60_000).toISOString() } : null;
+    async verifySession(token, context) {
+      const session = sessions.get(token);
+      return session && session.tenantId === context?.tenantId
+        ? { subject: session.subject, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+        : null;
     },
     async revokeSession(token) {
       return sessions.delete(token);
     },
-    async getIdentity(subject) {
-      return identities.get(subject) ?? null;
+    async getIdentity(subject, context) {
+      return ['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId) ? identities.get(subject) ?? null : null;
     },
-    async updateProfile(subject, patch) {
+    async updateProfile(subject, patch, context) {
+      if (!['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId)) return null;
       const identity = identities.get(subject);
       if (!identity) return null;
       const updated = { ...identity, ...patch };
@@ -42,18 +47,25 @@ test('provider conformance runner verifies customer authentication, identity and
   const { provider, sessions } = providerFixture();
   const report = await runCustomerIdentityProviderConformance({
     provider,
-    tenantId: 'tenant-conformance',
+    tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
+    allowTestWrites: true,
   });
-  assert.equal(report.passed, true);
+  assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
   assert.equal(report.contractVersion, '1.0.0');
-  assert.deepEqual(report.checks.map(check => check.name), [
+  assert.deepEqual(report.checks.map(check => check.id), [
+    'isolated-test-write-authorization',
     'provider-contract',
-    'optional-health-check',
+    'provider-health',
     'credential-authentication',
+    'invalid-credential-rejection',
     'session-verification',
     'identity-lookup',
+    'tenant-isolation',
+    'invalid-session-rejection',
+    'profile-update-and-restore',
     'session-revocation',
     'revocation-enforcement',
   ]);
@@ -66,11 +78,13 @@ test('provider conformance runner treats healthCheck as optional', async () => {
   const { provider } = providerFixture();
   const report = await runCustomerIdentityProviderConformance({
     provider,
-    tenantId: 'tenant-conformance',
+    tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
+    allowTestWrites: true,
   });
-  assert.equal(report.checks.find(check => check.name === 'optional-health-check').passed, true);
+  assert.equal(report.checks.find(check => check.id === 'provider-health').passed, true);
 });
 
 test('provider conformance runner reports a failed optional health check without leaking details', async () => {
@@ -78,23 +92,96 @@ test('provider conformance runner reports a failed optional health check without
   provider.healthCheck = async () => { throw new Error('private database host and password'); };
   const report = await runCustomerIdentityProviderConformance({
     provider,
-    tenantId: 'tenant-conformance',
+    tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
+    allowTestWrites: true,
   });
   assert.equal(report.passed, false);
-  assert.equal(report.checks.find(check => check.name === 'optional-health-check').passed, false);
+  assert.equal(report.checks.find(check => check.id === 'provider-health').passed, false);
   assert.equal(JSON.stringify(report).includes('private database host'), false);
 });
 
 test('provider conformance runner rejects missing required methods safely', async () => {
   const report = await runCustomerIdentityProviderConformance({
     provider: {},
-    tenantId: 'tenant-conformance',
+    tenantId: 'mdi-conformance-tenant',
     credentials: {},
     expectedSubject: 'conformance-user',
+    allowTestWrites: true,
   });
   assert.equal(report.passed, false);
-  assert.equal(report.checks[0].name, 'provider-contract');
+  assert.equal(report.checks.find(check => check.id === 'provider-contract').passed, false);
   assert.equal(JSON.stringify(report).includes('credentials'), false);
+});
+
+
+test('provider conformance report omits tenant identifiers and profile data', async () => {
+  const { provider } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'mdi-conformance-sensitive',
+    credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+  });
+  assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
+  assert.equal('tenantId' in report, false);
+  assert.equal(JSON.stringify(report).includes('mdi-conformance-sensitive'), false);
+  assert.equal(JSON.stringify(report).includes('conformance-user'), false);
+  assert.equal(JSON.stringify(report).includes('Conformance User'), false);
+});
+
+test('strict conformance mode fails when provider health check is absent', async () => {
+  const { provider } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'mdi-conformance-tenant',
+    credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+    requireHealthCheck: true,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(check => check.id === 'provider-health').passed, false);
+});
+
+
+test('provider conformance detects providers that ignore tenant context', async () => {
+  const { provider } = providerFixture();
+  provider.getIdentity = async subject => ({
+    subject,
+    email: 'conformance@example.test',
+    displayName: 'Conformance User',
+    status: 'active',
+  });
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'mdi-conformance-tenant',
+    credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(check => check.id === 'tenant-isolation').passed, false);
+});
+
+
+test('provider conformance refuses writes outside reserved synthetic tenants', async () => {
+  const { provider, sessions } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-production-like',
+    credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks[0].id, 'isolated-test-write-authorization');
+  assert.equal(sessions.size, 0);
 });

@@ -17,3 +17,19 @@ test('synchronous OAuth revocation refuses process-local fallback when durable s
  assert.throws(()=>oauth.revoke(token.access_token,a.application.clientId),/Use revokeAsync/);
  assert.equal(await oauth.revokeAsync(token.access_token,a.application.clientId),true);
 });
+
+
+test('synchronous OAuth validation and introspection cannot bypass durable revocation',async()=>{
+ const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),revoked=new Set();
+ const revocationStore={isTokenRevoked:async jti=>revoked.has(jti),revokeToken:async jti=>{revoked.add(jti)}};
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test',revocationStore});
+ const a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});
+ assert.throws(()=>oauth.validate(token.access_token),/Use validateAsync/);
+ assert.throws(()=>oauth.introspect(token.access_token,a.application.clientId),/Use validateAsync/);
+ assert.ok(await oauth.validateAsync(token.access_token));
+ assert.equal(await oauth.revokeAsync(token.access_token,a.application.clientId),true);
+ assert.equal(await oauth.validateAsync(token.access_token),null);
+ assert.equal((await oauth.introspectAsync(token.access_token,a.application.clientId)).active,false);
+});
+
+test('revoked applications invalidate already-issued synchronous OAuth tokens',async()=>{const{apps,oauth}=setup(),a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});assert.ok(oauth.validate(token.access_token));await apps.revoke(a.application.clientId,'mdi_owner');assert.equal(oauth.validate(token.access_token),null);assert.equal(oauth.introspect(token.access_token,a.application.clientId).active,false)});

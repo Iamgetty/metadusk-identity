@@ -33,7 +33,7 @@ In customer-provider mode, the Metadusk PostgreSQL identity repository is explic
 
 OAuth access tokens, OpenID Connect ID/access tokens and product-federation tokens use Ed25519 (EdDSA). The in-memory `Ed25519SigningKeyStore` is a development/test implementation only. For a customer-selected KMS/HSM or remote signing service, set `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` to a trusted local ES module exporting `createSigningKeyProvider({ env })` (or a default factory). This is independent of the customer identity database and does not require customer credential storage.
 
-The provider contract is version `1.0.0` and requires:
+The provider object must declare `contractVersion: "1.0.0"`; mismatched or missing versions are rejected at startup. The provider contract is version `1.0.0` and requires:
 
 - `getActiveKey()` — synchronously return `{ kid, publicJwk }` for the current Ed25519 signing key.
 - `getPublicKeys()` — synchronously return the active key and still-valid previous public keys for JWKS publication and local verification. Retain old public keys until every token they signed has expired, including clock-skew allowance.
@@ -46,8 +46,8 @@ The `ManagedEd25519SigningKeyStore` validates public-key metadata, rejects dupli
 ## Repository layout
 
 - `apps/identity-core` — headless identity and protocol services
-- `packages/identity-sdk` — typed integration client
-- `packages/identity-cli` — local configuration and developer CLI
+- `packages/verification-sdk` (package `@metadusk/identity-sdk`) — typed integration client
+- `packages/verification-cli` (package `@metadusk/identity-cli`) — local configuration and developer CLI
 
 ## Development
 
@@ -69,7 +69,7 @@ Proprietary. All rights reserved. Public repository visibility does not grant pe
 
 ### Customer provider integration contract
 
-The adapter contract is versioned as `1.0.0`. Import `validateCustomerIdentityProvider` and `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` from the customer-provider module when building an integration. The validator checks the five required methods and reports optional capabilities such as `healthCheck`; it does not prescribe a database, schema, ORM, or credential format. `healthCheck(context)` is optional. Providers that omit it remain valid; providers that supply it must return exactly `true` for readiness. A false result or thrown error makes `/health/ready` return HTTP 503.
+The provider object must declare `contractVersion: "1.0.0"`; missing or mismatched versions are rejected before any customer identity operation. The adapter contract is versioned as `1.0.0`. Import `validateCustomerIdentityProvider` and `CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION` from the customer-provider module when building an integration. The validator checks the five required methods and reports optional capabilities such as `healthCheck`; it does not prescribe a database, schema, ORM, or credential format. `healthCheck(context)` is optional. Providers that omit it remain valid; providers that supply it must return exactly `true` for readiness. A false result or thrown error makes `/health/ready` return HTTP 503.
 
 
 ## Customer provider conformance
@@ -114,7 +114,7 @@ The module exports `createCustomerMetadataStore({ tenantId, env })` (or a defaul
 
 Each method receives the normal registry arguments followed by a frozen `{ tenantId }` context. The provider owns durable storage, transactionality, tenant isolation, uniqueness constraints, credential/client-secret hashing, and atomic revocation behavior. Provider errors fail the operation; there is no in-memory fallback. The adapter does not receive customer passwords, password hashes, MFA secrets, recovery tokens or customer session tokens.
 
-Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
+Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The provider object must declare `contractVersion: "1.1.0"`; its `oauthState` group must separately declare `contractVersion: "1.1.0"`. Missing or mismatched versions are rejected before runtime delegation. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
 
 This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence are now covered by Batch 13's customer-owned `oauthState` contract; real customer-store conformance and multi-instance concurrency verification remain required before production use.
 
@@ -125,7 +125,7 @@ The customer metadata-store contract is version `1.1.0`. In addition to the appl
 
 - `getConsent(identityId, clientId)` and `saveConsent(identityId, clientId, scopes)`
 - `createPending(requestHash, request, expiresAt)` and `consumePending(requestHash, identityId)`
-- `createAuthorizationCode(codeHash, record)` and `redeemAuthorizationCode(codeHash)`
+- `createAuthorizationCode(codeHash, record)` and `redeemAuthorizationCode(codeHash, expectedClientId, expectedRedirectUri)`
 - `recordIssuedToken(jti, identityId, clientId, expiresAt)`
 - `isTokenRevoked(jti)` and `revokeToken(jti, clientId, tokenUse, expiresAt)`
 - `revokeConsent(identityId, clientId)`
@@ -167,3 +167,13 @@ This is a staging operations reference only. CI builds the delegated container i
 - The container image was built successfully from the digest-pinned Node.js base image. The Compose configuration was parsed and validated; no container was deployed.
 - The systemd and container profiles remain staging references. No production infrastructure was provisioned and no customer provider was activated.
 - External customer-provider conformance, production KMS/HSM qualification, disaster-recovery exercises and independent security testing remain release gates.
+
+
+## Production hardening and release readiness (Batch 15)
+
+Batch 15 tracks the final production qualification work in the [100-task hardening checklist](docs/identity/BATCH-15-PRODUCTION-HARDENING.md) and the [provider capability and compatibility matrix](docs/identity/PROVIDER-CAPABILITY-MATRIX.md), and the [isolated customer-provider conformance guide](docs/identity/CUSTOMER-PROVIDER-CONFORMANCE.md). The checklist distinguishes implementation tasks from evidence that requires customer-owned systems, KMS/HSM services, disaster-recovery exercises or independent assessors. Those external tasks remain blocked until the relevant owner authorizes the work and supplies verifiable evidence.
+
+Current provider contract versions are enforced at runtime: customer identity provider `1.0.0`, customer metadata store `1.1.0`, OAuth/OIDC state-store group `1.0.0`, and managed signing-key provider `1.0.0`. Missing or mismatched versions fail closed; the service does not infer compatibility or fall back to process-local state.
+
+
+The signing-provider qualification command is `cd apps/identity-core && npm run conformance:signing`. It requires a customer-supplied non-production signing module, explicit `IDENTITY_ALLOW_CONFORMANCE_SIGNING=true` and `IDENTITY_ALLOW_CONFORMANCE_ROTATION=true`, and staging/test mode. It verifies public-only Ed25519 key metadata, synthetic signing/verification, tamper and wrong-algorithm rejection, provider outage handling and key-rotation overlap. It does not prove the customer's KMS/HSM custody, access policy, backup or compromise-recovery evidence.

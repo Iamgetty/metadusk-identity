@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCustomerMetadataRegistries, validateCustomerMetadataStore, CUSTOMER_METADATA_STORE_CONTRACT_VERSION } from '../src/customer-metadata-store.mjs';
+import { createCustomerMetadataRegistries, validateCustomerMetadataStore, CUSTOMER_METADATA_STORE_CONTRACT_VERSION, CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } from '../src/customer-metadata-store.mjs';
 
 function fixture() {
   const calls = [];
-  const provider = {};
+  const provider = { contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION };
   const methods = {
     applications: ['create', 'list', 'find', 'authenticate', 'rotate', 'revoke'],
     organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
@@ -13,7 +13,7 @@ function fixture() {
     oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
   };
   for (const [group, names] of Object.entries(methods)) {
-    provider[group] = {};
+    provider[group] = group === 'oauthState' ? { contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } : {};
     for (const name of names) {
       provider[group][name] = async (...args) => {
         calls.push({ group, name, args });
@@ -59,7 +59,7 @@ test('tenant context is isolated between metadata adapters', async () => {
 test('invalid tenant identifiers and incomplete providers fail closed', () => {
   const { provider } = fixture();
   assert.throws(() => createCustomerMetadataRegistries({ provider, tenantId: 'tenant a' }), /tenant identifier/);
-  assert.throws(() => createCustomerMetadataRegistries({ provider: {}, tenantId: 'tenant-a' }), /missing required methods/);
+  assert.throws(() => createCustomerMetadataRegistries({ provider: { contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION, oauthState: { contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } }, tenantId: 'tenant-a' }), /missing required methods/);
 });
 
 test('provider errors propagate to the service boundary without local fallback', async () => {
@@ -77,7 +77,7 @@ test('OAuth and OIDC protocol state and revocation are delegated to the customer
   await registries.oauthStateStore.createPending(Buffer.from('request-hash'), { identityId: 'mdi_subject_1', clientId: 'mdi_app_1' }, 2000000000);
   await registries.oauthStateStore.consumePending(Buffer.from('request-hash'), 'mdi_subject_1');
   await registries.oauthStateStore.createAuthorizationCode(Buffer.from('code-hash'), { identityId: 'mdi_subject_1' });
-  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'));
+  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'), 'mdi_app_1', 'https://client.example.test/callback');
   await registries.oauthStateStore.recordIssuedToken('jti-1', 'mdi_subject_1', 'mdi_app_1', 2000000000);
   await registries.revocationStore.revokeToken('jti-1', 'mdi_app_1', 'oidc_access', 2000000000);
   await registries.revocationStore.isTokenRevoked('jti-1');
@@ -121,4 +121,22 @@ test('customer metadata provider health check is optional and fails closed when 
   provider.healthCheck = async () => { throw new Error('private connection details'); };
   const failingStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
   await assert.rejects(failingStore.healthCheck(), /private connection details/);
+});
+
+
+test('customer metadata store rejects missing and unsupported contract versions', () => {
+  const { provider } = fixture();
+  delete provider.contractVersion;
+  assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
+  provider.contractVersion = '1.0.0';
+  assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
+});
+
+
+test('customer metadata store rejects missing and unsupported OAuth state contract versions', () => {
+  const { provider } = fixture();
+  delete provider.oauthState.contractVersion;
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
+  provider.oauthState.contractVersion = '0.9.0';
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
 });
