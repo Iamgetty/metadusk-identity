@@ -148,11 +148,12 @@ async function createVerification(
   id: string,
   rateLimiter: StatelessTenantRateLimiter,
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
+  productionNoPersistence: boolean,
 ): Promise<void> {
   // Strict no-persistence decision: production verification stays disabled,
   // whether or not runtime configuration or a test-only shared-control object exists.
   // Process-local limits cannot provide fleet-wide quotas or durable replay prevention.
-  if (process.env.NODE_ENV === 'production') {
+  if (productionNoPersistence) {
     closeRejectedRequest(request, response);
     sendError(response, 503, 'verification_disabled_by_no_persistence_policy', 'Production verification is disabled under the strict no-persistence release policy.', id);
     return;
@@ -285,6 +286,7 @@ async function route(
   runtime: VerificationServerRuntime | undefined,
   rateLimiter: StatelessTenantRateLimiter,
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
+  productionNoPersistence: boolean,
 ): Promise<void> {
   const id = requestId();
   const method = request.method ?? 'GET';
@@ -293,7 +295,7 @@ async function route(
   const verificationMatch = /^\/v1\/products\/([a-z][a-z0-9-]{1,63})\/verifications$/.exec(url.pathname);
   if (verificationMatch) {
     if (method === 'POST') {
-      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter);
+      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence);
       return;
     }
     closeRejectedRequest(request, response);
@@ -324,13 +326,13 @@ async function route(
   }
   if (url.pathname === '/health/verification-ready') {
     const liveRoutes = countReadyCoverageRoutes(runtime);
-    const ready = process.env.NODE_ENV !== 'production' && Boolean(runtime && liveRoutes > 0);
+    const ready = !productionNoPersistence && Boolean(runtime && liveRoutes > 0);
     sendJson(response, ready ? 200 : 503, {
       status: ready ? 'ready' : 'not_ready',
       checks: {
         runtime: runtime ? 'configured' : 'disabled',
         approvedLiveRoutes: liveRoutes,
-        releasePolicy: process.env.NODE_ENV === 'production' ? 'blocked_no_persistence' : 'not_applicable',
+        releasePolicy: productionNoPersistence ? 'blocked_no_persistence' : 'not_applicable',
       },
       requestId: id,
     }, method === 'HEAD');
@@ -372,6 +374,12 @@ async function route(
   sendJson(response, 404, { error: { code: 'not_found', message: 'The requested endpoint does not exist.', requestId: id } }, method === 'HEAD');
 }
 
+/** Force the executable service entrypoint into its fail-closed production policy. */
+export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.env): void {
+  env.NODE_ENV = 'production';
+}
+
+
 export function createVerificationServer(runtime?: VerificationServerRuntime): Server {
   // Process-local controls are defense-in-depth only and make no fleet-wide
   // quota, cross-instance concurrency or durable replay-prevention guarantee.
@@ -380,8 +388,10 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
   }
   if (runtime) validateCoverageRegistry(runtime.coverageRegistry);
   const effectiveRuntime = runtime;
+  // Snapshot release policy once; runtime env mutation cannot weaken the guard.
+  const productionNoPersistence = process.env.NODE_ENV === 'production';
 
-  if (process.env.NODE_ENV === 'production' && effectiveRuntime?.nativeVerificationStages) {
+  if (productionNoPersistence && effectiveRuntime?.nativeVerificationStages) {
     assertProductionEngineQualifications(
       effectiveRuntime.nativeVerificationStages,
       effectiveRuntime.nativeEngineQualifications ?? [],
@@ -395,7 +405,7 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
   const rateLimiter = new StatelessTenantRateLimiter();
   const concurrencyLimiter = effectiveRuntime?.concurrencyLimiter ?? new StatelessTenantConcurrencyLimiter();
   const server = createNodeServer((request, response) => {
-    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter).catch(() => {
+    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence).catch(() => {
       if (request.aborted || response.destroyed) return;
       closeRejectedRequest(request, response);
       if (!response.headersSent) {
@@ -413,6 +423,8 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  // Enforce production policy before loading runtime config or creating server.
+  enforceProductionLaunchPolicy();
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
