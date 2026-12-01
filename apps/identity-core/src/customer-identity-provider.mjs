@@ -1,0 +1,152 @@
+const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const SUBJECT_MAX = 256;
+const SESSION_TOKEN_MAX = 16_384;
+
+function fail(message, code) {
+  return Object.assign(new Error(message), { code });
+}
+
+function requiredMethod(provider, name) {
+  if (!provider || typeof provider[name] !== 'function') {
+    throw new TypeError(`Customer identity provider must implement ${name}().`);
+  }
+}
+
+function encodePart(value) {
+  return Buffer.from(value, 'utf8').toString('base64url');
+}
+
+function decodePart(value) {
+  try {
+    const decoded = Buffer.from(value, 'base64url').toString('utf8');
+    return Buffer.from(decoded, 'utf8').toString('base64url') === value ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+export function customerIdentityId(tenantId, subject) {
+  if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
+    throw new TypeError('A valid customer tenant identifier is required.');
+  }
+  if (typeof subject !== 'string' || subject.length < 1 || subject.length > SUBJECT_MAX ||
+      /[\\u0000-\\u001f\\u007f]/.test(subject)) {
+    throw new TypeError('Customer identity subject is invalid.');
+  }
+  return `mdi_ext_${encodePart(tenantId)}.${encodePart(subject)}`;
+}
+
+function decodeCustomerIdentityId(identityId, expectedTenantId) {
+  if (typeof identityId !== 'string' || !identityId.startsWith('mdi_ext_')) return null;
+  const parts = identityId.slice(8).split('.');
+  if (parts.length !== 2) return null;
+  const tenantId = decodePart(parts[0]);
+  const subject = decodePart(parts[1]);
+  if (!tenantId || !subject || tenantId !== expectedTenantId ||
+      subject.length < 1 || subject.length > SUBJECT_MAX) return null;
+  return { tenantId, subject };
+}
+
+function publicIdentity(record, tenantId) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    throw fail('Customer identity provider returned an invalid identity.', 'INVALID_CUSTOMER_IDENTITY');
+  }
+  const { subject, email = null, displayName = null, status = 'active' } = record;
+  const id = customerIdentityId(tenantId, subject);
+  if (email !== null && (typeof email !== 'string' || email.length > 254)) {
+    throw fail('Customer identity provider returned an invalid email claim.', 'INVALID_CUSTOMER_IDENTITY');
+  }
+  if (displayName !== null && (typeof displayName !== 'string' || displayName.length > 100)) {
+    throw fail('Customer identity provider returned an invalid display-name claim.', 'INVALID_CUSTOMER_IDENTITY');
+  }
+  if (!['active', 'suspended', 'closed'].includes(status)) {
+    throw fail('Customer identity provider returned an invalid account status.', 'INVALID_CUSTOMER_IDENTITY');
+  }
+  return { id, email, displayName, status };
+}
+
+function validSession(result) {
+  if (!result || typeof result !== 'object' ||
+      typeof result.sessionToken !== 'string' ||
+      result.sessionToken.length < 32 ||
+      result.sessionToken.length > SESSION_TOKEN_MAX ||
+      typeof result.expiresAt !== 'string' ||
+      !Number.isFinite(Date.parse(result.expiresAt)) ||
+      Date.parse(result.expiresAt) <= Date.now()) {
+    throw fail('Customer identity provider returned an invalid session.', 'INVALID_CUSTOMER_SESSION');
+  }
+  return result;
+}
+
+/**
+ * Customer-owned identity adapter.
+ * Password verification, account records and session persistence stay with the integrator.
+ * Metadusk Identity only receives a customer-issued session token and approved public claims.
+ */
+export function createCustomerIdentityServices({ provider, tenantId }) {
+  if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
+    throw new TypeError('A valid customer tenant identifier is required.');
+  }
+  for (const method of ['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']) {
+    requiredMethod(provider, method);
+  }
+
+  const context = Object.freeze({ tenantId });
+
+  const identityService = {
+    async register() {
+      throw Object.assign(fail('Identity registration is owned by the customer application.', 'IDENTITY_REGISTRATION_DELEGATED'), { status: 409 });
+    },
+    async getById(identityId) {
+      const decoded = decodeCustomerIdentityId(identityId, tenantId);
+      if (!decoded) return null;
+      const record = await provider.getIdentity(decoded.subject, context);
+      if (!record || record.subject !== decoded.subject) return null;
+      return publicIdentity(record, tenantId);
+    },
+    async updateProfile(identityId, patch) {
+      const decoded = decodeCustomerIdentityId(identityId, tenantId);
+      if (!decoded) return null;
+      const updated = await provider.updateProfile(decoded.subject, patch, context);
+      return updated ? publicIdentity(updated, tenantId) : null;
+    },
+    async setStatus() {
+      throw Object.assign(fail('Identity status and lifecycle are owned by the customer application.', 'IDENTITY_LIFECYCLE_DELEGATED'), { status: 409 });
+    },
+  };
+
+  const authenticationService = {
+    async login(credentials, requestContext = {}) {
+      const result = validSession(await provider.authenticate(credentials, { ...context, request: requestContext }));
+      const identityRecord = await provider.getIdentity(result.subject, context);
+      if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status === 'suspended' || identityRecord.status === 'closed') {
+        throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+      }
+      return {
+        identity: publicIdentity(identityRecord, tenantId),
+        token: result.sessionToken,
+        expiresAt: result.expiresAt,
+        authTime: result.authTime ?? new Date().toISOString(),
+      };
+    },
+    async authenticate(token, requestContext = {}) {
+      if (typeof token !== 'string' || token.length < 32 || token.length > SESSION_TOKEN_MAX) return null;
+      const result = await provider.verifySession(token, { ...context, request: requestContext });
+      if (!result || typeof result.subject !== 'string') return null;
+      const identityRecord = await provider.getIdentity(result.subject, context);
+      if (!identityRecord || identityRecord.subject !== result.subject ||
+          identityRecord.status === 'suspended' || identityRecord.status === 'closed') return null;
+      return {
+        identity: publicIdentity(identityRecord, tenantId),
+        authTime: result.authTime ?? new Date().toISOString(),
+        expiresAt: result.expiresAt,
+      };
+    },
+    async logout(token, requestContext = {}) {
+      if (typeof token !== 'string' || token.length < 32 || token.length > SESSION_TOKEN_MAX) return false;
+      return Boolean(await provider.revokeSession(token, { ...context, request: requestContext }));
+    },
+  };
+
+  return Object.freeze({ identityService, authenticationService });
+}

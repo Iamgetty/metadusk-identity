@@ -1,40 +1,51 @@
 # Metadusk Identity
 
-Metadusk Identity is a provider-neutral, headless identity-verification service and integration toolkit. It is designed for server-to-server use by integrators that own their customer experience, consent collection and evidence capture.
+Metadusk Identity is a provider-neutral, headless identity infrastructure and integration toolkit. It is designed for server-to-server use by integrators that own their customer experience, customer records and credential lifecycle.
+
+## Core architecture
+
+Metadusk Identity is an identity authority and protocol layer, not a customer database.
+
+- Customer applications remain the system of record for customer identities, password hashes, authenticators, recovery factors and account lifecycle.
+- Metadusk Identity connects to customer-owned identity stores through explicit provider adapters.
+- Customer credentials are verified by the customer's provider. Metadusk Identity does not collect, hash, or persist customer passwords in delegated mode.
+- Customer sessions can remain customer-issued and customer-revocable. The adapter passes session tokens through without persisting them.
+- Identity identifiers are tenant-scoped to prevent collisions between customer databases.
+- No Metadusk-owned PostgreSQL instance or customer credential database is required.
+- PostgreSQL persistence remains an optional development adapter only; it is not a deployment prerequisite or the required system of record.
+
+## Customer identity provider contract
+
+Configure `IDENTITY_CUSTOMER_PROVIDER_MODULE` with an absolute or working-directory-relative module path and set `IDENTITY_CUSTOMER_TENANT_ID`. The module must export `createCustomerIdentityProvider({ tenantId, env })` (or a default factory). The factory returns an adapter implementing:
+
+- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`.
+- `verifySession(token, context)` — validate a customer-issued session and return `{ subject, expiresAt, authTime? }` or `null`.
+- `revokeSession(token, context)` — revoke the session in the customer system.
+- `getIdentity(subject, context)` — retrieve the customer-owned identity record with `subject`, optional `email`, `displayName` and `status`.
+- `updateProfile(subject, patch, context)` — update profile data in the customer system.
+
+The adapter exposes the identity and authentication service interfaces expected by the protocol layer. It does not expose registration or account-status mutation: those remain customer-owned operations. The provider must never return password hashes, recovery secrets, MFA seeds, or other credential material in identity claims.
+
+In customer-provider mode, the Metadusk PostgreSQL identity repository is explicitly rejected. The provider implementation is customer-specific; this repository does not provision or migrate customer databases.
 
 ## Repository layout
 
-- `apps/verification` — stateless HTTP service, evidence preflight and verification orchestration
-- `packages/verification-sdk` — TypeScript server-side client
-- `packages/verification-cli` — local product-selection/configuration CLI
-- `packages/verification-assets` — attribution asset
-- `docs/verification-platform` — API, integration and product design references
+- `apps/identity-core` — headless identity and protocol services
+- `packages/identity-sdk` — typed integration client
+- `packages/identity-cli` — local configuration and developer CLI
 
 ## Development
 
-Requires Node.js 24 or later.
+Requires Node.js 24 or later. Run the identity-core tests with:
 
 ```sh
-cd apps/verification
-npm ci
-npm run typecheck
+cd apps/identity-core
 npm test
-```
-
-The SDK and CLI have independent test commands:
-
-```sh
-cd packages/verification-sdk && npm ci && npm test
-cd packages/verification-cli && npm test
 ```
 
 ## Security and release status
 
-The accepted product rule is strict no-persistence: identity evidence and provider responses must be processed transiently and must not be retained in databases, object storage, caches, logs, traces, analytics, queues or other durable stores.
-
-The production verification route is intentionally disabled and returns HTTP 503 with `verification_disabled_by_no_persistence_policy`. Health and read-only catalogue endpoints may remain available. Do not bypass this gate, configure persistent abuse-control state, or deploy this snapshot as a production verification service.
-
-Passing unit tests does not establish production readiness. Production remains blocked pending independently approved issuer and provider configuration, jurisdiction/legal/privacy review, isolated parser qualification, document/biometric engine assurance, operational controls and independent security testing. No provider integration or production deployment is authorized by this repository.
+Passing tests does not establish production readiness. Production remains blocked pending approved customer-provider implementations, secure signing-key management, operational controls and independent security testing. No customer database is provisioned or migrated by this repository. No external provider or production deployment is authorized by these changes.
 
 ## License
 
