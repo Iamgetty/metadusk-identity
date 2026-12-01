@@ -29,3 +29,17 @@ test('local health verifier fails closed on unhealthy or malformed responses', a
     fetchImpl: async () => ({ ok: true, status: 200, async json() { throw new Error('invalid json'); } }),
   }), /invalid response/);
 });
+
+
+test('local health verifier accepts bracketed IPv6 loopback origins', async () => {
+  const paths = [];
+  await verifySelfHostedHealth({
+    origin: 'http://[::1]:8788',
+    fetchImpl: async url => {
+      paths.push(new URL(url).pathname);
+      const status = paths.at(-1) === '/health/live' ? 'ok' : 'ready';
+      return { ok: true, status: 200, async json() { return { status, service: 'metadusk-identity-core' }; } };
+    },
+  });
+  assert.deepEqual(paths, ['/health/live', '/health/ready']);
+});
