@@ -22,3 +22,25 @@ test('browser GET authorization endpoint uses the secure identity session cookie
  const q=new URLSearchParams({response_type:'code',client_id:app.application.clientId,redirect_uri:app.application.redirectUris[0],scope:'openid',state:'state-value-123456789',nonce:'nonce-value-123456789',code_challenge:'A'.repeat(43),code_challenge_method:'S256'});
  const response=await fetch(base+'/oauth2/authorize?'+q,{headers:{cookie:cookie.split(';')[0]},redirect:'manual'});assert.equal(response.status,200);assert.equal((await response.json()).consent_required,true);
 });
+
+
+test('OIDC authorization and consent ignore caller-supplied identity IDs',async t=>{
+ const repo=new InMemoryIdentityRepository(),ids=new IdentityService(repo);
+ const victim=await ids.register({email:'oidc-victim@example.test',displayName:'Victim',password:'correct horse battery'});
+ const attacker=await ids.register({email:'oidc-attacker@example.test',displayName:'Attacker',password:'correct horse battery'});
+ const sessions=new InMemorySessionService(),auth=new AuthenticationService({identityRepository:repo,identityService:ids,sessions});
+ const login=await auth.login({email:'oidc-attacker@example.test',password:'correct horse battery'});
+ const apps=new InMemoryApplicationRegistry(),app=await apps.create({ownerIdentityId:victim.id,name:'Victim OIDC app',type:'public',redirectUris:['https://client.example.test/callback'],scopes:['openid']});
+ const orgs=new InMemoryOrganisationRegistry(),orgService=new OrganisationService(orgs,ids),services=new InMemoryServiceIdentityRegistry(),authz=new AuthorizationService({organisationRegistry:orgs,serviceIdentityRegistry:services}),keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'http://localhost',audiences:['metadusk-platform']}),oidc=new OpenIdConnectServer({applicationRegistry:apps,identityService:ids,signingKeys:keys,issuer:'http://localhost'}),server=createIdentityHttpServer({identityService:ids,authenticationService:auth,applicationRegistry:apps,organisationRegistry:orgs,organisationService:orgService,serviceIdentityRegistry:services,authorizationService:authz,oauthServer:oauth,oidcServer:oidc});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port,headers={authorization:'Bearer '+login.token,'content-type':'application/json'};
+ const {createHash,randomBytes}=await import('node:crypto'),verifier=randomBytes(32).toString('base64url'),challenge=createHash('sha256').update(verifier).digest('base64url');
+ const start=await fetch(base+'/oauth2/authorize',{method:'POST',headers,body:JSON.stringify({identityId:victim.id,authTime:'2000-01-01T00:00:00.000Z',clientId:app.application.clientId,redirectUri:app.application.redirectUris[0],scope:'openid',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:challenge,codeChallengeMethod:'S256'})});
+ assert.equal(start.status,200);const pending=await start.json();assert.equal(pending.consent_required,true);
+ const consent=await fetch(base+'/oauth2/consent',{method:'POST',headers,body:JSON.stringify({identityId:victim.id,consentRequestId:pending.consent_request_id,decision:'approve'})});
+ assert.equal(consent.status,200);const redirect=new URL((await consent.json()).redirect_url),code=redirect.searchParams.get('code');
+ const token=await fetch(base+'/oauth2/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:app.application.clientId,redirect_uri:app.application.redirectUris[0],code,code_verifier:verifier})});
+ assert.equal(token.status,200);const tokens=await token.json();
+ assert.equal(keys.verifyToken(tokens.id_token).sub,attacker.id);
+ assert.notEqual(keys.verifyToken(tokens.id_token).sub,victim.id);
+});
