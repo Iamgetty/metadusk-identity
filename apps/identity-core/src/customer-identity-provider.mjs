@@ -99,11 +99,12 @@ function validSession(result) {
 }
 
 function validVerifiedSession(result) {
-  if (!result || typeof result !== 'object' || typeof result.subject !== 'string' ||
-      result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
+  if (!result || typeof result !== 'object' || Array.isArray(result) ||
+      typeof result.subject !== 'string' || result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
       typeof result.expiresAt !== 'string' || !Number.isFinite(Date.parse(result.expiresAt)) ||
-      Date.parse(result.expiresAt) <= Date.now()) return null;
-  if (result.authTime !== undefined && (typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)))) return null;
+      Date.parse(result.expiresAt) <= Date.now() ||
+      typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)) ||
+      Date.parse(result.authTime) > Date.now()) return null;
   return result;
 }
 
@@ -184,7 +185,10 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
       const verified = await providerCall(() => provider.verifySession(token, { ...context, request: requestContext }));
       const result = validVerifiedSession(verified);
-      if (!result) return null;
+      if (!result) {
+        try { await provider.revokeSession(token, context); } catch {}
+        return null;
+      }
       const identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
       if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
         try { await provider.revokeSession(token, context); } catch {}
@@ -192,7 +196,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       }
       return {
         identity: publicIdentity(identityRecord, tenantId),
-        authTime: result.authTime ?? new Date().toISOString(),
+        authTime: result.authTime,
         expiresAt: result.expiresAt,
       };
     },
