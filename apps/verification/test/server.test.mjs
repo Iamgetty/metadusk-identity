@@ -4,6 +4,8 @@ import { connect } from 'node:net';
 import { createVerificationServer } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
+process.env.NODE_ENV = 'test';
+
 async function withServer(fn) {
   const server = createVerificationServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
