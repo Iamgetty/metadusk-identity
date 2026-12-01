@@ -149,7 +149,7 @@ The following statuses distinguish implemented code from evidence that requires 
 
 | Tasks | Status | Evidence / remaining gate |
 |---|---|---|
-| 1–4 | **Complete** | Exact identity-provider `1.0.0`, metadata-store `1.1.0`, nested OAuth/OIDC state-store `1.1.0` and signing-provider `1.0.0` versions are enforced; compatibility policy and provider capability matrix are published. |
+| 1–4 | **Complete** | Exact identity-provider `1.0.0`, metadata-store `1.1.0`, nested OAuth/OIDC state-store `1.0.0` and signing-provider `1.0.0` versions are enforced; compatibility policy and provider capability matrix are published. |
 | 5–6 | **Harness implemented** | Synthetic identity-provider fixtures and redacted conformance runner cover successful and invalid credential outcomes. Execution against a customer-owned provider is still required. |
 | 7–8 | **Partially implemented** | Provider-side cross-tenant checks, session verification, invalid-session rejection and revocation are covered by the runner. Expiry and replay qualification against the actual customer provider remains open. |
 | 9–11 | **Partially implemented** | Delegated account-security interfaces and WebAuthn responsibilities are documented and unit-tested. Customer-provider password-reset, email-verification, MFA and WebAuthn conformance evidence remains open. |
