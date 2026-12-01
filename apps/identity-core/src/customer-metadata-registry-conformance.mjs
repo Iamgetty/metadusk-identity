@@ -68,7 +68,7 @@ export async function runCustomerMetadataRegistryConformance({
   }
 
   const otherIdentityId = customerIdentityId(tenantId, 'conformance-member-' + runId);
-  const audience = 'https://resource-' + runId + '.conformance.example.test';
+  const audience = 'https://resource-' + runId + '.conformance.example.test/';
   const redirectUris = ['https://client.conformance.example.test/callback'];
   const appRegistry = registries.applicationRegistry;
   const orgRegistry = registries.organisationRegistry;
