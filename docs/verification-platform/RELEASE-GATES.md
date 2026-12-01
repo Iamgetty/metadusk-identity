@@ -58,6 +58,8 @@ Strict no-persistence is mandatory. A future change that requires durable eviden
 - [ ] Obtain explicit release approval from authorized product, security, privacy/legal and operational owners.
 - [ ] Verify the production-disabled state before any release and enable verification only through a separately approved change.
 
+The incident-response and production-operations templates are available at [Security incident response](../security/INCIDENT-RESPONSE.md) and [Production operations](../operations/PRODUCTION-OPERATIONS.md). They are not operational evidence until named owners, on-call contacts, thresholds and exercises are approved.
+
 ## Current release decision
 
 **Not approved for production.** Passing CI does not waive any gate above. No provider activation, production deployment, issuer-key provisioning or production verification enablement is authorized by this repository.
