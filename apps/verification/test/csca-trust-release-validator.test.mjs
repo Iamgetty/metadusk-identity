@@ -118,4 +118,9 @@ test('rejects release signed by an unconfigured public key', async()=>{ const a=
 test('rejects malformed signature length', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); envelope.signatureBase64=Buffer.alloc(63,1).toString('base64'); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects anchor record with malformed timestamp precision', async()=>{ const a=await anchor(); a.acquiredAt='2026-11-30T00:00:00.1234Z'; const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
 
+
+test('rejects oversized certificate Base64 before DER parsing', async()=>{ const a=await anchor(); const oversized=Buffer.alloc(1024*1024+1,0x41); a.certificateBase64=oversized.toString('base64'); a.sha256Fingerprint=createHash('sha256').update(oversized).digest('hex'); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects a release mixing country scopes', async()=>{ const a=await anchor('NG'); const b=await anchor('US'); const {envelope}=makeEnvelope([a,b]); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects release sequence zero at initial high-water mark zero', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{sequence:0}); assert.equal(validate(envelope,{highestAcceptedSequence:0}).status,'unavailable'); });
+
 test('rejects signed payload containing invalid UTF-8', async()=>{ const bytes=Buffer.from([0xff,0xfe,0x7b,0x7d]); const envelope={payloadBase64:bytes.toString('base64'),signatureBase64:sign(null,bytes,privateKey).toString('base64')}; assert.equal(validate(envelope).status,'unavailable'); });
