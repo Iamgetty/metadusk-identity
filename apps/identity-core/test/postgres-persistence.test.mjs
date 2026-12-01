@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { PostgresIdentityRepository, PostgresSessionService } from '../src/postgres-persistence.mjs';
+import { PostgresIdentityRepository, PostgresSessionService, PostgresMaintenanceService } from '../src/postgres-persistence.mjs';
 
 test('PostgreSQL identity repository uses parameterized inserts and maps persisted identity fields', async () => {
   const calls=[];
@@ -63,4 +63,45 @@ test('PostgreSQL session revocation is idempotent and identity-wide revocation r
   assert.equal(await sessions.revoke('B'.repeat(43)),true);
   assert.equal(await sessions.revokeAllForIdentity('mdi_identity'),3);
   assert.match(calls[0].sql,/revoked_at=now\(\)/);
+});
+
+
+test('PostgreSQL expired-state maintenance uses bounded batches and one transaction', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return sql.startsWith('WITH doomed') ? { rowCount: 2 } : { rowCount: 0, rows: [] };
+    },
+    release() {},
+  };
+  const pool = { connect: async () => client };
+  const now = new Date('2026-12-01T00:00:00.000Z');
+  const maintenance = new PostgresMaintenanceService(pool, { now: () => now });
+  const result = await maintenance.pruneExpiredState({ batchSize: 25 });
+  assert.deepEqual(result, {
+    identitySessions: 2,
+    pendingConsents: 2,
+    authorizationCodes: 2,
+    issuedTokens: 2,
+    oauthRevocations: 2,
+    federationRevocations: 2,
+  });
+  assert.equal(calls[0].sql, 'BEGIN');
+  assert.equal(calls[1].sql, 'SELECT pg_advisory_xact_lock($1)');
+  const deletes = calls.filter(call => call.sql.startsWith('WITH doomed'));
+  assert.equal(deletes.length, 6);
+  for (const call of deletes) {
+    assert.match(call.sql, /FOR UPDATE SKIP LOCKED/);
+    assert.match(call.sql, /LIMIT \$2/);
+    assert.deepEqual(call.values, [now, 25]);
+  }
+  assert.equal(calls.at(-1).sql, 'COMMIT');
+});
+
+test('PostgreSQL expired-state maintenance validates its batch and clock', async () => {
+  const maintenance = new PostgresMaintenanceService({ connect: async () => { throw new Error('must not connect'); } });
+  await assert.rejects(maintenance.pruneExpiredState({ batchSize: 0 }), /between 1 and 5000/);
+  const invalidClock = new PostgresMaintenanceService({ connect: async () => { throw new Error('must not connect'); } }, { now: () => new Date('invalid') });
+  await assert.rejects(invalidClock.pruneExpiredState(), /invalid date/);
 });
