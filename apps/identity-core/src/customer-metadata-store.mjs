@@ -7,10 +7,14 @@ const GROUPS = Object.freeze({
 });
 
 export const CUSTOMER_METADATA_STORE_CONTRACT_VERSION = '1.1.0';
+export const CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION = '1.0.0';
 
 export function validateCustomerMetadataStore(provider) {
   if (provider?.contractVersion !== CUSTOMER_METADATA_STORE_CONTRACT_VERSION) {
     throw new TypeError('Customer metadata store contractVersion must equal ' + CUSTOMER_METADATA_STORE_CONTRACT_VERSION + '.');
+  }
+  if (provider?.oauthState?.contractVersion !== CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION) {
+    throw new TypeError('Customer OAuth/OIDC state store contractVersion must equal ' + CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION + '.');
   }
   const missing = [];
   for (const [group, methods] of Object.entries(GROUPS)) {
@@ -23,6 +27,7 @@ export function validateCustomerMetadataStore(provider) {
   }
   return Object.freeze({
     contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
+    oauthStateContractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION,
     groups: Object.freeze(Object.fromEntries(Object.entries(GROUPS).map(([name, methods]) => [name, Object.freeze([...methods])]))),
   });
 }
