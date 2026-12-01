@@ -156,8 +156,12 @@ export async function runCustomerMetadataStoreConformance({
     const codeHash = hash();
     const recordForCode = codeRecord();
     await state.createAuthorizationCode(codeHash, recordForCode);
+    const wrongClientCode = await state.redeemAuthorizationCode(codeHash, testClientId + '-wrong', recordForCode.redirectUri);
+    const wrongRedirectCode = await state.redeemAuthorizationCode(codeHash, testClientId, 'https://wrong-redirect.example.test/callback');
     const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
     const replayedCode = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
+    record('authorization-code-client-redirect-binding', wrongClientCode === null && wrongRedirectCode === null && redeemed?.identityId === testIdentityId,
+      'Wrong client IDs and redirect URIs cannot consume a valid authorization code.');
     record('authorization-code-single-use', redeemed?.identityId === testIdentityId &&
       redeemed?.clientId === testClientId && replayedCode === null,
     'Authorization codes are bound to the test identity/client and redeemed at most once.');
