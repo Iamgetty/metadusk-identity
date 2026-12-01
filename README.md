@@ -99,3 +99,21 @@ The HTTP server accepts an optional `accountSecurityRateLimiter` integration cal
 The callback must return exactly `true` to allow a request. A false or non-true result returns HTTP 429; a thrown error fails closed with HTTP 503. Use a shared/distributed limiter or an appropriately configured edge/WAF policy in production—never rely on process-local counters for multi-instance deployments. The callback is optional for development/test use; production remains release-gated until a production-grade rate-limit control is configured and verified.
 
 The runtime can load this integration through `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`. The module must export `createAccountSecurityRateLimiter({ env })` (or a default factory), which returns the async callback described above. Protect this trusted module and its configuration as production infrastructure. The callback must use a shared backend or edge control with atomic limits across instances; do not implement limits with per-process memory.
+
+
+## Customer-owned metadata store (Batch 12)
+
+When a customer identity provider is configured, the application, organisation, service-identity and trusted-resource registries must also be durable in that customer's own infrastructure. The service refuses to start in delegated customer-provider mode without `IDENTITY_CUSTOMER_METADATA_STORE_MODULE`; it never silently falls back to process-local metadata registries.
+
+The module exports `createCustomerMetadataStore({ tenantId, env })` (or a default factory) and returns four grouped adapters:
+
+- `applications`: `create`, `list`, `find`, `authenticate`, `rotate`, `revoke`.
+- `organisations`: `create`, `find`, `listForIdentity`, `membership`, `members`, `addMember`, `updateRole`, `removeMember`.
+- `serviceIdentities`: `create`, `find`, `authenticate`, `rotate`, `revoke`.
+- `federation`: `create`, `list`, `find`, `findByAudience`, `revoke`.
+
+Each method receives the normal registry arguments followed by a frozen `{ tenantId }` context. The provider owns durable storage, transactionality, tenant isolation, uniqueness constraints, credential/client-secret hashing, and atomic revocation behavior. Provider errors fail the operation; there is no in-memory fallback. The adapter does not receive customer passwords, password hashes, MFA secrets, recovery tokens or customer session tokens.
+
+Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract is version `1.0.0`; import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
+
+This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence remain separately gated for a later batch; this batch does not claim production readiness.
