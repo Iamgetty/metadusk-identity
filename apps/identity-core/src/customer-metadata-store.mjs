@@ -1,0 +1,51 @@
+const GROUPS = Object.freeze({
+  applications: ['create', 'list', 'find', 'authenticate', 'rotate', 'revoke'],
+  organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
+  serviceIdentities: ['create', 'find', 'authenticate', 'rotate', 'revoke'],
+  federation: ['create', 'list', 'find', 'findByAudience', 'revoke'],
+});
+
+export const CUSTOMER_METADATA_STORE_CONTRACT_VERSION = '1.0.0';
+
+export function validateCustomerMetadataStore(provider) {
+  const missing = [];
+  for (const [group, methods] of Object.entries(GROUPS)) {
+    for (const method of methods) {
+      if (typeof provider?.[group]?.[method] !== 'function') missing.push(group + '.' + method);
+    }
+  }
+  if (missing.length) {
+    throw new TypeError('Customer metadata store is missing required methods: ' + missing.join(', ') + '.');
+  }
+  return Object.freeze({
+    contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
+    groups: Object.freeze(Object.fromEntries(Object.entries(GROUPS).map(([name, methods]) => [name, Object.freeze([...methods])]))),
+  });
+}
+
+function createDelegatedGroup(provider, group, context) {
+  return Object.freeze(Object.fromEntries(GROUPS[group].map(method => [
+    method,
+    async (...args) => provider[group][method](...args, context),
+  ])));
+}
+
+/**
+ * Delegates non-customer-credential identity metadata to the integrator's own
+ * durable store. The provider owns persistence, transactionality, tenant
+ * isolation, uniqueness and secret-hash handling. This adapter never falls
+ * back to a process-local registry.
+ */
+export function createCustomerMetadataRegistries({ provider, tenantId }) {
+  if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) {
+    throw new TypeError('A valid customer tenant identifier is required.');
+  }
+  validateCustomerMetadataStore(provider);
+  const context = Object.freeze({ tenantId });
+  return Object.freeze({
+    applicationRegistry: createDelegatedGroup(provider, 'applications', context),
+    organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
+    serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),
+    federationRegistry: createDelegatedGroup(provider, 'federation', context),
+  });
+}
