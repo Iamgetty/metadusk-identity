@@ -22,7 +22,7 @@ import { createCustomerIdentityServices } from './customer-identity-provider.mjs
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
-import { createGracefulShutdown } from './runtime-lifecycle.mjs';
+import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
 import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
 
 async function loadCustomerIdentityServices() {
@@ -160,4 +160,4 @@ async function main() {
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\\n`));
 }
 
-main().catch(error => { process.stderr.write('Metadusk Identity startup failed: ' + error.message + '\\n'); process.exitCode = 1; });
+main().catch(error => { process.stderr.write('Metadusk Identity startup failed (' + safeStartupErrorCode(error) + ').\\n'); process.exitCode = 1; });
