@@ -57,6 +57,22 @@ The SDK does not collect consent, capture evidence, store tokens, persist identi
 
 KYC, KYB and biometric have initial request contracts. Other catalogue products remain proposals. The API returns 503 unless the service has an explicitly configured issuer, country coverage registry and approved provider adapters.
 
+## Shared identity infrastructure
+
+The SDK also exposes the central control-plane operations:
+
+- `createApplication({ name, type, redirectUris })` and `listApplications()` for registered relying applications. Confidential client secrets are returned once at creation or rotation.
+- `createOrganisation(name)` and `listOrganisations()` for organisation tenancy.
+- `decidePermission(organisationId, permission)` to request a central role-based authorization decision.
+
+The HTTP API additionally supports organisation member management and service-identity lifecycle operations:
+
+- `POST /v1/organisations/{id}/members`, `PATCH /v1/organisations/{id}/members/{identityId}`, `DELETE /v1/organisations/{id}/members/{identityId}`
+- `POST /v1/organisations/{id}/service-identities`, with secret rotation and revocation endpoints.
+- `GET /v1/authorization/catalogue` for the versioned permission and role catalogue.
+
+The initial implementation uses in-memory adapters for development and tests only. It deliberately refuses production startup until approved durable repositories are supplied. This batch does not enable OAuth/OIDC token issuance, federation, production persistence or cross-product entitlements. Those remain separate implementation steps.
+
 ## Errors
 
 Non-2xx API responses throw `MetaduskIdentityError` with `status`, `code` and optional `requestId`. Transport failures are reported as `transport_error`. The SDK never includes bearer tokens or request evidence in error messages. Exceptions from the token provider are replaced with a generic token_provider_error so issuer secrets in underlying exception text are not propagated.
