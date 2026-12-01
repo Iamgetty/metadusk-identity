@@ -35,7 +35,7 @@ The module must export `createCustomerMetadataStore()` or a default factory. The
 
 The current metadata conformance runner exercises consent round-trip, pending-consent identity binding/single-use/concurrency/expiry, authorization-code single-use/concurrency, token revocation, consent-revocation cascade, concurrent token-recording/revocation safety and tenant isolation. It hashes pending request and authorization-code handles before storage. Cleanup revokes the test consent and removes pending and unused authorization-code state; issued test-token records are left revoked and expire according to the provider's retention policy.
 
-**Important limitation:** the current runner validates the presence/version of application, organisation, service-identity and federation registry methods but does not yet execute their full CRUD/rotation/revocation semantics. Those checks remain open in the 100-task checklist. It also cannot prove multi-process durability or provider restart behavior from a single invocation; run it against a customer-owned test store and repeat from a separate process/instance to produce that evidence.
+**Important limitation:** unit tests exercise the conformance runner against tenant-bound in-memory fixtures. A customer-owned provider must still be run through the CLI in its isolated test tenant. A single invocation cannot prove multi-process durability or provider restart behavior; repeat from separate processes/instances and retain that evidence.
 
 Never run these commands against production. The explicit write flag is a safety guard, not a substitute for a dedicated test tenant and synthetic test application.
 
