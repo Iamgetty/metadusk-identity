@@ -35,6 +35,9 @@ export class ManagedEd25519SigningKeyStore {
         typeof provider.getPublicKeys !== 'function' || typeof provider.sign !== 'function') {
       throw new TypeError('Signing-key provider must implement getActiveKey(), getPublicKeys() and sign().');
     }
+    if (provider.contractVersion !== SIGNING_KEY_PROVIDER_CONTRACT_VERSION) {
+      throw new TypeError('Signing-key provider contractVersion must equal ' + SIGNING_KEY_PROVIDER_CONTRACT_VERSION + '.');
+    }
     this.provider = provider;
     this.#records();
     this.#active();
