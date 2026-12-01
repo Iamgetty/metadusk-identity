@@ -78,6 +78,7 @@ async function createSignedSod({
 test('verifies a synthetic EF.SOD signature and returns only authenticated LDS bytes plus signer certificate', async () => {
   const { bytes, contentBytes } = await createSignedSod();
   const result = await verifyPassportSodSignature(bytes);
+  console.log('SOD_VERIFY_RESULT', JSON.stringify(result));
   assert.equal(result.status, 'passed');
   if (result.status !== 'passed') return;
   assert.equal(result.reasonCode, 'SOD_SIGNATURE_VALID');
