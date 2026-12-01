@@ -27,10 +27,10 @@ async function walk(directory) {
 async function assertWorkflowActionPins() {
   const workflowRoot = join(repositoryRoot, '.github/workflows');
   for (const entry of await readdir(workflowRoot, { withFileTypes: true })) {
-    if (!entry.isFile() || !/\\.ya?ml$/i.test(entry.name)) continue;
+    if (!entry.isFile() || !/\.ya?ml$/i.test(entry.name)) continue;
     const source = await readFile(join(workflowRoot, entry.name), 'utf8');
-    for (const [index, line] of source.split('\\n').entries()) {
-      const match = /^\\s*uses:\\s*([^\\s#]+)\\s*$/.exec(line);
+    for (const [index, line] of source.split('\n').entries()) {
+      const match = /^\s*uses:\s*([^\s#]+)\s*$/.exec(line);
       if (!match) continue;
       const reference = match[1];
       if (reference.startsWith('./.github/workflows/')) continue;
