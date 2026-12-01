@@ -153,3 +153,17 @@ The customer identity adapter accepted a verified session response without an `a
 - Source and regression tests are committed to the Batch 03 candidate.
 - Current-head CI must complete before this remediation is considered verified.
 - Provider contract implementers must persist the authentication time associated with the customer-owned session and return it on every verification.
+
+
+## B03-004 follow-up — login timestamp validation and rejected-session cleanup
+
+A second pass found that the initial B03-004 remediation still allowed authenticate() to omit authTime at login and substituted the current time in the returned login result. It also validated the provider session before entering the cleanup block, so a malformed session response could leave a customer-issued session active.
+
+The candidate now:
+- Requires authenticate() and verifySession() to return a valid, non-future original authTime.
+- Returns the provider's original timestamp unchanged; no timestamp is synthesized.
+- Revokes a customer-issued session on login when the provider returns a malformed session, including missing/future authentication time, when a valid session token is present.
+- Documents the requirement in docs/verification-platform/provider-adapter-contract.md.
+- Adds regression tests for missing and future login timestamps and verifies rejected sessions are revoked.
+
+The push-triggered workflow on SHA 80a0230f6f8728de26e4640fc8658906cae635b7 failed one unrelated parser test: validates PNG containers in a disposable child process timed out with EvidenceParserUnavailableError. The PR-triggered workflow on the same SHA passed all seven jobs. This is recorded as a CI discrepancy/flaky parser-isolation test, not ignored. The later strict-login changes have a new exact-head CI run pending; no test success is claimed for those later commits yet.
