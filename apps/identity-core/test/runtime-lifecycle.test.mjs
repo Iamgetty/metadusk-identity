@@ -45,3 +45,26 @@ test('startup error classification never returns provider messages or unsafe cod
   assert.equal(safeStartupErrorCode(Object.assign(new Error('hidden details'), { code: 'ERR_MODULE_NOT_FOUND' })), 'ERR_MODULE_NOT_FOUND');
   assert.equal(safeStartupErrorCode({ code: 'password=secret' }), 'STARTUP_FAILED');
 });
+
+
+test('shutdown forces remaining HTTP connections closed after the bounded drain', async () => {
+  let forced = 0;
+  let poolEnded = false;
+  const server = {
+    listening: true,
+    close(callback) { this.callback = callback; this.listening = false; },
+    closeIdleConnections() { this.idleClosed = true; },
+    closeAllConnections() { forced++; this.callback(); },
+  };
+  const pool = { async end() { poolEnded = true; } };
+  await createGracefulShutdown({ server, pool, drainTimeoutMs: 100 })();
+  assert.equal(server.idleClosed, true);
+  assert.equal(forced, 1);
+  assert.equal(poolEnded, true);
+});
+
+test('shutdown validates its bounded drain timeout', () => {
+  const server = { listening: false, close() {} };
+  assert.throws(() => createGracefulShutdown({ server, drainTimeoutMs: 99 }), /between 100 and 30000/);
+  assert.throws(() => createGracefulShutdown({ server, drainTimeoutMs: 30_001 }), /between 100 and 30000/);
+});
