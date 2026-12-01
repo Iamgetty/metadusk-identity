@@ -1,6 +1,7 @@
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { assessPassportDocumentSignerProfile } from './passport-document-signer-profile.js';
+import { validateDefiniteDerFraming } from './der-framing.js';
 
 const MAX_TRUST_ANCHORS = 256;
 const MAX_CERTIFICATE_BYTES = 1024 * 1024;
@@ -20,6 +21,7 @@ function parseCertificate(der: Uint8Array): pkijs.Certificate | null {
   if (!(der instanceof Uint8Array) || der.byteLength < 8 || der.byteLength > MAX_CERTIFICATE_BYTES) {
     return null;
   }
+  if (!validateDefiniteDerFraming(der)) return null;
   const parsed = asn1js.fromBER(Uint8Array.from(der));
   if (parsed.offset < 0 || parsed.offset !== der.byteLength) return null;
   try {
