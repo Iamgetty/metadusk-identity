@@ -10,9 +10,9 @@
 |---|---|---|
 | 06 | OpenID Connect | In progress — confirmed defects fixed; tests pending |
 | 07 | Federation | In progress — confirmed audience-validation defect fixed; tests pending |
-| 08 | Customer-Owned Infrastructure | Source review in progress |
-| 09 | Signing Keys & Cryptography | Source review in progress |
-| 10 | API & HTTP Security | Source review in progress |
+| 08 | Customer-Owned Infrastructure | Reviewed — no confirmed defect found in reviewed paths; CI pending |
+| 09 | Signing Keys & Cryptography | Reviewed — no confirmed defect found in reviewed paths; CI pending |
+| 10 | API & HTTP Security | Reviewed — federation HTTP error mapping fixed; CI pending |
 
 ## Confirmed findings
 
@@ -49,3 +49,9 @@ No production providers, customer databases, trust anchors or deployments were a
 - **08 Customer-owned infrastructure:** reviewed identity-provider and metadata-store adapters plus both conformance suites. Tenant context is immutable and delegated, credential/session authority stays customer-owned, public identity claims are allow-listed, and conformance writes require explicit isolated synthetic fixtures. No additional confirmed defect found in the reviewed paths.
 - **09 Signing keys & cryptography:** reviewed managed Ed25519 provider adapter, JWKS publication, signing/verification and rotation conformance. Public-only JWK enforcement, active/published key matching, signature verification and rotation overlap checks are present. No additional confirmed defect found in the reviewed paths.
 - **10 API & HTTP security:** reviewed runtime timeout/limits, body parsing, cookie/bearer handling, OAuth/OIDC endpoints, error sanitization and authorization routes. The federation error mapping defect above is fixed with regression coverage; review remains open pending final verification.
+
+## Latest verification snapshot
+- Latest branch head: `1a7cd4f5fb2ff3e6f16ba01345d210187354dbd5`.
+- Security scanning/SBOM: **passed** on this exact head — [run 46601740792](https://github.com/Iamgetty/metadusk-identity/actions/runs/46601740792).
+- Verification platform CI: queued/pending with no jobs reported yet — [run 46601740778](https://github.com/Iamgetty/metadusk-identity/actions/runs/46601740778). Do not mark the audit run complete until this run finishes successfully.
+- No merge, production provider activation, customer database access, trust-anchor changes or deployment performed.
