@@ -43,7 +43,9 @@ function backendRequest(request) {
   stripHopByHopHeaders(headers);
   headers.delete("host");
   headers.delete("forwarded");
-  headers.delete("x-forwarded-for");
+  for (const name of [...headers.keys()]) {
+    if (name.startsWith("x-forwarded-") || name === "x-real-ip") headers.delete(name);
+  }
   headers.set("x-forwarded-host", incoming.host);
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
   headers.set("cache-control", "no-store");
