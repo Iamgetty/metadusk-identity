@@ -28,9 +28,13 @@ let total = 0;
 let ended = false;
 let failed = false;
 
-function finish(valid: boolean): void {
+function clearInputChunks(): void {
   for (const chunk of chunks) chunk.fill(0);
   chunks.length = 0;
+}
+
+function finish(valid: boolean): void {
+  clearInputChunks();
   process.stdout.write(valid ? '1' : '0', () => process.exit(0));
 }
 
@@ -176,8 +180,12 @@ process.stdin.on('end', async () => {
 
 process.stdin.on('error', () => {
   failed = true;
+  clearInputChunks();
   process.exit(1);
 });
 process.stdin.on('close', () => {
-  if (!ended && failed) process.exit(1);
+  if (!ended && failed) {
+    clearInputChunks();
+    process.exit(1);
+  }
 });
