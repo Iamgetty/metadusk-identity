@@ -11,6 +11,7 @@ import { InMemoryServiceIdentityRegistry } from './service-identity-registry.mjs
 import { AuthorizationService } from './authorization-service.mjs';
 import { createIdentityHttpServer } from './http-server.mjs';
 import { Ed25519SigningKeyStore } from './oauth-signing-keys.mjs';
+import { ManagedEd25519SigningKeyStore } from './managed-signing-key-store.mjs';
 import { OAuthAuthorizationServer } from './oauth-server.mjs';
 import { OpenIdConnectServer } from './oidc-server.mjs';
 import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
@@ -32,9 +33,19 @@ async function loadCustomerIdentityServices() {
   return createCustomerIdentityServices({ provider, tenantId });
 }
 
+async function loadSigningKeyStore() {
+  const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
+  if (!modulePath) return new Ed25519SigningKeyStore();
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createSigningKeyProvider ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
+  const provider = await factory({ env: process.env });
+  return new ManagedEd25519SigningKeyStore(provider);
+}
+
 async function main() {
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Production startup remains gated until approved signing-key, customer-provider and production release controls are configured.');
+    throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
   }
 
   const customerServices = await loadCustomerIdentityServices();
@@ -63,7 +74,7 @@ async function main() {
   const organisationService = new OrganisationService(organisationRegistry, identityService);
   const serviceIdentityRegistry = persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
-  const signingKeys = new Ed25519SigningKeyStore();
+  const signingKeys = await loadSigningKeyStore();
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: persistence?.revocationStore });

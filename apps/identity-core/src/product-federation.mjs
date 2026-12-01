@@ -114,7 +114,7 @@ export class ProductFederationService {
     const claims = { iss: this.issuer, sub: identity.id, aud: resource.audience, iat, exp, jti,
       client_id: clientId, scope: requested.join(' '), token_use: 'federated_access',
       act: { sub: clientId }, may_act: { sub: clientId } };
-    return { access_token: this.keys.signClaims(claims), issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+    return { access_token: await this.keys.signClaims(claims), issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
       token_type: 'Bearer', expires_in: this.ttl, scope: claims.scope };
   }
 

@@ -86,10 +86,10 @@ export class OpenIdConnectServer {
     const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
     if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
     const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:record.scopes.join(' '),token_use:'oidc_access'};
-    const accessToken=this.keys.signClaims(access);
+    const accessToken=await this.keys.signClaims(access);
     if(this.stateStore)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);
     else this.#issued.set(jti,{identityId:record.identityId,clientId,exp:access.exp});
-    const idToken=this.keys.signClaims({iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,nonce:record.nonce,auth_time:record.authTime});
+    const idToken=await this.keys.signClaims({iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,nonce:record.nonce,auth_time:record.authTime});
     return{access_token:accessToken,token_type:'Bearer',expires_in:this.accessTtl,scope:access.scope,id_token:idToken};
   }
 
