@@ -28,6 +28,8 @@ function validEnvironment(overrides = {}) {
     IDENTITY_CUSTOMER_METADATA_STORE_MODULE: metadata,
     IDENTITY_SIGNING_KEY_PROVIDER_MODULE: signing,
     IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: limiter,
+    IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: limiter,
+    IDENTITY_MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
     ...overrides,
   };
 }
@@ -143,4 +145,15 @@ test('first-party Metadusk authority rejects delegated providers and missing dur
     IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
   }), '24.0.0');
   assert.ok(memory.errors.some(error => error.includes('IDENTITY_PERSISTENCE=postgres')));
+});
+
+test('first-party authority requires a valid MFA encryption key and email delivery adapter', () => {
+  const missing = validate(validEnvironment({
+    IDENTITY_AUTHORITY: 'metadusk', IDENTITY_PERSISTENCE: 'postgres', IDENTITY_AUTO_MIGRATE: 'true',
+    IDENTITY_CUSTOMER_TENANT_ID: '', IDENTITY_CUSTOMER_PROVIDER_MODULE: '', IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
+    IDENTITY_MFA_ENCRYPTION_KEY: '',
+    IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: '',
+  }), '24.0.0');
+  assert.ok(missing.errors.some(error => error.includes('IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE')));
+  assert.ok(missing.errors.some(error => error.includes('IDENTITY_MFA_ENCRYPTION_KEY')));
 });

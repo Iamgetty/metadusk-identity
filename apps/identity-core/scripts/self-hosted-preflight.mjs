@@ -9,6 +9,7 @@ const CUSTOMER_MODULE_ENV_VARS = Object.freeze([
 const SHARED_MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_SIGNING_KEY_PROVIDER_MODULE',
   'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
+  'IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE',
 ]);
 
 export function validateSelfHostedEnvironment(env = process.env, nodeVersion = process.versions.node, trustedOwnerUid = 0) {

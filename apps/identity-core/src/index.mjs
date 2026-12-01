@@ -20,6 +20,7 @@ import { createPostgresPool, createPostgresPersistence } from './postgres-persis
 import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
+import { createFirstPartyAccountSecurityService } from './first-party-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
@@ -59,6 +60,19 @@ async function loadCustomerMetadataRegistries(customerServices) {
     throw new Error('Self-hosted profile requires customer metadata store healthCheck().');
   }
   return createCustomerMetadataRegistries({ provider, tenantId });
+}
+
+async function loadFirstPartyEmailDelivery() {
+  const modulePath = process.env.IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE;
+  if (!modulePath) throw new Error('Metadusk authority requires IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE.');
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createEmailDeliveryProvider ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Email delivery provider must export createEmailDeliveryProvider().');
+  const provider = await factory({ env: process.env });
+  for (const method of ['sendPasswordReset','sendEmailVerification','healthCheck']) {
+    if (typeof provider?.[method] !== 'function') throw new Error('Email delivery provider is missing ' + method + '().');
+  }
+  return provider;
 }
 
 async function loadAccountSecurityRateLimiter() {
@@ -149,8 +163,16 @@ async function main() {
         await identityLifecycle.revokeIdentityTokens?.(identityId);
       },
     }));
+  const emailDelivery = authority === 'metadusk' ? await loadFirstPartyEmailDelivery() : null;
+  const firstPartyAccountSecurity = authority === 'metadusk'
+    ? createFirstPartyAccountSecurityService({
+      pool, identityRepository, sessions,
+      encryptionKey: process.env.IDENTITY_MFA_ENCRYPTION_KEY,
+      emailDelivery,
+    })
+    : null;
   const authenticationService = customerServices?.authenticationService ??
-    new AuthenticationService({ identityRepository, identityService, sessions });
+    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
   const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
@@ -160,6 +182,7 @@ async function main() {
   const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
   const readinessChecks = [];
   if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
+  if (firstPartyAccountSecurity) readinessChecks.push(() => firstPartyAccountSecurity.healthCheck());
   if (customerMetadata?.healthCheck) readinessChecks.push(customerMetadata.healthCheck);
   if (typeof signingKeys.healthCheck === 'function') readinessChecks.push(() => signingKeys.healthCheck());
   if (typeof accountSecurityRateLimiter?.healthCheck === 'function') readinessChecks.push(() => accountSecurityRateLimiter.healthCheck());
@@ -180,7 +203,7 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck,
-    accountSecurityService: customerServices?.accountSecurityService, accountSecurityRateLimiter,
+    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity, accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer,
   });
   configureHttpServerPolicy(server);

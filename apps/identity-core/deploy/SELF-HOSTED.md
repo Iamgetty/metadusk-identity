@@ -150,3 +150,10 @@ For isolated staging only, configure:
 The signing and rate-limiter modules remain externally operated dependencies; no AWS, Cloudflare storage, or paid infrastructure is provisioned by this profile. PostgreSQL must be an already approved, dedicated Metadusk identity database with TLS, restricted network access, backups and tested restore. Do not reuse TradeMate databases or credentials.
 
 The existing first-party account service stores password hashes and session token digests in PostgreSQL. Native first-party MFA enrollment, encrypted authenticator-secret storage, recovery-token delivery and account-security workflows are not yet qualified by this profile. Until those capabilities are implemented and tested, do not claim first-party MFA/recovery readiness or expose this profile as a production identity service. The production startup gate remains in force.
+
+
+### First-party account security dependencies
+
+Metadusk authority requires an approved email delivery adapter exporting `createEmailDeliveryProvider()` with `sendPasswordReset`, `sendEmailVerification` and `healthCheck` methods. It also requires `IDENTITY_MFA_ENCRYPTION_KEY`, a base64url-encoded 32-byte secret supplied at runtime from an approved secret manager. Never commit the key or include it in logs.
+
+The first-party account-security implementation stores only token digests, encrypts TOTP seeds with AES-256-GCM, expires enrollment and sign-in challenges, limits challenge attempts, and returns recovery codes only once. TOTP is currently supported; WebAuthn/passkeys are not yet implemented. The email adapter is an integration contract and must be connected to an approved Metadusk mail service before reset and verification flows are operational.
