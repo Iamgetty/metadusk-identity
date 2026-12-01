@@ -49,12 +49,15 @@ test('provider conformance runner verifies customer authentication, identity and
   });
   assert.equal(report.passed, true);
   assert.equal(report.contractVersion, '1.0.0');
-  assert.deepEqual(report.checks.map(check => check.name), [
+  assert.deepEqual(report.checks.map(check => check.id), [
     'provider-contract',
-    'optional-health-check',
+    'provider-health',
     'credential-authentication',
     'session-verification',
     'identity-lookup',
+    'tenant-isolation',
+    'invalid-session-rejection',
+    'profile-update-and-restore',
     'session-revocation',
     'revocation-enforcement',
   ]);
@@ -71,7 +74,7 @@ test('provider conformance runner treats healthCheck as optional', async () => {
     credentials: { password: 'test-only-password' },
     expectedSubject: 'conformance-user',
   });
-  assert.equal(report.checks.find(check => check.name === 'optional-health-check').passed, true);
+  assert.equal(report.checks.find(check => check.id === 'provider-health').passed, true);
 });
 
 test('provider conformance runner reports a failed optional health check without leaking details', async () => {
@@ -96,6 +99,35 @@ test('provider conformance runner rejects missing required methods safely', asyn
     expectedSubject: 'conformance-user',
   });
   assert.equal(report.passed, false);
-  assert.equal(report.checks[0].name, 'provider-contract');
+  assert.equal(report.checks[0].id, 'provider-contract');
   assert.equal(JSON.stringify(report).includes('credentials'), false);
+});
+
+
+test('provider conformance report omits tenant identifiers and profile data', async () => {
+  const { provider } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-conformance-sensitive',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+  });
+  assert.equal(report.passed, true);
+  assert.equal('tenantId' in report, false);
+  assert.equal(JSON.stringify(report).includes('tenant-conformance-sensitive'), false);
+  assert.equal(JSON.stringify(report).includes('conformance-user'), false);
+  assert.equal(JSON.stringify(report).includes('Conformance User'), false);
+});
+
+test('strict conformance mode fails when provider health check is absent', async () => {
+  const { provider } = providerFixture();
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'tenant-conformance',
+    credentials: { password: 'test-only-password' },
+    expectedSubject: 'conformance-user',
+    requireHealthCheck: true,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(check => check.id === 'provider-health').passed, false);
 });
