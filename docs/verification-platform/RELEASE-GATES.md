@@ -8,27 +8,27 @@ The successful CI workflow validates selected code and the disabled-release boun
 
 ## Gate 1 — repository and change governance
 
-- [ ] Configure GitHub branch protection or a repository ruleset for `main`.
-- [ ] Require pull requests; prohibit direct pushes and force pushes.
-- [ ] Require all applicable CI checks before merge.
-- [ ] Require at least one approval from a reviewer other than the pull request author.
-- [ ] Require code-owner review where appropriate and dismiss stale approvals after new commits.
+- [x] Configure a GitHub ruleset for `main` requiring pull requests and one independent approval.
+- [x] Dismiss stale approvals, require review-thread resolution and prevent non-fast-forward updates.
+- [x] Require the existing `Verify production release remains gated` status check; it aggregates service, Identity Core, SDK, CLI, container/Compose and security/SBOM jobs and fails if any dependency does not succeed.
+- [ ] Require code-owner review where appropriate; CODEOWNERS routes review but the active ruleset does not require code-owner approval.
 - [ ] Confirm repository administration and reviewer access are limited to authorized maintainers.
-- [ ] Complete an independent review of this extraction, including the complete source and documentation diff.
+- [ ] Obtain a fresh independent review of the complete current PR head, including source, documentation, licensing and security boundary.
 
-A CODEOWNERS file routes review requests but does not enforce branch protection or make an owner review independent. The repository owner must configure the rules in GitHub settings; current integration access cannot verify or configure branch protection.
+The active ruleset has one required approval and stale-review dismissal. A previous approval becomes stale after new commits; PR #1 still requires a fresh approval on its current head. A CODEOWNERS file does not itself enforce branch protection or make an owner review independent.
 
 ## Gate 2 — source and supply-chain security
 
-- [ ] Run a full secret scanner (for example, Gitleaks) against the complete snapshot and its Git history.
-- [ ] Review all dependencies, lockfiles, licences and package provenance.
-- [ ] Enable dependency update review and resolve security advisories.
-- [ ] Produce and review an SBOM for the service and SDK.
-- [ ] Pin third-party GitHub Actions to verified commit SHAs.
-- [ ] Review container base images, build inputs and runtime privileges.
+- [x] Run Gitleaks against the complete repository history.
+- [x] Commit the Identity Core dependency lockfile and use `npm ci` in CI, security scanning, container build and self-hosted installation instructions.
+- [x] Run dependency audits for Identity Core, verification service, SDK and CLI.
+- [x] Generate and retain an SPDX SBOM artifact with Syft.
+- [x] Pin third-party GitHub Actions to verified commit SHAs.
+- [x] Review container base image pinning and runtime privileges; container build and Compose validation pass in CI.
+- [ ] Complete an independent human review of the SBOM, package provenance and licence inventory.
 - [ ] Complete independent application security testing and remediation.
 
-The initial extraction scan used credential-pattern checks across the 96 committed files. This is not equivalent to a dedicated secret scanner or a complete security audit.
+Dedicated scanning and automated dependency checks are complete for the current repository snapshot. They are not equivalent to a full independent security audit.
 
 ## Gate 3 — privacy and no-persistence
 
