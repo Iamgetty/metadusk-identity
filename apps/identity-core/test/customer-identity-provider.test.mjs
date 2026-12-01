@@ -326,3 +326,35 @@ test('customer session verification rejects future authentication timestamps', a
   assert.equal(await services.authenticationService.authenticate(login.token), null);
   assert.equal(sessions.size, 0);
 });
+
+
+test('customer login requires the provider original authentication time', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => {
+    const result = await authenticate(...args);
+    const { authTime, ...withoutAuthTime } = result;
+    return withoutAuthTime;
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
+
+test('customer login rejects future original authentication times', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => ({
+    ...(await authenticate(...args)),
+    authTime: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
