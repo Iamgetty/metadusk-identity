@@ -151,3 +151,22 @@ test('managed provider rejects non-canonical Ed25519 public key encodings', () =
   });
   assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /invalid Ed25519 public-key metadata/);
 });
+
+
+test('managed provider cannot issue a JWT with a well-formed but invalid signature', async () => {
+  const provider = providerFixture();
+  provider.sign = async () => Buffer.alloc(64, 7).toString('base64url');
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  await assert.rejects(store.signClaims({ sub: 'synthetic-invalid-signature' }), /invalid Ed25519 signature/);
+});
+
+test('managed provider rejects non-canonical Ed25519 signature encoding', async () => {
+  const provider = providerFixture();
+  const originalSign = provider.sign;
+  provider.sign = async args => {
+    const signature = await originalSign(args);
+    return signature.slice(0, 85) + (signature.endsWith('A') ? 'B' : 'A');
+  };
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  await assert.rejects(store.signClaims({ sub: 'synthetic-noncanonical-signature' }), /invalid Ed25519 signature/);
+});
