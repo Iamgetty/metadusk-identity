@@ -105,7 +105,7 @@ test('inactive customer identities cannot authenticate or retain active sessions
 });
 
 test('provider contract is validated before adapter use', () => {
-  assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'tenant-a' }), /must implement authenticate/);
+  assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'tenant-a' }), /missing required methods: authenticate/);
   assert.throws(() => createCustomerIdentityServices({ provider: {}, tenantId: 'invalid tenant' }), /tenant identifier/);
 });
 
