@@ -183,3 +183,12 @@ This additional change is in the candidate after the earlier parser-test discrep
 Reviewed apps/identity-core/src/customer-account-security.mjs and its HTTP tests. The adapter validates input shapes, constrains WebAuthn response fields, delegates customer-owned operations with tenant context, maps provider failures to generic errors, and exposes only normalized results. The HTTP routes have rate-limit hooks and tests for rejection/fail-closed behavior. The platform does not itself own customer reset tokens, TOTP seeds, recovery codes, WebAuthn credential state or provider-side session records.
 
 The critical semantics therefore remain the responsibility of each customer provider: purpose/tenant/subject-bound single-use reset and verification tokens; password-reset session revocation; one-time MFA challenges; TOTP replay prevention; WebAuthn origin/RP ID/challenge/credential/counter verification; and rate limiting at the provider. The generic customer-provider conformance runner does not yet exercise these account-security semantics against a live or customer-owned provider. A new provider qualification section records the mandatory tests and evidence. This is an open qualification gate, not a claim that any external provider has passed.
+
+
+## Finding B03-005 — OAuth form parser accepted duplicate security parameters
+
+**Severity:** Moderate (protocol parameter ambiguity)
+
+The shared OAuth form parser returned URLSearchParams without rejecting duplicate keys. The HTTP handlers use get() to select values such as grant_type, code, redirect_uri, code_verifier, client_id and token. Accepting repeated security-sensitive parameters creates ambiguous request semantics and can cause different clients, gateways or upstream components to interpret the same request differently.
+
+The parser now rejects duplicate decoded parameter names before any OAuth/OIDC endpoint processes the form. Regression coverage submits duplicate grant_type values to the token endpoint and expects HTTP 400. This change is in the candidate; exact-head CI is pending and must pass before the remediation is considered verified.
