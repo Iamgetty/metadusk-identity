@@ -107,7 +107,7 @@ test('provider conformance runner rejects missing required methods safely', asyn
     allowTestWrites: true,
   });
   assert.equal(report.passed, false);
-  assert.equal(report.checks[0].id, 'provider-contract');
+  assert.equal(report.checks.find(check => check.id === 'provider-contract').passed, false);
   assert.equal(JSON.stringify(report).includes('credentials'), false);
 });
 
