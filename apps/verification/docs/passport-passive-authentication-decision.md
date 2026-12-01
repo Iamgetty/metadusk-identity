@@ -1,0 +1,44 @@
+# Passport passive-authentication implementation decision
+
+Status: implementation selection; production use is not approved.
+
+## Decision
+
+Use **PKIjs 4.0.1** with its required, explicitly pinned **asn1js 4.x peer dependency** as the candidate standards implementation for CMS SignedData and X.509 parsing, signature verification, and certification-path validation.
+
+Reasons:
+- PKIjs implements CMS (RFC 5652), X.509, certificate-path validation, CRLs and OCSP, and delegates cryptographic operations to WebCrypto rather than shipping a separate cryptographic primitive implementation.
+- PKIjs 4.x is ESM and supports Node.js `^20.19.0 || >=22.12.0`; this service already requires Node.js >=24 and uses TypeScript NodeNext/ESM.
+- Its `SignedData.verify` API exposes signer selection, trusted certificates, chain checking, and a verification date. Its certificate-chain validation API exposes trusted certificates, a validation date, CRLs, and OCSP responses.
+- PKIjs 4.0.1 is BSD-3-Clause. The package declares `asn1js` as a peer dependency; the service must use one compatible shared copy.
+
+This is a library selection for a controlled implementation, not a claim that PKIjs alone provides a complete ICAO passive-authentication policy.
+
+## Required implementation boundaries
+
+1. Parse EF.SOD as bounded DER CMS ContentInfo and require the SignedData content type. Reject trailing bytes, malformed/non-canonical DER, unsupported content types, excessive nesting/element counts, excessive certificate counts, and unexpected signer cardinality.
+2. Parse the LDS Security Object from the encapsulated content and validate its ASN.1 structure, supported version, digest AlgorithmIdentifier parameters, and unique DG number/hash entries. Do not re-encode signed bytes before signature verification.
+3. Verify the CMS signer signature over the exact CMS-defined signed content/attributes using PKIjs and Node's WebCrypto implementation. Enforce an explicit algorithm allowlist and parameter rules; do not silently downgrade or accept unknown algorithms.
+4. Build the signer path only to an explicitly provisioned, independently trusted CSCA anchor. Never trust a certificate merely because it is embedded in EF.SOD. Require path validation at the policy-selected validation time and apply explicit certificate constraints, key usage, basic constraints, document-signer profile and country/document-type policy.
+5. Define revocation behavior explicitly. A missing CRL/OCSP status must not be silently treated as good. Until a qualified revocation policy and source are in place, the result must be inconclusive rather than verified.
+6. Hash each supplied raw EF.DG byte sequence with the algorithm declared by the authenticated LDS Security Object and compare it to the corresponding DG hash using constant-time comparison. Reject duplicate/malformed entries and unknown algorithms.
+7. Parse DG1 and compare the chip MRZ with independently extracted MRZ/document evidence. Structural DG1 parsing alone is not an authenticity check.
+8. Keep CSCA trust anchors in a versioned, signed and access-controlled trust-store release process with provenance, effective dates, rollover, rollback protection and audit metadata. No trust-on-first-use, network-fetched trust anchors, or implicit operating-system root store.
+9. Enforce bounded CPU, memory, certificate/path depth, ASN.1 node counts and execution time. Keep chip bytes and parsed identity material transient, out of logs, traces, analytics, crash reports and persistence.
+10. Keep the existing production 503 gate and fail-closed behavior until independent qualification, representative test vectors, trust-store operations and security review are complete.
+
+## Qualification gates before connecting a production stage
+
+- Positive and negative vectors covering CMS SignedData, signed attributes, signer identifier forms, DER edge cases, supported signature/digest algorithms, and real EF.SOD structures.
+- Altered SOD/signature, altered DG bytes, missing DG, duplicate DG, incorrect hash, wrong signer, untrusted CSCA, expired/not-yet-valid certificates, invalid certificate constraints, unsupported algorithms, malformed DER, and resource-exhaustion tests.
+- Trust-store provenance and update/rollback tests; revocation policy tests.
+- Explicitly sourced/licensed public test vectors and synthetic private-key fixtures. Never use real passport data in tests.
+- CI typecheck, complete tests, npm audit, secret scanning and SBOM on the exact PR head.
+- Independent cryptographic and operational review.
+
+## Scope and non-goals
+
+- MCS Security remains a first-party, headless verification service. This choice does not introduce an identity vendor or external verification provider.
+- The consuming application continues to perform NFC BAC/PACE locally and sends raw EF.SOD/EF.DG files only. BAC/PACE keys, CAN, PIN and session keys must never reach this service.
+- This record does not add or enable a production cryptographic verifier, provision CSCA trust, change deployment settings, or relax the production 503 gate.
+- Passive authentication authenticates the SOD and the supplied data groups against the issuing PKI; it does not by itself prove that a chip is uncloned or replace physical/document and face checks.
