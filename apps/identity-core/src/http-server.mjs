@@ -1,93 +1,46 @@
 import { createServer } from 'node:http';
-
-const MAX_BODY_BYTES = 16 * 1024;
-
-function send(response, status, body) {
-  const payload = JSON.stringify(body);
-  response.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-    'content-length': Buffer.byteLength(payload),
-  });
-  response.end(payload);
-}
-
-async function readBody(request) {
-  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '')) {
-    const error = new Error('A JSON request body is required.'); error.status = 415; throw error;
-  }
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
-      for (const part of chunks) part.fill(0);
-      const error = new Error('Request body is too large.'); error.status = 413; throw error;
-    }
-    chunks.push(Buffer.from(chunk));
-  }
-  if (size === 0) { const error = new Error('Request body is required.'); error.status = 400; throw error; }
-  const body = Buffer.concat(chunks, size);
-  try {
-    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid object.');
-    return parsed;
-  } catch {
-    const error = new Error('Request body must be a valid JSON object.'); error.status = 400; throw error;
-  } finally {
-    body.fill(0);
-    for (const part of chunks) part.fill(0);
-  }
-}
-
-function bearer(request) {
-  const header = request.headers.authorization;
-  const match = typeof header === 'string' ? /^Bearer ([A-Za-z0-9_-]{40,128})$/.exec(header) : null;
-  return match?.[1] ?? null;
-}
-
-export function createIdentityHttpServer({ identityService, authenticationService }) {
-  if (!identityService || !authenticationService) throw new TypeError('Identity services are required.');
-  return createServer(async (request, response) => {
-    const method = request.method ?? 'GET';
-    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
-    try {
-      if (method === 'GET' && path === '/health/live') return send(response, 200, { status: 'ok', service: 'metadusk-identity-core' });
-      if (method === 'POST' && path === '/v1/identities') {
-        const body = await readBody(request);
-        const identity = await identityService.register(body);
-        return send(response, 201, { identity });
-      }
-      if (method === 'POST' && path === '/v1/sessions') {
-        const body = await readBody(request);
-        const session = await authenticationService.login(body);
-        return send(response, 201, { session: { token: session.token, expiresAt: session.expiresAt }, identity: session.identity });
-      }
-      const token = bearer(request);
-      if (!token) return send(response, 401, { error: { code: 'unauthorized', message: 'A valid bearer session is required.' } });
-      if (method === 'DELETE' && path === '/v1/sessions/current') {
-        authenticationService.logout(token);
-        return send(response, 204, {});
-      }
-      const authenticated = await authenticationService.authenticate(token);
-      if (!authenticated) return send(response, 401, { error: { code: 'unauthorized', message: 'The session is invalid or expired.' } });
-      if (method === 'GET' && path === '/v1/identities/me') return send(response, 200, { identity: authenticated.identity });
-      if (method === 'PATCH' && path === '/v1/identities/me') {
-        const body = await readBody(request);
-        if (Object.keys(body).some((key) => key !== 'displayName')) return send(response, 400, { error: { code: 'invalid_profile', message: 'Only displayName can be updated.' } });
-        const identity = await identityService.updateProfile(authenticated.identity.id, body);
-        return send(response, 200, { identity });
-      }
-      return send(response, 404, { error: { code: 'not_found', message: 'The requested endpoint does not exist.' } });
-    } catch (error) {
-      const code = error?.code ?? 'request_failed';
-      const status = error?.status ?? ({
-        IDENTITY_EXISTS: 409, INVALID_EMAIL: 400, INVALID_DISPLAY_NAME: 400,
-        INVALID_PASSWORD: 400, INVALID_CREDENTIALS: 401, INVALID_STATUS: 400,
-      }[code] ?? 500);
-      const message = status >= 500 ? 'The request could not be completed.' : error.message;
-      return send(response, status, { error: { code: status >= 500 ? 'internal_error' : code.toLowerCase(), message } });
-    }
-  });
+import { ALL_PERMISSIONS } from './permissions.mjs';
+const MAX_BODY_BYTES=16*1024;
+function send(res,status,body){const payload=JSON.stringify(body);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(payload)});res.end(payload)}
+async function readBody(req){if(!/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){const e=new Error('A JSON request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY_BYTES){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}if(!size){const e=new Error('Request body is required.');e.status=400;throw e}const body=Buffer.concat(chunks,size);try{const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value}catch{const e=new Error('Request body must be a valid JSON object.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
+function bearer(req){const m=typeof req.headers.authorization==='string'?/^Bearer ([A-Za-z0-9_-]{40,128})$/.exec(req.headers.authorization):null;return m?.[1]??null}
+const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
+export function createIdentityHttpServer({identityService,authenticationService,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService}){
+ if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
+ const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
+ return createServer(async(req,res)=>{
+ const method=req.method??'GET',path=new URL(req.url??'/','http://localhost').pathname;
+ try{
+  if(method==='GET'&&path==='/health/live')return send(res,200,{status:'ok',service:'metadusk-identity-core'});
+  if(method==='POST'&&path==='/v1/identities')return send(res,201,{identity:await identityService.register(await readBody(req))});
+  if(method==='POST'&&path==='/v1/sessions'){const s=await authenticationService.login(await readBody(req));return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
+  const token=bearer(req);if(!token)return send(res,401,{error:{code:'unauthorized',message:'A valid bearer session is required.'}});
+  if(method==='DELETE'&&path==='/v1/sessions/current'){authenticationService.logout(token);return send(res,204,{})}
+  const auth=await authenticationService.authenticate(token);if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The session is invalid or expired.'}});
+  const actor=auth.identity.id;
+  if(method==='GET'&&path==='/v1/identities/me')return send(res,200,{identity:auth.identity});
+  if(method==='PATCH'&&path==='/v1/identities/me'){const b=await readBody(req);if(Object.keys(b).some(k=>k!=='displayName'))return send(res,400,{error:{code:'invalid_profile',message:'Only displayName can be updated.'}});return send(res,200,{identity:await identityService.updateProfile(actor,b)})}
+  if(method==='GET'&&path==='/v1/authorization/catalogue')return send(res,200,authorizationService.catalogue());
+  if(method==='POST'&&path==='/v1/authorization/decisions'){const b=await readBody(req);if(b.subjectIdentityId&&b.subjectIdentityId!==actor)return denied(res);const decision=await authorizationService.decide({identityId:actor,organisationId:b.organisationId,permission:b.permission});return send(res,200,{decision})}
+  if(method==='POST'&&path==='/v1/applications'){const b=await readBody(req);const created=await applicationRegistry.create({ownerIdentityId:actor,name:b.name,type:b.type,redirectUris:b.redirectUris});return send(res,201,created)}
+  if(method==='GET'&&path==='/v1/applications')return send(res,200,{applications:await applicationRegistry.list(actor)});
+  let m=/^\\/v1\\/applications\\/([^/]+)\\/secret\\/rotate$/.exec(path);if(m&&method==='POST'){const result=await applicationRegistry.rotate(m[1],actor);return result?send(res,200,result):send(res,404,{error:{code:'application_not_found',message:'Application not found.'}})}
+  m=/^\\/v1\\/applications\\/([^/]+)$/.exec(path);if(m&&method==='DELETE')return await applicationRegistry.revoke(m[1],actor)?send(res,204,{}):send(res,404,{error:{code:'application_not_found',message:'Application not found.'}});
+  if(method==='POST'&&path==='/v1/organisations'){const b=await readBody(req);return send(res,201,{organisation:await organisationService.create({name:b.name,ownerIdentityId:actor})})}
+  if(method==='GET'&&path==='/v1/organisations')return send(res,200,{organisations:await organisationService.list(actor)});
+  m=/^\\/v1\\/organisations\\/([^/]+)\\/members$/.exec(path);
+  if(m&&method==='GET'){if(!await authorize(actor,m[1],'members:manage'))return denied(res);return send(res,200,{members:await organisationService.members(m[1])})}
+  if(m&&method==='POST'){if(!await authorize(actor,m[1],'members:manage'))return denied(res);const b=await readBody(req);const member=await organisationService.addMember(m[1],b.identityId,b.role);return member?send(res,201,{membership:member}):send(res,404,{error:{code:'organisation_not_found',message:'Organisation not found.'}})}
+  m=/^\\/v1\\/organisations\\/([^/]+)\\/members\\/([^/]+)$/.exec(path);
+  if(m&&method==='PATCH'){if(!await authorize(actor,m[1],'members:manage'))return denied(res);const b=await readBody(req);const member=await organisationService.updateRole(m[1],m[2],b.role);return member?send(res,200,{membership:member}):send(res,404,{error:{code:'membership_not_found',message:'Membership not found.'}})}
+  if(m&&method==='DELETE'){if(!await authorize(actor,m[1],'members:manage'))return denied(res);return await organisationService.removeMember(m[1],m[2])?send(res,204,{}):send(res,404,{error:{code:'membership_not_found',message:'Membership not found.'}})}
+  m=/^\\/v1\\/organisations\\/([^/]+)\\/service-identities$/.exec(path);
+  if(m&&method==='POST'){if(!await authorize(actor,m[1],'service-identities:manage'))return denied(res);const b=await readBody(req);if(!Array.isArray(b.scopes)||b.scopes.some(s=>!ALL_PERMISSIONS.includes(s)))return send(res,400,{error:{code:'invalid_service_scopes',message:'Service scopes must be selected from the permission catalogue.'}});return send(res,201,await serviceIdentityRegistry.create({organisationId:m[1],name:b.name,scopes:b.scopes}))}
+  m=/^\\/v1\\/organisations\\/([^/]+)\\/service-identities\\/([^/]+)\\/secret\\/rotate$/.exec(path);
+  if(m&&method==='POST'){if(!await authorize(actor,m[1],'service-identities:manage'))return denied(res);const v=await serviceIdentityRegistry.rotate(m[2],m[1]);return v?send(res,200,v):send(res,404,{error:{code:'service_identity_not_found',message:'Service identity not found.'}})}
+  m=/^\\/v1\\/organisations\\/([^/]+)\\/service-identities\\/([^/]+)$/.exec(path);
+  if(m&&method==='DELETE'){if(!await authorize(actor,m[1],'service-identities:manage'))return denied(res);return await serviceIdentityRegistry.revoke(m[2],m[1])?send(res,204,{}):send(res,404,{error:{code:'service_identity_not_found',message:'Service identity not found.'}})}
+  return send(res,404,{error:{code:'not_found',message:'The requested endpoint does not exist.'}});
+ }catch(error){const code=error?.code??'request_failed';const status=error?.status??({IDENTITY_EXISTS:409,INVALID_EMAIL:400,INVALID_DISPLAY_NAME:400,INVALID_PASSWORD:400,INVALID_CREDENTIALS:401,INVALID_STATUS:400,INVALID_APPLICATION_NAME:400,INVALID_APPLICATION_TYPE:400,INVALID_REDIRECT_URIS:400,INVALID_ORGANISATION_NAME:400,INVALID_MEMBER_ROLE:400,INVALID_SERVICE_IDENTITY_NAME:400,INVALID_SERVICE_SCOPES:400,INVALID_ORGANISATION_ID:400,MEMBERSHIP_EXISTS:409,OWNER_ROLE_PROTECTED:409,IDENTITY_NOT_FOUND:404}[code]??500);return send(res,status,{error:{code:status>=500?'internal_error':code.toLowerCase(),message:status>=500?'The request could not be completed.':error.message}})}
+ });
 }
