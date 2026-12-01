@@ -118,6 +118,26 @@ export interface Product {
 export interface MetaduskIdentityErrorBody {
   error?: { code?: string; message?: string; requestId?: string };
 }
+export interface LivenessResponse {
+  status: 'ok';
+  service: 'metadusk-identity';
+  requestId: string;
+}
+export interface ServiceReadinessResponse {
+  status: 'ready' | 'not_ready';
+  checks: { productCatalogue: 'ok' | 'unavailable' };
+  verificationRuntime: 'configured' | 'disabled';
+  requestId: string;
+}
+export interface VerificationReadinessResponse {
+  status: 'ready' | 'not_ready';
+  checks: {
+    runtime: 'configured' | 'disabled';
+    approvedLiveRoutes: number;
+    releasePolicy: 'blocked_no_persistence' | 'not_applicable';
+  };
+  requestId: string;
+}
 export interface ClientOptions {
   baseUrl: string;
   /** Return a short-lived JWT or customer-issued opaque session token; the SDK does not cache or persist it. */
@@ -209,7 +229,7 @@ export class MetaduskIdentityClient {
     }
   }
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}, allowUnavailable = false): Promise<T> {
     let token: string;
     try {
       token = await resolveWithTimeout(() => this.getAccessToken(), this.timeoutMs);
@@ -240,7 +260,7 @@ export class MetaduskIdentityClient {
     let body: unknown;
     try { body = await readBoundedJson(response); }
     catch { throw new MetaduskIdentityError(response.status, 'invalid_response', 'The service returned an invalid or oversized response.'); }
-    if (!response.ok) {
+    if (!response.ok && !(allowUnavailable && response.status === 503)) {
       const error = body as MetaduskIdentityErrorBody;
       throw new MetaduskIdentityError(
         response.status,
@@ -255,6 +275,21 @@ export class MetaduskIdentityClient {
 
 
 
+
+  /** Liveness only: confirms the process is responding, not that verification is enabled. */
+  async getLiveness(): Promise<LivenessResponse> {
+    return this.request<LivenessResponse>('/health/live');
+  }
+
+  /** Service readiness may legitimately return 503 while the catalogue is unavailable. */
+  async getReadiness(): Promise<ServiceReadinessResponse> {
+    return this.request<ServiceReadinessResponse>('/health/ready', {}, true);
+  }
+
+  /** Verification readiness is informational; a not-ready result is returned, never bypassed. */
+  async getVerificationReadiness(): Promise<VerificationReadinessResponse> {
+    return this.request<VerificationReadinessResponse>('/health/verification-ready', {}, true);
+  }
 
   async getCurrentIdentity(): Promise<{ identity: { id: string; email: string | null; displayName: string | null; status: 'active' | 'suspended' | 'closed' } }> {
     return this.request('/v1/identities/me');
