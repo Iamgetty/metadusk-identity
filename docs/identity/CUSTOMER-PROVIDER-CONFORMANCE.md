@@ -76,3 +76,12 @@ Do not run this command against production keys or a production KMS/HSM namespac
 ### Contract 1.x migration note
 
 Customer identity provider contract 2.0.0 is a breaking change from 1.x: both `authenticate()` and `verifySession()` must return the original, strict ISO-8601 `authTime`, and the adapter no longer synthesizes it. Existing 1.x provider modules must be updated and explicitly declare `contractVersion: '2.0.0'`; 1.x modules are rejected rather than silently treated as compatible. No production provider is currently selected or activated.
+
+
+## Customer account-security conformance runner
+
+The account-security conformance runner is exported from `apps/identity-core/src/customer-account-security-conformance.mjs`. It is an importable integration harness; it does not activate a provider or create a production integration. Run it only against a reserved `mdi-conformance-*` tenant, a `synthetic-*` or `conformance-*` identity, and a `.test` email address, with `allowTestWrites: true` explicitly set.
+
+The harness requires synthetic reset, expired-reset, email-verification, TOTP enrollment, TOTP disable and expired-MFA-challenge fixtures. Reset and verification tokens must be obtained from a dedicated synthetic mail sink. It also requires callbacks that verify pre-existing synthetic sessions are invalid after password reset and MFA disablement. The runner exercises generic recovery response parity for known/unknown email addresses, tenant and purpose binding, expired-token rejection, concurrent single-use redemption, replay rejection, MFA challenge tenant/subject binding, challenge expiry, TOTP step-up replay and session revocation. It records only check IDs and outcomes; fixture tokens, email addresses, tenant IDs, subject IDs and provider errors are never included in the report.
+
+A successful fixture test proves the harness detects the defined contract behavior; it does not prove a customer-owned provider has passed. The provider must run the harness in its isolated non-production tenant and retain evidence. WebAuthn cryptographic origin/RP ID/signature/counter policy and recovery-code issuance/consumption still require separate provider-specific conformance evidence; the generic adapter does not claim to validate those cryptographic operations.
