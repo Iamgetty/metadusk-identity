@@ -9,8 +9,8 @@ ENV NODE_ENV=staging \
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --omit=optional --omit=dev --no-audit --no-fund --package-lock=false
+COPY package.json package-lock.json ./
+RUN npm ci --omit=optional --omit=dev --no-audit --no-fund
 
 COPY src ./src
 COPY scripts ./scripts
