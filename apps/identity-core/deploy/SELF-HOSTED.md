@@ -78,6 +78,16 @@ The service handles SIGTERM and SIGINT by stopping the HTTP listener before clos
 - Test restore and key-rotation procedures in staging. Retain previous public signing keys until all tokens they signed have expired, including clock-skew allowance.
 - For upgrades, preserve the previous reviewed artifact and environment file so the operator can roll back the code without rolling back customer data or weakening token/revocation state.
 
+## Optional PostgreSQL development-state maintenance
+
+The optional PostgreSQL adapter is for development and integration testing, not the delegated customer-provider production profile. Its expired session, pending-consent, authorization-code, issued-token and token-revocation rows can be pruned in bounded batches with the explicit maintenance command:
+
+`IDENTITY_PERSISTENCE=postgres IDENTITY_ALLOW_EXPIRED_STATE_PRUNE=true npm run maintenance:prune`
+
+The command refuses `NODE_ENV=production`, requires the explicit opt-in flag, and defaults to batches of 500 rows per table. Set `IDENTITY_MAINTENANCE_BATCH_SIZE` to a value from 1 to 5000 when needed. It does not delete consent records or append-only audit events. Review the target database and backup state before running it.
+
+Customer-owned production providers must implement their own retention and cleanup policy for expired protocol state and revocation records. Do not run this optional-adapter command against a customer production database.
+
 ## Production status
 
 This service unit is a staging reference. It enables `PrivateDevices=true`; if an approved local HSM requires a device node, explicitly allow only that device with a reviewed `DeviceAllow=` rule and re-qualify the unit. Production startup remains blocked in code. Do not remove that gate or use `NODE_ENV=production` until customer-store conformance, distributed concurrency and revocation tests, KMS/HSM signing verification, rate-limit enforcement, network isolation, monitoring, backups/restore, disaster recovery, privacy/legal review and independent security testing have been approved. Passing CI or completing this guide does not constitute production approval.
