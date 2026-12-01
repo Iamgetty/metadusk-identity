@@ -16,13 +16,14 @@ function providerFixture() {
       if (!['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId)) throw new Error('wrong tenant context');
       if (credentials?.password !== 'test-only-password') return null;
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
-      sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId });
-      return { subject: 'conformance-user', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+      const authTime = new Date().toISOString();
+      sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId, authTime });
+      return { subject: 'conformance-user', sessionToken, authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() };
     },
     async verifySession(token, context) {
       const session = sessions.get(token);
       return session && session.tenantId === context?.tenantId
-        ? { subject: session.subject, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+        ? { subject: session.subject, authTime: session.authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() }
         : null;
     },
     async revokeSession(token) {
