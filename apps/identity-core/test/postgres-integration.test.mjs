@@ -45,6 +45,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const second=await sessions.create(owner.id);
     assert.equal(await sessions.revokeAllForIdentity(owner.id),1);
     assert.equal(await sessions.get(second.token),null);
+    const activeAgain=await sessions.create(owner.id);
+    assert.equal((await identities.setStatus(owner.id,'suspended')).status,'suspended');
+    assert.equal(await sessions.get(activeAgain.token),null);
+    await assert.rejects(sessions.create(owner.id),{code:'IDENTITY_NOT_ACTIVE'});
+    assert.equal((await identities.setStatus(owner.id,'active')).status,'active');
+    const postReactivation=await sessions.create(owner.id);
+    assert.equal((await sessions.get(postReactivation.token)).identityId,owner.id);
+    assert.equal(await sessions.get(activeAgain.token),null);
 
     const applications=new PostgresApplicationRegistry(pool);
     const created=await applications.create({ownerIdentityId:owner.id,name:'Admin API',type:'confidential',redirectUris:['https://admin.example.test/callback'],scopes:['openid']});
@@ -53,6 +61,11 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.notEqual(appHash.rows[0].secret_hash.toString('hex'),created.clientSecret);
     const rotated=await applications.rotate(created.application.clientId,owner.id);
     assert.equal(await applications.authenticate(created.application.clientId,created.clientSecret),null);
+    assert.ok(await applications.authenticate(created.application.clientId,rotated.clientSecret));
+    await identities.setStatus(owner.id,'suspended');
+    assert.equal(await applications.authenticate(created.application.clientId,rotated.clientSecret),null);
+    await assert.rejects(organisations.create({name:'Blocked while suspended',ownerIdentityId:owner.id}),{code:'23514'});
+    await identities.setStatus(owner.id,'active');
     assert.ok(await applications.authenticate(created.application.clientId,rotated.clientSecret));
 
     const organisations=new PostgresOrganisationRegistry(pool);
