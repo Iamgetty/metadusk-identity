@@ -1,10 +1,7 @@
 name: Security scanning and SBOM
 
 on:
-  push:
-    branches: ["main", "feature/**", "ci/**", "extraction/**"]
-  pull_request:
-    branches: ["main", "feature/**"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
