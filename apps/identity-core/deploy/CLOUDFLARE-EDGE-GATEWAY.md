@@ -20,6 +20,20 @@ The binding is not configured in this change. Until a real approved backend is b
 `/health/ready` and API requests fail closed with HTTP 503. `/health/live` reports
 only that the edge Worker is executing; it does not indicate backend readiness.
 
+## Gateway security behavior
+
+- The backend origin is fixed in code. The incoming path and query are assigned only
+  after the fixed origin is constructed, preventing a path beginning with `//` from
+  changing the request host.
+- Client-supplied `Forwarded` and `X-Forwarded-For` values are removed. The gateway
+  sets `X-Forwarded-Host` and `X-Forwarded-Proto` from the incoming request.
+- Hop-by-hop headers, including headers nominated by the `Connection` header, are
+  removed in both request and response directions.
+- Redirects that point at the private backend origin are rewritten to the public
+  request origin. External identity-provider redirects remain unchanged.
+- Authorization and session-cookie headers are forwarded to the bound backend.
+  Responses are marked `no-store`.
+
 ## Operational constraints
 
 - No D1, KV, Durable Objects, R2, Hyperdrive, paid Workers plan, or other storage is
@@ -36,3 +50,7 @@ Run:
 ```sh
 node --test apps/identity-core/test/cloudflare-worker.test.mjs
 ```
+
+The tests cover fail-closed readiness, fixed-origin routing, auth/cookie forwarding,
+path-origin confusion, connection-nominated header stripping, private redirect rewriting,
+and generic backend failures. These are synthetic tests, not evidence of a live backend.
