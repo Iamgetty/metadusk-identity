@@ -53,7 +53,7 @@ test('provider conformance runner verifies customer authentication, identity and
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
-  assert.equal(report.passed, true);
+  assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
   assert.equal(report.contractVersion, '1.0.0');
   assert.deepEqual(report.checks.map(check => check.id), [
     'isolated-test-write-authorization',
