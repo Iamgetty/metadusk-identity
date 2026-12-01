@@ -1,0 +1,8 @@
+# Include inside the nginx http { } context before the server block.
+# These limits are conservative examples; tune for expected NAT/shared-IP traffic.
+limit_req_zone $binary_remote_addr zone=metadusk_identity_per_ip:10m rate=30r/s;
+limit_conn_zone $binary_remote_addr zone=metadusk_identity_connections:10m;
+limit_req_status 429;
+limit_conn_status 429;
+limit_req_log_level emerg;
+limit_conn_log_level emerg;
