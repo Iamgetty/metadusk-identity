@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress. Source review has identified and patched three security defects: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
+In progress. Source review has identified and patched four security defects: an authenticated identity override in HTTP authorization/consent routes, premature authorization-code consumption before PKCE verification, and federated-token resurrection after resource audience re-registration. The updated regression suite must pass on the final candidate head; this report does not claim a completed independent penetration test or a full application security sign-off.
 
 Candidate PR: https://github.com/Iamgetty/metadusk-identity/pull/44
 
@@ -129,3 +129,27 @@ Federated access tokens previously carried the audience and client ID but not th
 - Source and regression-test changes are committed to the Batch 03 candidate branch.
 - The latest candidate head and CI results are being rechecked after these changes; this report does not yet claim that the new tests have passed.
 - PostgreSQL integration coverage is present but requires the configured CI PostgreSQL service to execute it.
+
+
+## Finding B03-004 — Customer session verification could refresh authentication time on every request
+
+**Severity:** Moderate  
+**Affected component:** `apps/identity-core/src/customer-identity-provider.mjs`
+
+### Evidence
+
+The customer identity adapter accepted a verified session response without an `authTime` and substituted the current time on every successful `authenticate(token)` call. That value is passed into the OIDC authorization flow and emitted as the ID token's `auth_time` claim. A long-lived customer session whose provider omitted its original authentication timestamp could therefore appear newly authenticated on each request, undermining relying-party checks that use `auth_time` to enforce recent authentication or step-up requirements.
+
+### Remediation applied in candidate
+
+- Customer `verifySession` responses must now include a valid, non-future original `authTime`.
+- The adapter preserves and returns that timestamp unchanged rather than refreshing it on each session validation.
+- Missing or future authentication times fail closed; the invalid customer session is revoked best-effort.
+- The provider fixture now persists the original authentication timestamp across verification.
+- Added regression tests for timestamp stability, missing timestamps, and future timestamps.
+
+### Verification status
+
+- Source and regression tests are committed to the Batch 03 candidate.
+- Current-head CI must complete before this remediation is considered verified.
+- Provider contract implementers must persist the authentication time associated with the customer-owned session and return it on every verification.
