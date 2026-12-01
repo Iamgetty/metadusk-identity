@@ -216,7 +216,7 @@ test('HTTP login passes through customer sessions with matching cookie expiry an
   });
   assert.equal(login.status, 201);
   const cookie = login.headers.get('set-cookie');
-  assert.match(cookie, /mdi_session=customer\.session-token/);
+  assert.match(cookie, /__Host-mdi_session=customer\.session-token/);
   assert.match(cookie, /Max-Age=1[01][0-9]/);
   const me = await fetch(base + '/v1/identities/me', { headers: { authorization: 'Bearer ' + token } });
   assert.equal(me.status, 200);
