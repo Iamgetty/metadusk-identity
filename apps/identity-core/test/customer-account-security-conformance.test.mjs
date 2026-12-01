@@ -28,7 +28,7 @@ function fixture({ ignoreTenant = false } = {}) {
     },
     async beginMfaEnrollment(subject, method, context) {
       if (context.tenantId !== 'mdi-conformance-security' || method !== 'totp') return null;
-      return { challengeId: state.challenge };
+      return { challengeId: state.challenge, provisioningUri: 'otpauth://totp/synthetic-security-user?secret=ABCDEFGHIJKLMNOP' };
     },
     async confirmMfaEnrollment(subject, challengeId, proof, context) {
       if (context.tenantId !== 'mdi-conformance-security' || subject !== 'synthetic-security-user' ||
