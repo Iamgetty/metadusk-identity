@@ -1,23 +1,45 @@
 /**
- * Stops accepting HTTP requests before releasing the optional database pool.
+ * Stops accepting HTTP requests, drains in-flight work for a bounded period,
+ * then closes remaining HTTP connections before releasing the optional pool.
  * Repeated SIGINT/SIGTERM notifications share one shutdown operation.
  */
-export function createGracefulShutdown({ server, pool = null } = {}) {
+export function createGracefulShutdown({ server, pool = null, drainTimeoutMs = 25_000 } = {}) {
   if (!server || typeof server.close !== 'function') throw new TypeError('An HTTP server with close() is required.');
   if (pool !== null && typeof pool.end !== 'function') throw new TypeError('Database pool must expose end().');
+  if (!Number.isInteger(drainTimeoutMs) || drainTimeoutMs < 100 || drainTimeoutMs > 30_000) {
+    throw new TypeError('Shutdown drain timeout must be between 100 and 30000 milliseconds.');
+  }
   let shutdownPromise;
   return function shutdown() {
     if (shutdownPromise) return shutdownPromise;
     shutdownPromise = (async () => {
       let closeError = null;
+      let drainTimer;
       try {
         if (server.listening) {
-          await new Promise(resolve => server.close(error => {
-            closeError = error ?? null;
-            resolve();
-          }));
+          await new Promise(resolve => {
+            let completed = false;
+            const finish = error => {
+              if (completed) return;
+              completed = true;
+              closeError = error ?? null;
+              resolve();
+            };
+            drainTimer = setTimeout(() => {
+              try { server.closeAllConnections?.(); } catch { /* best-effort forced drain */ }
+            }, drainTimeoutMs);
+            try {
+              server.close(finish);
+              // Node's close() stops accepting new work. Close idle keep-alive
+              // sockets immediately, but allow active requests a bounded drain.
+              try { server.closeIdleConnections?.(); } catch { /* best effort */ }
+            } catch (error) {
+              finish(error);
+            }
+          });
         }
       } finally {
+        if (drainTimer) clearTimeout(drainTimer);
         if (pool) await pool.end();
       }
       if (closeError) throw closeError;
