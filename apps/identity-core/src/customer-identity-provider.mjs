@@ -159,9 +159,10 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     async login(credentials, requestContext = {}) {
       const rawResult = await providerCall(() => provider.authenticate(credentials, { ...context, request: requestContext }));
       if (rawResult === null) throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
-      const result = validSession(rawResult);
-      let identityRecord;
+      let result;
       try {
+        result = validSession(rawResult);
+        let identityRecord;
         identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
         if (!identityRecord || identityRecord.subject !== result.subject) {
           throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
@@ -177,7 +178,10 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
           authTime: result.authTime,
         };
       } catch (error) {
-        try { await provider.revokeSession(result.sessionToken, context); } catch {}
+        const rejectedToken = result?.sessionToken ?? rawResult?.sessionToken;
+        if (typeof rejectedToken === 'string' && SESSION_TOKEN_PATTERN.test(rejectedToken)) {
+          try { await provider.revokeSession(rejectedToken, context); } catch {}
+        }
         throw error;
       }
     },
