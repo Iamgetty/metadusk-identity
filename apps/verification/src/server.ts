@@ -166,8 +166,12 @@ async function createVerification(
   }
 
   let identity;
+  let authorization;
+  let tenantId: string | undefined;
   try {
     identity = await runtime.oidcValidator.validate(readBearerToken(request));
+    authorization = authorizeStatelessVerification(identity, productId);
+    tenantId = authorization.tenantId;
   } catch (error) {
     if (error instanceof OidcTokenInfrastructureError) {
       closeRejectedRequest(request, response);
@@ -180,22 +184,20 @@ async function createVerification(
       sendError(response, 401, 'unauthorized', 'A valid bearer token is required.', id);
       return;
     }
-    throw error;
-  }
-
-  let authorization;
-  try {
-    authorization = authorizeStatelessVerification(identity, productId);
-  } catch (error) {
     if (error instanceof StatelessAuthorizationError) {
       closeRejectedRequest(request, response);
       sendError(response, 403, 'forbidden', 'The token is not authorized for this product or operation.', id);
       return;
     }
     throw error;
+  } finally {
+    if (identity) clearSensitiveMemory(identity);
+    if (authorization) clearSensitiveMemory(authorization);
   }
 
-  const rateLimit = rateLimiter.consume(authorization.tenantId);
+  if (!tenantId) throw new Error('Validated tenant context is unavailable.');
+
+  const rateLimit = rateLimiter.consume(tenantId);
   if (!rateLimit.allowed) {
     response.setHeader('retry-after', String(rateLimit.retryAfterSeconds));
     closeRejectedRequest(request, response);
@@ -203,7 +205,7 @@ async function createVerification(
     return;
   }
 
-  const releaseConcurrency = concurrencyLimiter.acquire(authorization.tenantId);
+  const releaseConcurrency = concurrencyLimiter.acquire(tenantId);
   if (!releaseConcurrency) {
     response.setHeader('retry-after', '1');
     closeRejectedRequest(request, response);
@@ -238,7 +240,7 @@ async function createVerification(
 
   try {
     const result = await executeStatelessVerification({
-      tenantId: authorization.tenantId,
+      tenantId,
       productId,
       request: body as CreateVerificationRequest,
       registry: runtime.coverageRegistry,
