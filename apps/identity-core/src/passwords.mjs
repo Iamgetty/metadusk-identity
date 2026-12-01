@@ -3,7 +3,9 @@ import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCallback);
 const KEY_LENGTH = 64;
-const OPTIONS = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const CURRENT_VERSION = 'v1';
+const OPTIONS = Object.freeze({ N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+const LEGACY_OPTIONS = OPTIONS;
 
 export function validatePassword(password) {
   return typeof password === 'string' && password.length >= 12 &&
@@ -14,21 +16,36 @@ export async function hashPassword(password) {
   if (!validatePassword(password)) throw new TypeError('Password must contain 12 to 128 permitted characters.');
   const salt = randomBytes(16);
   const derived = await scrypt(password, salt, KEY_LENGTH, OPTIONS);
-  return `scrypt$${salt.toString('base64url')}$${Buffer.from(derived).toString('base64url')}`;
+  return `scrypt$${CURRENT_VERSION}$${OPTIONS.N}$${OPTIONS.r}$${OPTIONS.p}$${salt.toString('base64url')}$${Buffer.from(derived).toString('base64url')}`;
 }
 
 export async function verifyPassword(password, encoded) {
-  if (typeof password !== 'string' || typeof encoded !== 'string') return false;
+  if (!validatePassword(password) || typeof encoded !== 'string') return false;
   const parts = encoded.split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  let saltPart;
+  let hashPart;
+  let options;
+  if (parts.length === 3 && parts[0] === 'scrypt') {
+    // Backward compatibility for hashes written before parameters were versioned.
+    [, saltPart, hashPart] = parts;
+    options = LEGACY_OPTIONS;
+  } else if (parts.length === 7 && parts[0] === 'scrypt' &&
+      parts[1] === CURRENT_VERSION && parts[2] === String(OPTIONS.N) &&
+      parts[3] === String(OPTIONS.r) && parts[4] === String(OPTIONS.p)) {
+    [, , , , , saltPart, hashPart] = parts;
+    options = OPTIONS;
+  } else {
+    return false;
+  }
+
   let salt;
   let expected;
   try {
-    salt = Buffer.from(parts[1], 'base64url');
-    expected = Buffer.from(parts[2], 'base64url');
+    salt = Buffer.from(saltPart, 'base64url');
+    expected = Buffer.from(hashPart, 'base64url');
     if (salt.length !== 16 || expected.length !== KEY_LENGTH ||
-        salt.toString('base64url') !== parts[1] || expected.toString('base64url') !== parts[2]) return false;
-    const actual = Buffer.from(await scrypt(password, salt, KEY_LENGTH, OPTIONS));
+        salt.toString('base64url') !== saltPart || expected.toString('base64url') !== hashPart) return false;
+    const actual = Buffer.from(await scrypt(password, salt, KEY_LENGTH, options));
     return timingSafeEqual(actual, expected);
   } catch {
     return false;
