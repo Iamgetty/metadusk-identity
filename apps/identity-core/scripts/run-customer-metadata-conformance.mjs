@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { runCustomerMetadataStoreConformance } from '../src/customer-metadata-store-conformance.mjs';
 
 async function main() {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Provider conformance writes are prohibited in production mode.');
+  if (!['staging', 'test'].includes(process.env.NODE_ENV)) {
+    throw new Error('Provider conformance is restricted to explicit staging or test mode.');
   }
   const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
