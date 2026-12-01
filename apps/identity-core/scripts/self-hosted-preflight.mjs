@@ -9,7 +9,7 @@ const MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
 ]);
 
-export function validateSelfHostedEnvironment(env = process.env, nodeVersion = process.versions.node) {
+export function validateSelfHostedEnvironment(env = process.env, nodeVersion = process.versions.node, trustedOwnerUid = 0) {
   const errors = [];
   const major = Number(String(nodeVersion).split('.')[0]);
   if (!Number.isInteger(major) || major < 24) errors.push('Node.js 24 or later is required.');
@@ -57,10 +57,15 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
       const linkStat = lstatSync(modulePath);
       const stat = statSync(modulePath);
       if (linkStat.isSymbolicLink() || !stat.isFile()) errors.push(name + ' must point directly to a regular file, not a symbolic link.');
+      else if (stat.uid !== trustedOwnerUid) errors.push(name + ' must be owned by the trusted deployment account.');
       else if ((stat.mode & 0o022) !== 0) errors.push(name + ' must not be group-writable or world-writable.');
       let directory = dirname(modulePath);
       while (true) {
         const directoryStat = statSync(directory);
+        if (directoryStat.uid !== trustedOwnerUid) {
+          errors.push(name + ' must be stored under directories owned by the trusted deployment account.');
+          break;
+        }
         if ((directoryStat.mode & 0o022) !== 0) {
           errors.push(name + ' must be stored under directories that are not group-writable or world-writable.');
           break;
