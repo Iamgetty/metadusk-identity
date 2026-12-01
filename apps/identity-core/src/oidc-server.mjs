@@ -81,14 +81,25 @@ export class OpenIdConnectServer {
     if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     const key=digest(code);
     let record;
-    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri);
-    else {record=this.#codes.get(key);if(record&&(record.clientId!==clientId||record.redirectUri!==redirectUri))record=null;else this.#codes.delete(key);}
+    if(this.stateStore){
+      if(typeof this.stateStore.getAuthorizationCodeChallenge!=='function')throw new TypeError('OIDC state store must support non-consuming PKCE challenge lookup.');
+      const expectedChallenge=await this.stateStore.getAuthorizationCodeChallenge(Buffer.from(key,'hex'),clientId,redirectUri);
+      if(typeof expectedChallenge!=='string')throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+      if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
+      const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(expectedChallenge);
+      if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
+      record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri,expectedChallenge);
+    }else{
+      record=this.#codes.get(key);
+      if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+      if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
+      const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
+      if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
+      this.#codes.delete(key);
+    }
     if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
-    if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
-    const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
-    if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
     const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:record.scopes.join(' '),token_use:'oidc_access'};
     const accessToken=await this.keys.signClaims(access);
     if(this.stateStore)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);
