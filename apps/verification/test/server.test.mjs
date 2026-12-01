@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
-import { createVerificationServer } from '../dist/server.js';
+import { createVerificationServer, enforceProductionLaunchPolicy } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
 async function withServer(fn) {
@@ -12,6 +12,20 @@ async function withServer(fn) {
   try { await fn(`http://127.0.0.1:${address.port}`); }
   finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 }
+
+test('standalone launch policy overrides inherited development and test environments', () => {
+  const development = { NODE_ENV: 'development' };
+  enforceProductionLaunchPolicy(development);
+  assert.equal(development.NODE_ENV, 'production');
+
+  const testEnvironment = { NODE_ENV: 'test' };
+  enforceProductionLaunchPolicy(testEnvironment);
+  assert.equal(testEnvironment.NODE_ENV, 'production');
+
+  const unsetEnvironment = {};
+  enforceProductionLaunchPolicy(unsetEnvironment);
+  assert.equal(unsetEnvironment.NODE_ENV, 'production');
+});
 
 test('configures bounded HTTP header, body and keep-alive deadlines', () => {
   const server = createVerificationServer();
