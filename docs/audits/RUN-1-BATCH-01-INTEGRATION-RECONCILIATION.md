@@ -23,8 +23,16 @@ Reviewed source patches for PRs #35, #36, #37, #38 and #40 for overlap and integ
 - [ ] Independent review recorded on the candidate.
 - [ ] Residual no-persistence limits documented; production remains disabled.
 
-## Explicitly not completed
-This branch currently contains only this integration record. Source patches have **not** been applied or validated on the candidate. The integration is not complete and no PRs have been merged. No deployment, production infrastructure, live provider, customer evidence, or production credentials were accessed or changed.
+## Applied candidate changes
+- Production no-persistence policy snapshot/startup enforcement from #35/#38 is consolidated.
+- Parser process and socket output accumulation both use mutable-buffer overwrite helper; parser child input and parsed evidence cleanup from #36/#37 are present.
+- PR #40 parser isolation regression tests/probe/profile checks and NP-07 qualification document are now integrated.
+- Gitleaks suppression includes only the exact baseline synthetic fixture fingerprint (no broad rule/path ignore).
+
+## Verification status
+- Candidate CI previously failed: outdated parser-profile assertion and missing exact fixture fingerprint suppression. Both are corrected on this branch; rerun is pending.
+- CI on the previous candidate: SDK build/tests passed; service typecheck passed but one test failed; Gitleaks found only the synthetic fixture; release gate appropriately failed because checks failed.
+- Independent review and acceptance remain outstanding. No production deployment, infrastructure, customer data, provider activation, credentials, or trust anchors accessed or changed.
 
 ## Next work
-Apply the overlapping source patches carefully, add/retain regression coverage, then run exact-head CI and request independent review. Batch 01 cannot be accepted until those gates are met.
+Rerun exact-head CI, remediate any further failures, inspect all job results, then request independent review. Batch 01 remains open until acceptance gates are satisfied.
