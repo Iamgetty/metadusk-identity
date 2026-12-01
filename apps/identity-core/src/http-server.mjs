@@ -57,7 +57,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/identities')return send(res,201,{identity:await identityService.register(await readBody(req))});
   if(method==='POST'&&path==='/v1/sessions'){const s=await authenticationService.login(await readBody(req));res.setHeader('set-cookie','mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600');return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
   const token=bearer(req);if(!token)return send(res,401,{error:{code:'unauthorized',message:'A valid bearer session is required.'}});
-  if(method==='DELETE'&&path==='/v1/sessions/current'){authenticationService.logout(token);res.setHeader('set-cookie','mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');return send(res,204,{})}
+  if(method==='DELETE'&&path==='/v1/sessions/current'){await authenticationService.logout(token);res.setHeader('set-cookie','mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');return send(res,204,{})}
   const auth=await authenticationService.authenticate(token);if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The session is invalid or expired.'}});
   const actor=auth.identity.id;
   if(method==='GET'&&path==='/v1/identities/me')return send(res,200,{identity:auth.identity});
