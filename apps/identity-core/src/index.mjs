@@ -21,6 +21,7 @@ import { createCustomerIdentityServices } from './customer-identity-provider.mjs
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
+import { createGracefulShutdown } from './runtime-lifecycle.mjs';
 
 async function loadCustomerIdentityServices() {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -130,7 +131,15 @@ async function main() {
   });
   const port = Number(process.env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid TCP port.');
-  server.on('close', () => { if (pool) void pool.end(); });
+  const shutdown = createGracefulShutdown({ server, pool });
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      shutdown().catch(() => {
+        process.stderr.write('Metadusk Identity shutdown failed.\\n');
+        process.exitCode = 1;
+      });
+    });
+  }
   server.listen(port, '0.0.0.0', () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\\n`));
 }
 
