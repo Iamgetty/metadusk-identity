@@ -36,7 +36,7 @@ test('PostgreSQL session service persists only a SHA-256 token digest and return
   assert.deepEqual(insert.values[0],createHash('sha256').update(created.token,'utf8').digest());
   assert.equal(insert.values[1],'mdi_identity');
   assert.equal(created.expiresAt,'2026-01-01T00:10:00.000Z');
-  assert.doesNotMatch(insert.sql,/token\\s*\\)/i);
+  assert.doesNotMatch(insert.sql,/token\s*\)/i);
   assert.ok(calls.some(call=>call.sql.includes('FOR SHARE')));
   assert.ok(calls.some(call=>call.sql==='COMMIT'));
 });
