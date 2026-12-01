@@ -142,6 +142,8 @@ export class OpenIdConnectServer {
   async revokeConsent(identityId,clientId) {
     if(this.stateStore)return this.stateStore.revokeConsent(identityId,clientId);
     const removed=this.#consents.delete(identityId+':'+clientId);
+    for(const[key,value]of this.#pending)if(value.identityId===identityId&&value.clientId===clientId)this.#pending.delete(key);
+    for(const[key,value]of this.#codes)if(value.identityId===identityId&&value.clientId===clientId)this.#codes.delete(key);
     for(const[jti,value]of this.#issued)if(value.identityId===identityId&&value.clientId===clientId&&value.exp>this.now())this.#revoked.set(jti,value.exp);
     return removed;
   }
