@@ -86,7 +86,8 @@ async function main() {
   const organisationService = new OrganisationService(organisationRegistry, identityService);
   const serviceIdentityRegistry = persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
-  const signingKeys = await loadSigningKeyStore();\n  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
+  const signingKeys = await loadSigningKeyStore();
+  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
   const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: persistence?.revocationStore });
