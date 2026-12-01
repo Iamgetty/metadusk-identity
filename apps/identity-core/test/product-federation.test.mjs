@@ -118,3 +118,35 @@ test('unsupported token types are rejected and revoked resources invalidate exis
   await f.registry.revoke(f.resource.id,f.owner.id);
   assert.equal(await f.federation.validate(result.access_token,{audience:f.resource.audience}),null);
 });
+
+
+test('federated token revocation uses the injected durable revocation store', async () => {
+  const revoked = new Set();
+  const calls = [];
+  const revocationStore = {
+    async isTokenRevoked(jti) { return revoked.has(jti); },
+    async revokeToken(jti, clientId, tokenUse, expiresAt) {
+      calls.push({ jti, clientId, tokenUse, expiresAt });
+      revoked.add(jti);
+    },
+  };
+  const f = await fixture();
+  const federation = new ProductFederationService({
+    registry: f.registry, applications: f.apps, identities: f.identities,
+    oidcServer: f.oidc, signingKeys: f.keys, issuer: 'https://identity.example.test',
+    revocationStore,
+  });
+  const issued = await federation.exchange({
+    clientId: f.caller.application.clientId, clientSecret: f.caller.clientSecret,
+    subjectToken: f.tokens.access_token, audience: f.resource.audience,
+  });
+  const claims = f.keys.verifyToken(issued.access_token);
+  assert.ok(await federation.validate(issued.access_token));
+  assert.equal(await federation.revokeAsync(issued.access_token, f.caller.application.clientId), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].jti, claims.jti);
+  assert.equal(calls[0].clientId, f.caller.application.clientId);
+  assert.equal(calls[0].tokenUse, 'federated_access');
+  assert.equal(calls[0].expiresAt, claims.exp);
+  assert.equal(await federation.validate(issued.access_token), null);
+});
