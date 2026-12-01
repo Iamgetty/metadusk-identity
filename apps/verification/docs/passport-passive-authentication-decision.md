@@ -35,7 +35,7 @@ It:
 - Parses a bounded LDS Security Object DER structure, validates supported versions, AlgorithmIdentifier parameters, DG number ranges, duplicate entries and digest lengths.
 - Supports SHA-256, SHA-384 and SHA-512. SHA-1 and unknown algorithms return an unavailable/inconclusive assessment until a separate legacy policy is approved.
 - Hashes the supplied raw EF.DG bytes and compares digests with constant-time comparison.
-- Requires the supplied DG set to match the LDS hash list; missing evidence is inconclusive and unexpected or altered groups fail.
+- Verifies each supplied raw EF.DG against its corresponding authenticated LDS hash. The consuming app may upload a selected subset (DG1 remains mandatory at the request boundary); omitted groups are not asserted as verified. Duplicate inputs are rejected, unlisted supplied groups and altered bytes fail.
 - Returns only a normalized status and reason code; it does not return parsed identity data.
 
 **Critical limitation:** this helper accepts LDS Security Object bytes only after a separate CMS/SOD signature and signer-trust verification has authenticated them. It does not parse EF.SOD, verify CMS signatures, build a CSCA chain, assess revocation, or compare DG1 with independently extracted document evidence. It is not wired into the production verification route. Never treat its result as passport authenticity by itself.
