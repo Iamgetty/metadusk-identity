@@ -87,6 +87,7 @@ This service unit is a staging reference. It enables `PrivateDevices=true`; if a
 
 A Dockerfile and Compose profile are provided for a self-hosted staging container:
 
+- Set the provider-module read group: `export METADUSK_IDENTITY_GID=$(getent group metadusk-identity | cut -d: -f3)`.
 - Build: `docker compose -f deploy/docker-compose.yml build`.
 - Start: `docker compose -f deploy/docker-compose.yml up -d`.
 - Inspect health: `docker compose -f deploy/docker-compose.yml ps`.
@@ -97,4 +98,4 @@ The image uses Node.js 24, runs as the unprivileged `node` user, omits the optio
 
 Compose deliberately publishes the service only on host loopback (`127.0.0.1:8788`) for a host reverse proxy. Inside the container, `HOST=0.0.0.0` is allowed only because `IDENTITY_SELF_HOSTED_NETWORK_MODE=container` is explicitly set. Do not expose the container port publicly. The systemd profile continues to require loopback binding.
 
-The Compose file reads `/etc/metadusk-identity/identity.env` and mounts `/etc/metadusk-identity` read-only. Ensure the container's `node` UID/GID can read the provider modules and their secret-manager configuration without granting group/world write access. The preflight checks file and parent-directory permissions. The example environment file's systemd network mode is overridden by the Compose profile; do not reuse the container network mode in the systemd unit.
+The Compose file reads `/etc/metadusk-identity/identity.env` and mounts `/etc/metadusk-identity` read-only. Compose adds the host `metadusk-identity` group as a supplementary group using `METADUSK_IDENTITY_GID`; keep provider modules root-owned and group-readable (for example `0640`) and their directory root-owned and group-traversable (for example `0750`), without granting group/world write access. The preflight checks file and parent-directory permissions. The example environment file's systemd network mode is overridden by the Compose profile; do not reuse the container network mode in the systemd unit.
