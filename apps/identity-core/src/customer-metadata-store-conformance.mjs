@@ -185,11 +185,13 @@ export async function runCustomerMetadataStoreConformance({
     record('revocation-recording-race', raceSafe,
       'Concurrent token recording and consent revocation cannot leave a successfully recorded token active.');
 
+    await state.saveConsent(testIdentityId, testClientId, scopes);
     const foreignTenantId = tenantId === 'mdi-conformance-foreign' ? 'mdi-conformance-foreign-2' : 'mdi-conformance-foreign';
     const foreign = createCustomerMetadataRegistries({ provider, tenantId: foreignTenantId });
     const foreignConsent = await foreign.oauthStateStore.getConsent(testIdentityId, testClientId);
     record('tenant-isolation', Array.isArray(foreignConsent) && foreignConsent.length === 0,
-      'The same identity/client keys are isolated across tenant contexts.');
+      'A live consent record in one tenant is not visible through another tenant context.');
+    await state.revokeConsent(testIdentityId, testClientId);
   } catch {
     record('provider-state-conformance', false,
       'One or more state, transaction, expiry, replay or revocation operations failed.');
