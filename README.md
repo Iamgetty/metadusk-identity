@@ -146,3 +146,14 @@ Batch 13 does not activate a production provider or remove the production releas
 - Result: all five required jobs passed — identity-core unit/PostgreSQL integration tests, service typecheck/tests, SDK build/tests, CLI tests, and production-release-gate verification.
 - This verification covers the code at the commit above. Any subsequent code or documentation commit must receive its own latest-head CI result before Batch 13 is considered complete.
 - External customer-store conformance and multi-instance concurrency qualification remain outstanding; production remains gated.
+
+
+## Self-hosted installation and operations (Batch 14)
+
+A Linux/systemd staging reference, environment template, provider preflight, readiness aggregation and graceful SIGINT/SIGTERM shutdown are available under `apps/identity-core/deploy`. Start with [the self-hosted installation and operations guide](apps/identity-core/deploy/SELF-HOSTED.md). The reference service binds to loopback by default and uses a hardened non-root systemd unit. The PostgreSQL driver is now an optional dependency for delegated customer-provider deployments.
+
+The preflight command is `cd apps/identity-core && npm run preflight`. It requires Node.js 24+, staging mode, an HTTPS issuer, configured audiences, a tenant ID, customer identity and metadata adapters, a managed signing-key provider, a distributed rate limiter, and absolute readable provider-module paths that are not world-writable. It does not execute provider modules or prove remote health.
+
+Readiness now aggregates the customer identity provider, customer metadata store, managed signing-key provider when supported, optional rate-limiter health, and PostgreSQL connectivity when that optional adapter is used. Every configured check must return exactly `true`; failures return HTTP 503. SIGTERM/SIGINT stop the HTTP listener before closing the optional database pool.
+
+This is a staging operations reference only. The production startup gate remains in force; no production deployment or infrastructure provisioning is performed by this batch.
