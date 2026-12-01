@@ -81,6 +81,17 @@ export class ManagedEd25519SigningKeyStore {
     if (typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) {
       throw new Error('Signing-key provider returned an invalid Ed25519 signature.');
     }
+    const signatureBytes = Buffer.from(signature, 'base64url');
+    try {
+      const publicKey = createPublicKey({ key: active.publicJwk, format: 'jwk' });
+      if (signatureBytes.length !== 64 ||
+          signatureBytes.toString('base64url') !== signature ||
+          !verify(null, Buffer.from(input), publicKey, signatureBytes)) {
+        throw new Error('Signing-key provider returned an invalid Ed25519 signature.');
+      }
+    } finally {
+      signatureBytes.fill(0);
+    }
     return input + '.' + signature;
   }
 
