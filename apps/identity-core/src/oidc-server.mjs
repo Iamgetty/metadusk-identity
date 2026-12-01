@@ -148,6 +148,26 @@ export class OpenIdConnectServer {
     return removed;
   }
 
+  async revokeIdentity(identityId) {
+    if (this.stateStore) {
+      throw new Error('Durable identity lifecycle revocation must be handled by the customer state provider.');
+    }
+    for (const [key, value] of this.#pending) {
+      if (value.identityId === identityId) this.#pending.delete(key);
+    }
+    for (const [key, value] of this.#codes) {
+      if (value.identityId === identityId) this.#codes.delete(key);
+    }
+    for (const key of this.#consents.keys()) {
+      if (key.startsWith(identityId + ':')) this.#consents.delete(key);
+    }
+    for (const [jti, value] of this.#issued) {
+      if (value.identityId === identityId && value.exp > this.now()) {
+        this.#revoked.set(jti, value.exp);
+      }
+    }
+  }
+
   metadata() {
     return{issuer:this.issuer,authorization_endpoint:this.issuer+'/oauth2/authorize',token_endpoint:this.issuer+'/oauth2/token',userinfo_endpoint:this.issuer+'/oauth2/userinfo',jwks_uri:this.issuer+'/oauth2/jwks',revocation_endpoint:this.issuer+'/oauth2/revoke',response_types_supported:['code'],response_modes_supported:['query'],grant_types_supported:['authorization_code','client_credentials'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['EdDSA'],scopes_supported:['openid','profile','email'],token_endpoint_auth_methods_supported:['client_secret_basic','none'],code_challenge_methods_supported:['S256'],claims_supported:['sub','iss','aud','exp','iat','nonce','auth_time','name','email']};
   }
