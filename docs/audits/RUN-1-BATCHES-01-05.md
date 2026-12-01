@@ -21,12 +21,12 @@ This audit is separate from the 15 implementation batches. Existing completed wo
 
 | Audit area | Finding | Severity | Status |
 |---|---|---:|---|
-| Authentication | The unauthenticated `POST /v1/sessions` login route did not invoke the configured account-security rate limiter. The self-hosted profile requires a distributed limiter, but login attempts bypassed it, leaving password verification exposed to repeated credential-guessing and CPU-exhaustion attempts. | High | Fixed with hashed account key + request-IP context; CI pending |
+| Authentication | The unauthenticated `POST /v1/sessions` login route did not invoke the configured account-security rate limiter. The self-hosted profile requires a distributed limiter, but login attempts bypassed it, leaving password verification exposed to repeated credential-guessing and CPU-exhaustion attempts. | High | Fixed with hashed account key + request-IP context; CI passed |
 | Identity Core / Account Security | The public `POST /v1/identities` registration route did not invoke the configured rate limiter before password hashing, allowing repeated unauthenticated scrypt work. | Medium | Fixed with hashed account key + request-IP context; CI pending |
-| OAuth 2.0 / OIDC | In the in-memory OIDC state path, consent revocation invalidated issued access tokens but left pending consent requests and unredeemed authorization codes usable. This differed from the PostgreSQL state-store behavior and allowed a code issued before revocation to be redeemed afterward. | High | Fix committed; CI verification pending |
-| Account Security | TOTP enrollment accepted an `otpauth://hotp/` provisioning URI even when the requested MFA method was TOTP. | Medium | Fixed; CI pending |
-| Identity Core / Sessions | In-memory identity suspension did not revoke existing sessions or OIDC grants. A session or token that was not used during the suspended period could become valid again after reactivation. PostgreSQL lifecycle handling already revoked sessions/tokens; the in-memory adapter did not match it. | High | Fixed in memory and aligned PostgreSQL consent revocation; CI pending |
-| OAuth 2.0 / OIDC | After identity suspension, PostgreSQL retained a revoked consent row; renewing consent merged the old scope list into the new grant, potentially restoring scopes the user had not re-approved. | High | Fixed; renewed consent replaces revoked scope set; CI pending |
+| OAuth 2.0 / OIDC | In the in-memory OIDC state path, consent revocation invalidated issued access tokens but left pending consent requests and unredeemed authorization codes usable. This differed from the PostgreSQL state-store behavior and allowed a code issued before revocation to be redeemed afterward. | High | Fix committed; CI passed |
+| Account Security | TOTP enrollment accepted an `otpauth://hotp/` provisioning URI even when the requested MFA method was TOTP. | Medium | Fixed; CI passed |
+| Identity Core / Sessions | In-memory identity suspension did not revoke existing sessions or OIDC grants. A session or token that was not used during the suspended period could become valid again after reactivation. PostgreSQL lifecycle handling already revoked sessions/tokens; the in-memory adapter did not match it. | High | Fixed in memory and aligned PostgreSQL consent revocation; CI passed |
+| OAuth 2.0 / OIDC | After identity suspension, PostgreSQL retained a revoked consent row; renewing consent merged the old scope list into the new grant, potentially restoring scopes the user had not re-approved. | High | Fixed; renewed consent replaces revoked scope set; CI passed |
 | Sessions & Access Control | Authorization decisions checked membership/service status but did not check whether the organisation itself was active. | High | Fixed; both human and service decisions now fail closed for inactive organisations; CI pending |
 
 ## Changes made
@@ -64,12 +64,10 @@ These are not being reported as confirmed vulnerabilities; they require product/
 
 The audit branch is based on an earlier reviewed snapshot (`0e04edbb91d27cbb56a9c0b786ba14b4055bd13`). It has diverged from the current Batch 15 branch head (`a85945bdad58a7975dd2910fad0bbfcaf9116efa`). Audit Run 1 is complete for its reviewed snapshot, but fixes should be reconciled/re-audited against the latest Batch 15 changes before merge. No merge or deployment has been performed.
 
-## Remaining work in this run
+## Follow-up required before integration
 
-- Batch 01: complete identity-core validation, lifecycle, persistence-boundary and data-exposure review.
-- Batch 02: finish authentication flow, credential handling, login/session issuance and abuse-control review.
-- Batch 03: review recovery, email verification, MFA/WebAuthn and account-security provider delegation.
-- Batch 04: review session lifecycle, revocation, organisation membership and authorization enforcement.
-- Batch 05: review OAuth 2.0 token issuance, validation, introspection, revocation and durable-state behavior.
-
-Each batch will be marked Passed, In progress, Failed or Blocked only after relevant tests and evidence have been checked.
+- Reconcile this audit branch with the latest Batch 15 branch and re-review affected files before merging.
+- Complete service-identity authentication/token issuance integration.
+- Decide whether browser session responses should omit bearer tokens from JSON.
+- Qualify password-hash parameters and migration/rehash strategy against deployment standards and hardware.
+- Complete external customer-provider tests (recovery, email verification, MFA/WebAuthn) and production provider qualification.
