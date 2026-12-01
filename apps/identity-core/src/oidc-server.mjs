@@ -81,8 +81,8 @@ export class OpenIdConnectServer {
     if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     const key=digest(code);
     let record;
-    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'));
-    else {record=this.#codes.get(key);this.#codes.delete(key);}
+    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri);
+    else {record=this.#codes.get(key);if(record&&(record.clientId!==clientId||record.redirectUri!==redirectUri))record=null;else this.#codes.delete(key);}
     if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
