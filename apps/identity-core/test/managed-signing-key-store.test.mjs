@@ -93,7 +93,7 @@ test('provider rotation cannot silently drop the newly active public key', async
   const provider = providerFixture();
   provider.rotate = async () => ({ kid: 'missing', publicJwk: provider.getActiveKey().publicJwk });
   const store = new ManagedEd25519SigningKeyStore(provider);
-  await assert.rejects(store.rotate(), /not available in the provider public-key set/);
+  await assert.rejects(store.rotate(), /does not match its published public-key record/);
 });
 
 
