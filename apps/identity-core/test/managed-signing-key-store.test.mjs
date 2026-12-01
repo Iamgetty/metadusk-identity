@@ -17,6 +17,7 @@ function providerFixture() {
   };
   create();
   return {
+    contractVersion: SIGNING_KEY_PROVIDER_CONTRACT_VERSION,
     keys,
     getActiveKey: () => ({ kid: activeKid, publicJwk: keys.get(activeKid).publicJwk }),
     getPublicKeys: () => [...keys].map(([kid, value]) => ({ kid, publicJwk: value.publicJwk })),
@@ -93,4 +94,13 @@ test('provider rotation cannot silently drop the newly active public key', async
   provider.rotate = async () => ({ kid: 'missing', publicJwk: provider.getActiveKey().publicJwk });
   const store = new ManagedEd25519SigningKeyStore(provider);
   await assert.rejects(store.rotate(), /not available in the provider public-key set/);
+});
+
+
+test('managed signing provider rejects missing and unsupported contract versions', () => {
+  const provider = providerFixture();
+  delete provider.contractVersion;
+  assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /contractVersion must equal 1.0.0/);
+  provider.contractVersion = '0.9.0';
+  assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /contractVersion must equal 1.0.0/);
 });
