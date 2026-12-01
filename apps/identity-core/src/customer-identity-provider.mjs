@@ -20,7 +20,7 @@ const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})
 
 function validOriginalAuthTime(value) {
   if (typeof value !== 'string' || value.length > 64) return false;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(value);
   if (!match || !ISO_TIMESTAMP_PATTERN.test(value)) return false;
   const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
   const year = Number(yearText), month = Number(monthText), day = Number(dayText);
