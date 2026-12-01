@@ -86,10 +86,54 @@ export async function runSigningKeyProviderConformance({
     const unknownHeader = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid: 'unknown-conformance-key' })).toString('base64url');
     record('unknown-key-rejection', store.verifyToken(unknownHeader + '.' + parts[1] + '.' + parts[2]) === null,
       'Tokens referencing an unpublished key identifier are rejected.');
+    const wrongAlgorithmHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: beforeKid })).toString('base64url');
+    record('wrong-algorithm-rejection', store.verifyToken(wrongAlgorithmHeader + '.' + parts[1] + '.' + parts[2]) === null,
+      'Tokens declaring an unsupported signing algorithm are rejected.');
   } catch {
     record('sign-and-verify', false, 'Synthetic signing or verification failed.');
     record('signature-tamper-rejection', false, 'Signature tamper rejection could not be verified.');
     record('unknown-key-rejection', false, 'Unknown-key rejection could not be verified.');
+    record('wrong-algorithm-rejection', false, 'Wrong-algorithm rejection could not be verified.');
+  }
+
+  try {
+    const unavailableProvider = {
+      contractVersion: provider.contractVersion,
+      getActiveKey: () => provider.getActiveKey(),
+      getPublicKeys: () => provider.getPublicKeys(),
+      sign: async () => { throw new Error('private signing service details'); },
+    };
+    const unavailableStore = new ManagedEd25519SigningKeyStore(unavailableProvider);
+    let rejected = false;
+    try {
+      await unavailableStore.signClaims({ sub: 'synthetic-outage-subject', exp: 2 });
+    } catch {
+      rejected = true;
+    }
+    record('signing-provider-outage-fails-closed', rejected,
+      'Signing provider failures reject token issuance without exposing provider details in the conformance report.');
+  } catch {
+    record('signing-provider-outage-fails-closed', false, 'Signing outage behavior could not be qualified.');
+  }
+
+  try {
+    const malformedProvider = {
+      contractVersion: provider.contractVersion,
+      getActiveKey: () => provider.getActiveKey(),
+      getPublicKeys: () => provider.getPublicKeys(),
+      sign: async () => 'not-a-valid-ed25519-signature',
+    };
+    const malformedStore = new ManagedEd25519SigningKeyStore(malformedProvider);
+    let rejected = false;
+    try {
+      await malformedStore.signClaims({ sub: 'synthetic-malformed-signature', exp: 2 });
+    } catch {
+      rejected = true;
+    }
+    record('malformed-signature-rejected', rejected,
+      'Malformed signing output is rejected before a JWT can be issued.');
+  } catch {
+    record('malformed-signature-rejected', false, 'Malformed signature behavior could not be qualified.');
   }
 
   if (requireRotation && allowTestRotation !== true) {
