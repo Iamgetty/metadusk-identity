@@ -83,3 +83,10 @@ test('MFA enrollment metadata is method-specific and bounded',async()=>{
  const invalidTotp=createCustomerAccountSecurityServices({provider:{async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'https://example.com/secret'}}},tenantId:'tenant-a'});
  await assert.rejects(invalidTotp.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
 });
+
+
+test('TOTP enrollment rejects HOTP provisioning URIs',async()=>{
+ const provider={async beginMfaEnrollment(){return{challengeId:'challenge-1',provisioningUri:'otpauth://hotp/account'}}};
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ await assert.rejects(s.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
+});
