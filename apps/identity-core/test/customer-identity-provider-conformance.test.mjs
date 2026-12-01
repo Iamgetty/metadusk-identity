@@ -48,6 +48,7 @@ test('provider conformance runner verifies customer authentication, identity and
     provider,
     tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
@@ -77,6 +78,7 @@ test('provider conformance runner treats healthCheck as optional', async () => {
     provider,
     tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
@@ -90,6 +92,7 @@ test('provider conformance runner reports a failed optional health check without
     provider,
     tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
@@ -118,6 +121,7 @@ test('provider conformance report omits tenant identifiers and profile data', as
     provider,
     tenantId: 'mdi-conformance-sensitive',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
@@ -134,6 +138,7 @@ test('strict conformance mode fails when provider health check is absent', async
     provider,
     tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
     requireHealthCheck: true,
@@ -155,6 +160,7 @@ test('provider conformance detects providers that ignore tenant context', async 
     provider,
     tenantId: 'mdi-conformance-tenant',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
@@ -169,6 +175,7 @@ test('provider conformance refuses writes outside reserved synthetic tenants', a
     provider,
     tenantId: 'tenant-production-like',
     credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
     expectedSubject: 'conformance-user',
     allowTestWrites: true,
   });
