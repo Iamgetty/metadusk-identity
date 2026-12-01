@@ -83,3 +83,10 @@ test('self-hosted preflight rejects world-writable provider modules and invalid 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('self-hosted preflight validates the configured private bind address', () => {
+  assert.equal(validateSelfHostedEnvironment(validEnvironment({ HOST: '127.0.0.1' }), '24.0.0').ok, true);
+  const invalid = validateSelfHostedEnvironment(validEnvironment({ HOST: '0.0.0.0;curl evil' }), '24.0.0');
+  assert.ok(invalid.errors.some(error => error.includes('HOST')));
+});
