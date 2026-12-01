@@ -114,7 +114,7 @@ The module exports `createCustomerMetadataStore({ tenantId, env })` (or a defaul
 
 Each method receives the normal registry arguments followed by a frozen `{ tenantId }` context. The provider owns durable storage, transactionality, tenant isolation, uniqueness constraints, credential/client-secret hashing, and atomic revocation behavior. Provider errors fail the operation; there is no in-memory fallback. The adapter does not receive customer passwords, password hashes, MFA secrets, recovery tokens or customer session tokens.
 
-Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract is version `1.0.0`; import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
+Set `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` to the trusted local module path. It is independent of `IDENTITY_CUSTOMER_PROVIDER_MODULE`, but both must use the same tenant boundary. The metadata contract was introduced as version `1.0.0` and is now version `1.1.0` (Batch 13 adds the required `oauthState` group); import `validateCustomerMetadataStore` and `CUSTOMER_METADATA_STORE_CONTRACT_VERSION` from `apps/identity-core/src/customer-metadata-store.mjs`.
 
 This adapter does not provision a database or choose a storage vendor. PostgreSQL remains optional, and no Metadusk-owned customer identity database is introduced. OAuth/OIDC transient protocol state and token-revocation persistence remain separately gated for a later batch; this batch does not claim production readiness.
 
