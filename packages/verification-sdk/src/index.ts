@@ -224,12 +224,12 @@ export class MetaduskIdentityClient {
   async verifyOpenIdIdToken(idToken:string,input:{clientId:string;expectedNonce:string}):Promise<VerifiedIdToken>{
     if(!JWT_BEARER_PATTERN.test(idToken)||!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||typeof input.expectedNonce!=='string'||input.expectedNonce.length<16)throw new TypeError('Valid ID token verification parameters are required.');
     const parts=idToken.split('.');let header:{alg?:string;typ?:string;kid?:string},claims:VerifiedIdToken;
-    try{header=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));claims=JSON.parse(Buffer.from(parts[1],'base64url').toString('utf8')) as VerifiedIdToken}catch{throw new MetaduskIdentityError(401,'invalid_id_token','The ID token is malformed.')}
+    try{header=JSON.parse(Buffer.from(parts[0]!,'base64url').toString('utf8'));claims=JSON.parse(Buffer.from(parts[1]!,'base64url').toString('utf8')) as VerifiedIdToken}catch{throw new MetaduskIdentityError(401,'invalid_id_token','The ID token is malformed.')}
     if(header.alg!=='EdDSA'||header.typ!=='JWT'||typeof header.kid!=='string')throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signing header is invalid.');
     const [metadata,jwks]=await Promise.all([this.getOpenIdConfiguration(),this.getSigningKeys()]);
     const key=jwks.keys.find(k=>k.kid===header.kid&&k.alg==='EdDSA'&&k.use==='sig');
     if(!key)throw new MetaduskIdentityError(401,'unknown_signing_key','The ID token signing key is not trusted.');
-    let valid=false;try{const publicKey=createPublicKey({key:key as any,format:'jwk'});valid=verifySignature(null,Buffer.from(parts[0]+'.'+parts[1]),publicKey,Buffer.from(parts[2],'base64url'))}catch{valid=false}
+    let valid=false;try{const publicKey=createPublicKey({key:key as any,format:'jwk'});valid=verifySignature(null,Buffer.from(parts[0]!+'.'+parts[1]!),publicKey,Buffer.from(parts[2]!,'base64url'))}catch{valid=false}
     const aud=Array.isArray(claims?.aud)?claims.aud:[claims?.aud],now=Math.floor(Date.now()/1000);
     if(!valid||claims.iss!==metadata.issuer||!aud.includes(input.clientId)||typeof claims.sub!=='string'||!Number.isInteger(claims.exp)||claims.exp<=now||!Number.isInteger(claims.iat)||claims.iat>now+30||claims.nonce!==input.expectedNonce||!Number.isInteger(claims.auth_time))throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signature or required claims are invalid.');
     return claims;
