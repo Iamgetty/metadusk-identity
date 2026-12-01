@@ -182,6 +182,7 @@ async function createVerification(
       ...(validatedIdentity.productIds === undefined ? {} : { productIds: [...validatedIdentity.productIds] }),
       ...(validatedIdentity.scopes === undefined ? {} : { scopes: [...validatedIdentity.scopes] }),
     };
+    if (runtime.oidcValidator instanceof OidcTokenValidator) clearSensitiveMemory(validatedIdentity);
     authorization = authorizeStatelessVerification(identity, productId);
     tenantId = authorization.tenantId;
   } catch (error) {
