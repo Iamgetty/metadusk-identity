@@ -1,6 +1,7 @@
 import {
   createCustomerIdentityServices,
   validateCustomerIdentityProvider,
+  customerIdentityId,
   CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
 } from './customer-identity-provider.mjs';
 
@@ -54,8 +55,7 @@ export async function runCustomerIdentityProviderConformance({
     const login = await services.authenticationService.login(credentials, { purpose: 'provider-conformance' });
     sessionToken = login.token;
     const subjectMatches = typeof expectedSubject === 'string' && expectedSubject.length > 0 &&
-      login.identity.id === (await import('./customer-identity-provider.mjs'))
-        .customerIdentityId(tenantId, expectedSubject);
+      login.identity.id === customerIdentityId(tenantId, expectedSubject);
     record('credential-authentication', subjectMatches,
       subjectMatches ? 'The dedicated test identity authenticated.' : 'Authentication did not resolve to the expected test identity.');
   } catch {
@@ -75,7 +75,7 @@ export async function runCustomerIdentityProviderConformance({
 
     try {
       const identity = await services.identityService.getById(
-        (await import('./customer-identity-provider.mjs')).customerIdentityId(tenantId, expectedSubject),
+        customerIdentityId(tenantId, expectedSubject),
       );
       record('identity-lookup', Boolean(identity) && identity.status === 'active',
         'The expected test identity must be retrievable and active.');

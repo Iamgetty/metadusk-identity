@@ -84,7 +84,7 @@ export interface MetaduskIdentityErrorBody {
 }
 export interface ClientOptions {
   baseUrl: string;
-  /** Return a short-lived signed bearer token; the SDK does not cache or persist it. */
+  /** Return a short-lived JWT or customer-issued opaque session token; the SDK does not cache or persist it. */
   getAccessToken: () => string | Promise<string>;
   fetcher?: typeof fetch;
   timeoutMs?: number;

@@ -18,6 +18,14 @@ function fail(message, code) {
   return Object.assign(new Error(message), { code });
 }
 
+async function providerCall(operation) {
+  try {
+    return await operation();
+  } catch {
+    throw fail('Customer identity provider is unavailable.', 'CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE');
+  }
+}
+
 function encodePart(value) {
   return Buffer.from(value, 'utf8').toString('base64url');
 }
@@ -116,7 +124,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     async getById(identityId) {
       const decoded = decodeCustomerIdentityId(identityId, tenantId);
       if (!decoded) return null;
-      const record = await provider.getIdentity(decoded.subject, context);
+      const record = await providerCall(() => provider.getIdentity(decoded.subject, context));
       if (!record || record.subject !== decoded.subject) return null;
       return publicIdentity(record, tenantId);
     },
@@ -129,7 +137,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
             (typeof patch.displayName !== 'string' || patch.displayName.length > 100))) {
         throw Object.assign(fail('Only a valid displayName profile update is supported.', 'INVALID_PROFILE_PATCH'), { status: 400 });
       }
-      const updated = await provider.updateProfile(decoded.subject, { ...patch }, context);
+      const updated = await providerCall(() => provider.updateProfile(decoded.subject, { ...patch }, context));
       if (!updated) return null;
       if (updated.subject !== decoded.subject) {
         throw fail('Customer identity provider changed the identity subject during profile update.', 'INVALID_CUSTOMER_IDENTITY');
@@ -145,25 +153,35 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
 
   const authenticationService = {
     async login(credentials, requestContext = {}) {
-      const result = validSession(await provider.authenticate(credentials, { ...context, request: requestContext }));
-      const identityRecord = await provider.getIdentity(result.subject, context);
-      if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status === 'suspended' || identityRecord.status === 'closed') {
-        throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+      const rawResult = await providerCall(() => provider.authenticate(credentials, { ...context, request: requestContext }));
+      if (rawResult === null) throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+      const result = validSession(rawResult);
+      let identityRecord;
+      try {
+        identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
+        if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
+          throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+        }
+        const identity = publicIdentity(identityRecord, tenantId);
+        return {
+          identity,
+          token: result.sessionToken,
+          expiresAt: result.expiresAt,
+          authTime: result.authTime ?? new Date().toISOString(),
+        };
+      } catch (error) {
+        try { await provider.revokeSession(result.sessionToken, context); } catch {}
+        throw error;
       }
-      return {
-        identity: publicIdentity(identityRecord, tenantId),
-        token: result.sessionToken,
-        expiresAt: result.expiresAt,
-        authTime: result.authTime ?? new Date().toISOString(),
-      };
     },
     async authenticate(token, requestContext = {}) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
-      const result = validVerifiedSession(await provider.verifySession(token, { ...context, request: requestContext }));
+      const verified = await providerCall(() => provider.verifySession(token, { ...context, request: requestContext }));
+      const result = validVerifiedSession(verified);
       if (!result) return null;
-      const identityRecord = await provider.getIdentity(result.subject, context);
+      const identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
       if (!identityRecord || identityRecord.subject !== result.subject ||
-          identityRecord.status === 'suspended' || identityRecord.status === 'closed') return null;
+          identityRecord.status !== 'active') return null;
       return {
         identity: publicIdentity(identityRecord, tenantId),
         authTime: result.authTime ?? new Date().toISOString(),
@@ -172,7 +190,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     },
     async logout(token, requestContext = {}) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return false;
-      return Boolean(await provider.revokeSession(token, { ...context, request: requestContext }));
+      return Boolean(await providerCall(() => provider.revokeSession(token, { ...context, request: requestContext })));
     },
   };
 

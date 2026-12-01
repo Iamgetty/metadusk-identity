@@ -233,3 +233,55 @@ test('provider integration kit exposes a versioned contract and optional capabil
   assert.equal(validateCustomerIdentityProvider(provider).optionalCapabilities.healthCheck, true);
   assert.throws(() => validateCustomerIdentityProvider({}), /authenticate/);
 });
+
+
+test('invalid customer credentials are represented by a null provider result and map to 401', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => null;
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ password: 'wrong' }), { code: 'INVALID_CREDENTIALS' });
+});
+
+test('new sessions are revoked when the customer identity is inactive', async () => {
+  const { provider, identities, sessions } = fixture();
+  identities.get('customer-user-1').status = 'suspended';
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ password: 'customer-owned-password' }), { code: 'INVALID_CREDENTIALS' });
+  assert.equal(sessions.size, 0);
+});
+
+test('provider implementation errors are sanitized as service unavailable', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => { throw new Error('private database host and password'); };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), error =>
+    error.code === 'CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE' &&
+    error.message === 'Customer identity provider is unavailable.' &&
+    !error.message.includes('private database'));
+});
+
+test('request context is forwarded without forwarding credentials or authorization headers', async () => {
+  const { provider } = fixture();
+  const seen = [];
+  const originalAuthenticate = provider.authenticate;
+  const originalVerify = provider.verifySession;
+  const originalRevoke = provider.revokeSession;
+  provider.authenticate = async (credentials, context) => {
+    seen.push(context.request);
+    return originalAuthenticate(credentials, context);
+  };
+  provider.verifySession = async (token, context) => {
+    seen.push(context.request);
+    return originalVerify(token, context);
+  };
+  provider.revokeSession = async (token, context) => {
+    seen.push(context.request);
+    return originalRevoke(token, context);
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const request = { ipAddress: '127.0.0.1', userAgent: 'integration-test' };
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' }, request);
+  await services.authenticationService.authenticate(login.token, request);
+  await services.authenticationService.logout(login.token, request);
+  assert.deepEqual(seen, [request, request, request]);
+});

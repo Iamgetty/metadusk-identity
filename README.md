@@ -19,7 +19,7 @@ Metadusk Identity is an identity authority and protocol layer, not a customer da
 Configure `IDENTITY_CUSTOMER_PROVIDER_MODULE` with an absolute or working-directory-relative module path and set `IDENTITY_CUSTOMER_TENANT_ID`. The module must export `createCustomerIdentityProvider({ tenantId, env })` (or a default factory). The factory returns an adapter implementing:
 
 - `healthCheck(context)` (optional) — verify that the customer-owned identity source is reachable and usable; return `true` only when ready. If omitted, readiness does not require a provider health check. If supplied and it returns false or throws, `/health/ready` returns HTTP 503.
-- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`. Session tokens must be URL-safe opaque values of 40–128 characters; expiry must be a future timestamp.
+- `authenticate(credentials, context)` — verify credentials against the customer's existing database and return `{ subject, sessionToken, expiresAt, authTime? }`, or `null` for invalid credentials. Provider implementation failures are surfaced as a generic HTTP 503. Session tokens must be URL-safe opaque values of 40–128 characters; expiry must be a future timestamp.
 - `verifySession(token, context)` — validate a customer-issued session and return `{ subject, expiresAt, authTime? }` or `null`. The adapter rejects expired or malformed session results.
 - `revokeSession(token, context)` — revoke the session in the customer system.
 - `getIdentity(subject, context)` — retrieve the customer-owned identity record with `subject` and an explicit `status` (`active`, `suspended` or `closed`), plus optional `email` and `displayName`.
@@ -63,3 +63,6 @@ The adapter contract is versioned as `1.0.0`. Import `validateCustomerIdentityPr
 A reusable, non-destructive conformance runner is available from `apps/identity-core/src/customer-identity-provider-conformance.mjs`. It requires a dedicated test identity and checks the required provider contract, optional health check, credential authentication, identity lookup, session verification, session revocation and revocation enforcement. Its report excludes credentials, session tokens, identity claims and provider exception messages. Do not run it against real customer accounts or production data.
 
 The TypeScript SDK accepts both signed JWT bearer tokens and customer-issued opaque session tokens in delegated mode. Use `getCurrentIdentity()` to resolve the current customer identity through the configured provider.
+
+
+Customer authentication, session verification and revocation calls receive a limited request context containing the socket peer IP address and a user-agent string capped at 512 characters. Forwarded-IP headers, cookies, authorization headers and raw request objects are not passed to the adapter. The provider must treat the IP and user-agent as untrusted risk signals, not identity proof.
