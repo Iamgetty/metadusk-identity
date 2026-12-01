@@ -35,6 +35,7 @@ function parseCrl(der: Uint8Array): pkijs.CertificateRevocationList | null {
   if (!(der instanceof Uint8Array) || der.byteLength < 8 || der.byteLength > MAX_CRL_BYTES) {
     return null;
   }
+  if (!validateDefiniteDerFraming(der)) return null;
   const parsed = asn1js.fromBER(Uint8Array.from(der));
   if (parsed.offset < 0 || parsed.offset !== der.byteLength) return null;
   try {
