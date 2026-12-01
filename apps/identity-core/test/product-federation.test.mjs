@@ -91,7 +91,7 @@ test('federated token validation checks audience and required scopes', async () 
   const f=await fixture();
   const result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience,scope:'records:read'});
   assert.ok(await f.federation.validate(result.access_token,{audience:f.resource.audience,scope:'records:read'}));
-  assert.equal(f.federation.validate(result.access_token,{audience:'https://wrong.example.test/'}),null);
+  assert.equal(await f.federation.validate(result.access_token,{audience:'https://wrong.example.test/'}),null);
   assert.equal(f.federation.validate(result.access_token,{scope:'records:write'}),null);
 });
 
