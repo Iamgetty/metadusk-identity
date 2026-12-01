@@ -255,35 +255,39 @@ export class OidcTokenValidator {
       for (const chunk of chunks) chunk.fill(0);
     }
 
+    try {
     if (!document || !Array.isArray(document.keys) || document.keys.length < 1 || document.keys.length > 100)
-      throw new OidcTokenInfrastructureError();
-    const privateParameters = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth'];
-    if (document.keys.some((key) => key && privateParameters.some((name) => Object.hasOwn(key, name))))
-      throw new OidcTokenInfrastructureError();
-    // Copy only the public RSA fields we consume. Never retain arbitrary JWKS
-    // extensions, certificate chains or private parameters in the key cache.
-    const keys = document.keys.filter((key) => key && key.kty === 'RSA' &&
-      typeof key.kid === 'string' && key.kid.length > 0 && key.kid.length <= JWKS_MAX_KID_LENGTH &&
-      (key.use === undefined || key.use === 'sig') && (key.alg === undefined || key.alg === 'RS256') &&
-      typeof key.n === 'string' && key.n.length > 0 && key.n.length <= JWKS_MAX_MODULUS_LENGTH &&
-      typeof key.e === 'string' && key.e.length > 0 && key.e.length <= JWKS_MAX_EXPONENT_LENGTH)
-      .map((key) => ({
-        kty: 'RSA',
-        kid: key.kid!,
-        n: key.n!,
-        e: key.e!,
-        ...(key.use === undefined ? {} : { use: key.use }),
-        ...(key.alg === undefined ? {} : { alg: key.alg }),
-      }));
-    if (keys.length === 0) throw new OidcTokenInfrastructureError();
-    const refreshedAt = this.now();
-    const result = { expiresAt: refreshedAt + this.cacheTtlMs, keys };
-    // A response that began before an emergency invalidation must never restore
-    // a compromised/stale key set after the invalidation has completed.
-    if ((this.issuerGenerations.get(config.issuer) ?? 0) !== generation)
-      throw new OidcTokenInfrastructureError();
-    this.lastKidMissRefreshAt.set(config.issuer, refreshedAt);
-    this.cache.set(config.issuer, result);
-    return result;
+        throw new OidcTokenInfrastructureError();
+      const privateParameters = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth'];
+      if (document.keys.some((key) => key && privateParameters.some((name) => Object.hasOwn(key, name))))
+        throw new OidcTokenInfrastructureError();
+      // Copy only the public RSA fields we consume. Never retain arbitrary JWKS
+      // extensions, certificate chains or private parameters in the key cache.
+      const keys = document.keys.filter((key) => key && key.kty === 'RSA' &&
+        typeof key.kid === 'string' && key.kid.length > 0 && key.kid.length <= JWKS_MAX_KID_LENGTH &&
+        (key.use === undefined || key.use === 'sig') && (key.alg === undefined || key.alg === 'RS256') &&
+        typeof key.n === 'string' && key.n.length > 0 && key.n.length <= JWKS_MAX_MODULUS_LENGTH &&
+        typeof key.e === 'string' && key.e.length > 0 && key.e.length <= JWKS_MAX_EXPONENT_LENGTH)
+        .map((key) => ({
+          kty: 'RSA',
+          kid: key.kid!,
+          n: key.n!,
+          e: key.e!,
+          ...(key.use === undefined ? {} : { use: key.use }),
+          ...(key.alg === undefined ? {} : { alg: key.alg }),
+        }));
+      if (keys.length === 0) throw new OidcTokenInfrastructureError();
+      const refreshedAt = this.now();
+      const result = { expiresAt: refreshedAt + this.cacheTtlMs, keys };
+      // A response that began before an emergency invalidation must never restore
+      // a compromised/stale key set after the invalidation has completed.
+      if ((this.issuerGenerations.get(config.issuer) ?? 0) !== generation)
+        throw new OidcTokenInfrastructureError();
+      this.lastKidMissRefreshAt.set(config.issuer, refreshedAt);
+      this.cache.set(config.issuer, result);
+      return result;
+    } finally {
+      clearSensitiveMemory(document);
+    }
   }
 }
