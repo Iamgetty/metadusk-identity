@@ -136,6 +136,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const code=new URL(approved.redirect_url).searchParams.get('code');
     const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:'https://wrong.example.test/callback',codeVerifier:verifier}),{code:'INVALID_GRANT'});
+    await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:'z'.repeat(43)}),{code:'INVALID_GRANT'});
     const tokens=await oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
     assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
     const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
