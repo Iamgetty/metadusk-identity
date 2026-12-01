@@ -172,3 +172,36 @@ test('rejects PNG scanlines with an out-of-range filter byte', () => {
   assert.equal(hasValidImageContainer(png, 'image/png'), false);
   png.fill(0);
 });
+
+function createIndexedPng(pixelIndex) {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 1;
+  header[9] = 3;
+  const palette = Buffer.from([0, 0, 0]);
+  const raw = Buffer.from([0, (pixelIndex & 1) << 7]);
+  const compressed = deflateSync(raw);
+  const png = Buffer.concat([
+    signature,
+    pngChunk('IHDR', header),
+    pngChunk('PLTE', palette),
+    pngChunk('IDAT', compressed),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+  header.fill(0);
+  palette.fill(0);
+  raw.fill(0);
+  compressed.fill(0);
+  return png;
+}
+
+test('rejects indexed PNG pixels that reference palette entries outside PLTE', () => {
+  const valid = createIndexedPng(0);
+  const invalid = createIndexedPng(1);
+  assert.equal(hasValidImageContainer(valid, 'image/png'), true);
+  assert.equal(hasValidImageContainer(invalid, 'image/png'), false);
+  valid.fill(0);
+  invalid.fill(0);
+});
