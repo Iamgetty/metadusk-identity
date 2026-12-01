@@ -5,8 +5,17 @@ import { verifyLdsSecurityObjectDataGroupHashes } from '../dist/passport-lds-sec
 
 function tlv(tag, content) {
   const length = content.length;
-  assert.ok(length < 128, 'test fixture uses short-form DER lengths');
-  return Buffer.concat([Buffer.from([tag, length]), content]);
+  let encodedLength;
+  if (length < 0x80) {
+    encodedLength = Buffer.from([length]);
+  } else if (length <= 0xff) {
+    encodedLength = Buffer.from([0x81, length]);
+  } else if (length <= 0xffff) {
+    encodedLength = Buffer.from([0x82, (length >>> 8) & 0xff, length & 0xff]);
+  } else {
+    throw new Error('test fixture exceeds supported DER length');
+  }
+  return Buffer.concat([Buffer.from([tag]), encodedLength, content]);
 }
 
 function integer(value) {
