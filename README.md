@@ -137,3 +137,12 @@ The runtime wires this delegated store to OIDC protocol state, OAuth/OIDC token-
 The customer store is responsible for transactional guarantees equivalent to the PostgreSQL adapter: code redemption must be single-use under concurrency, pending consent consumption must be identity-bound and single-use, consent revocation must remove pending requests and unused codes and revoke all still-live issued tokens for that identity/client pair, and identity/client deactivation must invalidate outstanding protocol state and live tokens. Never store raw authorization codes, access tokens, client secrets, PKCE verifiers, or customer credentials in this metadata store.
 
 Batch 13 does not activate a production provider or remove the production release gate. Provider conformance, end-to-end multi-instance race tests against a real customer store, and the final production deployment review remain required before production use.
+
+
+### Batch 13 verification record
+
+- Verified commit: `c30314f309ebccb01111de74663bb4899e017dfe`
+- GitHub Actions run: [46589553765](https://github.com/Iamgetty/metadusk-identity/actions/runs/46589553765)
+- Result: all five required jobs passed — identity-core unit/PostgreSQL integration tests, service typecheck/tests, SDK build/tests, CLI tests, and production-release-gate verification.
+- This verification covers the code at the commit above. Any subsequent code or documentation commit must receive its own latest-head CI result before Batch 13 is considered complete.
+- External customer-store conformance and multi-instance concurrency qualification remain outstanding; production remains gated.
