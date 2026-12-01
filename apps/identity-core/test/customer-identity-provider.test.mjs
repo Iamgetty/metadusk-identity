@@ -9,6 +9,7 @@ function fixture() {
   const sessions = new Map();
   const calls = [];
   const provider = {
+    contractVersion: CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION,
     async authenticate(credentials, context) {
       calls.push(['authenticate', context.tenantId]);
       assert.equal(credentials.password, 'customer-owned-password');
