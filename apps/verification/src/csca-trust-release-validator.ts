@@ -9,6 +9,7 @@ const MAX_CERT_BYTES = 1024 * 1024;
 const MAX_ANCHORS = 256;
 const RELEASE_FORMAT = 'metadusk-csca-trust-release-v1';
 const KEY_USAGE_OID = '2.5.29.15';
+const BASIC_CONSTRAINTS_OID = '2.5.29.19';
 
 export interface CscaTrustAnchorRecord {
   countryCode: string;
@@ -107,7 +108,7 @@ export function validateCscaTrustRelease(input: {
   }
   try {
     if (!verifySignature(null, payloadBytes, input.releaseSigningPublicKey, signatureBytes)) return unavailable();
-    const payloadText = Buffer.from(payloadBytes).toString('utf8');
+    const payloadText = new TextDecoder('utf-8', { fatal: true }).decode(payloadBytes);
     const payload = JSON.parse(payloadText) as unknown;
     if (!isRecord(payload) ||
         !exactKeys(payload, ['format', 'releaseId', 'sequence', 'createdAt', 'effectiveFrom', 'expiresAt', 'issuer', 'anchors']) ||
@@ -139,7 +140,7 @@ export function validateCscaTrustRelease(input: {
       const fingerprint = createHash('sha256').update(der).digest('hex');
       const uniqueKey = record.countryCode + ':' + fingerprint;
       if (seen.has(uniqueKey) || fingerprint !== record.sha256Fingerprint ||
-          Date.parse(record.effectiveFrom) > now || Date.parse(record.expiresAt) <= now ||
+          Date.parse(record.acquiredAt) > created || Date.parse(record.effectiveFrom) > now || Date.parse(record.expiresAt) <= now ||
           Date.parse(record.expiresAt) <= Date.parse(record.effectiveFrom) ||
           record.countryCode !== input.countryCode) { der.fill(0); return unavailable(); }
       const cert = certificateFromDer(der);
