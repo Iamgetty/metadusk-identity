@@ -5,7 +5,8 @@ import { runCustomerAccountSecurityConformance } from '../src/customer-account-s
 function fixture({ ignoreTenant = false } = {}) {
   const state = {
     resetUsed: false, verificationUsed: false, challengeUsed: false,
-    disableUsed: false, sessionValid: true, challenge: 'synthetic-mfa-challenge',
+    disableUsed: false, sessionValid: true, resetSubject: null, verifiedSubject: null,
+    challenge: 'synthetic-mfa-challenge',
   };
   const provider = {
     async requestPasswordReset() { return undefined; },
@@ -14,6 +15,7 @@ function fixture({ ignoreTenant = false } = {}) {
       if ((!ignoreTenant && context.tenantId !== 'mdi-conformance-security') ||
           input.token !== 'synthetic-password-reset-token-123456' || state.resetUsed) return false;
       state.resetUsed = true;
+      state.resetSubject = 'synthetic-security-user';
       state.sessionValid = false;
       return true;
     },
@@ -21,6 +23,7 @@ function fixture({ ignoreTenant = false } = {}) {
       if (context.tenantId !== 'mdi-conformance-security' ||
           input.token !== 'synthetic-email-verification-token-123456' || state.verificationUsed) return false;
       state.verificationUsed = true;
+      state.verifiedSubject = 'synthetic-security-user';
       return true;
     },
     async beginMfaEnrollment(subject, method, context) {
@@ -52,6 +55,8 @@ function fixture({ ignoreTenant = false } = {}) {
   };
   return {
     provider, state, fixtures,
+    checkPasswordResetSubject: async () => state.resetSubject,
+    checkEmailVerificationSubject: async () => state.verifiedSubject,
     checkSessionAfterPasswordReset: async () => state.sessionValid,
     checkSessionsAfterMfaDisable: async () => state.sessionValid,
   };
@@ -71,7 +76,7 @@ test('customer account-security conformance verifies recovery, tenant binding, r
     allowTestWrites: true,
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks));
-  assert.equal(report.checks.length, 19);
+  assert.equal(report.checks.length, 21);
   assert.equal(JSON.stringify(report).includes(f.fixtures.passwordResetToken), false);
   assert.equal(JSON.stringify(report).includes('mdi-conformance-security'), false);
 });
