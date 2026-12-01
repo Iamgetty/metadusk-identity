@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
 
 export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
 export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
-export interface OidcUserInfo { sub:string; name?:string; email?:string; }
+export interface OidcUserInfo { sub:string; name?:string; email?:string; }\nexport interface OpenIdConfiguration { issuer:string; authorization_endpoint:string; token_endpoint:string; userinfo_endpoint:string; jwks_uri:string; response_types_supported:string[]; code_challenge_methods_supported:string[]; id_token_signing_alg_values_supported:string[]; }\nexport interface VerifiedIdToken { iss:string; sub:string; aud:string|string[]; exp:number; iat:number; nonce:string; auth_time:number; }
 
 export interface ClientCredentialsToken { access_token: string; token_type: 'Bearer'; expires_in: number; scope: string; }
 export interface OAuthAuthorizationServerMetadata { issuer:string; token_endpoint:string; jwks_uri:string; revocation_endpoint:string; introspection_endpoint:string; grant_types_supported:string[]; token_endpoint_auth_methods_supported:string[]; }
@@ -211,6 +211,27 @@ export class MetaduskIdentityClient {
 
 
 
+
+
+  async getOpenIdConfiguration():Promise<OpenIdConfiguration>{
+    let response:Response;try{response=await this.fetcher(new URL('/.well-known/openid-configuration',this.baseUrl),{headers:{accept:'application/json'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeoutMs)})}catch{throw new MetaduskIdentityError(0,'transport_error','The OpenID Connect discovery endpoint could not be reached.')}
+    if(!response.ok)throw new MetaduskIdentityError(response.status,'discovery_unavailable','OpenID Connect discovery metadata could not be retrieved.');
+    try{return await readBoundedJson(response) as OpenIdConfiguration}catch{throw new MetaduskIdentityError(response.status,'invalid_response','OpenID Connect discovery metadata was invalid.')}
+  }
+
+  async verifyOpenIdIdToken(idToken:string,input:{clientId:string;expectedNonce:string}):Promise<VerifiedIdToken>{
+    if(!JWT_BEARER_PATTERN.test(idToken)||!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId)||typeof input.expectedNonce!=='string'||input.expectedNonce.length<16)throw new TypeError('Valid ID token verification parameters are required.');
+    const parts=idToken.split('.');let header:{alg?:string;typ?:string;kid?:string},claims:VerifiedIdToken;
+    try{header=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));claims=JSON.parse(Buffer.from(parts[1],'base64url').toString('utf8')) as VerifiedIdToken}catch{throw new MetaduskIdentityError(401,'invalid_id_token','The ID token is malformed.')}
+    if(header.alg!=='EdDSA'||header.typ!=='JWT'||typeof header.kid!=='string')throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signing header is invalid.');
+    const [metadata,jwks]=await Promise.all([this.getOpenIdConfiguration(),this.getSigningKeys()]);
+    const key=jwks.keys.find(k=>k.kid===header.kid&&k.alg==='EdDSA'&&k.use==='sig');
+    if(!key)throw new MetaduskIdentityError(401,'unknown_signing_key','The ID token signing key is not trusted.');
+    let valid=false;try{const publicKey=createPublicKey({key:key as any,format:'jwk'});valid=verifySignature(null,Buffer.from(parts[0]+'.'+parts[1]),publicKey,Buffer.from(parts[2],'base64url'))}catch{valid=false}
+    const aud=Array.isArray(claims?.aud)?claims.aud:[claims?.aud],now=Math.floor(Date.now()/1000);
+    if(!valid||claims.iss!==metadata.issuer||!aud.includes(input.clientId)||typeof claims.sub!=='string'||!Number.isInteger(claims.exp)||claims.exp<=now||!Number.isInteger(claims.iat)||claims.iat>now+30||claims.nonce!==input.expectedNonce||!Number.isInteger(claims.auth_time))throw new MetaduskIdentityError(401,'invalid_id_token','The ID token signature or required claims are invalid.');
+    return claims;
+  }
 
   async beginOpenIdConnectAuthorization(input:{clientId:string;redirectUri:string;scope?:string[]}):Promise<OidcAuthorizationStart>{
     if(!/^mdi_app_[a-f0-9]{32}$/.test(input.clientId))throw new TypeError('Invalid application client ID.');
