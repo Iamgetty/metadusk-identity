@@ -4,7 +4,7 @@ import { runInit } from '../src/commands/init.mjs';
 import { runIdentity } from '../src/commands/identity.mjs';
 import { runAuth } from '../src/commands/auth.mjs';
 import { runDoctor } from '../src/commands/doctor.mjs';
-import { readConfig } from '../src/config.mjs';
+import { readConfig } from '../src/config.mjs';\nimport { resolve } from 'node:path';\nimport { pathToFileURL } from 'node:url';
 import { IdentityCliError } from '../src/errors.mjs';
 
 const VERSION = '0.3.0';
@@ -45,7 +45,7 @@ export async function run(argv = process.argv.slice(2), io = {}) {
   throw new IdentityCliError('Unknown command. Run mdi --help for available commands.', 'UNKNOWN_COMMAND');
 }
 
-if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   run().catch((error) => {
     process.stderr.write('mdi: ' + (error.message || 'Command failed.') + '\n');
     process.exitCode = 1;
