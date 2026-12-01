@@ -25,3 +25,10 @@ export function createGracefulShutdown({ server, pool = null } = {}) {
     return shutdownPromise;
   };
 }
+
+
+export function safeStartupErrorCode(error) {
+  return typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code)
+    ? error.code
+    : 'STARTUP_FAILED';
+}
