@@ -45,6 +45,8 @@ export async function runCustomerIdentityProviderConformance({
       'Explicit write authorization, a reserved conformance tenant and a synthetic subject are required.');
     return report();
   }
+  record('isolated-test-write-authorization', true,
+    'Explicit write authorization and reserved synthetic test identifiers were verified.');
 
   try {
     validateCustomerIdentityProvider(provider);
