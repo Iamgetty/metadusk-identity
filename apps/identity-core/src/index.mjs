@@ -112,7 +112,7 @@ async function main() {
   const federationRegistry = customerMetadata?.federationRegistry ?? persistence?.federationRegistry ?? new InMemoryFederationRegistry();
   const federationService = new ProductFederationService({
     registry: federationRegistry, applications: applicationRegistry, identities: identityService,
-    oidcServer, signingKeys, issuer, revocationStore: persistence?.revocationStore,
+    oidcServer, signingKeys, issuer, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore,
   });
   const server = createIdentityHttpServer({
     federationRegistry, federationService, identityService, authenticationService,
