@@ -8,6 +8,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const serviceUnit = await readFile(resolve(root, 'deploy/systemd/metadusk-identity.service'), 'utf8');
 const environmentExample = await readFile(resolve(root, 'deploy/identity.env.example'), 'utf8');
 const nginxConfig = await readFile(resolve(root, 'deploy/nginx/metadusk-identity.conf.example'), 'utf8');
+const dockerfile = await readFile(resolve(root, 'Dockerfile'), 'utf8');
+const compose = await readFile(resolve(root, 'deploy/docker-compose.yml'), 'utf8');
 const packageJson = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 
 test('systemd unit uses a dedicated non-root account and hardened service controls', () => {
@@ -64,4 +66,33 @@ test('Nginx reference terminates TLS and proxies only to loopback', () => {
     'add_header X-Content-Type-Options "nosniff" always;',
   ]) assert.ok(nginxConfig.includes(directive), 'missing Nginx control: ' + directive);
   assert.equal(nginxConfig.includes('proxy_set_header Authorization'), false);
+});
+
+
+test('container image runs non-root with preflight and health verification', () => {
+  for (const line of [
+    'FROM node:24-bookworm-slim',
+    'USER node',
+    'EXPOSE 8788',
+    'HEALTHCHECK',
+    'scripts/verify-self-hosted-health.mjs',
+    'scripts/self-hosted-preflight.mjs',
+    'exec node src/index.mjs',
+  ]) assert.ok(dockerfile.includes(line), 'missing Dockerfile control: ' + line);
+  assert.ok(dockerfile.includes('npm install --omit=optional'));
+});
+
+test('container profile is read-only, capability-free and published only on loopback', () => {
+  for (const line of [
+    'HOST: 0.0.0.0',
+    'IDENTITY_SELF_HOSTED_NETWORK_MODE: container',
+    '127.0.0.1:8788:8788',
+    'read_only: true',
+    'cap_drop:',
+    'no-new-privileges:true',
+    'pids_limit: 128',
+    'stop_grace_period: 30s',
+    '/etc/metadusk-identity:/etc/metadusk-identity:ro',
+    'max-size: "10m"',
+  ]) assert.ok(compose.includes(line), 'missing Compose control: ' + line);
 });
