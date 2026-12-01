@@ -80,6 +80,12 @@ export function createIdentityHttpServer({identityService,authenticationService,
     res.setHeader('set-cookie', '__Host-mdi_session=' + session.token + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + maxAge);
     return send(res, 201, { session: { token: session.token, expiresAt: session.expiresAt }, identity: session.identity });
   }
+  if (method === 'POST' && path === '/v1/email-verification/complete') {
+    const body = await readBody(req);
+    if (!(await limitAccountSecurity('email_verification_complete', rateLimitOpaqueSubject(body.token, 'email-verification-token')))) return;
+    if (!accountSecurityService) return send(res, 501, { error: { code: 'capability_not_configured', message: 'Email verification is not configured.' } });
+    return send(res, 200, await accountSecurityService.completeEmailVerification(body.token));
+  }
   if(method==='GET'&&path==='/health/live')return send(res,200,{status:'ok',service:'metadusk-identity-core'});
   if(method==='GET'&&path==='/health/ready'){let ready=false;try{ready=(await readinessCheck())===true;}catch{}return ready?send(res,200,{status:'ready',service:'metadusk-identity-core'}):send(res,503,{status:'not_ready',service:'metadusk-identity-core'});}
   if(method==='POST'&&path==='/v1/identities'){const body=await readBody(req);if(!await limitAccountSecurity('identity_registration',rateLimitSubject(body.email)))return;return send(res,201,{identity:await identityService.register(body)});}
