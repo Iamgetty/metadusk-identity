@@ -32,7 +32,7 @@ export class AuthenticationService {
       this.sessions.revoke(token);
       return null;
     }
-    return { identity, expiresAt: session.expiresAt };
+    return { identity, authTime: session.authTime, expiresAt: session.expiresAt };
   }
 
   logout(token) {
