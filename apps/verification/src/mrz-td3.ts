@@ -100,6 +100,8 @@ export function parseTd3PassportMrz(input: string, referenceDate: Date = new Dat
   if (!line1.startsWith('P<') || !/^[A-Z]{3}$/.test(line1.slice(2, 5))) return null;
 
   const docNumber = line2.slice(0, 9);
+  // Filler characters are permitted only after the document-number value.
+  if (!/^[A-Z0-9]+<*$/.test(docNumber)) return null;
   const docNumberCheck = line2.charAt(9);
   const nationality = line2.slice(10, 13);
   const birth = line2.slice(13, 19);

@@ -78,6 +78,10 @@ export async function executeStatelessVerification(
     // Native multi-stage path is opt-in through runtime injection. It currently
     // uses the bundled local passport MRZ OCR stage when explicitly injected; authenticity, face-match and liveness engines must still be supplied.
     if (options.productId === 'kyc' && request.kind === 'face_match' && options.nativeVerificationStages) {
+      // The native pipeline owns and clears the validated request in its finally
+      // block. Snapshot only the non-sensitive jurisdiction needed for the
+      // normalized response before handing over that request.
+      const resultCountryCode = request.countryCode;
       if (process.env.NODE_ENV === 'production') {
         const qualifications = options.nativeEngineQualifications ?? [];
         // Scope-only metadata must never be sufficient to enable a biometric engine.
@@ -94,7 +98,7 @@ export async function executeStatelessVerification(
         id: verificationId,
         status: 'completed',
         outcome: aggregateNativeOutcome(checks.map(item => item.outcome)),
-        countryCode: request.countryCode,
+        countryCode: resultCountryCode,
         policyVersion: route.coverage.policyVersion,
         createdAt: createdAt.toISOString(),
         updatedAt: completedAt.toISOString(),

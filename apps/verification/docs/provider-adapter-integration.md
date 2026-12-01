@@ -58,3 +58,38 @@ For each provider route, maintain a reviewed approval record outside the identit
 - Test evidence, reviewer sign-off, effective date, expiry/re-review date and route kill-switch owner.
 
 No provider is enabled by adding an adapter class alone. The route must remain disabled until the approval record, mock contract tests, provider-approved sandbox qualification and explicit activation authorization are complete.
+
+
+## Bounded outbound HTTP transport
+
+Future adapters may use `src/provider-http-transport.ts` as a low-level transport primitive. It is intentionally provider-neutral and does not register or enable an adapter.
+
+The transport requires a fixed HTTPS endpoint and an exact hostname allowlist supplied by reviewed server-side adapter configuration. Each call is a single POST with redirects disabled, cookies and ambient credentials omitted, caching disabled, and no automatic retry. Request and streamed JSON response sizes are bounded; non-2xx responses, redirects, non-JSON bodies, malformed JSON, and stream failures become a generic transport error without exposing provider response text.
+
+Provider-specific authentication headers are passed only by the adapter at call time. Do not log them. The request body must be constructed from already-validated evidence and must remain in memory only for the request lifecycle. The transport does not retain the parsed response after returning it; the adapter must immediately map it into the fixed platform result vocabulary and discard provider-specific fields.
+
+This helper is not an egress firewall and does not by itself qualify DNS resolution, TLS trust configuration, provider retention, proxy/APM body capture, or network-level destination enforcement. Production egress must also be restricted by the deployment network to the exact reviewed provider destinations. Do not supply real provider endpoints or credentials, register an adapter, or enable a country route until the provider-specific approval and activation gates have been separately completed.
+
+
+## Reusable HTTP adapter composition
+
+`src/http-provider-adapter.ts` provides a small composition factory for a future provider-specific adapter. The provider implementation must still supply:
+
+- Complete evidence parsing and validation.
+- A minimal request encoder for the provider's documented protocol.
+- Short-lived authentication headers from an approved secret source.
+- A strict response mapper that returns only the platform's normalized result fields.
+
+The factory wires those callbacks to the fixed-destination bounded transport, clears its encoded request buffer after the call, and best-effort scrubs the raw parsed provider response immediately after mapping. The normal `executeProviderCheck` boundary remains responsible for validating and rebuilding the returned result.
+
+The factory does not provide a default provider, endpoint, credential, request schema, or outcome mapping. Do not fill those in with assumptions. A provider-specific implementation must not be registered in the coverage registry until the approval record and activation authorization described above exist.
+
+
+Cancellation requirements for HTTP adapter callbacks:
+
+- `encodeRequest` and `getHeaders` receive the operation's `AbortSignal`. Implementations must pass it to any cancellable work and stop promptly when aborted.
+- The adapter checks cancellation again after each asynchronous preparation step, so an encoder or credential resolver that completes after cancellation cannot start the provider request.
+- The encoded request buffer is scrubbed in the adapter's `finally` path even when preparation or transport fails.
+- Declared oversized response bodies are cancelled before parsing, just like streamed responses that exceed the configured byte cap.
+
+Cancellation is cooperative. A callback that ignores its signal may continue internal work after the service has timed out; this is why adapters must be reviewed and tested, not treated as a sandbox.

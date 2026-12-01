@@ -109,3 +109,31 @@ test('rejects evidence whose file signature does not match its declared media ty
     ...valid, evidence: [{ ...valid.evidence[0], mediaType: 'image/jpeg', data: validPng }],
   }, now), VerificationRequestValidationError);
 });
+
+test('accepts a bounded NFC passport chip bundle on individual KYC requests', async () => {
+  const passportChip = {
+    standard: 'icao9303',
+    readAt: '2026-11-29T09:59:30.000Z',
+    sodBase64: Buffer.from('synthetic-sod-envelope').toString('base64'),
+    dataGroups: [{ number: 1, dataBase64: Buffer.from('synthetic-dg1').toString('base64') }],
+  };
+  const result = await validateCreateVerificationRequest({ ...valid, passportChip }, now, 'kyc');
+  assert.equal(result.passportChip?.standard, 'icao9303');
+  assert.equal(result.passportChip?.dataGroups[0]?.number, 1);
+});
+
+test('rejects passport chip bundles for business and liveness requests', async () => {
+  const passportChip = {
+    standard: 'icao9303',
+    readAt: '2026-11-29T09:59:30.000Z',
+    sodBase64: Buffer.from('synthetic-sod-envelope').toString('base64'),
+    dataGroups: [{ number: 1, dataBase64: Buffer.from('synthetic-dg1').toString('base64') }],
+  };
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...valid, kind: 'liveness', evidence: [{ type: 'selfie', mediaType: 'image/png', data: validPng }], passportChip,
+  }, now, 'biometric'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...valid, kind: 'business_registry', subject: { reference: 'business-1', type: 'business' },
+    evidence: [{ type: 'business_registration', mediaType: 'application/pdf', data: validPdf }], passportChip,
+  }, now, 'kyb'), VerificationRequestValidationError);
+});

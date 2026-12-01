@@ -165,7 +165,7 @@ test('rejects oversized declared bodies without draining the upload', async () =
         'Host: localhost',
         `Authorization: Bearer ${'a'.repeat(40)}`,
         'Content-Type: application/json',
-        'Content-Length: 14680065',
+        'Content-Length: 27262977',
         'Connection: keep-alive',
         '',
         '',

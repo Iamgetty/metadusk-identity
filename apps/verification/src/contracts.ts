@@ -36,6 +36,23 @@ export interface VerificationEvidence {
   data: string;
 }
 
+export interface PassportChipDataGroup {
+  /** ICAO 9303 data-group number (DG1–DG16). */
+  number: number;
+  /** Base64-encoded raw EF.DG file bytes read from the passport chip. */
+  dataBase64: string;
+}
+
+export interface PassportChipBundle {
+  standard: 'icao9303';
+  /** ISO-8601 UTC timestamp when the NFC read completed. */
+  readAt: string;
+  /** Base64-encoded raw EF.SOD CMS object. */
+  sodBase64: string;
+  /** Raw EF.DG files; DG1 is mandatory. */
+  dataGroups: readonly PassportChipDataGroup[];
+}
+
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
@@ -49,6 +66,8 @@ export interface CreateVerificationRequest {
     noticeVersion: string;
   };
   evidence: readonly VerificationEvidence[];
+  /** Optional first-party NFC chip capture; validated and processed in-memory only. */
+  passportChip?: PassportChipBundle;
 }
 
 export interface VerificationCheckResult {

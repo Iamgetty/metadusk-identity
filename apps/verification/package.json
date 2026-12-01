@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "tesseract.js": "7.0.0",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "asn1js": "4.1.0",
+    "pkijs": "4.0.1"
   }
 }

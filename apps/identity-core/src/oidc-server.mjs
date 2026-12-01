@@ -1,0 +1,166 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+
+const fail=(message,code)=>Object.assign(new Error(message),{code});
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const scopePattern=/^[a-z][a-z0-9:_-]{0,79}$/;
+const oidcScopes=new Set(['openid','profile','email']);
+const verifierPattern=/^[A-Za-z0-9_-]{43,128}$/;
+
+export class OpenIdConnectServer {
+  #codes=new Map();
+  #pending=new Map();
+  #consents=new Map();
+  #revoked=new Map();
+  #issued=new Map();
+
+  constructor({applicationRegistry,identityService,signingKeys,issuer,stateStore,now=()=>Math.floor(Date.now()/1000),codeTtlSeconds=120,accessTokenTtlSeconds=600}) {
+    if(!applicationRegistry||!identityService||!signingKeys)throw new TypeError('OpenID Connect dependencies are required');
+    const url=new URL(issuer);
+    if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new TypeError('Invalid OIDC issuer');
+    if(!Number.isInteger(codeTtlSeconds)||codeTtlSeconds<30||codeTtlSeconds>300||!Number.isInteger(accessTokenTtlSeconds)||accessTokenTtlSeconds<60||accessTokenTtlSeconds>3600)throw new TypeError('Invalid OIDC token lifetime');
+    this.apps=applicationRegistry;this.identities=identityService;this.keys=signingKeys;this.issuer=url.href.replace(/\/$/,'');this.now=now;this.codeTtl=codeTtlSeconds;this.accessTtl=accessTokenTtlSeconds;this.stateStore=stateStore;
+  }
+
+  async beginAuthorization({identityId,authTime,clientId,redirectUri,scope='openid',state,nonce,codeChallenge,codeChallengeMethod='S256'}) {
+    this.#prune();
+    const app=await this.apps.find(clientId);
+    if(!app||app.status!=='active')throw fail('Unknown or inactive client.','INVALID_CLIENT');
+    if(!app.redirectUris.includes(redirectUri))throw fail('Redirect URI does not exactly match a registered URI.','INVALID_REDIRECT_URI');
+    if(typeof state!=='string'||state.length<16||state.length>512||/[\u0000-\u001f]/.test(state))throw fail('A valid state parameter is required.','INVALID_STATE');
+    if(typeof nonce!=='string'||nonce.length<16||nonce.length>512||/[\u0000-\u001f]/.test(nonce))throw fail('A valid OIDC nonce is required.','INVALID_NONCE');
+    if(codeChallengeMethod!=='S256'||typeof codeChallenge!=='string'||!verifierPattern.test(codeChallenge))throw fail('PKCE S256 is required.','INVALID_PKCE');
+    const scopes=typeof scope==='string'?scope.trim().split(/\s+/):[];
+    if(!scopes.includes('openid')||new Set(scopes).size!==scopes.length||scopes.some(s=>!scopePattern.test(s)||(!oidcScopes.has(s)&&!app.scopes.includes(s))))throw fail('Requested OpenID scopes are invalid or not granted to this client.','INVALID_SCOPE');
+    const identity=await this.identities.getById(identityId);
+    if(!identity||identity.status!=='active')throw fail('An active identity is required.','INVALID_IDENTITY');
+    const consentKey=identityId+':'+clientId;
+    const priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):[...(this.#consents.get(consentKey)??[])];
+    const prior=new Set(priorScopes);
+    const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:typeof authTime==='string'&&Number.isFinite(Date.parse(authTime))?Math.floor(Date.parse(authTime)/1000):this.now()};
+    if(scopes.every(s=>prior.has(s)))return this.#issueCode(request);
+    const id=randomBytes(24).toString('base64url'),key=Buffer.from(digest(id),'hex');
+    if(this.stateStore)await this.stateStore.createPending(key,request,request.createdAt+300);
+    else this.#pending.set(digest(id),request);
+    return{consent_required:true,consent_request_id:id,client:{client_id:app.clientId,name:app.name},scopes:[...scopes],redirect_uri:redirectUri};
+  }
+
+  async completeConsent({identityId,consentRequestId,decision}) {
+    this.#prune();
+    if(typeof consentRequestId!=='string'||!['approve','deny'].includes(decision))throw fail('A valid consent request and decision are required.','INVALID_CONSENT');
+    const key=digest(consentRequestId);
+    let request;
+    if(this.stateStore)request=await this.stateStore.consumePending(Buffer.from(key,'hex'),identityId);
+    else {request=this.#pending.get(key);if(request?.identityId===identityId)this.#pending.delete(key);}
+    if(!request||request.createdAt+300<this.now())throw fail('Consent request is invalid or expired.','INVALID_CONSENT');
+    if(request.identityId!==identityId)throw fail('Consent request is not assigned to this identity.','INVALID_CONSENT');
+    if(decision==='deny')return{approved:false,redirect_url:this.#redirect(request.redirectUri,{error:'access_denied',state:request.state})};
+    const identity=await this.identities.getById(identityId),app=await this.apps.find(request.clientId);
+    if(!identity||identity.status!=='active'||!app||app.status!=='active')throw fail('Identity or client is unavailable.','INVALID_CONSENT');
+    const consentKey=identityId+':'+request.clientId;
+    if(this.stateStore)await this.stateStore.saveConsent(identityId,request.clientId,request.scopes);
+    else {const granted=this.#consents.get(consentKey)??new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,granted);}
+    return{approved:true,...await this.#issueCode(request)};
+  }
+
+  async #issueCode(request) {
+    this.#prune();
+    const code=randomBytes(32).toString('base64url'),record={...request,expiresAt:this.now()+this.codeTtl};
+    if(this.stateStore)await this.stateStore.createAuthorizationCode(Buffer.from(digest(code),'hex'),record);
+    else this.#codes.set(digest(code),record);
+    return{consent_required:false,redirect_url:this.#redirect(request.redirectUri,{code,state:request.state}),expires_in:this.codeTtl};
+  }
+
+  #redirect(uri,params) {const url=new URL(uri);for(const[key,value]of Object.entries(params))url.searchParams.set(key,value);return url.href;}
+
+  async exchangeCode({code,clientId,clientSecret,redirectUri,codeVerifier}) {
+    this.#prune();
+    if(typeof code!=='string'||code.length<32||code.length>128)throw fail('Authorization code is invalid.','INVALID_GRANT');
+    const app=await this.apps.find(clientId);
+    if(!app||app.status!=='active')throw fail('Client is invalid.','INVALID_CLIENT');
+    if(app.type==='confidential'&&!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');
+    if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
+    const key=digest(code);
+    let record;
+    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri);
+    else {record=this.#codes.get(key);if(record&&(record.clientId!==clientId||record.redirectUri!==redirectUri))record=null;else this.#codes.delete(key);}
+    if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+    const identity=await this.identities.getById(record.identityId);
+    if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
+    if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
+    const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
+    if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
+    const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:record.scopes.join(' '),token_use:'oidc_access'};
+    const accessToken=await this.keys.signClaims(access);
+    if(this.stateStore)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);
+    else this.#issued.set(jti,{identityId:record.identityId,clientId,exp:access.exp});
+    const idToken=await this.keys.signClaims({iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,nonce:record.nonce,auth_time:record.authTime});
+    return{access_token:accessToken,token_type:'Bearer',expires_in:this.accessTtl,scope:access.scope,id_token:idToken};
+  }
+
+  async userInfo(token) {
+    const claims=await this.#validateAccess(token);
+    if(!claims||!claims.scope.split(' ').includes('openid'))throw fail('A valid OpenID access token is required.','INVALID_TOKEN');
+    const app=await this.apps.find(claims.client_id);
+    if(!app||app.status!=='active')throw fail('Client is unavailable.','INVALID_TOKEN');
+    const identity=await this.identities.getById(claims.sub);
+    if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_TOKEN');
+    const scopes=new Set(claims.scope.split(' ')),result={sub:identity.id};
+    if(scopes.has('profile'))result.name=identity.displayName;
+    if(scopes.has('email'))result.email=identity.email;
+    return result;
+  }
+
+  #prune() {
+    const now=this.now();
+    for(const[key,value]of this.#codes)if(value.expiresAt<=now)this.#codes.delete(key);
+    for(const[key,value]of this.#pending)if(value.createdAt+300<=now)this.#pending.delete(key);
+    for(const[key,value]of this.#revoked)if(value<=now)this.#revoked.delete(key);
+    for(const[key,value]of this.#issued)if(value.exp<=now)this.#issued.delete(key);
+  }
+
+  async #validateAccess(token) {
+    this.#prune();
+    if(typeof token!=='string'||token.length>16384)return null;
+    const claims=this.keys.verifyToken(token),now=this.now();
+    if(!claims||claims.iss!==this.issuer||claims.token_use!=='oidc_access'||typeof claims.sub!=='string'||typeof claims.client_id!=='string'||claims.aud!==claims.client_id||!Number.isInteger(claims.iat)||!Number.isInteger(claims.exp)||claims.exp<=now||claims.iat>now+30||typeof claims.jti!=='string'||typeof claims.scope!=='string')return null;
+    if(this.stateStore?await this.stateStore.isTokenRevoked(claims.jti):this.#revoked.has(claims.jti))return null;
+    return claims;
+  }
+
+  async validateAccessToken(token) {
+    const claims=await this.#validateAccess(token);
+    if(!claims)return null;
+    const [app,identity]=await Promise.all([this.apps.find(claims.client_id),this.identities.getById(claims.sub)]);
+    if(!app||app.status!=='active'||!identity||identity.status!=='active')return null;
+    return claims;
+  }
+
+  async revoke(token,clientId) {
+    const claims=await this.#validateAccess(token);
+    if(!claims||claims.client_id!==clientId)return false;
+    if(this.stateStore)await this.stateStore.revokeToken(claims.jti,clientId,'oidc_access',claims.exp);
+    else this.#revoked.set(claims.jti,claims.exp);
+    return true;
+  }
+
+  async revokeConsent(identityId,clientId) {
+    if(this.stateStore)return this.stateStore.revokeConsent(identityId,clientId);
+    const removed=this.#consents.delete(identityId+':'+clientId);
+    for(const[key,value]of this.#pending)if(value.identityId===identityId&&value.clientId===clientId)this.#pending.delete(key);
+    for(const[key,value]of this.#codes)if(value.identityId===identityId&&value.clientId===clientId)this.#codes.delete(key);
+    for(const[jti,value]of this.#issued)if(value.identityId===identityId&&value.clientId===clientId&&value.exp>this.now())this.#revoked.set(jti,value.exp);
+    return removed;
+  }
+
+  async revokeIdentity(identityId) {
+    if (this.stateStore) throw new Error('Durable identity lifecycle revocation must be handled by the customer state provider.');
+    for (const [key, value] of this.#pending) if (value.identityId === identityId) this.#pending.delete(key);
+    for (const [key, value] of this.#codes) if (value.identityId === identityId) this.#codes.delete(key);
+    for (const key of this.#consents.keys()) if (key.startsWith(identityId + ':')) this.#consents.delete(key);
+    for (const [jti, value] of this.#issued) if (value.identityId === identityId && value.exp > this.now()) this.#revoked.set(jti, value.exp);
+  }
+
+  metadata() {
+    return{issuer:this.issuer,authorization_endpoint:this.issuer+'/oauth2/authorize',token_endpoint:this.issuer+'/oauth2/token',userinfo_endpoint:this.issuer+'/oauth2/userinfo',jwks_uri:this.issuer+'/oauth2/jwks',revocation_endpoint:this.issuer+'/oauth2/revoke',response_types_supported:['code'],response_modes_supported:['query'],grant_types_supported:['authorization_code','client_credentials'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['EdDSA'],scopes_supported:['openid','profile','email'],token_endpoint_auth_methods_supported:['client_secret_basic','none'],code_challenge_methods_supported:['S256'],claims_supported:['sub','iss','aud','exp','iat','nonce','auth_time','name','email']};
+  }
+}
