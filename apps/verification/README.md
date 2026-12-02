@@ -60,3 +60,17 @@ The SDK supports the following reference-only personal identity products:
 | `email-verification` | `email_verification` | `verification:email` |
 
 Each request uses an opaque subject reference, country code and captured consent. These products accept an empty evidence array. Integrators resolve the reference and provide any necessary source data directly to their approved provider arrangement. Do not place raw personal data in the request or in logs. A catalogue entry does not imply a live provider route; the country coverage registry and its approval gates remain authoritative.
+
+
+### Screening product contracts
+
+The reference-only screening products are also exposed through the same SDK contract:
+
+| Product ID | Request kind | Required token scope |
+| --- | --- | --- |
+| `aml` | `aml_screening` | `verification:aml` |
+| `sanctions` | `sanctions_screening` | `verification:sanctions` |
+| `pep` | `pep_screening` | `verification:pep` |
+| `fraud` | `fraud_risk_assessment` | `verification:fraud` |
+
+These requests accept an opaque individual or business reference, captured consent and no uploaded evidence. Provider matching and source-data resolution happen within the customer-authorized provider integration. Screening outputs are normalized to allowlisted reason codes. No catalogue entry is a claim that a provider, dataset, country route or production entitlement is active.
