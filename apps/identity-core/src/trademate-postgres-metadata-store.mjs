@@ -347,7 +347,18 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
   };
 
   const healthCheck = async () => {
-    const result = await q("SELECT to_regclass('trademate_private.customer_identity_metadata') IS NOT NULL AND to_regclass('trademate_private.customer_identity_oauth_consents') IS NOT NULL AND to_regclass('trademate_private.customer_identity_oauth_codes') IS NOT NULL AS available");
+    const requiredTables = [
+      'customer_identity_metadata',
+      'customer_identity_oauth_consents',
+      'customer_identity_oauth_pending',
+      'customer_identity_oauth_codes',
+      'customer_identity_oauth_revoked',
+      'customer_identity_oauth_issued',
+    ];
+    const checks = requiredTables.map(table =>
+      `to_regclass('trademate_private.${table}') IS NOT NULL`,
+    );
+    const result = await q(`SELECT ${checks.join(' AND ')} AS available`);
     return result.rowCount === 1 && result.rows[0].available === true;
   };
 
