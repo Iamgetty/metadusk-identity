@@ -10,7 +10,7 @@ function fixture() {
     organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
     serviceIdentities: ['create', 'find', 'authenticate', 'rotate', 'revoke'],
     federation: ['create', 'list', 'find', 'findByAudience', 'revoke'],
-    oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
+    oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'getAuthorizationCodeChallenge', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
   };
   for (const [group, names] of Object.entries(methods)) {
     provider[group] = group === 'oauthState' ? { contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } : {};
