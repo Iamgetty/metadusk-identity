@@ -153,7 +153,8 @@ Use exactly one of:
 
 - `IDENTITY_CUSTOMER_PROVIDER_MODULE=/absolute/path/to/customer-provider.mjs`
 - `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE=/absolute/path/to/customer-database-auth.mjs` (for TradeMate, point this to `apps/identity-core/adapters/trademate-customer-database-auth.mjs`)
-- `IDENTITY_CUSTOMER_DATABASE_URL`: customer-owned PostgreSQL connection string for `trademate_identity_login`, supplied from a secret manager. The adapter assumes the restricted `trademate_identity` role automatically.
+- `TRADEMATE_IDENTITY_DATABASE_URL`: customer-owned PostgreSQL connection string for `trademate_identity_login`, supplied from protected runtime secret injection. The authentication, metadata and rate-limit adapters share this one connection setting. The adapter assumes the restricted `trademate_identity` role automatically.
+- `TRADEMATE_IDENTITY_PGSSLMODE=verify-full` and `TRADEMATE_IDENTITY_PGSSLROOTCERT=/absolute/path/to/customer-rds-ca.pem`: the same verified TLS configuration is used by all three PostgreSQL adapters.
 - `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY`: customer's 32-byte hex TOTP encryption key, supplied only to the trusted customer adapter through protected secret injection.
 
 Both modes also require the customer metadata store, signing-key provider and distributed account-security rate limiter in the self-hosted profile. Set `IDENTITY_PERSISTENCE=memory`; this disables Metadusk-owned identity persistence while the customer's adapters hold their own durable data.
