@@ -99,7 +99,7 @@ Identity generates both the challenge token and session token. Only their SHA-25
 - `POST /v1/sessions`: returns HTTP 202 with `requiresTwoFactor`, `challengeToken` and `expiresAt` when the account has TOTP enabled; it does not set a session cookie.
 - `POST /v1/sessions/mfa/verify`: accepts `challengeToken` and `code`; only after successful customer-side verification does it return HTTP 201, set the session cookie and return the identity.
 
-The generic Identity Core does not decrypt or persist customer TOTP secrets. The customer adapter owns that responsibility and the customer controls the encryption key. If the adapter cannot verify the factor safely, it must reject login rather than fall back to password-only authentication.
+The generic Identity Core does not persist or expose customer TOTP secrets. In the included TradeMate reference adapter, the trusted adapter module temporarily reads the customer-owned encryption key and decrypts the TOTP secret inside the Identity runtime process; the key and plaintext secret therefore exist in that process's memory during verification. The customer controls the key and its secret injection. If a customer policy does not permit its MFA key to enter the Identity runtime, the adapter must call a customer-controlled verification component that keeps the key and plaintext secret entirely within the customer's boundary. If neither safe path is available, it must reject login rather than fall back to password-only authentication.
 
 ### Account lifecycle and security capabilities
 
@@ -142,7 +142,7 @@ The repository includes a reference adapter at `apps/identity-core/adapters/trad
 
 The adapter requires the customer's own:
 - Dedicated PostgreSQL connection for the `trademate_identity` role.
-- Existing TradeMate `TOTP_ENCRYPTION_KEY`, supplied to the adapter as `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` through protected secret injection. It is never committed to source control.
+- Existing TradeMate `TOTP_ENCRYPTION_KEY`, supplied to the trusted adapter as `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` through protected secret injection. It is never committed to source control. Note that this places the key in the Identity runtime's process memory; use a customer-controlled remote verifier instead if that trust boundary is unacceptable.
 - Reviewed database migration `063_customer_identity_authentication_adapter.sql` and the updated security role bootstrap.
 
 The database role is created as `NOLOGIN` with no elevated privileges. The customer must separately provision its approved login/IAM authentication and connection secret after review. The adapter requires TLS certificate validation by default. It does not use TradeMate's broad `trademate_app` role.
