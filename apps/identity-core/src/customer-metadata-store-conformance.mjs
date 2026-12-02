@@ -184,9 +184,10 @@ export async function runCustomerMetadataStoreConformance({
     const concurrentCodeHash = hash();
     const concurrentCodeRecord = codeRecord();
     await state.createAuthorizationCode(concurrentCodeHash, concurrentCodeRecord);
+    const concurrentChallenge = await state.getAuthorizationCodeChallenge(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri);
     const concurrentCodes = await Promise.all([
-      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri),
-      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri),
+      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri, concurrentChallenge),
+      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri, concurrentChallenge),
     ]);
     record('authorization-code-concurrency', concurrentCodes.filter(Boolean).length === 1,
       'Concurrent authorization-code redemption produces exactly one successful result.');
