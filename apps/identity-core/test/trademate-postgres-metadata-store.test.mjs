@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCustomerMetadataStore } from '../src/trademate-postgres-metadata-store.mjs';
+
+test('TradeMate metadata provider requires certificate-verified PostgreSQL TLS', async () => {
+  await assert.rejects(
+    createCustomerMetadataStore({ tenantId: 'tenant-a', env: { TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://private/db', TRADEMATE_IDENTITY_PGSSLMODE: 'require' } }),
+    /TLS verify-full/,
+  );
+});
+
+test('metadata and OAuth state operations are tenant-scoped and use hashed protocol keys', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mdi-metadata-'));
+  const caPath = join(directory, 'ca.pem');
+  await writeFile(caPath, '-----BEGIN CERTIFICATE-----\\nTEST\\n-----END CERTIFICATE-----\\n');
+  class FakePool {
+    static instance;
+    constructor(options) { this.options = options; this.calls = []; FakePool.instance = this; }
+    async query(sql, values = []) {
+      this.calls.push({ sql, values });
+      if (sql.includes('consume') || sql.includes('DELETE FROM trademate_private.customer_identity_oauth_pending')) {
+        return { rowCount: 1, rows: [{ payload: { identityId: 'mdi_ext_subject', clientId: 'mdi_app_test' } }] };
+      }
+      if (sql.includes('to_regclass')) return { rowCount: 1, rows: [{ available: true }] };
+      if (sql.includes('RETURNING payload')) return { rowCount: 1, rows: [{ payload: { identityId: 'mdi_ext_subject' } }] };
+      return { rowCount: 1, rows: [] };
+    }
+    async connect() {
+      return {
+        query: async (sql, values = []) => { this.calls.push({ sql, values }); return { rowCount: 1, rows: [] }; },
+        release() {},
+      };
+    }
+    async end() {}
+  }
+  try {
+    const store = await createCustomerMetadataStore({
+      tenantId: 'trademate-sandbox',
+      env: {
+        TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://identity@private-rds/trademate',
+        TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
+        TRADEMATE_IDENTITY_PGSSLROOTCERT: caPath,
+      },
+      PoolClass: FakePool,
+    });
+    const created = await store.applications.create({
+      ownerIdentityId: 'mdi_ext_subject', name: 'Sandbox client', type: 'confidential',
+      redirectUris: ['https://client.example.test/callback'], scopes: ['openid'],
+    });
+    assert.match(created.application.clientId, /^mdi_app_[a-f0-9]{32}$/);
+    assert.equal(created.clientSecret.length > 30, true);
+    const insert = FakePool.instance.calls.find(call => call.sql.includes("record_type,record_id,owner_id,lookup_value,status,payload,secret_hash"));
+    assert.ok(insert);
+    assert.equal(insert.values[0], 'trademate-sandbox');
+    assert.equal(JSON.stringify(insert.values).includes(created.clientSecret), false, 'plaintext client secret must not be persisted');
+    assert.match(insert.values.at(-1), /^[0-9a-f]{64}$/);
+
+    const stateHash = Buffer.alloc(32, 7);
+    await store.oauthState.createPending(stateHash, {
+      identityId: 'mdi_ext_subject', clientId: 'mdi_app_test', state: 'synthetic-state-value',
+      nonce: 'synthetic-nonce-value', redirectUri: 'https://client.example.test/callback',
+      codeChallenge: 'A'.repeat(43), codeChallengeMethod: 'S256',
+    }, Math.floor(Date.now() / 1000) + 60);
+    const pendingInsert = FakePool.instance.calls.find(call => call.sql.includes('INSERT INTO trademate_private.customer_identity_oauth_pending'));
+    assert.equal(pendingInsert.values[0], 'trademate-sandbox');
+    assert.equal(pendingInsert.values[1], stateHash.toString('hex'));
+    assert.equal(await store.healthCheck(), true);
+    await store.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
