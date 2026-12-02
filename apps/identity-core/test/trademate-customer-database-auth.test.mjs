@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
-import { decryptTradeMateTotpSecret, verifyTradeMateTotp } from '../adapters/trademate-customer-database-auth.mjs';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCustomerDatabaseAuthenticationProvider, decryptTradeMateTotpSecret, verifyTradeMateTotp } from '../adapters/trademate-customer-database-auth.mjs';
 
 function base32Encode(input) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -44,4 +47,57 @@ test('TradeMate TOTP verifier matches the RFC 6238 SHA-1 six-digit test vector',
 test('TradeMate TOTP verifier rejects malformed codes and secrets', () => {
   assert.equal(verifyTradeMateTotp(base32Encode(Buffer.from('12345678901234567890')), '12345', 59_000), null);
   assert.throws(() => verifyTradeMateTotp('not-base32!', '123456', 59_000), /Invalid TOTP secret/);
+});
+
+
+test('TradeMate database provider enforces verify-full TLS and uses the shared customer database settings', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mdi-trademate-auth-'));
+  const caPath = join(directory, 'customer-rds-ca.pem');
+  const ca = '-----BEGIN CERTIFICATE-----\\nsynthetic-test-ca\\n-----END CERTIFICATE-----\\n';
+  await writeFile(caPath, ca, { mode: 0o600 });
+  let poolConfig;
+  let poolClosed = false;
+  class FakePool {
+    constructor(config) { poolConfig = config; }
+    async query(sql) {
+      assert.equal(sql, 'SELECT 1 AS healthy');
+      return { rows: [{ healthy: 1 }] };
+    }
+    async end() { poolClosed = true; }
+  }
+  try {
+    const provider = await createCustomerDatabaseAuthenticationProvider({
+      tenantId: 'trademate-sandbox',
+      env: {
+        TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://identity_login:synthetic@db.example.test:5432/trademate',
+        TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
+        TRADEMATE_IDENTITY_PGSSLROOTCERT: caPath,
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
+      },
+      PoolClass: FakePool,
+    });
+    assert.equal(poolConfig.ssl.rejectUnauthorized, true);
+    assert.equal(poolConfig.ssl.ca, ca);
+    assert.equal(poolConfig.options, '-c role=trademate_identity');
+    assert.equal(poolConfig.max, 5);
+    assert.equal(await provider.healthCheck({ tenantId: 'trademate-sandbox' }), true);
+    assert.equal(await provider.healthCheck({ tenantId: 'another-tenant' }), false);
+    await provider.close();
+    assert.equal(poolClosed, true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('TradeMate database provider rejects unverified TLS configuration', async () => {
+  await assert.rejects(() => createCustomerDatabaseAuthenticationProvider({
+    tenantId: 'trademate-sandbox',
+    env: {
+      TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://identity_login:synthetic@db.example.test:5432/trademate',
+      TRADEMATE_IDENTITY_PGSSLMODE: 'require',
+      TRADEMATE_IDENTITY_PGSSLROOTCERT: '/tmp/customer-ca.pem',
+      IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
+    },
+    PoolClass: class {},
+  }), /TLS verify-full/);
 });
