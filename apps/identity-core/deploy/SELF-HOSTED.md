@@ -7,7 +7,7 @@ This guide describes a Linux/systemd **staging** installation of the headless id
 - Linux with systemd.
 - Node.js 24 or later.
 - Exactly one customer authentication module: either a customer-owned delegated identity provider or a customer-database authentication adapter.
-- A customer-owned durable metadata store implementing contract 1.1.0.
+- A customer-owned durable metadata store implementing contract 1.1.0 and its OAuth/OIDC state sub-contract 1.2.0.
 - A managed Ed25519 signing-key provider (KMS/HSM or approved remote signer).
 - A distributed account-security rate limiter.
 - TLS termination at an approved reverse proxy or load balancer.
