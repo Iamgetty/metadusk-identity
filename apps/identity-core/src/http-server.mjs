@@ -101,6 +101,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(organisationSessions&&method==='GET'){
     const [,organisationId,targetIdentityId]=organisationSessions;
     if(!await authorize(actor,organisationId,'sessions:read'))return denied(res);
+    if(actor!==targetIdentityId&&!await authorize(actor,organisationId,'security:manage'))return denied(res);
     const membership=await organisationRegistry.membership(organisationId,targetIdentityId);
     if(!membership||membership.status!=='active')return send(res,404,{error:{code:'membership_not_found',message:'Active organisation membership was not found.'}});
     if(!await limitAccountSecurity('organisation_session_list',actor))return;
