@@ -71,6 +71,19 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
     const pendingInsert = FakePool.instance.calls.find(call => call.sql.includes('INSERT INTO trademate_private.customer_identity_oauth_pending'));
     assert.equal(pendingInsert.values[0], 'trademate-sandbox');
     assert.equal(pendingInsert.values[1], stateHash.toString('hex'));
+    const codeHash = Buffer.alloc(32, 8);
+    await store.oauthState.createAuthorizationCode(codeHash, {
+      identityId: 'mdi_ext_subject', clientId: 'mdi_app_test',
+      redirectUri: 'https://client.example.test/callback',
+      codeChallenge: 'A'.repeat(43), codeChallengeMethod: 'S256',
+      expiresAt: Math.floor(Date.now() / 1000) + 60,
+    });
+    const cleanupCalls = FakePool.instance.calls.filter(call =>
+      call.sql.includes('DELETE FROM trademate_private.customer_identity_oauth_') &&
+      call.sql.includes('LIMIT 100'),
+    );
+    assert.equal(cleanupCalls.length, 5, 'pending creation should bound cleanup for all four expiry tables and code creation should bound its own cleanup');
+    assert.ok(cleanupCalls.every(call => call.values[0] === 'trademate-sandbox'), 'expiry cleanup must remain tenant-scoped');
     assert.equal(await store.healthCheck(), true);
     await store.close();
   } finally {
