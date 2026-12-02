@@ -21,6 +21,7 @@ function fixture() {
     subject: 'user-1', email: 'person@example.com', displayName: 'Customer User', status: 'active',
   }]]);
   const sessions = new Map();
+  const challenges = new Map();
   const provider = {
     contractVersion: CUSTOMER_DATABASE_AUTH_CONTRACT_VERSION,
     sessionTtlSeconds: 604800,
@@ -36,6 +37,31 @@ function fixture() {
       sessions.set(input.tokenHash, { subject: input.subject, expiresAt: input.expiresAt, authTime: input.authTime });
       return { authTime: input.authTime, expiresAt: input.expiresAt };
     },
+    async createMfaLoginChallenge(input, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      const identity = identities.get(input.subject);
+      const current = await this.findCredentialByEmail(identity?.email, context);
+      if (!identity || identity.status !== 'active' || !current || current.passwordHash !== input.expectedPasswordHash || current.mfaEnabled !== true) return false;
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+      challenges.set(input.challengeTokenHash, { subject: input.subject, expiresAt, attempts: 0, consumed: false });
+      return { expiresAt };
+    },
+    async completeMfaLogin(input, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      const challenge = challenges.get(input.challengeTokenHash);
+      if (!challenge || challenge.consumed || Date.parse(challenge.expiresAt) <= Date.now() || challenge.attempts >= 5) return null;
+      if (input.code !== '123456') {
+        challenge.attempts += 1;
+        return null;
+      }
+      const identity = identities.get(challenge.subject);
+      if (!identity || identity.status !== 'active') return null;
+      challenge.consumed = true;
+      const authTime = new Date().toISOString();
+      const expiresAt = input.requestedExpiresAt;
+      sessions.set(input.sessionTokenHash, { subject: challenge.subject, expiresAt, authTime });
+      return { subject: challenge.subject, authTime, expiresAt };
+    },
     async verifySession(tokenHash, context) {
       assert.equal(context.tenantId, 'tenant-a');
       return sessions.get(tokenHash) ?? null;
@@ -50,7 +76,7 @@ function fixture() {
     },
     async healthCheck() { return true; },
   };
-  return { provider, password, identities, sessions };
+  return { provider, password, identities, sessions, challenges };
 }
 
 test('customer database authentication validates its versioned contract', () => {
@@ -107,13 +133,28 @@ test('inactive and unverified accounts cannot obtain sessions', async () => {
   assert.equal(sessions.size, 0);
 });
 
-test('accounts with enabled MFA fail closed until a second-factor challenge flow is configured', async () => {
+test('accounts with enabled MFA receive a short-lived challenge and only obtain a session after second-factor verification', async () => {
   const { provider, password, sessions } = fixture();
   const originalLookup = provider.findCredentialByEmail;
   provider.findCredentialByEmail = async (...args) => ({ ...(await originalLookup(...args)), mfaEnabled: true });
   const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
-  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'MFA_REQUIRED', status: 501 });
+  const firstFactor = await services.authenticationService.login({ email: 'person@example.com', password });
+  assert.equal(firstFactor.requiresTwoFactor, true);
+  assert.equal(typeof firstFactor.challengeToken, 'string');
   assert.equal(sessions.size, 0);
+  await assert.rejects(
+    services.authenticationService.completeMfaLogin({ challengeToken: firstFactor.challengeToken, code: '000000' }),
+    { code: 'INVALID_MFA_CHALLENGE' },
+  );
+  assert.equal(sessions.size, 0);
+  const completed = await services.authenticationService.completeMfaLogin({ challengeToken: firstFactor.challengeToken, code: '123456' });
+  assert.equal(completed.identity.id, customerIdentityId('tenant-a', 'user-1'));
+  assert.equal(sessions.size, 1);
+  await assert.rejects(
+    services.authenticationService.completeMfaLogin({ challengeToken: firstFactor.challengeToken, code: '123456' }),
+    { code: 'INVALID_MFA_CHALLENGE' },
+  );
+  assert.equal(sessions.size, 1);
 });
 
 test('database adapter must return explicit email-verification and MFA policy flags', async () => {
