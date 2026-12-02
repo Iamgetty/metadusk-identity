@@ -314,3 +314,39 @@ test('exposes liveness and readiness, including expected 503 not-ready states', 
   assert.equal(verificationReadiness.checks.approvedLiveRoutes, 0);
   assert.deepEqual(paths, ['/health/live', '/health/ready', '/health/verification-ready']);
 });
+
+
+test('submits reference-only age, address, phone and email verification requests through the SDK', async () => {
+  const calls = [];
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url, init) => {
+      calls.push({ path: url.pathname, body: JSON.parse(init.body) });
+      return Response.json({
+        id: 'verification-1', status: 'completed', outcome: 'verified',
+        countryCode: 'NG', policyVersion: 'ng-v1',
+        createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
+        checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['SOURCE_UNAVAILABLE'],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+      });
+    },
+  });
+  const products = [
+    ['age-verification', 'age_verification'],
+    ['address-verification', 'address_verification'],
+    ['phone-verification', 'phone_verification'],
+    ['email-verification', 'email_verification'],
+  ];
+  for (const [productId, kind] of products) {
+    const result = await client.createVerification(productId, {
+      kind, countryCode: 'NG',
+      subject: { reference: 'opaque-customer-reference', type: 'individual' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [],
+    });
+    assert.equal(result.checks[0].check, kind);
+  }
+  assert.deepEqual(calls.map(call => call.path), products.map(([id]) => '/v1/products/' + id + '/verifications'));
+  assert.ok(calls.every(call => call.body.evidence.length === 0));
+});
