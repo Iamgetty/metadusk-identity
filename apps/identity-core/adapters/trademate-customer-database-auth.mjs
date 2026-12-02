@@ -250,6 +250,11 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
       const result = await pool.query('SELECT 1 AS healthy');
       return result.rows[0]?.healthy === 1;
     },
+
+    async close() {
+      encryptionKey.fill(0);
+      await pool.end();
+    },
   };
 
   return Object.freeze(provider);
