@@ -86,3 +86,32 @@ test('Cloudflare signer fails readiness when private and public key material do 
   const response = await handleSigningRequest(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), broken, '/internal/signing/v1/health');
   assert.equal(response.status, 503);
 });
+
+test('Cloudflare signer retains previous public keys during rotation but signs only with the new active key', async () => {
+  const { env, pair: previousPair, kid: previousKid } = fixture();
+  const nextPair = generateKeyPairSync('ed25519');
+  const nextKid = 'mdi-next-ed25519';
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  config.activeKid = nextKid;
+  config.keys = [
+    { kid: previousKid, publicJwk: { ...previousPair.publicKey.export({ format: 'jwk' }), kid: previousKid } },
+    { kid: nextKid, publicJwk: { ...nextPair.publicKey.export({ format: 'jwk' }), kid: nextKid }, privateJwk: { ...nextPair.privateKey.export({ format: 'jwk' }), kid: nextKid } },
+  ];
+  const rotatedEnv = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) };
+  const health = await handleSigningRequest(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), rotatedEnv, '/internal/signing/v1/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ready', activeKid: nextKid, keyIds: [previousKid, nextKid] });
+
+  const signingInput = 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6Im1kaS1uZXctZWQyNTUxOSJ9.eyJzdWIiOiJzeW50aGV0aWMifQ';
+  const response = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid: nextKid, signingInput },
+  }), rotatedEnv, '/internal/signing/v1/sign');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(verify(null, Buffer.from(signingInput), nextPair.publicKey, Buffer.from(result.signature, 'base64url')), true);
+
+  const previousKeyAttempt = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid: previousKid, signingInput },
+  }), rotatedEnv, '/internal/signing/v1/sign');
+  assert.equal(previousKeyAttempt.status, 400);
+});
