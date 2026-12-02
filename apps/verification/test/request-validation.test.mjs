@@ -209,3 +209,54 @@ test('rejects document evidence and unsupported product-kind combinations for sc
   await assert.rejects(() => validateCreateVerificationRequest({ ...request, evidence: [valid.evidence[0]] }, now, 'aml'), VerificationRequestValidationError);
   await assert.rejects(() => validateCreateVerificationRequest(request, now, 'sanctions'), VerificationRequestValidationError);
 });
+
+
+test('accepts bounded transaction monitoring and travel-rule contexts using opaque party references', async () => {
+  const transaction = {
+    assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+    originCountry: 'NG', destinationCountry: 'GB',
+    originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    network: 'ethereum', transactionHash: '0x1234567890abcdef',
+  };
+  for (const [productId, kind] of [
+    ['transaction-monitoring', 'transaction_monitoring'],
+    ['travel-rule', 'travel_rule'],
+  ]) {
+    const result = await validateCreateVerificationRequest({
+      kind, countryCode: 'NG',
+      subject: { reference: 'transaction-ref-01', type: 'transaction' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [], transaction,
+    }, now, productId);
+    assert.equal(result.kind, kind);
+    assert.equal(result.subject.type, 'transaction');
+    assert.equal(result.transaction.amount, '1250.50');
+    assert.equal(result.transaction.originatorReference, 'originator-ref-01');
+  }
+});
+
+test('rejects malformed transaction context, raw extra fields and transaction evidence', async () => {
+  const request = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+      originCountry: 'NG', destinationCountry: 'GB',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, transaction: { ...request.transaction, amount: '0' },
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, transaction: { ...request.transaction, beneficiaryName: 'Raw PII' },
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, evidence: [valid.evidence[0]],
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, subject: { reference: 'person-1', type: 'individual' },
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+});
