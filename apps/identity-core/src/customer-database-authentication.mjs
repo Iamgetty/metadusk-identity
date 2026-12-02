@@ -138,7 +138,13 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
       let matches = false;
       try { matches = await verifyPassword(password, credential.passwordHash); } catch {}
       if (!matches || credential.status !== 'active') throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      if (typeof credential.emailVerified !== 'boolean' || typeof credential.mfaEnabled !== 'boolean') {
+        throw fail('Customer database returned incomplete authentication policy metadata.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
+      }
       if (credential.emailVerified === false) throw fail('Verify your email address before signing in.', 'EMAIL_VERIFICATION_REQUIRED', 403);
+      if (credential.mfaEnabled === true) {
+        throw fail('This account requires a second factor that is not yet configured for this database authentication adapter.', 'MFA_REQUIRED', 501);
+      }
       if (typeof credential.subject !== 'string' || !credential.subject || credential.subject.length > 256) {
         throw fail('Customer database returned an invalid credential record.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
       }
