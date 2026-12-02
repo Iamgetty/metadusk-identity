@@ -90,3 +90,52 @@ test('TradeMate auth adapter requires the customer-owned TOTP key', async () => 
     /IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY/,
   );
 });
+
+
+test('TradeMate auth readiness checks the restricted role and every required SECURITY DEFINER function', async () => {
+  let poolOptions;
+  let healthQuery;
+  let healthValues;
+  const pool = {
+    async query(sql, values) {
+      healthQuery = sql;
+      healthValues = values;
+      return { rows: [{ healthy: true }] };
+    },
+    async end() {},
+  };
+  const provider = await createCustomerDatabaseAuthenticationProvider({
+    tenantId: 'tenant-a',
+    env: {
+      TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://identity_login:placeholder@db.example.invalid/trademate',
+      TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
+      TRADEMATE_IDENTITY_PGSSLROOTCERT: '/synthetic/customer-ca.pem',
+      IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
+    },
+    readFileImpl: async path => {
+      assert.equal(path, '/synthetic/customer-ca.pem');
+      return '-----BEGIN CERTIFICATE-----\\nsynthetic\\n-----END CERTIFICATE-----';
+    },
+    poolFactory: async options => {
+      poolOptions = options;
+      return pool;
+    },
+  });
+  assert.equal(await provider.healthCheck({ tenantId: 'tenant-a' }), true);
+  assert.match(healthQuery, /current_user = 'trademate_identity'/);
+  assert.match(healthQuery, /has_function_privilege/);
+  assert.deepEqual(healthValues[0], [
+    'resolve_password_login_credentials',
+    'resolve_customer_identity',
+    'issue_customer_identity_password_login_session',
+    'resolve_customer_identity_session',
+    'logout_presented_session',
+    'issue_customer_identity_totp_challenge',
+    'resolve_totp_login_challenge',
+    'record_totp_login_failure',
+    'complete_customer_identity_totp_login',
+  ]);
+  assert.equal(poolOptions.ssl.rejectUnauthorized, true);
+  assert.equal(poolOptions.options, '-c role=trademate_identity');
+  await provider.close();
+});
