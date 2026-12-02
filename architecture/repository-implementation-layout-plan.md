@@ -1,6 +1,6 @@
 # Repository implementation layout and migration plan
 
-**Purpose:** Safely organize the existing implementation under the MIVC service divisions without breaking builds, CI, container builds, tests, open pull requests or the customer-installed stateless boundary.
+**Purpose:** Safely organize the existing implementation under their direct MIVC service directories without breaking builds, CI, container builds, tests, open pull requests or the customer-installed stateless boundary.
 
 **Baseline inspected:** `main` at `78682a58cc59bb22d004a684e02bba8a8690a409`.
 
@@ -8,10 +8,10 @@
 
 | Current path | Role | Proposed service-owned destination |
 |---|---|---|
-| `apps/identity-core/` | First-party DII runtime, tests, migrations, scripts and container context | `services/identity-center/dii/runtime/` |
-| `apps/verification/` | MTS runtime, tests, parser, service deployment assets and container context | `services/trust-services/mts/runtime/` |
-| `packages/verification-sdk/` | Public/headless MTS SDK | `services/trust-services/mts/sdk/` |
-| `packages/verification-cli/` | MTS CLI | `services/trust-services/mts/cli/` |
+| `apps/identity-core/` | First-party DII runtime, tests, migrations, scripts and container context | `services/digital-identity-infrastructure/runtime/` |
+| `apps/verification/` | MTS runtime, tests, parser, service deployment assets and container context | `services/metadusk-trust-services/runtime/` |
+| `packages/verification-sdk/` | Public/headless MTS SDK | `services/metadusk-trust-services/sdk/` |
+| `packages/verification-cli/` | MTS CLI | `services/metadusk-trust-services/cli/` |
 
 These are proposed target paths, not changes already applied. They must be validated against all consumers and branch dependencies before execution.
 
@@ -61,9 +61,9 @@ Move documentation by ownership, not by filename alone:
 - `docs/privacy/` → `governance/privacy/`
 - `docs/security/` → `governance/security/`
 - `docs/operations/` → `governance/operations/`
-- `docs/identity/` → `services/identity-center/dii/docs/`
-- `docs/verification-platform/` → `services/trust-services/mts/docs/`
-- `apps/verification/docs/` → `services/trust-services/mts/docs/engineering/`
+- `docs/identity/` → `services/digital-identity-infrastructure/docs/`
+- `docs/verification-platform/` → `services/metadusk-trust-services/docs/`
+- `apps/verification/docs/` → `services/metadusk-trust-services/docs/engineering/`
 
 Before any move, enumerate all Markdown links, relative links, workflow references and external links to each document. Preserve the source content and update all inbound references in the same PR. Do not move governance-level decisions into an individual runtime directory.
 
@@ -111,7 +111,7 @@ Do not rewrite or force-push user branches as part of this consolidation.
 
 ### Phase C — verification and rename readiness
 
-- Verify the complete seven-domain service tree.
+- Verify the seven direct service directories under services/.
 - Run all service, SDK, CLI, identity-core, PostgreSQL integration, security, container and release-boundary checks.
 - Audit all remaining branches, open PRs, Actions, branch protection, webhooks/integrations, package links and external references.
 - Only after verification, prepare the repository rename as a separately reviewed operation.
