@@ -86,7 +86,7 @@ The module must export `createCustomerMetadataStore({ tenantId, env })`. The ret
 - `organisations`: `create`, `find`, `listForIdentity`, `membership`, `members`, `addMember`, `updateRole`, `removeMember`
 - `serviceIdentities`: `create`, `find`, `authenticate`, `rotate`, `revoke`
 - `federation`: `create`, `list`, `find`, `findByAudience`, `revoke`
-- `oauthState`: `getConsent`, `saveConsent`, `createPending`, `consumePending`, `createAuthorizationCode`, `redeemAuthorizationCode`, `recordIssuedToken`, `isTokenRevoked`, `revokeToken`, `revokeConsent`
+- `oauthState` contract **1.2.0**: `getConsent`, `saveConsent`, `createPending`, `consumePending`, `createAuthorizationCode`, `getAuthorizationCodeChallenge`, `redeemAuthorizationCode`, `recordIssuedToken`, `isTokenRevoked`, `revokeToken`, `revokeConsent`
 
 The store is responsible for durable writes, transactionality, tenant isolation, uniqueness, expiry, and atomic single-use/revocation semantics. In particular, authorization-code redemption, pending authorization consumption, and one-time protocol state must be atomic under concurrency. `oauthState.isTokenRevoked` must return a boolean. The adapter does not fall back to process-local state.
 
