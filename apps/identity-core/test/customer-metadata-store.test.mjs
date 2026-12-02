@@ -129,7 +129,7 @@ test('customer metadata provider health check is optional and fails closed when 
 test('customer metadata store rejects missing and unsupported contract versions', () => {
   const { provider } = fixture();
   delete provider.contractVersion;
-  assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.2.0/);
+  assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
   provider.contractVersion = '1.0.0';
   assert.throws(() => validateCustomerMetadataStore(provider), /contractVersion must equal 1.1.0/);
 });
