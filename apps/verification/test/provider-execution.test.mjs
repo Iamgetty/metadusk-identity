@@ -325,3 +325,25 @@ test('rejects unrecognized or personally identifying provider reason codes for p
   };
   await assert.rejects(executeProviderCheck(adapter, { ...request, kind, evidence: [] }, context), ProviderExecutionError);
 });
+
+
+test('normalizes allowlisted AML, sanctions, PEP and fraud screening reason codes', async () => {
+  const cases = [
+    ['aml_screening', 'AML_ALERT_FOUND'],
+    ['sanctions_screening', 'SANCTIONS_NO_MATCH'],
+    ['pep_screening', 'PEP_MATCH_FOUND'],
+    ['fraud_risk_assessment', 'FRAUD_SIGNAL_NOT_FOUND'],
+  ];
+  for (const [kind, reasonCode] of cases) {
+    const adapter = {
+      ...mockAdapter(),
+      capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+      async verify() {
+        return { check: kind, outcome: 'verified', reasonCodes: [reasonCode],
+          checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+      },
+    };
+    const result = await executeProviderCheck(adapter, { ...request, kind, evidence: [] }, context);
+    assert.equal(result.reasonCodes[0], reasonCode);
+  }
+});
