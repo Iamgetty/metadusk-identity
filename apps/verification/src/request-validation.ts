@@ -16,14 +16,19 @@ const MAX_TOTAL_EVIDENCE_BYTES = 10 * 1024 * 1024;
 const MAX_SUBJECT_REFERENCE = 128;
 const MAX_NOTICE_VERSION = 64;
 const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
-const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership']);
+const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification']);
 const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
 const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   kyc: ['individual_identity', 'government_id', 'face_match', 'liveness'],
   kyb: ['business_registry', 'business_ownership'],
   biometric: ['face_match', 'liveness'],
+  'age-verification': ['age_verification'],
+  'address-verification': ['address_verification'],
+  'phone-verification': ['phone_verification'],
+  'email-verification': ['email_verification'],
 });
+const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification']);
 
 /** Whether a verification kind is part of a product's implemented request contract. */
 export function isVerificationKindSupportedByProduct(productId: string, kind: string): boolean {
@@ -123,7 +128,7 @@ export async function validateCreateVerificationRequest(
       Date.parse(value.consent.capturedAt) > now.getTime() + MAX_FUTURE_CONSENT_SKEW_MS ||
       typeof value.consent.noticeVersion !== 'string' ||
       value.consent.noticeVersion.length < 1 || value.consent.noticeVersion.length > MAX_NOTICE_VERSION ||
-      !Array.isArray(value.evidence) || value.evidence.length < 1 ||
+      !Array.isArray(value.evidence) || value.evidence.length < (EVIDENCE_FREE_KINDS.has(value.kind) ? 0 : 1) ||
       value.evidence.length > MAX_EVIDENCE_ITEMS || !value.evidence.every(validEvidence)) {
     throw new VerificationRequestValidationError();
   }
@@ -131,12 +136,12 @@ export async function validateCreateVerificationRequest(
   const evidence = value.evidence as VerificationEvidence[];
   let passportChip: ReturnType<typeof validatePassportChipBundle> = null;
   if (value.passportChip !== undefined) {
-    if (value.kind === 'liveness' || value.kind === 'business_registry' || value.kind === 'business_ownership' ||
+    if (EVIDENCE_FREE_KINDS.has(value.kind) || value.kind === 'liveness' || value.kind === 'business_registry' || value.kind === 'business_ownership' ||
         value.subject.type !== 'individual') throw new VerificationRequestValidationError();
     passportChip = validatePassportChipBundle(value.passportChip, now);
     if (!passportChip) throw new VerificationRequestValidationError();
   }
-  if (!await validateEvidenceInIsolatedProcess(evidence, signal)) throw new VerificationRequestValidationError();
+  if (evidence.length > 0 && !await validateEvidenceInIsolatedProcess(evidence, signal)) throw new VerificationRequestValidationError();
   const seen = new Set<string>();
   let totalBytes = 0;
   for (const item of evidence) {
@@ -149,9 +154,11 @@ export async function validateCreateVerificationRequest(
   }
 
   const requiresFront = value.kind === 'individual_identity' || value.kind === 'government_id' || value.kind === 'face_match';
+  const evidenceFreePersonalCheck = EVIDENCE_FREE_KINDS.has(value.kind);
   const requiresSelfie = value.kind === 'face_match' || value.kind === 'liveness';
   const requiresBusinessDocument = value.kind === 'business_registry' || value.kind === 'business_ownership';
-  if ((requiresFront && !seen.has('government_id_front')) ||
+  if ((evidenceFreePersonalCheck && (value.subject.type !== 'individual' || evidence.length !== 0)) ||
+      (requiresFront && !seen.has('government_id_front')) ||
       (requiresSelfie && !seen.has('selfie')) ||
       (requiresBusinessDocument && !seen.has('business_registration')) ||
       (value.subject.type === 'business' && !requiresBusinessDocument) ||
