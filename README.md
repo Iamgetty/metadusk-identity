@@ -1,6 +1,10 @@
-# Metadusk Identity
+# Metadusk Identity & Verification Center (MIVC)
 
-Metadusk Identity is a provider-neutral, headless identity infrastructure and integration toolkit. It is designed for server-to-server use by integrators that own their customer experience, customer records and credential lifecycle.
+**This repository is the canonical MIVC parent repository.** It consolidates the former MIVC coordination repository and the Metadusk Identity implementation repository into one engineering workspace. The former standalone MIVC repository can be retired after this consolidation is merged and the new repository's default branch is confirmed.
+
+MIVC is the parent platform and engineering domain for Metadusk's identity, verification, credential, digital-signature, trust-transaction, identity-governance, privacy and identity-intelligence capabilities. It owns the cross-service architecture, governance, contracts, service boundaries and release alignment for all seven service domains.
+
+**Metadusk Identity (DII) is one service domain within MIVC, not the name of this parent repository.** Metadusk Trust Services (MTS) is another implemented service domain. The other five service workspaces are present structurally; their presence does not mean their implementations are complete or production-ready.
 
 ## Core architecture
 
