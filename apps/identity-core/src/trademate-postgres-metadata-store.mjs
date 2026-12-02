@@ -102,7 +102,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
     async find(clientId) { const row = await one('application', clientId); return row ? safe(row.payload) : null; },
     async authenticate(clientId, clientSecret) {
       const row = await one('application', clientId);
-      if (!row || row.payload.status !== 'active' || row.payload.type !== 'confidential' || !safeEqualHex(hash(clientSecret ?? ''), row.secret_hash)) return null;
+      if (typeof clientSecret !== 'string' || !row || row.payload.status !== 'active' || row.payload.type !== 'confidential' || !safeEqualHex(hash(clientSecret), row.secret_hash)) return null;
       return safe(row.payload);
     },
     async rotate(clientId, owner) {
@@ -160,7 +160,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       const membership = await this.membership(orgId, identityId); if (!membership) return null;
       if (membership.role === 'owner') throw fail('Owner role cannot be reassigned here.', 'OWNER_ROLE_PROTECTED');
       const record = { ...membership, role };
-      await q("UPDATE trademate_private.customer_identity_metadata SET payload=$4::jsonb,updated_at=clock_timestamp() WHERE tenant_id=$1 AND record_type='membership' AND record_id=$2 AND status='active'", [orgId + ':' + identityId, JSON.stringify(record)]);
+      await q("UPDATE trademate_private.customer_identity_metadata SET payload=$3::jsonb,updated_at=clock_timestamp() WHERE tenant_id=$1 AND record_type='membership' AND record_id=$2 AND status='active'", [orgId + ':' + identityId, JSON.stringify(record)]);
       return record;
     },
     async removeMember(orgId, identityId) {
@@ -183,7 +183,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
     async find(serviceId) { const row = await one('service_identity', serviceId); return row ? safe(row.payload) : null; },
     async authenticate(serviceId, clientSecret) {
       const row = await one('service_identity', serviceId);
-      if (!row || row.payload.status !== 'active' || !safeEqualHex(hash(clientSecret ?? ''), row.secret_hash)) return null;
+      if (typeof clientSecret !== 'string' || !row || row.payload.status !== 'active' || !safeEqualHex(hash(clientSecret), row.secret_hash)) return null;
       return safe(row.payload);
     },
     async rotate(serviceId, organisationId) {
@@ -245,6 +245,10 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       [identityId, clientId, JSON.stringify(scopes)]);
     },
     async createPending(stateHash, payload, expiresAt) {
+      await q('DELETE FROM trademate_private.customer_identity_oauth_pending WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
+      await q('DELETE FROM trademate_private.customer_identity_oauth_codes WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
+      await q('DELETE FROM trademate_private.customer_identity_oauth_revoked WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
+      await q('DELETE FROM trademate_private.customer_identity_oauth_issued WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
       await q('INSERT INTO trademate_private.customer_identity_oauth_pending (tenant_id,state_hash,identity_id,expires_at,payload) VALUES ($1,$2,$3,$4,$5::jsonb)',
         [digestHex(stateHash), payload.identityId, expiresAt, JSON.stringify(payload)]);
     },
@@ -255,6 +259,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       return result.rows[0]?.payload ?? null;
     },
     async createAuthorizationCode(codeHash, payload) {
+      await q('DELETE FROM trademate_private.customer_identity_oauth_codes WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
       await q('INSERT INTO trademate_private.customer_identity_oauth_codes (tenant_id,code_hash,identity_id,client_id,redirect_uri,expires_at,payload) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)',
         [digestHex(codeHash), payload.identityId, payload.clientId, payload.redirectUri, payload.expiresAt, JSON.stringify(payload)]);
     },
