@@ -1,5 +1,4 @@
 const encoder = new TextEncoder();
-const HEX = /^[0-9a-f]{64}$/;
 
 function hex(bytes) {
   return [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join("");
