@@ -60,6 +60,8 @@ npm test
 
 ## Security and release status
 
+For the current close-out priorities and evidence required to launch, see the [Finalization and launch roadmap](docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md). New work is limited to closing those launch gates or fixing release-blocking defects.
+
 Passing tests does not establish production readiness. Production remains blocked pending approved customer-provider implementations, secure signing-key management, operational controls and independent security testing. No customer database is provisioned or migrated by this repository. No external provider or production deployment is authorized by these changes.
 
 ## License
