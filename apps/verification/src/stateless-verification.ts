@@ -117,9 +117,7 @@ export async function executeStatelessVerification(
         status: 'completed',
         outcome: aggregateNativeOutcome(checks.map(item => item.outcome)),
         countryCode: resultCountryCode,
-        policyVersion: destinationRoute
-          ? route.coverage.policyVersion + '+' + destinationRoute.coverage.policyVersion
-          : route.coverage.policyVersion,
+        policyVersion: route.coverage.policyVersion,
         createdAt: createdAt.toISOString(),
         updatedAt: completedAt.toISOString(),
         checks,
@@ -132,7 +130,9 @@ export async function executeStatelessVerification(
     const check = await executeProviderCheck(adapter, request, {
       tenantId,
       verificationId,
-      policyVersion: route.coverage.policyVersion,
+      policyVersion: destinationRoute
+        ? route.coverage.policyVersion + '+' + destinationRoute.coverage.policyVersion
+        : route.coverage.policyVersion,
       requestedAt: createdAt.toISOString(),
     }, undefined, options.signal);
     const completedAt = now();
@@ -145,7 +145,9 @@ export async function executeStatelessVerification(
       status: 'completed',
       outcome: check.outcome,
       countryCode: request.countryCode,
-      policyVersion: route.coverage.policyVersion,
+      policyVersion: destinationRoute
+        ? route.coverage.policyVersion + '+' + destinationRoute.coverage.policyVersion
+        : route.coverage.policyVersion,
       createdAt: createdAt.toISOString(),
       updatedAt: completedAt.toISOString(),
       checks: [check],
