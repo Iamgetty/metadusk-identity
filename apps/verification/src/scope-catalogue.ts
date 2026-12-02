@@ -9,6 +9,8 @@ export const SUPPORTED_OPERATION_SCOPES = Object.freeze([
   'verification:sanctions',
   'verification:pep',
   'verification:fraud',
+  'verification:transaction-monitoring',
+  'verification:travel-rule',
 ] as const);
 
 export type SupportedOperationScope = typeof SUPPORTED_OPERATION_SCOPES[number];
@@ -27,6 +29,8 @@ const PRODUCT_SCOPES: Readonly<Record<string, SupportedOperationScope>> = Object
   sanctions: 'verification:sanctions',
   pep: 'verification:pep',
   fraud: 'verification:fraud',
+  'transaction-monitoring': 'verification:transaction-monitoring',
+  'travel-rule': 'verification:travel-rule',
 });
 
 /** Resolve the least-privilege scope required by a product request. */
