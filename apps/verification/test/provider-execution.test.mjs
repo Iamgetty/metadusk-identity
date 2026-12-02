@@ -288,3 +288,40 @@ test('rejects duplicate or malformed capability declarations before provider exe
   await assert.rejects(executeProviderCheck(adapter, request, context), /does not support/);
   assert.equal(calls, 0);
 });
+
+
+test('accepts only allowlisted reason codes for age, address, phone and email checks', async () => {
+  const cases = [
+    ['age_verification', 'AGE_THRESHOLD_MET'],
+    ['age_verification', 'AGE_THRESHOLD_NOT_MET'],
+    ['address_verification', 'ADDRESS_CONFIRMED'],
+    ['phone_verification', 'PHONE_OWNERSHIP_CONFIRMED'],
+    ['email_verification', 'EMAIL_OWNERSHIP_CONFIRMED'],
+  ];
+  for (const [kind, reasonCode] of cases) {
+    const requestForKind = { ...request, kind, evidence: [] };
+    const adapter = {
+      ...mockAdapter(),
+      capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+      async verify() {
+        return { check: kind, outcome: 'verified', reasonCodes: [reasonCode],
+          checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+      },
+    };
+    const result = await executeProviderCheck(adapter, requestForKind, context);
+    assert.equal(result.reasonCodes[0], reasonCode);
+  }
+});
+
+test('rejects unrecognized or personally identifying provider reason codes for personal checks', async () => {
+  const kind = 'phone_verification';
+  const adapter = {
+    ...mockAdapter(),
+    capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+    async verify() {
+      return { check: kind, outcome: 'verified', reasonCodes: ['PHONE:+2348012345678'],
+        checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+    },
+  };
+  await assert.rejects(executeProviderCheck(adapter, { ...request, kind, evidence: [] }, context), ProviderExecutionError);
+});
