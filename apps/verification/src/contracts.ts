@@ -71,7 +71,7 @@ export interface TransactionVerificationContext {
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
-  subject: { reference: string; type: 'individual' | 'business' };
+  subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
   /** Empty for reference-based checks; evidence is never required for age, address, phone or email checks. */
   evidence: readonly VerificationEvidence[];
