@@ -54,7 +54,7 @@ function providerFixture() {
       async redeemAuthorizationCode(codeHash, expectedClientId, expectedRedirectUri, expectedChallenge, context) {
         const key = scoped(context, Buffer.from(codeHash).toString('hex'));
         const entry = codes.get(key);
-        if (!entry || entry.redeemed || entry.record.clientId !== expectedClientId || entry.record.redirectUri !== expectedRedirectUri || entry.record.expiresAt <= Math.floor(Date.now() / 1000)) return null;
+        if (!entry || entry.redeemed || entry.record.clientId !== expectedClientId || entry.record.redirectUri !== expectedRedirectUri || entry.record.codeChallenge !== expectedChallenge || entry.record.expiresAt <= Math.floor(Date.now() / 1000)) return null;
         const consent = consents.get(scoped(context, entry.record.identityId + ':' + entry.record.clientId)) ?? [];
         if (!entry.record.scopes.every(scope => consent.includes(scope))) return null;
         entry.redeemed = true;
