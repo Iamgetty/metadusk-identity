@@ -115,7 +115,7 @@ For session-list revocation, expose `revokeSessionById(subject, sessionId, conte
 - Credential lookup should return one matching account and only the fields needed for verification and public identity mapping.
 - Session creation must be a transactionally guarded compare-and-swap against the exact password hash that Identity verified.
 - Session verification and revocation must be tenant-bound, indexed and fail closed.
-- Use TLS with certificate validation for remote database connections. Restrict network access to the Identity workload and use a secret manager or protected runtime secret injection for connection credentials.
+- Require PostgreSQL TLS `verify-full` with the customer RDS CA certificate supplied through `TRADEMATE_IDENTITY_PGSSLROOTCERT`; the authentication, metadata and rate-limit adapters must use the same `TRADEMATE_IDENTITY_DATABASE_URL`, `TRADEMATE_IDENTITY_PGSSLMODE=verify-full` and CA path. Restrict network access to the Identity workload and inject connection credentials through a secret manager.
 - Do not store database connection strings, passwords or tokens in the adapter source or committed environment files.
 - Ensure query parameters, database driver diagnostics, APM and tracing do not capture password values, password hashes, raw session tokens or connection secrets.
 - The adapter owns its database driver dependency and connection pool. Identity Core does not provision a database or require customers to use PostgreSQL.
