@@ -183,6 +183,11 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
   });
 
   const healthCheck = async () => (await provider.healthCheck(context)) === true;
-  const accountSecurityService = createCustomerAccountSecurityServices({ provider, tenantId });
+  const accountSecurityProvider = Object.create(provider);
+  accountSecurityProvider.revokeSession = async (subject, sessionId, providerContext) => {
+    if (typeof provider.revokeSessionById !== 'function') return false;
+    return provider.revokeSessionById(subject, sessionId, providerContext);
+  };
+  const accountSecurityService = createCustomerAccountSecurityServices({ provider: accountSecurityProvider, tenantId });
   return Object.freeze({ identityService, authenticationService, accountSecurityService, healthCheck });
 }
