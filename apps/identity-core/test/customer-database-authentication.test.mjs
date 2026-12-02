@@ -17,6 +17,7 @@ async function hashPassword(password) {
 }
 function fixture() {
   const password = 'customer-owned-password-123';
+  const passwordHash = hashPassword(password);
   const identities = new Map([['user-1', {
     subject: 'user-1', email: 'person@example.com', displayName: 'Customer User', status: 'active',
   }]]);
@@ -28,7 +29,7 @@ function fixture() {
     async findCredentialByEmail(email, context) {
       assert.equal(context.tenantId, 'tenant-a');
       const identity = [...identities.values()].find(x => x.email === email);
-      return identity ? { ...identity, passwordHash: await hashPassword(password), emailVerified: true, mfaEnabled: false } : null;
+      return identity ? { ...identity, passwordHash: await passwordHash, emailVerified: true, mfaEnabled: false } : null;
     },
     async createSession(input, context) {
       assert.equal(context.tenantId, 'tenant-a');
