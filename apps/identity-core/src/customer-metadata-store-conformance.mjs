@@ -166,13 +166,19 @@ export async function runCustomerMetadataStoreConformance({
     stage = 'authorization-code';
     const codeHash = hash();
     const recordForCode = codeRecord();
+    stage = 'authorization-code-create';
     await state.createAuthorizationCode(codeHash, recordForCode);
+    stage = 'authorization-code-pkce-lookup';
     const expectedChallenge = await state.getAuthorizationCodeChallenge(codeHash, testClientId, recordForCode.redirectUri);
     record('authorization-code-pkce-challenge-lookup', expectedChallenge === recordForCode.codeChallenge,
       'The store exposes the expected PKCE challenge only for the matching unredeemed code, client and redirect URI.');
+    stage = 'authorization-code-wrong-client';
     const wrongClientCode = await state.redeemAuthorizationCode(codeHash, testClientId + '-wrong', recordForCode.redirectUri, expectedChallenge);
+    stage = 'authorization-code-wrong-redirect';
     const wrongRedirectCode = await state.redeemAuthorizationCode(codeHash, testClientId, 'https://wrong-redirect.example.test/callback', expectedChallenge);
+    stage = 'authorization-code-redeem';
     const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri, expectedChallenge);
+    stage = 'authorization-code-replay';
     const replayedCode = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri, expectedChallenge);
     record('authorization-code-client-redirect-binding', wrongClientCode === null && wrongRedirectCode === null && redeemed?.identityId === testIdentityId,
       'Wrong client IDs and redirect URIs cannot consume a valid authorization code.');
@@ -184,6 +190,7 @@ export async function runCustomerMetadataStoreConformance({
       Array.isArray(redeemed?.scopes) && redeemed.scopes.length === recordForCode.scopes.length,
     'Authorization-code redemption preserves PKCE challenge, OIDC nonce, redirect URI and scopes.');
 
+    stage = 'authorization-code-concurrency';
     const concurrentCodeHash = hash();
     const concurrentCodeRecord = codeRecord();
     await state.createAuthorizationCode(concurrentCodeHash, concurrentCodeRecord);
@@ -195,6 +202,7 @@ export async function runCustomerMetadataStoreConformance({
     record('authorization-code-concurrency', concurrentCodes.filter(Boolean).length === 1,
       'Concurrent authorization-code redemption produces exactly one successful result.');
 
+    stage = 'authorization-code-expiry';
     const expiredCodeHash = hash();
     await state.createAuthorizationCode(expiredCodeHash, { ...codeRecord(), expiresAt: nowSeconds() - 1 });
     const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
