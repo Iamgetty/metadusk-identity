@@ -27,7 +27,17 @@ The source repository's only pull request (#1, "Establish five MIVC service work
 
 No application runtime, package, test suite, database migration, deployment configuration or executable service implementation was found in the source repository's inspected branch trees. The implemented DII and MTS runtime code is in the destination repository.
 
-## 3. Source-to-destination file reconciliation
+## 3. Source repository branch and PR inventory
+
+The former MIVC repository has exactly three observed branches:
+
+- `main` — 8 tracked files.
+- `structure/add-five-mivc-service-workspaces` — 8 tracked files.
+- `migration/import-metadusk-identity` — 3 tracked files; this is only an earlier documentation/import proposal, not an implementation transfer.
+
+The source repository has one pull request (#1), which is closed and merged. Its five service-workspace creation is reflected in the destination's nested service directories. No unmerged source PR was found in this snapshot.
+
+## 4. Source-to-destination file reconciliation
 
 | Source path | Destination path | Result |
 |---|---|---|
@@ -42,7 +52,7 @@ No application runtime, package, test suite, database migration, deployment conf
 
 All 8 files from the source `main` tree have corresponding destination locations. Five service README files are byte-for-byte identical. The three parent-level documents have evolved in the destination; they must be checked for semantic preservation, not overwritten with older source copies.
 
-## 4. Destination implementation to preserve
+## 5. Destination implementation to preserve
 
 The destination `main` tree contains 313 tracked files across 51 directories. Important implementation and support areas include:
 
@@ -58,24 +68,34 @@ The destination `main` tree contains 313 tracked files across 51 directories. Im
 
 The runtime source trees are deliberately not moved in this inventory. Any future move under `services/` requires a separate dependency/path audit and CI validation.
 
-## 5. Repository organization findings
+## 6. Repository organization findings
 
 The destination README currently describes four primary sections: `README.md`, `architecture/`, `governance/` and `services/`. The actual GitHub root also contains `.github/`, root policy/metadata files, `apps/`, `docs/` and `packages/`.
 
 The four requested sections can remain the primary human-facing organization. However, `.github/workflows/` must remain at GitHub's required location for native Actions discovery. Runtime and package locations must not be moved until every workflow, Docker context, script, import, test and deployment reference has been mapped.
 
-## 6. Open work that must be protected
+## 7. Open work that must be protected
 
-At the inventory snapshot, the destination repository had:
+At the initial inventory snapshot before PR #75 was opened, the destination had 79 branches and 42 open pull requests. The current snapshot after creating the consolidation branch and PR #75 is:
 
-- 79 branches.
-- 42 open pull requests.
-- 24 open pull requests targeting `main`.
+- 80 branches.
+- 43 open pull requests, including this draft inventory PR.
+- 25 open pull requests targeting `main`.
 - 18 open pull requests targeting other branches in stacked dependency chains.
 
 These branches and pull requests contain work unrelated to the source repository's eight-file MIVC tree. They must be inventoried and protected during any repository rename or directory reorganization. Do not bulk-close, rebase, merge or delete them as part of the consolidation.
 
-## 7. Remaining completion gates
+## 8. Semantic reconciliation of the three parent documents
+
+The source README, architecture document and capability register were compared with the destination versions. The destination documents are not byte-for-byte copies because they describe the updated consolidated repository and the two-division structure. Their source requirements have been reconciled as follows:
+
+- **README:** all seven service domains remain represented; the five planned service workspaces are still explicitly marked structural only; API-first/headless and provider-neutral principles remain; customer-installed mode remains database-free and stateless; centrally operated DII is explicitly distinguished from customer-installed mode.
+- **Architecture:** the parent MIVC role, DII and MTS service boundaries, five planned workspaces, cross-service contract requirements, state/data ownership rules, security constraints and explicit approval gates remain represented. The destination updates the old two-repository model to the user's chosen one-repository consolidation model while preserving the actual runtime source locations until a separately tested path migration.
+- **Capability register:** all seven service domains, current DII/MTS implementation dispositions, five planned workspace statuses, repository boundaries and the status vocabulary remain represented under Identity Center and Trust Services.
+
+The three documents are therefore semantically integrated in the destination branch; the five service README files are exact content matches at their mapped nested paths. The source `main` tree has no additional runtime or package files that need to be imported.
+
+## 9. Remaining completion gates
 
 - Complete semantic review of the three parent-level documents and retain all valid source requirements.
 - Correct any README claims that do not match the actual repository tree.
