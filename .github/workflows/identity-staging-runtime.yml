@@ -3,7 +3,7 @@ name: Identity GitHub-hosted staging runtime smoke
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, "release/**", "feature/trademate-postgres-rate-limiter"]
+    branches: [main, "release/**", "feature/**", "sandbox/**"]
     paths:
       - "apps/identity-core/**"
       - ".github/workflows/identity-staging-runtime.yml"
