@@ -69,3 +69,15 @@ test('requires distinct least-privilege scopes for AML, sanctions, PEP and fraud
     assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
   }
 });
+
+
+test('requires distinct scopes for transaction monitoring and travel-rule operations', () => {
+  for (const [productId, scope] of [
+    ['transaction-monitoring', 'verification:transaction-monitoring'],
+    ['travel-rule', 'verification:travel-rule'],
+  ]) {
+    const scopedIdentity = { ...identity, productIds: [productId], scopes: [scope] };
+    assert.equal(authorizeStatelessVerification(scopedIdentity, productId, scope).productId, productId);
+    assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
+  }
+});
