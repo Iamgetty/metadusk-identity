@@ -41,6 +41,9 @@ test('TradeMate limiter requires verified TLS and delegates atomic limits to the
       PoolClass: FakePool,
     });
     assert.equal(FakePool.instance.options.ssl.rejectUnauthorized, true);
+    let assumedRole = false;
+    await FakePool.instance.options.onConnect({ query: async sql => { assumedRole = sql === 'SET ROLE trademate_identity'; } });
+    assert.equal(assumedRole, true, 'each connection must explicitly assume the restricted NOINHERIT capability role');
     assert.equal(await limiter({ action: 'authentication_login', subject: 'email:abc' }), true);
     assert.equal(FakePool.instance.calls[0].values[0], 'authentication_login');
     assert.match(FakePool.instance.calls[0].values[1], /^[0-9a-f]{64}$/);
