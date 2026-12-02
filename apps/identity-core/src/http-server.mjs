@@ -97,6 +97,27 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/email-verification/requests'){if(!await limitAccountSecurity('email_verification_request',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Email verification is not configured.'}});return send(res,202,await accountSecurityService.requestEmailVerification(actor));}
   if(method==='GET'&&path==='/v1/sessions'){if(!await limitAccountSecurity('session_list',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});return send(res,200,{sessions:await accountSecurityService.listSessions(actor)})}
   let sm=/^\/v1\/sessions\/([^/]+)$/.exec(path);if(sm&&method==='DELETE'){if(!await limitAccountSecurity('session_revoke',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});return send(res,200,await accountSecurityService.revokeSession(actor,sm[1]))}
+  let organisationSessions=/^\/v1\/organisations\/([^/]+)\/security\/members\/([^/]+)\/sessions$/.exec(path);
+  if(organisationSessions&&method==='GET'){
+    const [,organisationId,targetIdentityId]=organisationSessions;
+    if(!await authorize(actor,organisationId,'sessions:read'))return denied(res);
+    if(actor!==targetIdentityId&&!await authorize(actor,organisationId,'security:manage'))return denied(res);
+    const membership=await organisationRegistry.membership(organisationId,targetIdentityId);
+    if(!membership||membership.status!=='active')return send(res,404,{error:{code:'membership_not_found',message:'Active organisation membership was not found.'}});
+    if(!await limitAccountSecurity('organisation_session_list',actor))return;
+    if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});
+    return send(res,200,{sessions:await accountSecurityService.listSessions(targetIdentityId)});
+  }
+  let organisationSession=/^\/v1\/organisations\/([^/]+)\/security\/members\/([^/]+)\/sessions\/([^/]+)$/.exec(path);
+  if(organisationSession&&method==='DELETE'){
+    const [,organisationId,targetIdentityId,sessionId]=organisationSession;
+    if(!await authorize(actor,organisationId,'sessions:revoke'))return denied(res);
+    const membership=await organisationRegistry.membership(organisationId,targetIdentityId);
+    if(!membership||membership.status!=='active')return send(res,404,{error:{code:'membership_not_found',message:'Active organisation membership was not found.'}});
+    if(!await limitAccountSecurity('organisation_session_revoke',actor))return;
+    if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});
+    return send(res,200,await accountSecurityService.revokeSession(targetIdentityId,sessionId));
+  }
   if(method==='POST'&&path==='/v1/mfa/enrollments'){if(!await limitAccountSecurity('mfa_enrollment_begin',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,201,await accountSecurityService.beginMfaEnrollment(actor,b.method))}
   if(method==='POST'&&path==='/v1/mfa/enrollments/confirm'){if(!await limitAccountSecurity('mfa_enrollment_confirm',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.confirmMfaEnrollment(actor,b.challengeId,b.response??b.code))}
   if(method==='POST'&&path==='/v1/mfa/disable/challenges'){if(!await limitAccountSecurity('mfa_disable_challenge',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.beginMfaDisable(actor,b.method))}

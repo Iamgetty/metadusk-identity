@@ -1,0 +1,16 @@
+{
+  "name": "@metadusk/mts-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Metadusk Trust Services boundary for Metadusk Identity",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "install:runtime": "npm --prefix ../../apps/verification ci --no-audit --no-fund",
+    "build": "npm --prefix ../../apps/verification run build",
+    "typecheck": "npm --prefix ../../apps/verification run typecheck",
+    "start": "npm --prefix ../../apps/verification run start",
+    "test": "npm --prefix ../../apps/verification test",
+    "package:ocr-assets": "npm --prefix ../../apps/verification run package:ocr-assets"
+  }
+}
