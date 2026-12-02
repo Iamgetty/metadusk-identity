@@ -50,7 +50,7 @@ export function createCloudflareRemoteSigningKeyProvider({
   let base;
   try { base = new URL(signerUrl); } catch { throw new Error('IDENTITY_SIGNER_URL must be a valid HTTPS URL.'); }
   if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/') {
-    throw new Error('IDENTITY_SIGNER_URL must be an HTTPS Worker origin without credentials, path, query or fragment.');
+    throw new Error('IDENTITY_SIGNER_URL must be a valid HTTPS URL for a Worker origin without credentials, path, query or fragment.');
   }
   if (typeof fetchImpl !== 'function') throw new Error('A fetch implementation is required for remote signing.');
 
