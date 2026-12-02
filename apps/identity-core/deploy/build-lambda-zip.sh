@@ -21,6 +21,9 @@ npm ci --omit=dev --no-audit --no-fund
 
 mkdir -p "$STAGE/apps/identity-core" "$OUTPUT_DIR"
 cp -R src scripts adapters node_modules package.json package-lock.json "$STAGE/apps/identity-core/"
+if [ -d certs ]; then
+  cp -R certs "$STAGE/"
+fi
 
 cat > "$STAGE/run.sh" <<'RUN'
 #!/bin/sh
