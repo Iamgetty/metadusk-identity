@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
+import { ALL_PERMISSIONS } from './permissions.mjs';
 import {
   CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
   CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION,
@@ -20,7 +21,10 @@ function safeEqualHex(a, b) {
   return timingSafeEqual(left, right);
 }
 function digestHex(value) {
-  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return Buffer.from(value).toString('hex');
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    if (value.byteLength !== 32) throw new TypeError('OAuth state keys must be exactly 32 bytes.');
+    return Buffer.from(value).toString('hex');
+  }
   if (typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)) return value.toLowerCase();
   throw new TypeError('OAuth state keys must be 32-byte digests.');
 }
@@ -89,7 +93,8 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
         return uri.href;
       });
       if (new Set(redirectUris).size !== redirectUris.length) throw fail('Duplicate redirect URIs are not allowed.', 'INVALID_REDIRECT_URIS');
-      if (!Array.isArray(input.scopes ?? []) || new Set(input.scopes ?? []).size !== (input.scopes ?? []).length) throw fail('Application scopes must be unique.', 'INVALID_APPLICATION_SCOPES');
+      const allowedScopes = new Set([...ALL_PERMISSIONS, 'openid', 'profile', 'email']);
+      if (!Array.isArray(input.scopes ?? []) || (input.scopes ?? []).length > ALL_PERMISSIONS.length || new Set(input.scopes ?? []).size !== (input.scopes ?? []).length || (input.scopes ?? []).some(scope => !allowedScopes.has(scope))) throw fail('Application scopes must be unique permissions from the central catalogue.', 'INVALID_APPLICATION_SCOPES');
       const clientId = id('mdi_app_'), clientSecret = input.type === 'confidential' ? secret() : null, timestamp = nowIso();
       const record = { id: clientId, clientId, ownerIdentityId: input.ownerIdentityId, name: input.name.trim(), type: input.type, redirectUris, scopes: [...(input.scopes ?? [])], status: 'active', createdAt: timestamp, updatedAt: timestamp };
       await insert('application', record, { ownerId: record.ownerIdentityId, secretHash: clientSecret ? hash(clientSecret) : null });
@@ -174,7 +179,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
   const serviceIdentities = {
     async create({ organisationId, name, scopes }) {
       if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) throw fail('Service identity name must contain 2 to 100 characters.', 'INVALID_SERVICE_IDENTITY_NAME');
-      if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > 20 || new Set(scopes).size !== scopes.length) throw fail('Provide 1 to 20 unique scopes.', 'INVALID_SERVICE_SCOPES');
+      if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > 20 || new Set(scopes).size !== scopes.length || scopes.some(scope => typeof scope !== 'string' || scope.length > 80)) throw fail('Provide 1 to 20 unique scopes.', 'INVALID_SERVICE_SCOPES');
       const serviceId = id('mdi_svc_'), clientSecret = secret(), timestamp = nowIso();
       const record = { id: serviceId, organisationId, name: name.trim(), scopes: [...scopes], status: 'active', createdAt: timestamp, updatedAt: timestamp };
       await insert('service_identity', record, { ownerId: organisationId, secretHash: hash(clientSecret) });
@@ -207,8 +212,8 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) throw fail('Resource-server name must contain 2 to 100 characters.', 'INVALID_RESOURCE_NAME');
       let uri; try { uri = new URL(audience); } catch { throw fail('Resource audience must be a canonical HTTPS origin.', 'INVALID_RESOURCE_AUDIENCE'); }
       if (uri.protocol !== 'https:' || uri.username || uri.password || uri.search || uri.hash || uri.pathname !== '/' || uri.href !== audience) throw fail('Resource audience must be a canonical HTTPS origin.', 'INVALID_RESOURCE_AUDIENCE');
-      if (!Array.isArray(clientIds) || clientIds.length < 1 || clientIds.length > 20 || new Set(clientIds).size !== clientIds.length) throw fail('One to 20 unique application client IDs are required.', 'INVALID_RESOURCE_CLIENTS');
-      if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > 50 || new Set(scopes).size !== scopes.length) throw fail('One to 50 unique resource scopes are required.', 'INVALID_RESOURCE_SCOPES');
+      if (!Array.isArray(clientIds) || clientIds.length < 1 || clientIds.length > 20 || new Set(clientIds).size !== clientIds.length || clientIds.some(value => typeof value !== 'string' || !/^mdi_app_[a-f0-9]{32}$/.test(value))) throw fail('One to 20 unique application client IDs are required.', 'INVALID_RESOURCE_CLIENTS');
+      if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > 50 || new Set(scopes).size !== scopes.length || scopes.some(scope => typeof scope !== 'string' || !/^[a-z][a-z0-9:_-]{0,79}$/.test(scope))) throw fail('One to 50 unique, valid resource scopes are required.', 'INVALID_RESOURCE_SCOPES');
       const resourceId = id('mdi_res_'), timestamp = nowIso();
       const record = { id: resourceId, ownerIdentityId, name: name.trim(), audience, clientIds: [...clientIds], scopes: [...scopes], status: 'active', createdAt: timestamp, updatedAt: timestamp };
       try { await insert('federation', record, { ownerId: ownerIdentityId, lookupValue: audience }); }
