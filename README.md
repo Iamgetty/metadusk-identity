@@ -1,6 +1,6 @@
 # Repository structure
 
-The repository root is organized into the four primary entries below. Open the repository and these are the first-level items you should see:
+The repository's four primary human-facing sections are shown below. Supporting runtime, package, documentation and GitHub automation directories are retained where required by the implementation and GitHub tooling:
 
 ```text
 metadusk-identity/
