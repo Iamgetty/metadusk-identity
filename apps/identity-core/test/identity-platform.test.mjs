@@ -99,3 +99,26 @@ test('DII security permissions follow least-privilege organisation roles', async
   assert.equal(ownerCredentialManagement.allowed, true);
   assert.equal(ownerAuditRead.allowed, true);
 });
+
+
+test('DII administrators and developers receive the intended security capabilities', async () => {
+  const { authz, orgService, org, owner, member } = await fixture();
+  const admin = await (async () => {
+    const identities = new IdentityService(new InMemoryIdentityRepository());
+    return identities.register({ email: 'admin@example.test', displayName: 'Admin', password: 'correct horse battery' });
+  })();
+  const developer = await (async () => {
+    const identities = new IdentityService(new InMemoryIdentityRepository());
+    return identities.register({ email: 'developer@example.test', displayName: 'Developer', password: 'correct horse battery' });
+  })();
+  await orgService.addMember(org.id, admin.id, 'admin');
+  await orgService.addMember(org.id, developer.id, 'developer');
+
+  for (const identityId of [owner.id, admin.id]) {
+    assert.equal((await authz.decide({ identityId, organisationId: org.id, permission: 'sessions:revoke' })).allowed, true);
+    assert.equal((await authz.decide({ identityId, organisationId: org.id, permission: 'credentials:manage' })).allowed, true);
+  }
+  assert.equal((await authz.decide({ identityId: developer.id, organisationId: org.id, permission: 'security:read' })).allowed, true);
+  assert.equal((await authz.decide({ identityId: developer.id, organisationId: org.id, permission: 'security:manage' })).allowed, false);
+  assert.equal((await authz.decide({ identityId: member.id, organisationId: org.id, permission: 'security:manage' })).allowed, false);
+});
