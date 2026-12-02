@@ -16,7 +16,7 @@ This plan is for the first Metadusk Identity sandbox integration with TradeMate'
 ## Candidate topology
 
 1. **Cloudflare Worker `metadusk-identity`** — public HTTPS edge gateway. Keep the existing Worker as the public entry point.
-2. **AWS Lambda Event Function + Function URL** — separate Node.js 24 Identity runtime, attached to the existing TradeMate VPC only for private customer-DB access. Do not use API Gateway.
+2. **AWS Lambda Event Function + Function URL + AWS Lambda Web Adapter** — separate Node.js 24 Identity runtime, attached to the existing TradeMate VPC only for private customer-DB access. The Web Adapter preserves the existing Node HTTP server while using the Event Functions billing model. Do not use API Gateway or Lambda Web Functions.
 3. **TradeMate staging PostgreSQL** — remains customer-owned and private. Identity uses only the narrow reviewed customer-authentication adapter and approved customer-owned metadata/security providers.
 
 The Cloudflare Worker must authenticate every backend call. Candidate transport is AWS Signature Version 4 to a Lambda Function URL configured with `AuthType=AWS_IAM`. If implemented, use a dedicated least-privilege IAM principal limited to invoking this one Function URL, keep its credentials only in Cloudflare Worker secrets, and document rotation/revocation. Never use an unauthenticated public Function URL or a static bearer token.
@@ -25,7 +25,7 @@ The Lambda function must use a dedicated security group. The TradeMate RDS secur
 
 ## Important architecture checks before coding/deployment
 
-- The existing Identity Core starts a Node.js HTTP server and uses customer provider modules. Confirm the current AWS Lambda Node.js 24 form factor and VPC support before choosing an adapter. Do not assume a Lambda Function URL event can directly run the existing listening HTTP server.
+- The existing Identity Core starts a Node.js HTTP server. Use a Node.js 24 Lambda Event Function with the AWS Lambda Web Adapter layer (pinned, reviewed version) and an IAM-authenticated Function URL. Do not use Lambda Web Functions for this zero-cost target: AWS publishes no equivalent always-free allowance for Web Functions, and their memory/runtime billing can accrue while environments remain active. The Web Adapter supports Lambda Function URLs and its `AWS_LWA_AUTHORIZATION_SOURCE` setting can restore the original client Authorization header from the gateway's dedicated forwarding header.
 - Keep customer DB TLS certificate verification enabled. Do not weaken TLS to make networking work.
 - The customer database authentication adapter alone is insufficient for the full self-hosted profile. The runtime also requires a durable customer-owned metadata/OAuth state provider, a managed Ed25519 signing-key provider, and a distributed account-security rate limiter. Each needs a real health check and conformance tests.
 - Do not use the in-memory signing-key store for a multi-invocation Lambda deployment: cold starts and concurrent execution environments would publish inconsistent signing keys. The signing provider must be durable and managed without adding a paid service. If that cannot be done securely at zero cost, stop and use a local isolated sandbox instead.
@@ -37,8 +37,8 @@ The Lambda function must use a dedicated security group. The TradeMate RDS secur
 ## Cost gates
 
 Before creating any AWS or Cloudflare resource:
-1. Verify the AWS account's Free Tier eligibility, remaining Lambda request/compute allowance, and whether the account is eligible for the advertised free tier. The Free Tier API returned no Lambda usage records during the initial inspection; this is inconclusive.
-2. Verify that Lambda Function URLs, VPC attachment, IAM, and the required Cloudflare Worker usage remain within a confirmed zero-dollar allowance for this account.
+1. Verify the AWS account's Free Tier eligibility, remaining Lambda Event Function request/compute allowance, and whether the account is eligible for the advertised free tier. AWS currently publishes 1 million requests and 400,000 GB-seconds monthly for Event Functions; the Free Tier API returned no Lambda usage records during the initial inspection, which is inconclusive. Lambda Web Functions have a separate billing model and are excluded from this plan.
+2. Verify that Lambda Event Function execution, Function URLs, VPC attachment, IAM, the Lambda Web Adapter layer, and required Cloudflare Worker usage remain within a confirmed zero-dollar allowance for this account.
 3. Add hard Lambda reserved concurrency and Worker-side request controls only after calculating safe values against the database connection limit.
 4. Establish an account-level billing alert/budget if an existing no-cost facility is available; do not create a paid monitoring product or imply an alert guarantees no charge.
 5. If any allowance, account eligibility, or price cannot be verified, do not deploy.
