@@ -112,7 +112,7 @@ async function main() {
     if (!preflight.ok) throw Object.assign(new Error('Self-hosted runtime preflight failed.'), { code: 'SELF_HOSTED_PREFLIGHT_FAILED' });
   }
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
+    throw new Error('Production startup remains gated until approved customer authentication and metadata providers, signing-key management and production release controls are configured.');
   }
 
   const delegatedCustomerServices = await loadCustomerIdentityServices();
@@ -197,7 +197,7 @@ async function main() {
       });
     });
   }
-  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\n`));
+  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer auth mode: ${customerAuthMode})\n`));
 }
 
 main().catch(error => { process.stderr.write('Metadusk Identity startup failed (' + safeStartupErrorCode(error) + ').\n'); process.exitCode = 1; });
