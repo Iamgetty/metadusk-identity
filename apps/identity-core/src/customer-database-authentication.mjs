@@ -248,5 +248,5 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
     ? async (subject, sessionId, providerContext) => provider.revokeSessionById(subject, sessionId, providerContext)
     : undefined;
   const accountSecurityService = createCustomerAccountSecurityServices({ provider: accountSecurityProvider, tenantId });
-  return Object.freeze({ identityService, authenticationService, accountSecurityService, healthCheck });
+  return Object.freeze({ identityService, authenticationService, accountSecurityService, healthCheck, ...(typeof provider.close === 'function' ? { close: () => provider.close() } : {}) });
 }
