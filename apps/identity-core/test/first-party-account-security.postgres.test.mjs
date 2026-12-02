@@ -44,13 +44,14 @@ test('first-party account security persists MFA, recovery, password reset and em
       const identities = new PostgresIdentityRepository(pool);
       const sessions = new PostgresSessionService(pool, { ttlSeconds: 600 });
       const sent = { passwordReset: null, emailVerification: null };
+      let clock = Date.now();
       const emailDelivery = {
         async sendPasswordReset(payload) { sent.passwordReset = payload; },
         async sendEmailVerification(payload) { sent.emailVerification = payload; },
-        async healthCheck() {},
+        async healthCheck() { return true; },
       };
       const security = createFirstPartyAccountSecurityService({
-        pool, identityRepository: identities, sessions, encryptionKey: randomBytes(32), emailDelivery,
+        pool, identityRepository: identities, sessions, encryptionKey: randomBytes(32), emailDelivery, now: () => clock,
       });
 
       identity = await identities.create({
@@ -76,10 +77,14 @@ test('first-party account security persists MFA, recovery, password reset and em
       assert.ok(credential.rows[0].enabled_at);
 
       // TOTP completes the MFA login challenge and only then creates a persisted session.
+      const loginCode = totp(secret, clock);
       const loginChallenge = await security.createMfaLoginChallenge(identity.id);
-      const loggedIn = await security.completeMfaLogin(loginChallenge.challengeToken, totp(secret));
+      const loggedIn = await security.completeMfaLogin(loginChallenge.challengeToken, loginCode);
       assert.equal(loggedIn.identity.id, identity.id);
       assert.ok(await sessions.get(loggedIn.token));
+      const replayLoginChallenge = await security.createMfaLoginChallenge(identity.id);
+      assert.equal(await security.completeMfaLogin(replayLoginChallenge.challengeToken, loginCode), null,
+        'the same TOTP time-step must not authorize a second session');
 
       // A recovery code is single-use and cannot be replayed on a fresh challenge.
       const recovery = enabled.recoveryCodes[0];
@@ -91,7 +96,10 @@ test('first-party account security persists MFA, recovery, password reset and em
 
       // MFA removal requires a current valid TOTP and clears credential/recovery state.
       await assert.rejects(security.disableMfa(identity.id, 'totp', '000000'), { code: 'INVALID_MFA_RESPONSE' });
-      assert.deepEqual(await security.disableMfa(identity.id, 'totp', totp(secret)), { disabled: true });
+      await assert.rejects(security.disableMfa(identity.id, 'totp', loginCode), { code: 'INVALID_MFA_RESPONSE' },
+        'a TOTP already consumed for login cannot be replayed to disable MFA');
+      clock = (Math.floor(clock / 30000) + 1) * 30000;
+      assert.deepEqual(await security.disableMfa(identity.id, 'totp', totp(secret, clock)), { disabled: true });
       assert.equal(await security.isMfaEnabled(identity.id), false);
       assert.equal((await pool.query('SELECT 1 FROM identity_recovery_codes WHERE identity_id=$1', [identity.id])).rowCount, 0);
 
