@@ -92,16 +92,13 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
   const encryptionKeyHex = env.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY;
   if (typeof connectionString !== 'string' || !connectionString.startsWith('postgres')) {
-    throw new TypeError('IDENTITY_CUSTOMER_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
+    throw new TypeError('TRADEMATE_IDENTITY_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
   }
   if (env.TRADEMATE_IDENTITY_PGSSLMODE !== 'verify-full' || typeof caPath !== 'string' || !caPath.startsWith('/')) {
     throw new TypeError('TradeMate customer authentication requires TLS verify-full and an absolute customer CA certificate path.');
   }
   if (typeof encryptionKeyHex !== 'string' || !HEX_64.test(encryptionKeyHex)) {
     throw new TypeError("IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY must be the customer 32-byte hexadecimal TOTP encryption key.");
-  }
-  if (env.NODE_ENV === 'production' && env.IDENTITY_CUSTOMER_DATABASE_SSL === 'disable') {
-    throw new TypeError('Customer database TLS cannot be disabled in production.');
   }
   const ca = await readFile(caPath, 'utf8');
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) throw new TypeError('TradeMate customer database CA certificate is invalid.');
