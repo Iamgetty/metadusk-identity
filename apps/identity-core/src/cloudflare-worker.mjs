@@ -42,7 +42,7 @@ function backendConfiguration(env) {
 async function readBoundedBody(request) {
   if (["GET", "HEAD"].includes(request.method) || !request.body) return new Uint8Array();
   const declaredLength = request.headers.get("content-length");
-  if (declaredLength !== null && /^\\d+$/.test(declaredLength) && Number(declaredLength) > MAX_REQUEST_BYTES) return null;
+  if (declaredLength !== null && /^\d+$/.test(declaredLength) && Number(declaredLength) > MAX_REQUEST_BYTES) return null;
   const reader = request.body.getReader();
   const chunks = [];
   let size = 0;
