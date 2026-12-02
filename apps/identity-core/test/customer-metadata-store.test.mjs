@@ -28,6 +28,7 @@ function fixture() {
 test('customer metadata contract requires every registry operation', () => {
   const { provider } = fixture();
   assert.equal(validateCustomerMetadataStore(provider).contractVersion, CUSTOMER_METADATA_STORE_CONTRACT_VERSION);
+  assert.equal(validateCustomerMetadataStore(provider).oauthStateContractVersion, '1.2.0');
   delete provider.federation.findByAudience;
   assert.throws(() => validateCustomerMetadataStore(provider), /federation.findByAudience/);
 });
