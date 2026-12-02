@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { runSigningKeyProviderConformance } from '../src/signing-key-provider-conformance.mjs';
-import { SIGNING_KEY_PROVIDER_CONTRACT_VERSION } from '../src/managed-signing-key-store.mjs';
+import { ManagedEd25519SigningKeyStore, SIGNING_KEY_PROVIDER_CONTRACT_VERSION } from '../src/managed-signing-key-store.mjs';
 
 function providerFixture({ healthCheck = true, rotate = true } = {}) {
   const makeKey = kid => {
@@ -48,6 +48,15 @@ test('signing provider conformance verifies public keys, signatures, tamper reje
   }
   assert.equal(JSON.stringify(report).includes('test-key-1'), false);
   assert.equal(JSON.stringify(report).includes('privateKey'), false);
+});
+
+test('managed signing-key store closes its underlying provider', async () => {
+  const { provider } = providerFixture();
+  let closed = 0;
+  provider.close = async () => { closed += 1; };
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  await store.close();
+  assert.equal(closed, 1);
 });
 
 test('signing provider conformance refuses writes without explicit signing authorization', async () => {

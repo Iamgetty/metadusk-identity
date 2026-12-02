@@ -77,3 +77,13 @@ test('shutdown validates its bounded drain timeout', () => {
   assert.throws(() => createGracefulShutdown({ server, drainTimeoutMs: 99 }), /between 100 and 30000/);
   assert.throws(() => createGracefulShutdown({ server, drainTimeoutMs: 30_001 }), /between 100 and 30000/);
 });
+
+
+test('shutdown attempts every cleanup even when an earlier resource fails', async () => {
+  const calls = [];
+  const server = { listening: false, close() {} };
+  const pool = { async end() { calls.push('pool'); throw new Error('pool close failed'); } };
+  const adapter = async () => { calls.push('adapter'); };
+  await assert.rejects(createGracefulShutdown({ server, pool, closeDependencies: [adapter] })(), /pool close failed/);
+  assert.deepEqual(calls, ['pool', 'adapter']);
+});

@@ -1,3 +1,4 @@
+import { handleSigningRequest } from './cloudflare-signing-worker.mjs';
 import { signLambdaFunctionUrlRequest } from "./aws-sigv4.mjs";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -149,6 +150,8 @@ async function invokeBackend(request, config) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const signingResponse = await handleSigningRequest(request, env, url.pathname);
+    if (signingResponse) return signingResponse;
     if (request.method === "GET" && url.pathname === "/health/live") {
       return json({ service: "metadusk-identity-edge", status: "alive" });
     }

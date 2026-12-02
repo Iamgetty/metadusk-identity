@@ -226,5 +226,5 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     },
   };
 
-  return Object.freeze({ identityService, authenticationService, healthCheck });
+  return Object.freeze({ identityService, authenticationService, healthCheck, ...(typeof provider.close === 'function' ? { close: () => provider.close() } : {}) });
 }
