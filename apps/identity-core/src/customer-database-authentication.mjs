@@ -1,10 +1,8 @@
-import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createHash, randomBytes } from 'node:crypto';
 import { verifyPassword, validatePassword } from './passwords.mjs';
 import { customerIdentityId } from './customer-identity-provider.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 
-const scrypt = promisify(scryptCallback);
 const CONTRACT_VERSION = '1.0.0';
 export const CUSTOMER_DATABASE_AUTH_CONTRACT_VERSION = CONTRACT_VERSION;
 const REQUIRED_METHODS = Object.freeze([
