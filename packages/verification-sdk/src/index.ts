@@ -101,7 +101,7 @@ export interface TransactionVerificationContext {
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
-  subject: { reference: string; type: 'individual' | 'business' };
+  subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
   evidence: readonly VerificationEvidence[];
   transaction?: TransactionVerificationContext;
