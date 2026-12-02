@@ -1,0 +1,55 @@
+name: Identity Lambda package verification
+
+on:
+  pull_request:
+    branches: ["main", "release/**", "feature/**", "sandbox/**"]
+    paths:
+      - "apps/identity-core/**"
+      - ".github/workflows/identity-lambda-package.yml"
+  push:
+    branches: ["feature/**", "sandbox/**"]
+    paths:
+      - "apps/identity-core/**"
+      - ".github/workflows/identity-lambda-package.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-lambda-package-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-lambda-package:
+    name: Test and build Lambda deployment ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/identity-core/package-lock.json
+      - name: Install locked dependencies
+        working-directory: apps/identity-core
+        run: npm ci --no-audit --no-fund
+      - name: Run Identity Core tests
+        working-directory: apps/identity-core
+        run: npm test
+      - name: Build deployment ZIP
+        run: bash apps/identity-core/deploy/build-lambda-zip.sh
+      - name: Verify Lambda package contents and size
+        run: |
+          set -euo pipefail
+          archive=apps/identity-core/dist/metadusk-identity-lambda.zip
+          test -s "$archive"
+          unzip -Z1 "$archive" | grep -Fxq 'run.sh'
+          unzip -Z1 "$archive" | grep -Fxq 'apps/identity-core/src/index.mjs'
+          unzip -Z1 "$archive" | grep -Fxq 'apps/identity-core/package.json'
+          unzip -Z1 "$archive" | grep -Fxq 'apps/identity-core/node_modules/pg/package.json'
+          bytes=$(stat -c '%s' "$archive")
+          test "$bytes" -le 52428800
+          echo "Verified deployment ZIP: $bytes bytes"
