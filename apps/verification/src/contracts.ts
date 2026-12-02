@@ -14,7 +14,9 @@ export type VerificationKind =
   | 'aml_screening'
   | 'sanctions_screening'
   | 'pep_screening'
-  | 'fraud_risk_assessment';
+  | 'fraud_risk_assessment'
+  | 'transaction_monitoring'
+  | 'travel_rule';
 
 export type VerificationOutcome =
   | 'verified'
@@ -54,6 +56,18 @@ export interface PassportChipBundle {
   dataGroups: readonly PassportChipDataGroup[];
 }
 
+export interface TransactionVerificationContext {
+  assetCode: string;
+  assetType: 'fiat' | 'virtual_asset';
+  amount: string;
+  originCountry: string;
+  destinationCountry: string;
+  originatorReference: string;
+  beneficiaryReference: string;
+  network?: string;
+  transactionHash?: string;
+}
+
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
@@ -61,6 +75,7 @@ export interface CreateVerificationRequest {
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
   /** Empty for reference-based checks; evidence is never required for age, address, phone or email checks. */
   evidence: readonly VerificationEvidence[];
+  transaction?: TransactionVerificationContext;
   passportChip?: PassportChipBundle;
 }
 
