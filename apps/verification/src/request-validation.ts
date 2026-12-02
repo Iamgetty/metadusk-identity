@@ -1,4 +1,4 @@
-import type { CreateVerificationRequest, VerificationEvidence } from './contracts.js';
+import type { CreateVerificationRequest, TransactionVerificationContext, VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
 
@@ -51,6 +51,34 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
   return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+function isTransactionContext(
+  value: unknown,
+  countryCode: string,
+  subjectType: unknown,
+): value is TransactionVerificationContext {
+  if (!plainRecord(value) || !hasOnlyKeys(value, [
+    'assetCode', 'assetType', 'amount', 'originCountry', 'destinationCountry',
+    'originatorReference', 'beneficiaryReference', 'network', 'transactionHash',
+  ])) return false;
+
+  return typeof value.assetCode === 'string' && /^[A-Z0-9]{2,12}$/.test(value.assetCode) &&
+    (value.assetType === 'fiat' || value.assetType === 'virtual_asset') &&
+    typeof value.amount === 'string' && /^(?:0|[1-9]\d{0,29})(?:\.\d{1,18})?$/.test(value.amount) &&
+    Number(value.amount) > 0 &&
+    typeof value.originCountry === 'string' && /^[A-Z]{2}$/.test(value.originCountry) &&
+    typeof value.destinationCountry === 'string' && /^[A-Z]{2}$/.test(value.destinationCountry) &&
+    typeof value.originatorReference === 'string' && value.originatorReference.length >= 1 &&
+    value.originatorReference.length <= MAX_SUBJECT_REFERENCE && !/[\u0000-\u001f\u007f]/.test(value.originatorReference) &&
+    typeof value.beneficiaryReference === 'string' && value.beneficiaryReference.length >= 1 &&
+    value.beneficiaryReference.length <= MAX_SUBJECT_REFERENCE && !/[\u0000-\u001f\u007f]/.test(value.beneficiaryReference) &&
+    (value.network === undefined || (typeof value.network === 'string' && value.network.length >= 1 &&
+      value.network.length <= 64 && !/[\u0000-\u001f\u007f]/.test(value.network))) &&
+    (value.transactionHash === undefined || (typeof value.transactionHash === 'string' &&
+      value.transactionHash.length >= 8 && value.transactionHash.length <= 128 &&
+      /^[A-Za-z0-9:_-]+$/.test(value.transactionHash))) &&
+    value.originCountry === countryCode && subjectType === 'transaction';
 }
 
 function isBase64Character(code: number): boolean {
@@ -144,18 +172,12 @@ export async function validateCreateVerificationRequest(
   const evidence = value.evidence as VerificationEvidence[];
   const transactionKind = TRANSACTION_KINDS.has(value.kind);
   const transaction = value.transaction;
+  let validatedTransaction: TransactionVerificationContext | undefined;
   if (transactionKind) {
-    if (!plainRecord(transaction) || !hasOnlyKeys(transaction, ['assetCode', 'assetType', 'amount', 'originCountry', 'destinationCountry', 'originatorReference', 'beneficiaryReference', 'network', 'transactionHash']) ||
-        typeof transaction.assetCode !== 'string' || !/^[A-Z0-9]{2,12}$/.test(transaction.assetCode) ||
-        (transaction.assetType !== 'fiat' && transaction.assetType !== 'virtual_asset') ||
-        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\d{0,29})(?:\.\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
-        typeof transaction.originCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.originCountry) ||
-        typeof transaction.destinationCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.destinationCountry) ||
-        typeof transaction.originatorReference !== 'string' || transaction.originatorReference.length < 1 || transaction.originatorReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.originatorReference) ||
-        typeof transaction.beneficiaryReference !== 'string' || transaction.beneficiaryReference.length < 1 || transaction.beneficiaryReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.beneficiaryReference) ||
-        (transaction.network !== undefined && (typeof transaction.network !== 'string' || transaction.network.length < 1 || transaction.network.length > 64 || /[\u0000-\u001f\u007f]/.test(transaction.network))) ||
-        (transaction.transactionHash !== undefined && (typeof transaction.transactionHash !== 'string' || transaction.transactionHash.length < 8 || transaction.transactionHash.length > 128 || !/^[A-Za-z0-9:_-]+$/.test(transaction.transactionHash))) ||
-        transaction.originCountry !== value.countryCode || value.subject.type !== 'transaction') throw new VerificationRequestValidationError();
+    if (!isTransactionContext(transaction, value.countryCode, value.subject.type)) {
+      throw new VerificationRequestValidationError();
+    }
+    validatedTransaction = { ...transaction };
   } else if (transaction !== undefined || value.subject.type === 'transaction') {
     throw new VerificationRequestValidationError();
   }
@@ -203,7 +225,7 @@ export async function validateCreateVerificationRequest(
       noticeVersion: value.consent.noticeVersion,
     },
     evidence: evidence.map((item) => ({ type: item.type, mediaType: item.mediaType, data: item.data })),
-    ...(transactionKind ? { transaction: { ...(transaction as Record<string, unknown>) } as CreateVerificationRequest['transaction'] } : {}),
+    ...(validatedTransaction ? { transaction: validatedTransaction } : {}),
     ...(passportChip ? { passportChip } : {}),
   };
 }

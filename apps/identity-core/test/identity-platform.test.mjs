@@ -102,15 +102,10 @@ test('DII security permissions follow least-privilege organisation roles', async
 
 
 test('DII administrators and developers receive the intended security capabilities', async () => {
-  const { authz, orgService, org, owner, member } = await fixture();
-  const admin = await (async () => {
-    const identities = new IdentityService(new InMemoryIdentityRepository());
-    return identities.register({ email: 'admin@example.test', displayName: 'Admin', password: 'correct horse battery' });
-  })();
-  const developer = await (async () => {
-    const identities = new IdentityService(new InMemoryIdentityRepository());
-    return identities.register({ email: 'developer@example.test', displayName: 'Developer', password: 'correct horse battery' });
-  })();
+  const { ids, authz, orgService, org, owner, member } = await fixture();
+  // Membership validation resolves identities from this same authority repository.
+  const admin = await ids.register({ email: 'admin@example.test', displayName: 'Admin', password: 'correct horse battery' });
+  const developer = await ids.register({ email: 'developer@example.test', displayName: 'Developer', password: 'correct horse battery' });
   await orgService.addMember(org.id, admin.id, 'admin');
   await orgService.addMember(org.id, developer.id, 'developer');
 
