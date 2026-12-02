@@ -52,7 +52,7 @@ test('remote signer rejects mismatched active key, incomplete public set and uns
   config.activeKid = 'missing-key';
   assert.throws(() => createCloudflareRemoteSigningKeyProvider({
     env: { ...env, IDENTITY_SIGNING_PUBLIC_KEYS_JSON: JSON.stringify(config) },
-  }), /active signing key/);
+  }), /active signing key/i);
   assert.throws(() => createCloudflareRemoteSigningKeyProvider({
     env: { ...env, IDENTITY_SIGNER_SHARED_SECRET: 'short' },
   }), /32-character minimum/);
