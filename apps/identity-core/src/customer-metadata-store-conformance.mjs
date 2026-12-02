@@ -205,7 +205,7 @@ export async function runCustomerMetadataStoreConformance({
     stage = 'authorization-code-expiry';
     const expiredCodeHash = hash();
     await state.createAuthorizationCode(expiredCodeHash, { ...codeRecord(), expiresAt: nowSeconds() - 1 });
-    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
+    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash, testClientId, 'https://identity-conformance.example.test/callback', null);
     record('authorization-code-expiry', expiredCode === null,
       'Expired authorization codes cannot be redeemed.');
 
@@ -230,7 +230,7 @@ export async function runCustomerMetadataStoreConformance({
     const consentRevoked = await state.revokeConsent(testIdentityId, testClientId);
     const consentAfterRevoke = await state.getConsent(testIdentityId, testClientId);
     const pendingAfterRevoke = await state.consumePending(cascadePendingHash, testIdentityId);
-    const codeAfterRevoke = await state.redeemAuthorizationCode(cascadeCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
+    const codeAfterRevoke = await state.redeemAuthorizationCode(cascadeCodeHash, testClientId, 'https://identity-conformance.example.test/callback', null);
     const tokenAfterRevoke = await state.isTokenRevoked(cascadeJti);
     record('consent-revocation-cascade', consentRevoked === true &&
       Array.isArray(consentAfterRevoke) && consentAfterRevoke.length === 0 &&
