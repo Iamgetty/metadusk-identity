@@ -1,6 +1,6 @@
 # Repository structure
 
-The repository root is organized into the four primary entries below. Open the repository and these are the first-level items you should see:
+The repository's four primary human-facing sections are shown below. Supporting runtime, package, documentation and GitHub automation directories are retained where required by the implementation and GitHub tooling:
 
 ```text
 metadusk-identity/
@@ -21,7 +21,7 @@ metadusk-identity/
 
 # Metadusk Identity & Verification Center (MIVC)
 
-**This repository is the canonical MIVC parent repository.** It consolidates the former MIVC coordination repository and the Metadusk Identity implementation repository into one engineering workspace. The former standalone MIVC repository can be retired after this consolidation is merged and the new repository's default branch is confirmed.
+**This repository is the intended canonical MIVC destination.** The existing Metadusk Identity implementation remains the protected foundation. The former standalone MIVC repository is still the source of record for its original coordination material and must remain intact until every source file, branch, pull request, requirement and relevant history has been reconciled and verified here. The consolidation and repository rename are not yet complete.
 
 MIVC is the parent platform and engineering domain for Metadusk's identity, verification, credential, digital-signature, trust-transaction, identity-governance, privacy and identity-intelligence capabilities. It owns the cross-service architecture, governance, contracts, service boundaries and release alignment for all seven service domains.
 
