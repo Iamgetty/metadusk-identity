@@ -193,6 +193,18 @@ export async function validateCreateVerificationRequest(
     throw new VerificationRequestValidationError();
   }
 
+  const transactionContext = transactionKind && plainRecord(transaction) ? {
+    assetCode: transaction.assetCode as string,
+    assetType: transaction.assetType as 'fiat' | 'virtual_asset',
+    amount: transaction.amount as string,
+    originCountry: transaction.originCountry as string,
+    destinationCountry: transaction.destinationCountry as string,
+    originatorReference: transaction.originatorReference as string,
+    beneficiaryReference: transaction.beneficiaryReference as string,
+    ...(typeof transaction.network === 'string' ? { network: transaction.network } : {}),
+    ...(typeof transaction.transactionHash === 'string' ? { transactionHash: transaction.transactionHash } : {}),
+  } : undefined;
+
   return {
     kind: value.kind as CreateVerificationRequest['kind'],
     countryCode: value.countryCode,
@@ -203,7 +215,7 @@ export async function validateCreateVerificationRequest(
       noticeVersion: value.consent.noticeVersion,
     },
     evidence: evidence.map((item) => ({ type: item.type, mediaType: item.mediaType, data: item.data })),
-    ...(transactionKind ? { transaction: { ...(transaction as Record<string, unknown>) } as CreateVerificationRequest['transaction'] } : {}),
+    ...(transactionContext ? { transaction: transactionContext } : {}),
     ...(passportChip ? { passportChip } : {}),
   };
 }
