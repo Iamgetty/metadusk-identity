@@ -66,7 +66,7 @@ Identity generates a cryptographically random 32-byte opaque session token and c
 }
 ```
 
-The provider must atomically re-check that the account is active, email verification requirements are satisfied, and the current password hash still equals `expectedPasswordHash` before inserting the session. Return exactly `true` only when the session is committed; otherwise return `false`. This prevents a password reset or account suspension between credential lookup and session creation from minting a stale session.
+The provider must atomically re-check that the account is active, email verification requirements are satisfied, and the current password hash still equals `expectedPasswordHash` before inserting the session. Return `{ authTime, expiresAt }` using the timestamps read back from the committed customer session; return `false` when the compare-and-swap or account checks fail. Identity validates the persisted timestamps and rejects/revokes malformed results. This prevents a password reset or account suspension between credential lookup and session creation from minting a stale session, and ensures OIDC `auth_time` comes from durable customer session metadata.
 
 - `verifySession(tokenHash, context)` returns `{ subject, authTime, expiresAt }` for a valid, unexpired customer-owned session, otherwise `null`.
 - `revokeSession(tokenHash, context)` revokes the current session and returns a boolean.
