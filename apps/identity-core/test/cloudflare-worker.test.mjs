@@ -1,0 +1,135 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/cloudflare-worker.mjs";
+
+test("liveness is local and does not require a backend", async () => {
+  const response = await worker.fetch(new Request("https://identity.example/health/live"), {});
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "alive");
+});
+
+test("readiness fails closed when the service binding is absent", async () => {
+  const response = await worker.fetch(new Request("https://identity.example/health/ready"), {});
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).reason, "identity_backend_binding_missing");
+});
+
+test("readiness reflects backend health and does not leak backend response", async () => {
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    assert.equal(new URL(request.url).pathname, "/health/ready");
+    return new Response("private backend detail", { status: 200 });
+  } } };
+  const response = await worker.fetch(new Request("https://identity.example/health/ready"), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { service: "metadusk-identity-edge", status: "ready" });
+});
+
+test("API requests use only the fixed service binding and preserve auth/cookie headers", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response(JSON.stringify({ ok: true }), { status: 201, headers: { "content-type": "application/json" } });
+  } } };
+  const request = new Request("https://identity.example/v1/sessions?source=web", {
+    method: "POST",
+    headers: { authorization: "Bearer synthetic-token", cookie: "__Host-mdi_session=synthetic" },
+    body: JSON.stringify({ email: "test@example.invalid" }),
+  });
+  const response = await worker.fetch(request, env);
+  assert.equal(new URL(observed.url).origin, "https://metadusk-identity-backend.internal");
+  assert.equal(new URL(observed.url).pathname, "/v1/sessions");
+  assert.equal(new URL(observed.url).search, "?source=web");
+  assert.equal(observed.headers.get("authorization"), "Bearer synthetic-token");
+  assert.equal(observed.headers.get("cookie"), "__Host-mdi_session=synthetic");
+  assert.equal(observed.headers.get("x-forwarded-host"), "identity.example");
+  assert.equal(observed.headers.get("x-forwarded-proto"), "https");
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("client-supplied proxy metadata is removed before trusted forwarding values are set", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response("ok");
+  } } };
+  const request = new Request("https://identity.example/v1/check", {
+    headers: {
+      "forwarded": "for=203.0.113.99;host=attacker.example;proto=http",
+      "x-forwarded-for": "203.0.113.99",
+      "x-forwarded-host": "attacker.example",
+      "x-forwarded-proto": "http",
+      "x-forwarded-port": "81",
+      "x-forwarded-server": "attacker.example",
+      "x-forwarded-prefix": "/admin",
+      "x-real-ip": "203.0.113.99",
+    },
+  });
+  await worker.fetch(request, env);
+  assert.equal(observed.headers.has("forwarded"), false);
+  assert.equal(observed.headers.has("x-forwarded-for"), false);
+  assert.equal(observed.headers.get("x-forwarded-host"), "identity.example");
+  assert.equal(observed.headers.get("x-forwarded-proto"), "https");
+  assert.equal(observed.headers.has("x-forwarded-port"), false);
+  assert.equal(observed.headers.has("x-forwarded-server"), false);
+  assert.equal(observed.headers.has("x-forwarded-prefix"), false);
+  assert.equal(observed.headers.has("x-real-ip"), false);
+});
+
+test("path beginning with double slash cannot override the fixed backend origin", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response("ok");
+  } } };
+  const request = new Request("https://identity.example//attacker.example/collect?x=1");
+  await worker.fetch(request, env);
+  assert.equal(new URL(observed.url).origin, "https://metadusk-identity-backend.internal");
+  assert.equal(new URL(observed.url).pathname, "//attacker.example/collect");
+});
+
+test("connection-nominated request and response headers are stripped", async () => {
+  let observed;
+  const env = { IDENTITY_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response("ok", {
+      headers: {
+        connection: "x-backend-private, keep-alive",
+        "x-backend-private": "must-not-cross",
+        "keep-alive": "timeout=5",
+      },
+    });
+  } } };
+  const request = new Request("https://identity.example/v1/check", {
+    headers: {
+      connection: "x-request-private, keep-alive",
+      "x-request-private": "must-not-cross",
+    },
+  });
+  const response = await worker.fetch(request, env);
+  assert.equal(observed.headers.has("connection"), false);
+  assert.equal(observed.headers.has("keep-alive"), false);
+  assert.equal(observed.headers.has("x-request-private"), false);
+  assert.equal(response.headers.has("connection"), false);
+  assert.equal(response.headers.has("keep-alive"), false);
+  assert.equal(response.headers.has("x-backend-private"), false);
+});
+
+test("internal backend redirects are rewritten to the public request origin", async () => {
+  const env = { IDENTITY_BACKEND: { fetch: async () => new Response(null, {
+    status: 302,
+    headers: { location: "https://metadusk-identity-backend.internal/authorize?client=web" },
+  }) } };
+  const response = await worker.fetch(new Request("https://identity.example/login"), env);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://identity.example/authorize?client=web");
+});
+
+test("backend failures return a generic 503 without exposing exception text", async () => {
+  const env = { IDENTITY_BACKEND: { fetch: async () => { throw new Error("secret host and credentials"); } } };
+  const response = await worker.fetch(new Request("https://identity.example/v1/identities"), env);
+  assert.equal(response.status, 503);
+  const body = await response.text();
+  assert.equal(body.includes("secret host"), false);
+  assert.match(body, /identity_backend_unavailable/);
+});

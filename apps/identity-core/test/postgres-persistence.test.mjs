@@ -86,11 +86,12 @@ test('PostgreSQL expired-state maintenance uses bounded batches and one transact
     issuedTokens: 2,
     oauthRevocations: 2,
     federationRevocations: 2,
+    accountSecurityRateLimits: 2,
   });
   assert.equal(calls[0].sql, 'BEGIN');
   assert.equal(calls[1].sql, 'SELECT pg_advisory_xact_lock($1)');
   const deletes = calls.filter(call => call.sql.startsWith('WITH doomed'));
-  assert.equal(deletes.length, 6);
+  assert.equal(deletes.length, 7);
   for (const call of deletes) {
     assert.match(call.sql, /FOR UPDATE SKIP LOCKED/);
     assert.match(call.sql, /LIMIT \$2/);

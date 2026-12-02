@@ -123,12 +123,12 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const inactiveNow=Math.floor(Date.now()/1000);
     await identities.setStatus(owner.id,'suspended');
     await assert.rejects(stateStore.saveConsent(owner.id,created.application.clientId,['openid']),{code:'IDENTITY_NOT_ACTIVE'});
-    await assert.rejects(stateStore.createPending(Buffer.alloc(32,0x91),{identityId:owner.id,clientId:created.application.clientId,createdAt:inactiveNow},inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
+    await assert.rejects(stateStore.createPending(Buffer.alloc(32,0x91),{identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,createdAt:inactiveNow},inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
     await assert.rejects(stateStore.createAuthorizationCode(Buffer.alloc(32,0x92),{clientId:created.application.clientId,identityId:owner.id,redirectUri:created.application.redirectUris[0],scopes:['openid'],codeChallenge:challenge,nonce:'inactive-identity-nonce',authTime:inactiveNow,expiresAt:inactiveNow+300}),{code:'IDENTITY_NOT_ACTIVE'});
     await assert.rejects(stateStore.recordIssuedToken('inactive-identity-token',owner.id,created.application.clientId,inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
     await identities.setStatus(owner.id,'active');
 
-    const request=await oidcA.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
+    const request=await oidcA.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
     assert.equal(request.consent_required,true);
     const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcB.completeConsent({identityId:member.id,consentRequestId:request.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});
@@ -136,11 +136,12 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const code=new URL(approved.redirect_url).searchParams.get('code');
     const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:'https://wrong.example.test/callback',codeVerifier:verifier}),{code:'INVALID_GRANT'});
+    await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:'z'.repeat(43)}),{code:'INVALID_GRANT'});
     const tokens=await oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
     assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
     const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
-    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
+    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
     assert.equal(secondAuthorization.consent_required,false);
     const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
     const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
@@ -158,9 +159,17 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
     assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
     assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
+
+    const preReplacementToken=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    assert.ok(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}));
+    assert.equal(await federationForTokens.revoke(tokenResource.id,owner.id),true);
+    const replacementTokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Replacement durable resource',audience:tokenResource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']});
+    assert.notEqual(replacementTokenResource.id,tokenResource.id);
+    assert.equal(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}),null);
+
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
     await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
-    assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
+    assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
 
     const federation=new PostgresFederationRegistry(pool);
     const resource=await federation.create({ownerIdentityId:owner.id,name:'TradeMate API',audience:'https://api.trademate.example',clientIds:[created.application.clientId],scopes:['contracts:read']});
@@ -175,7 +184,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const liveClientToken=await revocationOAuth.issueClientCredentials({clientId:revocableApp.application.clientId,clientSecret:revocableApp.clientSecret});
     assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,true);
     await stateStore.saveConsent(owner.id,revocableApp.application.clientId,['openid']);
-    await stateStore.createPending(Buffer.from('aa'.repeat(32),'hex'),{identityId:owner.id,clientId:revocableApp.application.clientId,createdAt:Math.floor(Date.now()/1000)},Math.floor(Date.now()/1000)+300);
+    await stateStore.createPending(Buffer.from('aa'.repeat(32),'hex'),{identityId:owner.id,authTime:new Date().toISOString(),clientId:revocableApp.application.clientId,createdAt:Math.floor(Date.now()/1000)},Math.floor(Date.now()/1000)+300);
     await stateStore.createAuthorizationCode(Buffer.from('bb'.repeat(32),'hex'),{clientId:revocableApp.application.clientId,identityId:owner.id,redirectUri:'https://revocation.example.test/callback',scopes:['openid'],codeChallenge:challenge,nonce:'revocation-nonce',authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+300});
     await stateStore.recordIssuedToken('issued-revocation-test',owner.id,revocableApp.application.clientId,Math.floor(Date.now()/1000)+300);
     assert.equal(await applications.revoke(revocableApp.application.clientId,owner.id),true);
@@ -196,7 +205,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await pool.query('INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) VALUES($1,$2,$3,$4)',['expired-oauth-revocation',created.application.clientId,'oidc_access',expiredAt]);
     await pool.query('INSERT INTO federation_token_revocations(jti,client_id,expires_at) VALUES($1,$2,$3)',['expired-federation-revocation',created.application.clientId,expiredAt]);
     const pruned=await new PostgresMaintenanceService(pool).pruneExpiredState({batchSize:10});
-    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,oauthRevocations:1,federationRevocations:1});
+    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,oauthRevocations:1,federationRevocations:1,accountSecurityRateLimits:0});
   } finally {
     await pool.end();
   }

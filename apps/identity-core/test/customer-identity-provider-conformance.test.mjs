@@ -11,18 +11,19 @@ function providerFixture() {
   }]]);
   const sessions = new Map();
   const provider = {
-    contractVersion: '1.0.0',
+    contractVersion: '2.0.0',
     async authenticate(credentials, context) {
       if (!['mdi-conformance-tenant', 'mdi-conformance-sensitive'].includes(context?.tenantId)) throw new Error('wrong tenant context');
       if (credentials?.password !== 'test-only-password') return null;
       const sessionToken = 'customer-conformance-session'.padEnd(48, 'x');
-      sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId });
-      return { subject: 'conformance-user', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+      const authTime = new Date().toISOString();
+      sessions.set(sessionToken, { subject: 'conformance-user', tenantId: context.tenantId, authTime });
+      return { subject: 'conformance-user', sessionToken, authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() };
     },
     async verifySession(token, context) {
       const session = sessions.get(token);
       return session && session.tenantId === context?.tenantId
-        ? { subject: session.subject, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+        ? { subject: session.subject, authTime: session.authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() }
         : null;
     },
     async revokeSession(token) {
@@ -54,7 +55,7 @@ test('provider conformance runner verifies customer authentication, identity and
     allowTestWrites: true,
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
-  assert.equal(report.contractVersion, '1.0.0');
+  assert.equal(report.contractVersion, '2.0.0');
   assert.deepEqual(report.checks.map(check => check.id), [
     'isolated-test-write-authorization',
     'provider-contract',
@@ -62,6 +63,7 @@ test('provider conformance runner verifies customer authentication, identity and
     'credential-authentication',
     'invalid-credential-rejection',
     'session-verification',
+    'session-tenant-isolation',
     'identity-lookup',
     'tenant-isolation',
     'invalid-session-rejection',
@@ -184,4 +186,24 @@ test('provider conformance refuses writes outside reserved synthetic tenants', a
   assert.equal(report.passed, false);
   assert.equal(report.checks[0].id, 'isolated-test-write-authorization');
   assert.equal(sessions.size, 0);
+});
+
+test('provider conformance detects session verification that ignores tenant context', async () => {
+  const { provider, sessions } = providerFixture();
+  provider.verifySession = async token => {
+    const session = sessions.get(token);
+    return session
+      ? { subject: session.subject, authTime: session.authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+      : null;
+  };
+  const report = await runCustomerIdentityProviderConformance({
+    provider,
+    tenantId: 'mdi-conformance-tenant',
+    credentials: { password: 'test-only-password' },
+    invalidCredentials: { password: 'wrong-test-only-password' },
+    expectedSubject: 'conformance-user',
+    allowTestWrites: true,
+  });
+  assert.equal(report.checks.find(check => check.id === 'session-tenant-isolation').passed, false);
+  assert.equal(report.passed, false);
 });

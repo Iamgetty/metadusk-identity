@@ -2,15 +2,22 @@ import { createPublicKey, verify } from 'node:crypto';
 
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const safeKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
-const validPublicJwk = jwk => Boolean(jwk && typeof jwk === 'object' &&
-  !Object.hasOwn(jwk, 'd') && !Object.hasOwn(jwk, 'p') && !Object.hasOwn(jwk, 'q') &&
-  !Object.hasOwn(jwk, 'dp') && !Object.hasOwn(jwk, 'dq') && !Object.hasOwn(jwk, 'qi') &&
-  !Object.hasOwn(jwk, 'oth') && jwk.kty === 'OKP' && jwk.crv === 'Ed25519' &&
-  typeof jwk.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(jwk.x) &&
-  (!jwk.use || jwk.use === 'sig') && (!jwk.alg || jwk.alg === 'EdDSA'));
+const validPublicJwk = (jwk, kid) => {
+  if (!jwk || typeof jwk !== 'object' || Array.isArray(jwk) ||
+      Object.keys(jwk).some(key => !['kty', 'crv', 'x', 'use', 'alg', 'kid'].includes(key)) ||
+      jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' ||
+      typeof jwk.x !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(jwk.x) ||
+      (jwk.use !== undefined && jwk.use !== 'sig') ||
+      (jwk.alg !== undefined && jwk.alg !== 'EdDSA') ||
+      (jwk.kid !== undefined && jwk.kid !== kid)) return false;
+  const raw = Buffer.from(jwk.x, 'base64url');
+  const canonical = raw.length === 32 && raw.toString('base64url') === jwk.x;
+  raw.fill(0);
+  return canonical;
+};
 
 function validateKeyRecord(record) {
-  if (!record || !safeKid(record.kid) || !validPublicJwk(record.publicJwk)) {
+  if (!record || !safeKid(record.kid) || !validPublicJwk(record.publicJwk, record.kid)) {
     throw new TypeError('Signing-key provider returned invalid Ed25519 public-key metadata.');
   }
   const publicJwk = { kty: 'OKP', crv: 'Ed25519', x: record.publicJwk.x, use: 'sig', alg: 'EdDSA', kid: record.kid };
@@ -73,6 +80,17 @@ export class ManagedEd25519SigningKeyStore {
     const signature = await this.provider.sign({ kid: active.kid, signingInput: input });
     if (typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) {
       throw new Error('Signing-key provider returned an invalid Ed25519 signature.');
+    }
+    const signatureBytes = Buffer.from(signature, 'base64url');
+    try {
+      const publicKey = createPublicKey({ key: active.publicJwk, format: 'jwk' });
+      if (signatureBytes.length !== 64 ||
+          signatureBytes.toString('base64url') !== signature ||
+          !verify(null, Buffer.from(input), publicKey, signatureBytes)) {
+        throw new Error('Signing-key provider returned an invalid Ed25519 signature.');
+      }
+    } finally {
+      signatureBytes.fill(0);
     }
     return input + '.' + signature;
   }

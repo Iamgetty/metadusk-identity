@@ -113,7 +113,7 @@ export class ProductFederationService {
     }
     const iat = this.now(), exp = iat + this.ttl, jti = randomBytes(24).toString('base64url');
     const claims = { iss: this.issuer, sub: identity.id, aud: resource.audience, iat, exp, jti,
-      client_id: clientId, scope: requested.join(' '), token_use: 'federated_access',
+      client_id: clientId, resource_id: resource.id, scope: requested.join(' '), token_use: 'federated_access',
       act: { sub: clientId }, may_act: { sub: clientId } };
     return { access_token: await this.keys.signClaims(claims), issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
       token_type: 'Bearer', expires_in: this.ttl, scope: claims.scope };
@@ -125,7 +125,7 @@ export class ProductFederationService {
     const claims = this.keys.verifyToken(token), now = this.now();
     if ((requireAudience && (typeof audience !== 'string' || !validAudience(audience))) ||
         !claims || !validAudience(claims.aud) || claims.iss !== this.issuer || claims.token_use !== 'federated_access' ||
-        typeof claims.sub !== 'string' || typeof claims.client_id !== 'string' ||
+        typeof claims.sub !== 'string' || typeof claims.client_id !== 'string' || typeof claims.resource_id !== 'string' ||
         typeof claims.jti !== 'string' || !Number.isInteger(claims.iat) ||
         !Number.isInteger(claims.exp) || claims.iat > now + 30 || claims.exp <= now ||
         claims.exp - claims.iat > this.ttl || (audience && claims.aud !== audience)) return null;
@@ -140,7 +140,7 @@ export class ProductFederationService {
     const claims = this.#verify(token, { audience, scope });
     if (!claims || (this.revocationStore && await this.revocationStore.isTokenRevoked(claims.jti))) return null;
     const [resource, identity, app] = await Promise.all([this.registry.findByAudience(claims.aud), this.identities.getById(claims.sub), this.apps.find(claims.client_id)]);
-    if (!resource || resource.status !== 'active' || !resource.clientIds.includes(claims.client_id) || !identity || identity.status !== 'active' || !app || app.status !== 'active') return null;
+    if (!resource || resource.id !== claims.resource_id || resource.status !== 'active' || !resource.clientIds.includes(claims.client_id) || !identity || identity.status !== 'active' || !app || app.status !== 'active') return null;
     return claims;
   }
 

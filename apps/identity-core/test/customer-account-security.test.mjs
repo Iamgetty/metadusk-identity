@@ -92,3 +92,8 @@ test('TOTP enrollment rejects HOTP provisioning URIs',async()=>{
  const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
  await assert.rejects(s.beginMfaEnrollment(identity,'totp'),{code:'INVALID_MFA_RESPONSE'});
 });
+
+test('session metadata rejects impossible calendar dates', async () => {
+ const s=createCustomerAccountSecurityServices({provider:{async listSessions(){return[{id:'session-1',createdAt:'2026-02-30T00:00:00Z',lastSeenAt:null,expiresAt:null}]}},tenantId:'tenant-a'});
+ await assert.rejects(s.listSessions(identity),{code:'INVALID_SESSION_METADATA'});
+});

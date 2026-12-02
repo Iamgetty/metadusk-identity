@@ -5,6 +5,8 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const scopePattern=/^[a-z][a-z0-9:_-]{0,79}$/;
 const oidcScopes=new Set(['openid','profile','email']);
 const verifierPattern=/^[A-Za-z0-9_-]{43,128}$/;
+const challengePattern=/^[A-Za-z0-9_-]{43}$/;
+const isoTimestampPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export class OpenIdConnectServer {
   #codes=new Map();
@@ -28,7 +30,7 @@ export class OpenIdConnectServer {
     if(!app.redirectUris.includes(redirectUri))throw fail('Redirect URI does not exactly match a registered URI.','INVALID_REDIRECT_URI');
     if(typeof state!=='string'||state.length<16||state.length>512||/[\u0000-\u001f]/.test(state))throw fail('A valid state parameter is required.','INVALID_STATE');
     if(typeof nonce!=='string'||nonce.length<16||nonce.length>512||/[\u0000-\u001f]/.test(nonce))throw fail('A valid OIDC nonce is required.','INVALID_NONCE');
-    if(codeChallengeMethod!=='S256'||typeof codeChallenge!=='string'||!verifierPattern.test(codeChallenge))throw fail('PKCE S256 is required.','INVALID_PKCE');
+    if(codeChallengeMethod!=='S256'||typeof codeChallenge!=='string'||!challengePattern.test(codeChallenge))throw fail('PKCE S256 is required.','INVALID_PKCE');
     const scopes=typeof scope==='string'?scope.trim().split(/\s+/):[];
     if(!scopes.includes('openid')||new Set(scopes).size!==scopes.length||scopes.some(s=>!scopePattern.test(s)||(!oidcScopes.has(s)&&!app.scopes.includes(s))))throw fail('Requested OpenID scopes are invalid or not granted to this client.','INVALID_SCOPE');
     const identity=await this.identities.getById(identityId);
@@ -36,7 +38,9 @@ export class OpenIdConnectServer {
     const consentKey=identityId+':'+clientId;
     const priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):[...(this.#consents.get(consentKey)??[])];
     const prior=new Set(priorScopes);
-    const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:typeof authTime==='string'&&Number.isFinite(Date.parse(authTime))?Math.floor(Date.parse(authTime)/1000):this.now()};
+    const authTimeMs=typeof authTime==='string'&&isoTimestampPattern.test(authTime)?Date.parse(authTime):NaN;
+    if(!Number.isFinite(authTimeMs)||authTimeMs>Date.now())throw fail('A valid original authentication time is required.','INVALID_AUTH_TIME');
+    const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:Math.floor(authTimeMs/1000)};
     if(scopes.every(s=>prior.has(s)))return this.#issueCode(request);
     const id=randomBytes(24).toString('base64url'),key=Buffer.from(digest(id),'hex');
     if(this.stateStore)await this.stateStore.createPending(key,request,request.createdAt+300);
@@ -81,14 +85,25 @@ export class OpenIdConnectServer {
     if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
     const key=digest(code);
     let record;
-    if(this.stateStore)record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri);
-    else {record=this.#codes.get(key);if(record&&(record.clientId!==clientId||record.redirectUri!==redirectUri))record=null;else this.#codes.delete(key);}
+    if(this.stateStore){
+      if(typeof this.stateStore.getAuthorizationCodeChallenge!=='function')throw new TypeError('OIDC state store must support non-consuming PKCE challenge lookup.');
+      const expectedChallenge=await this.stateStore.getAuthorizationCodeChallenge(Buffer.from(key,'hex'),clientId,redirectUri);
+      if(typeof expectedChallenge!=='string')throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+      if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
+      const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(expectedChallenge);
+      if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
+      record=await this.stateStore.redeemAuthorizationCode(Buffer.from(key,'hex'),clientId,redirectUri,expectedChallenge);
+    }else{
+      record=this.#codes.get(key);
+      if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+      if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
+      const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
+      if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
+      this.#codes.delete(key);
+    }
     if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
-    if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
-    const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
-    if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
     const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:record.scopes.join(' '),token_use:'oidc_access'};
     const accessToken=await this.keys.signClaims(access);
     if(this.stateStore)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);

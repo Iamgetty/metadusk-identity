@@ -15,11 +15,13 @@ function response(body, status = 200, headers = { 'content-type': 'application/j
 
 test('posts once to the fixed HTTPS endpoint and returns parsed JSON', async () => {
   const calls = [];
+  let authorizationAtSend;
   const transport = createProviderHttpTransport({
     endpoint,
     allowedHosts,
     fetcher: async (url, init) => {
       calls.push({ url: String(url), init });
+      authorizationAtSend = init.headers.get('authorization');
       return response(JSON.stringify({ result: 'synthetic-ok' }));
     },
   });
@@ -38,9 +40,10 @@ test('posts once to the fixed HTTPS endpoint and returns parsed JSON', async () 
   assert.equal(calls[0].init.cache, 'no-store');
   assert.equal(calls[0].init.credentials, 'omit');
   assert.equal(calls[0].init.referrerPolicy, 'no-referrer');
-  assert.equal(calls[0].init.headers.get('authorization'), 'Bearer synthetic-test-token');
-  assert.equal(calls[0].init.headers.get('content-type'), 'application/octet-stream');
-  assert.equal(calls[0].init.headers.get('accept'), 'application/json');
+  assert.equal(authorizationAtSend, 'Bearer synthetic-test-token');
+  assert.equal(calls[0].init.headers.get('authorization'), '');
+  assert.equal(calls[0].init.headers.get('content-type'), '');
+  assert.equal(calls[0].init.headers.get('accept'), '');
 });
 
 test('requires HTTPS and an exact host allowlist at construction', () => {
@@ -203,4 +206,26 @@ test('cancels a response stream when its declared content length exceeds the lim
     ProviderTransportError,
   );
   assert.equal(cancelled, true);
+});
+
+test('scrubs provider authentication headers when the network request fails', async () => {
+  let capturedHeaders;
+  const transport = createProviderHttpTransport({
+    endpoint, allowedHosts,
+    fetcher: async (_url, init) => {
+      capturedHeaders = init.headers;
+      throw new Error('synthetic network failure');
+    },
+  });
+  await assert.rejects(
+    transport.post({
+      body: bytes,
+      contentType: 'application/json',
+      headers: { authorization: 'Bearer synthetic-secret-token' },
+    }),
+    ProviderTransportError,
+  );
+  assert.equal(capturedHeaders.get('authorization'), '');
+  assert.equal(capturedHeaders.get('content-type'), '');
+  assert.equal(capturedHeaders.get('accept'), '');
 });

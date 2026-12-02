@@ -14,13 +14,14 @@ function fixture() {
       calls.push(['authenticate', context.tenantId]);
       assert.equal(credentials.password, 'customer-owned-password');
       const sessionToken = 'customer-session-token-'.padEnd(48, 'x');
-      sessions.set(sessionToken, 'customer-user-1');
-      return { subject: 'customer-user-1', sessionToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+      const authTime = new Date().toISOString();
+      sessions.set(sessionToken, { subject: 'customer-user-1', authTime });
+      return { subject: 'customer-user-1', sessionToken, authTime, expiresAt: new Date(Date.now() + 60_000).toISOString() };
     },
     async verifySession(token, context) {
       calls.push(['verifySession', context.tenantId]);
-      const subject = sessions.get(token);
-      return subject ? { subject, expiresAt: new Date(Date.now() + 60_000).toISOString() } : null;
+      const session = sessions.get(token);
+      return session ? { ...session, expiresAt: new Date(Date.now() + 60_000).toISOString() } : null;
     },
     async revokeSession(token, context) {
       calls.push(['revokeSession', context.tenantId]);
@@ -215,7 +216,7 @@ test('HTTP login passes through customer sessions with matching cookie expiry an
   });
   assert.equal(login.status, 201);
   const cookie = login.headers.get('set-cookie');
-  assert.match(cookie, /mdi_session=customer\.session-token/);
+  assert.match(cookie, /__Host-mdi_session=customer\.session-token/);
   assert.match(cookie, /Max-Age=1[01][0-9]/);
   const me = await fetch(base + '/v1/identities/me', { headers: { authorization: 'Bearer ' + token } });
   assert.equal(me.status, 200);
@@ -292,7 +293,130 @@ test('request context is forwarded without forwarding credentials or authorizati
 test('customer identity provider rejects missing and unsupported contract versions', () => {
   const { provider } = fixture();
   delete provider.contractVersion;
-  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 2.0.0/);
   provider.contractVersion = '0.9.0';
-  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 1.0.0/);
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 2.0.0/);
+  provider.contractVersion = '1.0.0';
+  assert.throws(() => validateCustomerIdentityProvider(provider), /contractVersion must equal 2.0.0/);
+});
+
+
+test('customer session verification requires the original authentication time', async () => {
+  const { provider, sessions } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+  const originalAuthTime = login.authTime;
+  assert.equal((await services.authenticationService.authenticate(login.token)).authTime, originalAuthTime);
+
+  provider.verifySession = async () => ({
+    subject: 'customer-user-1',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
+});
+
+test('customer session verification rejects future authentication timestamps', async () => {
+  const { provider, sessions } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+  provider.verifySession = async () => ({
+    subject: 'customer-user-1',
+    authTime: new Date(Date.now() + 60_000).toISOString(),
+    expiresAt: new Date(Date.now() + 120_000).toISOString(),
+  });
+  assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
+});
+
+
+test('customer login requires the provider original authentication time', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => {
+    const result = await authenticate(...args);
+    const { authTime, ...withoutAuthTime } = result;
+    return withoutAuthTime;
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
+
+test('customer login rejects future original authentication times', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => ({
+    ...(await authenticate(...args)),
+    authTime: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
+
+test('customer login rejects non-ISO authentication timestamps and revokes the session', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => ({
+    ...(await authenticate(...args)),
+    authTime: '2026-12-01',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
+
+test('customer login rejects impossible calendar dates in original authentication time', async () => {
+  const { provider, sessions } = fixture();
+  const authenticate = provider.authenticate;
+  provider.authenticate = async (...args) => ({
+    ...(await authenticate(...args)),
+    authTime: '2026-02-30T12:00:00.000Z',
+  });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ password: 'customer-owned-password' }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+});
+
+
+test('customer login rejects non-ISO and impossible session expiry timestamps and revokes the session', async () => {
+  for (const expiresAt of ['tomorrow', '2026-12-01', '2026-02-30T12:00:00.000Z']) {
+    const { provider, sessions } = fixture();
+    const authenticate = provider.authenticate;
+    provider.authenticate = async (...args) => ({ ...(await authenticate(...args)), expiresAt });
+    const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+    await assert.rejects(
+      services.authenticationService.login({ password: 'customer-owned-password' }),
+      { code: 'INVALID_CUSTOMER_SESSION' },
+    );
+    assert.equal(sessions.size, 0);
+  }
+});
+
+test('customer session verification rejects non-ISO and impossible expiry timestamps and revokes the session', async () => {
+  for (const expiresAt of ['tomorrow', '2026-12-01', '2026-02-30T12:00:00.000Z']) {
+    const { provider, sessions } = fixture();
+    const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+    const login = await services.authenticationService.login({ password: 'customer-owned-password' });
+    provider.verifySession = async () => ({
+      subject: 'customer-user-1',
+      authTime: login.authTime,
+      expiresAt,
+    });
+    assert.equal(await services.authenticationService.authenticate(login.token), null);
+    assert.equal(sessions.size, 0);
+  }
 });

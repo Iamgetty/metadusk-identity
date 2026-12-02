@@ -58,12 +58,23 @@ export interface Organisation {
 export interface PermissionDecision {
   allowed: boolean; reason: string; permission: string; organisationId: string; policyVersion: string;
 }
+export interface OrganisationSessionSummary {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  current: boolean;
+}
 
 export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
-  | 'business_registry' | 'business_ownership';
+  | 'business_registry' | 'business_ownership'
+  | 'age_verification' | 'address_verification' | 'phone_verification' | 'email_verification'
+  | 'aml_screening' | 'sanctions_screening' | 'pep_screening' | 'fraud_risk_assessment'
+  | 'transaction_monitoring' | 'travel_rule';
 export type VerificationOutcome = 'verified' | 'not_verified' | 'inconclusive' | 'manual_review' | 'not_supported';
 export type VerificationEvidenceType = 'government_id_front' | 'government_id_back' | 'selfie' | 'business_registration';
+export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification';
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface VerificationEvidence {
@@ -83,19 +94,47 @@ export interface PassportChipBundle {
   sodBase64: string;
   dataGroups: readonly PassportChipDataGroup[];
 }
+export interface TransactionVerificationContext {
+  assetCode: string;
+  assetType: 'fiat' | 'virtual_asset';
+  amount: string;
+  originCountry: string;
+  destinationCountry: string;
+  originatorReference: string;
+  beneficiaryReference: string;
+  network?: string;
+  transactionHash?: string;
+}
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
-  subject: { reference: string; type: 'individual' | 'business' };
+  subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
   evidence: readonly VerificationEvidence[];
+  transaction?: TransactionVerificationContext;
   /** Optional NFC chip capture; access-control secrets must never be included. */
   passportChip?: PassportChipBundle;
 }
+export type VerificationReasonCode =
+  | 'DOCUMENT_VALID' | 'DOCUMENT_INVALID' | 'DOCUMENT_EXPIRED' | 'DOCUMENT_UNREADABLE'
+  | 'IDENTITY_MATCH' | 'IDENTITY_MISMATCH' | 'FACE_MATCH' | 'FACE_MISMATCH'
+  | 'LIVENESS_CONFIRMED' | 'LIVENESS_FAILED' | 'RECORD_FOUND' | 'RECORD_NOT_FOUND'
+  | 'OWNERSHIP_CONFIRMED' | 'OWNERSHIP_MISMATCH' | 'INSUFFICIENT_EVIDENCE'
+  | 'DATA_MISMATCH' | 'MANUAL_REVIEW_REQUIRED' | 'SOURCE_UNAVAILABLE' | 'CONSENT_REQUIRED'
+  | 'AGE_THRESHOLD_MET' | 'AGE_THRESHOLD_NOT_MET' | 'AGE_THRESHOLD_UNDETERMINED'
+  | 'ADDRESS_CONFIRMED' | 'ADDRESS_NOT_CONFIRMED'
+  | 'PHONE_OWNERSHIP_CONFIRMED' | 'PHONE_OWNERSHIP_NOT_CONFIRMED'
+  | 'EMAIL_OWNERSHIP_CONFIRMED' | 'EMAIL_OWNERSHIP_NOT_CONFIRMED'
+  | 'SANCTIONS_MATCH_FOUND' | 'SANCTIONS_NO_MATCH' | 'PEP_MATCH_FOUND' | 'PEP_NO_MATCH'
+  | 'AML_ALERT_FOUND' | 'AML_NO_ALERT' | 'FRAUD_SIGNAL_FOUND' | 'FRAUD_SIGNAL_NOT_FOUND'
+  | 'SOURCE_DATA_MISMATCH' | 'SOURCE_DATA_STALE'
+  | 'TRANSACTION_RISK_LOW' | 'TRANSACTION_RISK_ELEVATED' | 'TRANSACTION_RISK_HIGH'
+  | 'TRAVEL_RULE_DATA_COMPLETE' | 'TRAVEL_RULE_DATA_INCOMPLETE'
+  | 'BENEFICIARY_VASP_IDENTIFIED' | 'BENEFICIARY_VASP_UNAVAILABLE';
 export interface VerificationCheck {
   check: VerificationKind;
   outcome: VerificationOutcome;
-  reasonCodes: string[];
+  reasonCodes: VerificationReasonCode[];
   checkedAt: string;
   source: { provider: string };
 }
@@ -114,6 +153,12 @@ export interface Product {
   name: string;
   description: string;
   versions: Array<{ version: string; status: string }>;
+}
+export interface VerificationProductScope {
+  productId: VerificationProductId;
+  requiredScope: string;
+  verificationKinds: readonly VerificationKind[];
+  evidenceRequired: boolean;
 }
 export interface MetaduskIdentityErrorBody {
   error?: { code?: string; message?: string; requestId?: string };
@@ -428,6 +473,31 @@ export class MetaduskIdentityClient {
     if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId)) throw new TypeError('Invalid organisation ID.');
     const result = await this.request<{ decision: PermissionDecision }>('/v1/authorization/decisions', { method: 'POST', body: JSON.stringify({ organisationId, permission }) });
     return result.decision;
+  }
+
+  async listOrganisationMemberSessions(organisationId: string, identityId: string): Promise<OrganisationSessionSummary[]> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId) ||
+        typeof identityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(identityId)) {
+      throw new TypeError('Valid organisation and identity IDs are required.');
+    }
+    const result = await this.request<{ sessions: OrganisationSessionSummary[] }>(
+      '/v1/organisations/' + encodeURIComponent(organisationId) + '/security/members/' + encodeURIComponent(identityId) + '/sessions',
+    );
+    return result.sessions;
+  }
+
+  async revokeOrganisationMemberSession(organisationId: string, identityId: string, sessionId: string): Promise<boolean> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId) ||
+        typeof identityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(identityId) ||
+        typeof sessionId !== 'string' || !/^[a-f0-9]{64}$/.test(sessionId)) {
+      throw new TypeError('Valid organisation, identity and session IDs are required.');
+    }
+    const result = await this.request<{ revoked: boolean }>(
+      '/v1/organisations/' + encodeURIComponent(organisationId) + '/security/members/' +
+        encodeURIComponent(identityId) + '/sessions/' + encodeURIComponent(sessionId),
+      { method: 'DELETE' },
+    );
+    return result.revoked;
   }
 
   async listProducts(): Promise<Product[]> {

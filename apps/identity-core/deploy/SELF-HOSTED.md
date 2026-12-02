@@ -109,3 +109,51 @@ The image uses a digest-pinned Node.js 24 Debian slim base, runs as the unprivil
 Compose deliberately publishes the service only on host loopback (`127.0.0.1:8788`) for a host reverse proxy. Inside the container, `HOST=0.0.0.0` is allowed only because `IDENTITY_SELF_HOSTED_NETWORK_MODE=container` is explicitly set. Do not expose the container port publicly. The systemd profile continues to require loopback binding.
 
 The Compose file reads `/etc/metadusk-identity/identity.env` and mounts `/etc/metadusk-identity` read-only. Compose adds the host `metadusk-identity` group as a supplementary group using `METADUSK_IDENTITY_GID`; keep provider modules root-owned and group-readable (for example `0640`) and their directory root-owned and group-traversable (for example `0750`), without granting group/world write access. The preflight checks file and parent-directory permissions. The example environment file's systemd network mode is overridden by the Compose profile; do not reuse the container network mode in the systemd unit.
+
+
+## Additional runtime hardening qualification (Batch 06 candidate)
+
+The systemd reference now targets systemd 252 or later and applies process/memory/CPU bounds in addition to its existing filesystem, namespace and privilege restrictions: MemoryHigh=768M, MemoryMax=1G, MemorySwapMax=0, CPUQuota=200%, TasksMax=128, LimitNPROC=128, LimitNOFILE=4096, LimitCORE=0, OOMPolicy=kill, ProtectProc=invisible, ProcSubset=pid and ProtectKernelLogs=true. These values are starting limits for a dedicated staging host; measure representative synthetic load and adjust only through a reviewed change. Do not weaken the read-only filesystem, no-new-privileges, empty capability set or unprivileged service account.
+
+The Nginx reference now includes per-client request/connection limits, 429 responses, bounded header/body sizes, strict security headers and disables proxy request/response buffering, proxy caching and temporary response files. Include `metadusk-identity-rate-limits.conf.example` inside the Nginx `http {}` context before the server configuration; it defines the shared-memory zones used by the server block. The 30 requests/second, 60-request burst and 30 concurrent connections are example defaults, not universal values; tune for legitimate shared-IP/NAT traffic and test the expected authentication bursts.
+
+If Nginx is directly internet-facing, `$remote_addr` is the client address. If it is behind Cloudflare or another proxy, configure the real-IP module only with the current official provider IP ranges and the provider's documented client-IP header; never trust arbitrary `X-Forwarded-For` values. Keep `proxy_set_header X-Forwarded-For $remote_addr` so the application receives the address Nginx actually verified. Keep the origin restricted to the trusted proxy/network and do not expose the Node listener publicly.
+
+The API service still needs outbound HTTPS to its configured issuer and customer providers, so this profile does not claim a complete outbound destination allowlist. Enforce egress restrictions at the host/network boundary using the customer's approved DNS-aware egress proxy or maintained provider IP allowlists. No static provider IP allowlist is invented here. The example does not configure Cloudflare WAF, AWS security groups, host firewall, kernel audit, journald retention or external monitoring; those remain separate infrastructure qualification items.
+
+
+The Compose profile also caps memory at 1 GiB, sets memory+swap equal to 1 GiB (no additional swap), caps CPU at two cores, limits open descriptors to 4096 and disables core dumps. These limits should be load-tested with the customer's approved synthetic workload before changing them.
+
+
+### Host and edge prerequisites
+
+- Use systemd 252 or later on a Linux host with unified cgroup v2 and the memory/CPU controllers enabled; the service unit's memory, swap and CPU controls depend on those facilities.
+- Confirm the effective unit with `systemd-analyze security metadusk-identity.service` and `systemd-analyze verify /etc/systemd/system/metadusk-identity.service`. Treat the score as a review aid, not an approval; document every exception and verify the actual runtime behavior after installation.
+- If Cloudflare fronts the origin, configure the reverse proxy real-IP module using only the current Cloudflare-published IPv4/IPv6 ranges and the documented `CF-Connecting-IP` header. Do not copy a stale range list into this repository, and do not trust arbitrary client-supplied forwarding headers. Restrict origin ingress to Cloudflare or the approved private network and use authenticated origin pulls/mTLS where the customer plan and topology support it.
+- Configure Cloudflare WAF managed rules, DDoS protections, bot controls and rate limits separately in the customer's zone. These repository examples do not modify a Cloudflare zone or prove that a rule is active.
+- Configure AWS security groups, network ACLs, host firewall and outbound egress controls separately. The API requires outbound HTTPS to its configured issuer and customer providers; use a customer-managed egress proxy or maintained allowlist, not an invented static range. Keep inbound Node access loopback-only.
+
+
+## Metadusk first-party authority profile
+
+Metadusk's own ecosystem uses `IDENTITY_AUTHORITY=metadusk`. In this mode, Metadusk Identity is the system of record for first-party accounts, password hashes, identity lifecycle, sessions, application registrations, organisation records and durable OAuth/OIDC state. The service uses its native PostgreSQL persistence implementation; it must not load customer identity or metadata adapters and must not silently fall back to in-memory persistence.
+
+For isolated staging only, configure:
+
+- `IDENTITY_AUTHORITY=metadusk`
+- `IDENTITY_PERSISTENCE=postgres`
+- `IDENTITY_AUTO_MIGRATE=true` (explicit staging-only migration opt-in)
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` for a managed Ed25519 signer
+- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE` for a distributed limiter
+- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`
+
+The signing and rate-limiter modules remain externally operated dependencies; no AWS, Cloudflare storage, or paid infrastructure is provisioned by this profile. PostgreSQL must be an already approved, dedicated Metadusk identity database with TLS, restricted network access, backups and tested restore. Do not reuse TradeMate databases or credentials.
+
+The existing first-party account service stores password hashes and session token digests in PostgreSQL. Native first-party MFA enrollment, encrypted authenticator-secret storage, recovery-token delivery and account-security workflows are not yet qualified by this profile. Until those capabilities are implemented and tested, do not claim first-party MFA/recovery readiness or expose this profile as a production identity service. The production startup gate remains in force.
+
+
+### First-party account security dependencies
+
+Metadusk authority requires an approved email delivery adapter exporting `createEmailDeliveryProvider()` with `sendPasswordReset`, `sendEmailVerification` and `healthCheck` methods. It also requires `IDENTITY_MFA_ENCRYPTION_KEY`, a base64url-encoded 32-byte secret supplied at runtime from an approved secret manager. Never commit the key or include it in logs.
+
+The first-party account-security implementation stores only token digests, encrypts TOTP seeds with AES-256-GCM, expires enrollment and sign-in challenges, limits challenge attempts, and returns recovery codes only once. Password reset revokes active sessions. Email verification updates the first-party identity record. TOTP is currently supported; WebAuthn/passkeys are not yet implemented. The email adapter is an integration contract and must be connected to an approved Metadusk mail service before reset and verification flows are operational.

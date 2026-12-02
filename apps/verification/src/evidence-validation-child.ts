@@ -28,9 +28,13 @@ let total = 0;
 let ended = false;
 let failed = false;
 
-function finish(valid: boolean): void {
+function clearInputChunks(): void {
   for (const chunk of chunks) chunk.fill(0);
   chunks.length = 0;
+}
+
+function finish(valid: boolean): void {
+  clearInputChunks();
   process.stdout.write(valid ? '1' : '0', () => process.exit(0));
 }
 
@@ -58,11 +62,18 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
   }
   let task: ReturnType<typeof getDocument> | undefined;
+  let pdfData: Uint8Array | undefined;
+  let workerData: Uint8Array | undefined;
   try {
+    pdfData = new Uint8Array(bytes);
+    // PDF.js may transfer its input typed array to the worker and detach it.
+    // Keep a separate mutable copy so the parent-side copy can still be wiped.
+    workerData = pdfData.slice();
     task = getDocument({
-      data: new Uint8Array(bytes),
+      data: workerData,
       useSystemFonts: false,
       disableFontFace: true,
+      enableXfa: false,
       stopAtErrors: true,
       maxImageSize: 1_000_000,
       verbosity: 0,
@@ -100,6 +111,19 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
     if (task) {
       try { await task.destroy(); } catch { /* best-effort worker teardown */ }
     }
+    try { workerData?.fill(0); } catch { /* PDF.js may have transferred and detached this buffer. */ }
+    pdfData?.fill(0);
+  }
+}
+
+/** Drop parsed evidence string references; JS strings themselves cannot be zeroized. */
+function clearParsedEvidence(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const evidence = item as { mediaType?: unknown; data?: unknown };
+    if (typeof evidence.data === 'string') evidence.data = '';
+    if (typeof evidence.mediaType === 'string') evidence.mediaType = '';
   }
 }
 
@@ -129,27 +153,35 @@ async function validateEvidence(parsed: unknown): Promise<boolean> {
 }
 
 process.stdin.on('data', (chunk: Buffer) => {
-  if (failed) return;
+  if (failed) {
+    chunk.fill(0);
+    return;
+  }
   total += chunk.length;
   if (total > MAX_INPUT_BYTES) {
     failed = true;
+    chunk.fill(0);
     process.stdin.destroy();
     return;
   }
+  // Retain only an owned copy and overwrite the stream-delivered chunk.
   chunks.push(Buffer.from(chunk));
+  chunk.fill(0);
 });
 
 process.stdin.on('end', async () => {
   ended = true;
   let input: Buffer | undefined;
+  let parsed: unknown;
   let valid = false;
   try {
     input = Buffer.concat(chunks, total);
-    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input));
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input)) as unknown;
     valid = await validateEvidence(parsed);
   } catch {
     valid = false;
   } finally {
+    clearParsedEvidence(parsed);
     input?.fill(0);
     finish(valid);
   }
@@ -157,8 +189,12 @@ process.stdin.on('end', async () => {
 
 process.stdin.on('error', () => {
   failed = true;
+  clearInputChunks();
   process.exit(1);
 });
 process.stdin.on('close', () => {
-  if (!ended && failed) process.exit(1);
+  if (!ended && failed) {
+    clearInputChunks();
+    process.exit(1);
+  }
 });

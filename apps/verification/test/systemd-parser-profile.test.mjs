@@ -57,11 +57,12 @@ test('each parser service instance is isolated, resource-bounded and does not jo
   assert.equal(service.includes('StandardError=journal'), false);
 });
 
-test('production parser API requires the isolated socket and only permits inline mode by explicit override', () => {
+test('production parser API requires the isolated socket and rejects inline-mode overrides', () => {
   const source = readFileSync(new URL('../src/evidence-validation-process.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('METADUSK_PARSER_SOCKET'));
   assert.ok(source.includes("process.env.NODE_ENV === 'production'"));
-  assert.ok(source.includes("METADUSK_PARSER_ALLOW_INLINE_CHILD !== 'true'"));
+  assert.ok(source.includes("if (process.env.NODE_ENV === 'production')"));
+  assert.equal(source.includes("METADUSK_PARSER_ALLOW_INLINE_CHILD !== 'true'"), false);
   assert.ok(source.includes('validateEvidenceViaSocket'));
 });
 

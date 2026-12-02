@@ -137,3 +137,126 @@ test('rejects passport chip bundles for business and liveness requests', async (
     evidence: [{ type: 'business_registration', mediaType: 'application/pdf', data: validPdf }], passportChip,
   }, now, 'kyb'), VerificationRequestValidationError);
 });
+
+
+test('accepts reference-only personal identity checks without collecting or retaining evidence', async () => {
+  for (const [productId, kind] of [
+    ['age-verification', 'age_verification'],
+    ['address-verification', 'address_verification'],
+    ['phone-verification', 'phone_verification'],
+    ['email-verification', 'email_verification'],
+  ]) {
+    const result = await validateCreateVerificationRequest({
+      kind,
+      countryCode: 'NG',
+      subject: { reference: 'customer-owned-reference-01', type: 'individual' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [],
+    }, now, productId);
+    assert.equal(result.kind, kind);
+    assert.equal(result.evidence.length, 0);
+    assert.equal(result.subject.reference, 'customer-owned-reference-01');
+  }
+});
+
+test('rejects evidence or business subjects for reference-only personal identity checks', async () => {
+  const request = {
+    kind: 'phone_verification',
+    countryCode: 'NG',
+    subject: { reference: 'customer-owned-reference-01', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+  };
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, subject: { reference: 'business-1', type: 'business' },
+  }, now, 'phone-verification'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, evidence: [{ type: 'government_id_front', mediaType: 'application/pdf', data: validPdf }],
+  }, now, 'phone-verification'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest(request, now, 'email-verification'), VerificationRequestValidationError);
+});
+
+
+test('accepts reference-only AML, sanctions, PEP and fraud screening for individual and business subjects', async () => {
+  const products = [
+    ['aml', 'aml_screening'],
+    ['sanctions', 'sanctions_screening'],
+    ['pep', 'pep_screening'],
+    ['fraud', 'fraud_risk_assessment'],
+  ];
+  for (const [productId, kind] of products) {
+    for (const subjectType of ['individual', 'business']) {
+      const result = await validateCreateVerificationRequest({
+        kind, countryCode: 'NG',
+        subject: { reference: 'opaque-subject-ref', type: subjectType },
+        consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+        evidence: [],
+      }, now, productId);
+      assert.equal(result.kind, kind);
+      assert.equal(result.subject.type, subjectType);
+      assert.equal(result.evidence.length, 0);
+    }
+  }
+});
+
+test('rejects document evidence and unsupported product-kind combinations for screening products', async () => {
+  const request = {
+    kind: 'aml_screening', countryCode: 'NG',
+    subject: { reference: 'opaque-subject-ref', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+  };
+  await assert.rejects(() => validateCreateVerificationRequest({ ...request, evidence: [valid.evidence[0]] }, now, 'aml'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest(request, now, 'sanctions'), VerificationRequestValidationError);
+});
+
+
+test('accepts bounded transaction monitoring and travel-rule contexts using opaque party references', async () => {
+  const transaction = {
+    assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+    originCountry: 'NG', destinationCountry: 'GB',
+    originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    network: 'ethereum', transactionHash: '0x1234567890abcdef',
+  };
+  for (const [productId, kind] of [
+    ['transaction-monitoring', 'transaction_monitoring'],
+    ['travel-rule', 'travel_rule'],
+  ]) {
+    const result = await validateCreateVerificationRequest({
+      kind, countryCode: 'NG',
+      subject: { reference: 'transaction-ref-01', type: 'transaction' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [], transaction,
+    }, now, productId);
+    assert.equal(result.kind, kind);
+    assert.equal(result.subject.type, 'transaction');
+    assert.equal(result.transaction.amount, '1250.50');
+    assert.equal(result.transaction.originatorReference, 'originator-ref-01');
+  }
+});
+
+test('rejects malformed transaction context, raw extra fields and transaction evidence', async () => {
+  const request = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+      originCountry: 'NG', destinationCountry: 'GB',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, transaction: { ...request.transaction, amount: '0' },
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, transaction: { ...request.transaction, beneficiaryName: 'Raw PII' },
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, evidence: [valid.evidence[0]],
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, subject: { reference: 'person-1', type: 'individual' },
+  }, now, 'travel-rule'), VerificationRequestValidationError);
+});

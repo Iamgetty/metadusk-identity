@@ -227,3 +227,72 @@ test('clears provider-retained request objects when provider execution fails', a
   assert.equal(retainedRequest.subject.reference, '');
   assert.equal(retainedRequest.evidence[0].data, '');
 });
+
+
+test('cross-border Travel Rule requires live origin and destination routes on the same adapter', async () => {
+  const transactionRequest = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+      originCountry: 'NG', destinationCountry: 'GH',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  const entries = ['NG', 'GH'].map(countryCode => ({
+    countryCode, productId: 'travel-rule', status: 'live',
+    supportedSubjectTypes: ['transaction'], assuranceLevels: ['standard'],
+    approvedAdapterKeys: ['approved-cross-border-travel'], policyVersion: countryCode.toLowerCase() + '-travel-v1',
+    effectiveFrom: '2026-01-01T00:00:00.000Z', reviewedAt: '2026-11-01T00:00:00.000Z', approvals,
+  }));
+  const adapter = {
+    adapterKey: 'approved-cross-border-travel', countryCodes: ['NG', 'GH'],
+    productIds: ['travel-rule'], assuranceLevels: ['standard'], status: 'enabled',
+    key: 'approved-cross-border-travel',
+    capabilities: { countryCodes: ['NG', 'GH'], verificationKinds: ['travel_rule'] },
+    validateEvidence: async () => {},
+    async verify() {
+      return { check: 'travel_rule', outcome: 'verified', reasonCodes: ['TRAVEL_RULE_DATA_COMPLETE'],
+        checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-cross-border-travel' } };
+    },
+  };
+  const result = await executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'travel-rule', request: transactionRequest,
+    registry: { version: 'cross-border-v1', entries }, adapters: [adapter], now: () => new Date(fixed),
+  });
+  assert.equal(result.policyVersion, 'ng-travel-v1+gh-travel-v1');
+  assert.equal(result.outcome, 'verified');
+});
+
+test('cross-border Travel Rule fails closed when destination approval is absent or adapter differs', async () => {
+  const transactionRequest = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+      originCountry: 'NG', destinationCountry: 'GH',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  const origin = {
+    countryCode: 'NG', productId: 'travel-rule', status: 'live',
+    supportedSubjectTypes: ['transaction'], assuranceLevels: ['standard'],
+    approvedAdapterKeys: ['origin-adapter'], policyVersion: 'ng-v1',
+    effectiveFrom: '2026-01-01T00:00:00.000Z', reviewedAt: '2026-11-01T00:00:00.000Z', approvals,
+  };
+  const adapter = {
+    adapterKey: 'origin-adapter', countryCodes: ['NG'], productIds: ['travel-rule'],
+    assuranceLevels: ['standard'], status: 'enabled', key: 'origin-adapter',
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['travel_rule'] },
+    validateEvidence: async () => {},
+    async verify() { throw new Error('must not run'); },
+  };
+  await assert.rejects(() => executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'travel-rule', request: transactionRequest,
+    registry: { version: 'origin-only', entries: [origin] }, adapters: [adapter], now: () => new Date(fixed),
+  }), CoverageUnavailableError);
+});

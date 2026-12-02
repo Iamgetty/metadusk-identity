@@ -64,3 +64,29 @@ The incident-response and production-operations templates are available at [Secu
 ## Current release decision
 
 **Not approved for production.** Passing CI does not waive any gate above. No provider activation, production deployment, issuer-key provisioning or production verification enablement is authorized by this repository.
+
+
+### Fail-closed verification runtime mode
+
+The verification runtime is disabled unless it is explicitly running in `development` or `test`, or in `staging` with `METADUSK_VERIFICATION_STAGING_APPROVED=true`. An unset, unknown or production `NODE_ENV` is fail-closed and returns the no-persistence release block. The standalone production entry point also calls `enforceProductionLaunchPolicy()` before loading runtime configuration. The staging approval variable is only for a dedicated isolated non-production host and does not authorize production or live customer-provider activation.
+
+
+### Privacy/legal evidence pack — Batch 10
+
+Use the following controlled templates for every exact processing activity, customer, provider, product and jurisdiction:
+
+- [Data-flow and retention register](../privacy/DATA-FLOW-AND-RETENTION-REGISTER.md): data categories, source, purpose, processing boundary, durable authority, logs/telemetry, retention/deletion and subprocessors.
+- [Jurisdiction, privacy and legal acceptance record](../privacy/JURISDICTION-PRIVACY-LEGAL-ACCEPTANCE.md): roles, lawful basis, sensitive/biometric data conditions, rights, transfers, vendor contracts, retention and attributable approvals.
+- [DPIA and transfer assessment checklist](../privacy/DPIA-AND-TRANSFER-ASSESSMENT-CHECKLIST.md): necessity/proportionality, risk, no-persistence runtime evidence, cross-border transfer impact and regulator consultation screening.
+
+These are blank requirements, not completed legal assessments. Qualified counsel must identify applicable laws and jurisdictions; no generic global or country-specific compliance claim is inferred. A completed checklist does not replace a legal opinion, regulator filing, executed DPA, provider security evidence or signed customer approval. No sandbox or production transfer of identity evidence is authorized by these documents. The exact adapter, purpose, data categories, destination, subprocessor, retention terms and release/configuration must be covered by the approvals.
+
+
+### Independent final assessment — Batch 11
+
+Before production release planning, complete [the Batch 11 independent production assessment](../audits/RUN-3-BATCH-11-INDEPENDENT-PRODUCTION-ASSESSMENT.md) under the [independent assessment terms of reference](../security/INDEPENDENT-ASSESSMENT-TERMS-OF-REFERENCE.md). The assessor must be independent of implementation/remediation authors, review one exact integrated SHA and immutable artifact, use synthetic data and non-production keys, document scope exclusions, record findings and independently retest fixes. No unresolved Critical or High findings may remain for a proceed recommendation; Moderate findings require explicit authorized risk acceptance. A report or CI pass is not production authorization.
+
+
+### Controlled production release — Batch 12
+
+Use [Controlled production release and rollout](../operations/CONTROLLED-PRODUCTION-RELEASE.md) and [Production smoke-test plan](../operations/PRODUCTION-SMOKE-TEST-PLAN.md) only after Batches 01–11 are accepted. Deployment and verification-route activation are separate changes and require separate explicit authorization for the exact artifact, configuration, customer, provider, purpose and jurisdiction. This repository work has not deployed to production, enabled any provider, or activated a verification route. Keep the production startup and no-persistence release gates intact until all entry criteria and approvals are signed.

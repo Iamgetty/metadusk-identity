@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { CreateVerificationRequest } from './contracts.js';
 import { readBearerToken, BearerTokenError } from './bearer-token.js';
-import { OidcTokenValidator, OidcTokenInfrastructureError, OidcTokenValidationError } from './oidc-token-validation.js';
+import { OidcTokenValidator, OidcTokenInfrastructureError, OidcTokenValidationError, type ValidatedOidcIdentity } from './oidc-token-validation.js';
 import { authorizeStatelessVerification, StatelessAuthorizationError } from './stateless-authorization.js';
+import { requiredScopeForProduct } from './scope-catalogue.js';
 import { executeStatelessVerification } from './stateless-verification.js';
 import { VerificationRequestValidationError, isVerificationKindSupportedByProduct } from './request-validation.js';
 import { EvidenceParserUnavailableError } from './evidence-validation-process.js';
@@ -148,11 +149,12 @@ async function createVerification(
   id: string,
   rateLimiter: StatelessTenantRateLimiter,
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
+  productionNoPersistence: boolean,
 ): Promise<void> {
   // Strict no-persistence decision: production verification stays disabled,
   // whether or not runtime configuration or a test-only shared-control object exists.
   // Process-local limits cannot provide fleet-wide quotas or durable replay prevention.
-  if (process.env.NODE_ENV === 'production') {
+  if (productionNoPersistence) {
     closeRejectedRequest(request, response);
     sendError(response, 503, 'verification_disabled_by_no_persistence_policy', 'Production verification is disabled under the strict no-persistence release policy.', id);
     return;
@@ -164,9 +166,26 @@ async function createVerification(
     return;
   }
 
-  let identity;
+  let identity: ValidatedOidcIdentity | undefined;
+  let authorization: ReturnType<typeof authorizeStatelessVerification> | undefined;
+  let tenantId: string | undefined;
   try {
-    identity = await runtime.oidcValidator.validate(readBearerToken(request));
+    const validatedIdentity = await runtime.oidcValidator.validate(readBearerToken(request));
+    // Copy only the claims this authorization path consumes so clearing this
+    // request-owned object cannot mutate an injected validator's shared state.
+    identity = {
+      issuer: validatedIdentity.issuer,
+      subject: validatedIdentity.subject,
+      audience: validatedIdentity.audience,
+      issuedAt: validatedIdentity.issuedAt,
+      expiresAt: validatedIdentity.expiresAt,
+      ...(validatedIdentity.tenantId === undefined ? {} : { tenantId: validatedIdentity.tenantId }),
+      ...(validatedIdentity.productIds === undefined ? {} : { productIds: [...validatedIdentity.productIds] }),
+      ...(validatedIdentity.scopes === undefined ? {} : { scopes: [...validatedIdentity.scopes] }),
+    };
+    if (runtime.oidcValidator instanceof OidcTokenValidator) clearSensitiveMemory(validatedIdentity);
+    authorization = authorizeStatelessVerification(identity, productId, requiredScopeForProduct(productId));
+    tenantId = authorization.tenantId;
   } catch (error) {
     if (error instanceof OidcTokenInfrastructureError) {
       closeRejectedRequest(request, response);
@@ -179,22 +198,20 @@ async function createVerification(
       sendError(response, 401, 'unauthorized', 'A valid bearer token is required.', id);
       return;
     }
-    throw error;
-  }
-
-  let authorization;
-  try {
-    authorization = authorizeStatelessVerification(identity, productId);
-  } catch (error) {
     if (error instanceof StatelessAuthorizationError) {
       closeRejectedRequest(request, response);
       sendError(response, 403, 'forbidden', 'The token is not authorized for this product or operation.', id);
       return;
     }
     throw error;
+  } finally {
+    if (identity) clearSensitiveMemory(identity);
+    if (authorization) clearSensitiveMemory(authorization);
   }
 
-  const rateLimit = rateLimiter.consume(authorization.tenantId);
+  if (!tenantId) throw new Error('Validated tenant context is unavailable.');
+
+  const rateLimit = rateLimiter.consume(tenantId);
   if (!rateLimit.allowed) {
     response.setHeader('retry-after', String(rateLimit.retryAfterSeconds));
     closeRejectedRequest(request, response);
@@ -202,7 +219,7 @@ async function createVerification(
     return;
   }
 
-  const releaseConcurrency = concurrencyLimiter.acquire(authorization.tenantId);
+  const releaseConcurrency = concurrencyLimiter.acquire(tenantId);
   if (!releaseConcurrency) {
     response.setHeader('retry-after', '1');
     closeRejectedRequest(request, response);
@@ -237,7 +254,7 @@ async function createVerification(
 
   try {
     const result = await executeStatelessVerification({
-      tenantId: authorization.tenantId,
+      tenantId,
       productId,
       request: body as CreateVerificationRequest,
       registry: runtime.coverageRegistry,
@@ -285,6 +302,7 @@ async function route(
   runtime: VerificationServerRuntime | undefined,
   rateLimiter: StatelessTenantRateLimiter,
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
+  productionNoPersistence: boolean,
 ): Promise<void> {
   const id = requestId();
   const method = request.method ?? 'GET';
@@ -293,7 +311,7 @@ async function route(
   const verificationMatch = /^\/v1\/products\/([a-z][a-z0-9-]{1,63})\/verifications$/.exec(url.pathname);
   if (verificationMatch) {
     if (method === 'POST') {
-      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter);
+      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence);
       return;
     }
     closeRejectedRequest(request, response);
@@ -324,13 +342,13 @@ async function route(
   }
   if (url.pathname === '/health/verification-ready') {
     const liveRoutes = countReadyCoverageRoutes(runtime);
-    const ready = process.env.NODE_ENV !== 'production' && Boolean(runtime && liveRoutes > 0);
+    const ready = !productionNoPersistence && Boolean(runtime && liveRoutes > 0);
     sendJson(response, ready ? 200 : 503, {
       status: ready ? 'ready' : 'not_ready',
       checks: {
         runtime: runtime ? 'configured' : 'disabled',
         approvedLiveRoutes: liveRoutes,
-        releasePolicy: process.env.NODE_ENV === 'production' ? 'blocked_no_persistence' : 'not_applicable',
+        releasePolicy: productionNoPersistence ? 'blocked_no_persistence' : 'not_applicable',
       },
       requestId: id,
     }, method === 'HEAD');
@@ -372,6 +390,12 @@ async function route(
   sendJson(response, 404, { error: { code: 'not_found', message: 'The requested endpoint does not exist.', requestId: id } }, method === 'HEAD');
 }
 
+/** Force the executable service entrypoint into its fail-closed production policy. */
+export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.env): void {
+  env.NODE_ENV = 'production';
+}
+
+
 export function createVerificationServer(runtime?: VerificationServerRuntime): Server {
   // Process-local controls are defense-in-depth only and make no fleet-wide
   // quota, cross-instance concurrency or durable replay-prevention guarantee.
@@ -380,8 +404,17 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
   }
   if (runtime) validateCoverageRegistry(runtime.coverageRegistry);
   const effectiveRuntime = runtime;
+  // Default closed: only explicit local development/test or separately approved
+  // isolated staging may execute verification. Unknown and production modes stay disabled.
+  // Snapshot once so runtime env mutation cannot weaken the request boundary.
+  const nodeEnvironment = process.env.NODE_ENV;
+  const approvedStaging = nodeEnvironment === 'staging' &&
+    process.env.METADUSK_VERIFICATION_STAGING_APPROVED === 'true';
+  const nonProductionExecutionAllowed = nodeEnvironment === 'development' ||
+    nodeEnvironment === 'test' || approvedStaging;
+  const productionNoPersistence = !nonProductionExecutionAllowed;
 
-  if (process.env.NODE_ENV === 'production' && effectiveRuntime?.nativeVerificationStages) {
+  if (productionNoPersistence && effectiveRuntime?.nativeVerificationStages) {
     assertProductionEngineQualifications(
       effectiveRuntime.nativeVerificationStages,
       effectiveRuntime.nativeEngineQualifications ?? [],
@@ -395,7 +428,7 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
   const rateLimiter = new StatelessTenantRateLimiter();
   const concurrencyLimiter = effectiveRuntime?.concurrencyLimiter ?? new StatelessTenantConcurrencyLimiter();
   const server = createNodeServer((request, response) => {
-    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter).catch(() => {
+    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence).catch(() => {
       if (request.aborted || response.destroyed) return;
       closeRejectedRequest(request, response);
       if (!response.headersSent) {
@@ -413,6 +446,8 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  // Enforce production policy before loading runtime config or creating server.
+  enforceProductionLaunchPolicy();
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');

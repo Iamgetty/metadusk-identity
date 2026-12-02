@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { lstatSync, realpathSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VerificationEvidence } from './contracts.js';
 import { OperationAbortedError } from './operation-timeout.js';
@@ -11,6 +13,31 @@ const MAX_ACTIVE_PARSER_PROCESSES = 2;
 const PARSER_CPU_SECONDS = 2;
 const PARSER_MAX_OPEN_FILES = 64;
 let activeParserProcesses = 0;
+
+/** Copy streamed output and wipe the superseded mutable buffers. */
+function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
+  const next = Buffer.concat([current, chunk]);
+  current.fill(0);
+  chunk.fill(0);
+  return next;
+}
+
+/** Verify the configured parser socket is a private, owner-controlled AF_UNIX endpoint. */
+function isTrustedParserSocket(socketPath: string): boolean {
+  try {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+    if (uid < 0) return false;
+    const directoryPath = dirname(socketPath);
+    if (resolve(socketPath) !== socketPath || realpathSync(directoryPath) !== directoryPath) return false;
+    const socket = lstatSync(socketPath);
+    const directory = lstatSync(directoryPath);
+    return socket.isSocket() && socket.uid === uid && (socket.mode & 0o777) === 0o600 &&
+      !directory.isSymbolicLink() && directory.isDirectory() &&
+      (directory.uid === 0 || directory.uid === uid) && (directory.mode & 0o022) === 0;
+  } catch {
+    return false;
+  }
+}
 
 export class EvidenceParserUnavailableError extends Error {
   constructor() {
@@ -27,7 +54,7 @@ function validateEvidenceViaSocket(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
-    let output = Buffer.alloc(0);
+    let output: Buffer<ArrayBufferLike> = Buffer.alloc(0);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let socket: ReturnType<typeof createConnection> | undefined;
     const finish = (error?: Error, valid?: boolean): void => {
@@ -64,7 +91,7 @@ function validateEvidenceViaSocket(
         chunk.fill(0);
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     connectedSocket.once('end', () => {
       const result = output.toString('ascii');
@@ -121,7 +148,7 @@ export function validateEvidenceInIsolatedProcess(
   const parserSocket = process.env.METADUSK_PARSER_SOCKET;
   if (parserSocket !== undefined) {
     if (!parserSocket.startsWith('/') || Buffer.byteLength(parserSocket) > 107 || parserSocket.includes('\0') ||
-        parserSocket.trim() !== parserSocket) {
+        parserSocket.trim() !== parserSocket || !isTrustedParserSocket(parserSocket)) {
       payload.fill(0);
       activeParserProcesses -= 1;
       return Promise.reject(new EvidenceParserUnavailableError());
@@ -131,8 +158,7 @@ export function validateEvidenceInIsolatedProcess(
   // Production must use the systemd socket-activated parser service, which
   // places each request in its own no-network namespace and cgroup. Inline
   // child mode is reserved for CI smoke tests and local development.
-  if (process.env.NODE_ENV === 'production' &&
-      process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD !== 'true') {
+  if (process.env.NODE_ENV === 'production') {
     payload.fill(0);
     activeParserProcesses -= 1;
     return Promise.reject(new EvidenceParserUnavailableError());
@@ -141,7 +167,7 @@ export function validateEvidenceInIsolatedProcess(
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
     let pendingError: Error | undefined;
-    let output = Buffer.alloc(0);
+    let output: Buffer<ArrayBufferLike> = Buffer.alloc(0);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let child: ReturnType<typeof spawn>;
     try {
@@ -211,7 +237,7 @@ export function validateEvidenceInIsolatedProcess(
         chunk.fill(0);
         return;
       }
-      output = Buffer.concat([output, chunk]);
+      output = appendAndWipe(output, chunk);
     });
     child.once('error', () => {
       const error = new EvidenceParserUnavailableError();

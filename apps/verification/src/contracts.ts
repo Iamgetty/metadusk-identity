@@ -6,7 +6,17 @@ export type VerificationKind =
   | 'face_match'
   | 'liveness'
   | 'business_registry'
-  | 'business_ownership';
+  | 'business_ownership'
+  | 'age_verification'
+  | 'address_verification'
+  | 'phone_verification'
+  | 'email_verification'
+  | 'aml_screening'
+  | 'sanctions_screening'
+  | 'pep_screening'
+  | 'fraud_risk_assessment'
+  | 'transaction_monitoring'
+  | 'travel_rule';
 
 export type VerificationOutcome =
   | 'verified'
@@ -15,11 +25,7 @@ export type VerificationOutcome =
   | 'manual_review'
   | 'not_supported';
 
-export type VerificationStatus =
-  | 'accepted'
-  | 'processing'
-  | 'completed'
-  | 'failed';
+export type VerificationStatus = 'accepted' | 'processing' | 'completed' | 'failed';
 
 export type VerificationEvidenceType =
   | 'government_id_front'
@@ -45,28 +51,31 @@ export interface PassportChipDataGroup {
 
 export interface PassportChipBundle {
   standard: 'icao9303';
-  /** ISO-8601 UTC timestamp when the NFC read completed. */
   readAt: string;
-  /** Base64-encoded raw EF.SOD CMS object. */
   sodBase64: string;
-  /** Raw EF.DG files; DG1 is mandatory. */
   dataGroups: readonly PassportChipDataGroup[];
+}
+
+export interface TransactionVerificationContext {
+  assetCode: string;
+  assetType: 'fiat' | 'virtual_asset';
+  amount: string;
+  originCountry: string;
+  destinationCountry: string;
+  originatorReference: string;
+  beneficiaryReference: string;
+  network?: string;
+  transactionHash?: string;
 }
 
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
-  subject: {
-    reference: string;
-    type: 'individual' | 'business';
-  };
-  consent: {
-    captured: boolean;
-    capturedAt: string;
-    noticeVersion: string;
-  };
+  subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
+  consent: { captured: boolean; capturedAt: string; noticeVersion: string };
+  /** Empty for reference-based checks; evidence is never required for age, address, phone or email checks. */
   evidence: readonly VerificationEvidence[];
-  /** Optional first-party NFC chip capture; validated and processed in-memory only. */
+  transaction?: TransactionVerificationContext;
   passportChip?: PassportChipBundle;
 }
 
@@ -75,9 +84,7 @@ export interface VerificationCheckResult {
   outcome: VerificationOutcome;
   reasonCodes: string[];
   checkedAt: string;
-  source: {
-    provider: string;
-  };
+  source: { provider: string };
 }
 
 export interface VerificationResult {
@@ -92,19 +99,11 @@ export interface VerificationResult {
 }
 
 export interface VerificationError {
-  error: {
-    code: string;
-    message: string;
-    requestId: string;
-  };
+  error: { code: string; message: string; requestId: string };
 }
 
 export const ALLOWED_OUTCOMES: readonly VerificationOutcome[] = [
-  'verified',
-  'not_verified',
-  'inconclusive',
-  'manual_review',
-  'not_supported',
+  'verified', 'not_verified', 'inconclusive', 'manual_review', 'not_supported',
 ] as const;
 
 export function isCountryCode(value: string): boolean {

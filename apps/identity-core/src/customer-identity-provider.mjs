@@ -1,6 +1,6 @@
 const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SUBJECT_MAX = 256;
-export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0';
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '2.0.0';
 const REQUIRED_PROVIDER_METHODS = Object.freeze(['authenticate', 'verifySession', 'revokeSession', 'getIdentity', 'updateProfile']);
 
 export function validateCustomerIdentityProvider(provider) {
@@ -16,6 +16,28 @@ export function validateCustomerIdentityProvider(provider) {
   });
 }
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
+const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function validIsoTimestamp(value) {
+  if (typeof value !== 'string' || value.length > 64 || !ISO_TIMESTAMP_PATTERN.test(value)) return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+  const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day >= 1 && day <= days[month - 1] && Number.isFinite(Date.parse(value));
+}
+
+function validOriginalAuthTime(value) {
+  return validIsoTimestamp(value) && Date.parse(value) <= Date.now();
+}
+
+function validFutureSessionExpiry(value) {
+  return validIsoTimestamp(value) && Date.parse(value) > Date.now();
+}
 
 function fail(message, code) {
   return Object.assign(new Error(message), { code });
@@ -83,27 +105,22 @@ function publicIdentity(record, tenantId) {
 }
 
 function validSession(result) {
-  if (!result || typeof result !== 'object' ||
+  if (!result || typeof result !== 'object' || Array.isArray(result) ||
       typeof result.sessionToken !== 'string' ||
       !SESSION_TOKEN_PATTERN.test(result.sessionToken) ||
       typeof result.subject !== 'string' || result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
-      typeof result.expiresAt !== 'string' ||
-      !Number.isFinite(Date.parse(result.expiresAt)) ||
-      Date.parse(result.expiresAt) <= Date.now()) {
+      !validFutureSessionExpiry(result.expiresAt) ||
+      !validOriginalAuthTime(result.authTime)) {
     throw fail('Customer identity provider returned an invalid session.', 'INVALID_CUSTOMER_SESSION');
-  }
-  if (result.authTime !== undefined && (typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)))) {
-    throw fail('Customer identity provider returned an invalid authentication time.', 'INVALID_CUSTOMER_SESSION');
   }
   return result;
 }
 
 function validVerifiedSession(result) {
-  if (!result || typeof result !== 'object' || typeof result.subject !== 'string' ||
-      result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
-      typeof result.expiresAt !== 'string' || !Number.isFinite(Date.parse(result.expiresAt)) ||
-      Date.parse(result.expiresAt) <= Date.now()) return null;
-  if (result.authTime !== undefined && (typeof result.authTime !== 'string' || !Number.isFinite(Date.parse(result.authTime)))) return null;
+  if (!result || typeof result !== 'object' || Array.isArray(result) ||
+      typeof result.subject !== 'string' || result.subject.length < 1 || result.subject.length > SUBJECT_MAX ||
+      !validFutureSessionExpiry(result.expiresAt) ||
+      !validOriginalAuthTime(result.authTime)) return null;
   return result;
 }
 
@@ -158,9 +175,10 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     async login(credentials, requestContext = {}) {
       const rawResult = await providerCall(() => provider.authenticate(credentials, { ...context, request: requestContext }));
       if (rawResult === null) throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
-      const result = validSession(rawResult);
-      let identityRecord;
+      let result;
       try {
+        result = validSession(rawResult);
+        let identityRecord;
         identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
         if (!identityRecord || identityRecord.subject !== result.subject) {
           throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
@@ -173,10 +191,13 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
           identity,
           token: result.sessionToken,
           expiresAt: result.expiresAt,
-          authTime: result.authTime ?? new Date().toISOString(),
+          authTime: result.authTime,
         };
       } catch (error) {
-        try { await provider.revokeSession(result.sessionToken, context); } catch {}
+        const rejectedToken = result?.sessionToken ?? rawResult?.sessionToken;
+        if (typeof rejectedToken === 'string' && SESSION_TOKEN_PATTERN.test(rejectedToken)) {
+          try { await provider.revokeSession(rejectedToken, context); } catch {}
+        }
         throw error;
       }
     },
@@ -184,7 +205,10 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
       const verified = await providerCall(() => provider.verifySession(token, { ...context, request: requestContext }));
       const result = validVerifiedSession(verified);
-      if (!result) return null;
+      if (!result) {
+        try { await provider.revokeSession(token, context); } catch {}
+        return null;
+      }
       const identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
       if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
         try { await provider.revokeSession(token, context); } catch {}
@@ -192,7 +216,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
       }
       return {
         identity: publicIdentity(identityRecord, tenantId),
-        authTime: result.authTime ?? new Date().toISOString(),
+        authTime: result.authTime,
         expiresAt: result.expiresAt,
       };
     },

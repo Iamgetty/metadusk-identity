@@ -1,1 +1,3 @@
 1804a7c72a0d902ee9d3816ee880a4edbb6a7492:packages/verification-sdk/test/client.test.mjs:generic-api-key:5
+cd2011a1babd439f3e0b7e62f9473045a46cf4aa:packages/verification-sdk/test/client.test.mjs:generic-api-key:5
+c4639ddab9ea1de05c99afb8bb61c223c4619484:apps/identity-core/test/trademate-customer-database-auth.test.mjs:generic-api-key:6

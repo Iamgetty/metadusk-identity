@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { createServer } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -38,7 +38,7 @@ test('uses the isolated Unix-socket parser when configured', async () => {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(socketPath, resolve);
+    server.listen(socketPath, () => { chmodSync(socketPath, 0o600); resolve(); });
   });
 
   const previousSocket = process.env.METADUSK_PARSER_SOCKET;
@@ -72,7 +72,7 @@ test('enforces the parser socket deadline and releases local capacity', async ()
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(socketPath, resolve);
+    server.listen(socketPath, () => { chmodSync(socketPath, 0o600); resolve(); });
   });
   const previousSocket = process.env.METADUSK_PARSER_SOCKET;
   const previousNodeEnv = process.env.NODE_ENV;
@@ -94,6 +94,68 @@ test('enforces the parser socket deadline and releases local capacity', async ()
     else process.env.NODE_ENV = previousNodeEnv;
     if (previousInline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
     else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
+    await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects oversized parser socket responses', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-output-limit-'));
+  const socketPath = join(directory, 'parser.sock');
+  const server = createServer(socket => {
+    socket.on('data', () => socket.end('123456789'));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, () => { chmodSync(socketPath, 0o600); resolve(); });
+  });
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects malformed parser socket responses', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-output-invalid-'));
+  const socketPath = join(directory, 'parser.sock');
+  const server = createServer(socket => {
+    socket.on('data', () => socket.end('x'));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, () => { chmodSync(socketPath, 0o600); resolve(); });
+  });
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
     await new Promise(resolve => server.close(resolve));
     rmSync(directory, { recursive: true, force: true });
   }
@@ -122,6 +184,31 @@ test('fails closed in production when the isolated parser socket is not configur
     else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
   }
 });
+
+test('does not allow the inline-child override to bypass the production parser socket requirement', async () => {
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousInline = process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+  delete process.env.METADUSK_PARSER_SOCKET;
+  process.env.NODE_ENV = 'production';
+  process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = 'true';
+  try {
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([
+        { type: 'selfie', mediaType: 'image/png', data: validPng },
+      ]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousInline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
+  }
+});
+
 
 test('validates PNG containers in a disposable child process', async () => {
   const valid = await validateEvidenceInIsolatedProcess([
@@ -303,4 +390,48 @@ test('fully parses bounded PDF documents in the disposable child process', async
     { type: 'government_id_front', mediaType: 'application/pdf', data: malformedPdf },
   ]);
   assert.equal(rejected, false);
+});
+
+test('rejects parser sockets with unsafe permissions or symlink paths', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-socket-trust-'));
+  const socketPath = join(directory, 'parser.sock');
+  const symlinkPath = join(directory, 'parser-link.sock');
+  const server = createServer(socket => {
+    socket.on('data', () => socket.end('1'));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, resolve);
+  });
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    chmodSync(socketPath, 0o644);
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([{ type: 'selfie', mediaType: 'image/png', data: validPng }]),
+      EvidenceParserUnavailableError,
+    );
+    chmodSync(socketPath, 0o600);
+    symlinkSync(socketPath, symlinkPath);
+    process.env.METADUSK_PARSER_SOCKET = symlinkPath;
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([{ type: 'selfie', mediaType: 'image/png', data: validPng }]),
+      EvidenceParserUnavailableError,
+    );
+    chmodSync(directory, 0o777);
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    await assert.rejects(
+      validateEvidenceInIsolatedProcess([{ type: 'selfie', mediaType: 'image/png', data: validPng }]),
+      EvidenceParserUnavailableError,
+    );
+  } finally {
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

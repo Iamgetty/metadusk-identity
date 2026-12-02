@@ -20,7 +20,7 @@ async function fixture() {
   const federation = new ProductFederationService({ registry, applications:apps, identities, oidcServer:oidc, signingKeys:keys, issuer:'https://identity.example.test' });
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
-  const start = await oidc.beginAuthorization({ identityId:owner.id, clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], scope:'openid profile', state:randomBytes(16).toString('base64url'), nonce:randomBytes(16).toString('base64url'), codeChallenge:challenge, codeChallengeMethod:'S256' });
+  const start = await oidc.beginAuthorization({ identityId:owner.id, authTime:new Date().toISOString(), clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], scope:'openid profile', state:randomBytes(16).toString('base64url'), nonce:randomBytes(16).toString('base64url'), codeChallenge:challenge, codeChallengeMethod:'S256' });
   const consent = await oidc.completeConsent({ identityId:owner.id, consentRequestId:start.consent_request_id, decision:'approve' });
   const code = new URL(consent.redirect_url).searchParams.get('code');
   const tokens = await oidc.exchangeCode({ code, clientId:source.application.clientId, redirectUri:source.application.redirectUris[0], codeVerifier:verifier });
@@ -168,3 +168,29 @@ test('synchronous federation revocation refuses process-local fallback with dura
 });
 
 test('federated token validation requires an explicit canonical audience',async()=>{const f=await fixture(),result=await f.federation.exchange({clientId:f.caller.application.clientId,clientSecret:f.caller.clientSecret,subjectToken:f.tokens.access_token,audience:f.resource.audience,scope:'records:read'});assert.equal(await f.federation.validate(result.access_token),null);assert.equal(await f.federation.validate(result.access_token,{audience:'https://api.target.example.test/'}),null);assert.ok(await f.federation.validate(result.access_token,{audience:f.resource.audience}));});
+
+
+test('revoked resource tokens stay invalid after the same audience is registered again', async () => {
+  const f = await fixture();
+  const issued = await f.federation.exchange({
+    clientId: f.caller.application.clientId,
+    clientSecret: f.caller.clientSecret,
+    subjectToken: f.tokens.access_token,
+    audience: f.resource.audience,
+    scope: 'records:read',
+  });
+  const originalClaims = f.keys.verifyToken(issued.access_token);
+  assert.equal(originalClaims.resource_id, f.resource.id);
+  assert.ok(await f.federation.validate(issued.access_token, { audience: f.resource.audience }));
+
+  assert.equal(await f.registry.revoke(f.resource.id, f.owner.id), true);
+  const replacement = await f.federation.createResource({
+    ownerIdentityId: f.owner.id,
+    name: 'Replacement Target API',
+    audience: f.resource.audience,
+    clientIds: [f.caller.application.clientId],
+    scopes: ['records:read'],
+  });
+  assert.notEqual(replacement.id, f.resource.id);
+  assert.equal(await f.federation.validate(issued.access_token, { audience: f.resource.audience }), null);
+});

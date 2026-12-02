@@ -314,3 +314,111 @@ test('exposes liveness and readiness, including expected 503 not-ready states', 
   assert.equal(verificationReadiness.checks.approvedLiveRoutes, 0);
   assert.deepEqual(paths, ['/health/live', '/health/ready', '/health/verification-ready']);
 });
+
+
+test('submits reference-only age, address, phone and email verification requests through the SDK', async () => {
+  const calls = [];
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url, init) => {
+      calls.push({ path: url.pathname, body: JSON.parse(init.body) });
+      return Response.json({ apiVersion: 'v1', requestId: 'verification-request-1', verification: {
+        id: 'verification-1', status: 'completed', outcome: 'verified',
+        countryCode: 'NG', policyVersion: 'ng-v1',
+        createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
+        checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['SOURCE_UNAVAILABLE'],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+      } });
+    },
+  });
+  const products = [
+    ['age-verification', 'age_verification'],
+    ['address-verification', 'address_verification'],
+    ['phone-verification', 'phone_verification'],
+    ['email-verification', 'email_verification'],
+  ];
+  for (const [productId, kind] of products) {
+    const result = await client.createVerification(productId, {
+      kind, countryCode: 'NG',
+      subject: { reference: 'opaque-customer-reference', type: 'individual' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [],
+    });
+    assert.equal(result.checks[0].check, kind);
+  }
+  assert.deepEqual(calls.map(call => call.path), products.map(([id]) => '/v1/products/' + id + '/verifications'));
+  assert.ok(calls.every(call => call.body.evidence.length === 0));
+});
+
+
+test('submits reference-only AML, sanctions, PEP and fraud screening requests through the SDK', async () => {
+  const calls = [];
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url, init) => {
+      calls.push({ path: url.pathname, body: JSON.parse(init.body) });
+      return Response.json({ apiVersion: 'v1', requestId: 'screening-request-1', verification: {
+        id: 'screening-1', status: 'completed', outcome: 'verified',
+        countryCode: 'NG', policyVersion: 'ng-screening-v1',
+        createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
+        checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['AML_NO_ALERT'],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+      } });
+    },
+  });
+  const products = [
+    ['aml', 'aml_screening'],
+    ['sanctions', 'sanctions_screening'],
+    ['pep', 'pep_screening'],
+    ['fraud', 'fraud_risk_assessment'],
+  ];
+  for (const [productId, kind] of products) {
+    const result = await client.createVerification(productId, {
+      kind, countryCode: 'NG',
+      subject: { reference: 'opaque-subject-reference', type: 'business' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [],
+    });
+    assert.equal(result.checks[0].check, kind);
+  }
+  assert.deepEqual(calls.map(call => call.path), products.map(([id]) => '/v1/products/' + id + '/verifications'));
+  assert.ok(calls.every(call => call.body.evidence.length === 0));
+});
+
+
+test('submits transaction monitoring and travel-rule context through the SDK', async () => {
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      return Response.json({ apiVersion: 'v1', requestId: 'transaction-request-1', verification: {
+        id: 'transaction-check-1', status: 'completed', outcome: 'verified',
+        countryCode: 'NG', policyVersion: 'ng-v1',
+        createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
+        checks: [{ check: body.kind, outcome: 'verified', reasonCodes: ['TRANSACTION_RISK_LOW'],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+      } });
+    },
+  });
+  const transaction = {
+    assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+    originCountry: 'NG', destinationCountry: 'GB',
+    originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    network: 'ethereum', transactionHash: '0x1234567890abcdef',
+  };
+  for (const [productId, kind] of [
+    ['transaction-monitoring', 'transaction_monitoring'],
+    ['travel-rule', 'travel_rule'],
+  ]) {
+    const result = await client.createVerification(productId, {
+      kind, countryCode: 'NG',
+      subject: { reference: 'transaction-ref-01', type: 'transaction' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [], transaction,
+    });
+    assert.equal(result.checks[0].check, kind);
+  }
+});

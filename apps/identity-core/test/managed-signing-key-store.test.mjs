@@ -126,3 +126,47 @@ test('rotation must publish the exact public key returned for the new active key
   };
   await assert.rejects(store.rotate(), /does not match its published public-key record/);
 });
+
+
+test('managed provider rejects private, symmetric, unknown and mismatched JWK metadata', () => {
+  for (const patch of [
+    { k: 'symmetric-secret-material' },
+    { key_ops: ['sign'] },
+    { custom: 'unrecognized' },
+    { kid: 'different-key-id' },
+  ]) {
+    const provider = providerFixture();
+    const active = provider.getActiveKey();
+    provider.getActiveKey = () => ({ kid: active.kid, publicJwk: { ...active.publicJwk, ...patch } });
+    assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /invalid Ed25519 public-key metadata/);
+  }
+});
+
+test('managed provider rejects non-canonical Ed25519 public key encodings', () => {
+  const provider = providerFixture();
+  const active = provider.getActiveKey();
+  provider.getActiveKey = () => ({
+    kid: active.kid,
+    publicJwk: { ...active.publicJwk, x: active.publicJwk.x.slice(0, 42) + 'B' },
+  });
+  assert.throws(() => new ManagedEd25519SigningKeyStore(provider), /invalid Ed25519 public-key metadata/);
+});
+
+
+test('managed provider cannot issue a JWT with a well-formed but invalid signature', async () => {
+  const provider = providerFixture();
+  provider.sign = async () => Buffer.alloc(64, 7).toString('base64url');
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  await assert.rejects(store.signClaims({ sub: 'synthetic-invalid-signature' }), /invalid Ed25519 signature/);
+});
+
+test('managed provider rejects non-canonical Ed25519 signature encoding', async () => {
+  const provider = providerFixture();
+  const originalSign = provider.sign;
+  provider.sign = async args => {
+    const signature = await originalSign(args);
+    return signature.slice(0, 85) + (signature.endsWith('A') ? 'B' : 'A');
+  };
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  await assert.rejects(store.signClaims({ sub: 'synthetic-noncanonical-signature' }), /invalid Ed25519 signature/);
+});

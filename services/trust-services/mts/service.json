@@ -1,0 +1,26 @@
+{
+  "id": "metadusk-mts",
+  "name": "Metadusk Trust Services",
+  "shortName": "MTS",
+  "serviceType": "trust-verification",
+  "runtime": "node",
+  "nodeVersion": ">=24",
+  "entrypoint": "../../../apps/verification/dist/server.js",
+  "runtimePackage": "../../../apps/verification",
+  "portEnvironmentVariable": "PORT",
+  "health": {
+    "live": "/health/live",
+    "ready": "/health/ready"
+  },
+  "owns": [
+    "verification product catalogue and policy routing",
+    "provider adapter orchestration",
+    "document and evidence verification",
+    "biometric and liveness verification orchestration",
+    "age, address, phone and email checks",
+    "AML, sanctions, PEP and fraud screening orchestration",
+    "transaction monitoring and Travel Rule orchestration"
+  ],
+  "providerBoundary": "Third-party verification, screening and transaction-risk providers are integrated through explicit provider adapters. A product contract does not imply that a provider or jurisdiction is live.",
+  "dataBoundary": "Customer-installed MTS mode is headless, stateless and database-free. It must not persist customer identities, credentials, sessions, MFA secrets, evidence, screening results or transaction payloads."
+}

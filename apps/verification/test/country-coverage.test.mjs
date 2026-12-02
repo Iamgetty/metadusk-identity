@@ -115,3 +115,17 @@ test('routes only to an approved adapter that supports the exact requested verif
 test('registry rejects duplicate country/product records', () => {
   assert.throws(() => validateCoverageRegistry({ version: '1', entries: [live, live] }));
 });
+
+
+test('transaction routes require explicit transaction subject approval', () => {
+  const transactionCoverage = { ...live, productId: 'travel-rule', supportedSubjectTypes: ['transaction'], approvedAdapterKeys: ['provider-travel-rule'] };
+  const transactionAdapter = {
+    ...adapter, adapterKey: 'provider-travel-rule', productIds: ['travel-rule'],
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['travel_rule'] },
+  };
+  const result = resolveCountryCoverage({ version: '1', entries: [transactionCoverage] }, [transactionAdapter], {
+    countryCode: 'NG', productId: 'travel-rule', subjectType: 'transaction',
+    assuranceLevel: 'standard', verificationKind: 'travel_rule', now,
+  });
+  assert.equal(result.adapter.adapterKey, 'provider-travel-rule');
+});
