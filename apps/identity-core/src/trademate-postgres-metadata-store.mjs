@@ -109,7 +109,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       const row = await one('application', clientId);
       if (!row || row.payload.ownerIdentityId !== owner || row.payload.type !== 'confidential' || row.payload.status !== 'active') return null;
       const clientSecret = secret(), record = { ...row.payload, updatedAt: nowIso() };
-      const changed = await q("UPDATE trademate_private.customer_identity_metadata SET secret_hash=$4,updated_at=clock_timestamp() WHERE tenant_id=$1 AND record_type='application' AND record_id=$2 AND owner_id=$3 AND status='active'", [clientId, owner, hash(clientSecret)]);
+      const changed = await q("UPDATE trademate_private.customer_identity_metadata SET secret_hash=$4,payload=$5::jsonb,updated_at=clock_timestamp() WHERE tenant_id=$1 AND record_type='application' AND record_id=$2 AND owner_id=$3 AND status='active'", [clientId, owner, hash(clientSecret), JSON.stringify(record)]);
       return changed.rowCount === 1 ? { application: safe(record), clientSecret } : null;
     },
     async revoke(clientId, owner) {
@@ -146,7 +146,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
     },
     async members(orgId) {
       const exists = await one('organisation', orgId); if (!exists) return null;
-      const result = await q("SELECT payload FROM trademate_private.customer_identity_metadata WHERE tenant_id=$1 AND record_type='membership' AND record_id LIKE $2 ORDER BY created_at", [orgId + ':%']);
+      const result = await q("SELECT payload FROM trademate_private.customer_identity_metadata WHERE tenant_id=$1 AND record_type='membership' AND left(record_id,length($2))=$2 ORDER BY created_at", [orgId + ':']);
       return result.rows.map(row => row.payload);
     },
     async addMember(orgId, identityId, role) {
@@ -190,7 +190,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       const row = await one('service_identity', serviceId);
       if (!row || row.payload.organisationId !== organisationId || row.payload.status !== 'active') return null;
       const clientSecret = secret(), record = { ...row.payload, updatedAt: nowIso() };
-      const changed = await q("UPDATE trademate_private.customer_identity_metadata SET secret_hash=$4,updated_at=clock_timestamp() WHERE tenant_id=$1 AND record_type='service_identity' AND record_id=$2 AND owner_id=$3 AND status='active'", [serviceId, organisationId, hash(clientSecret)]);
+      const changed = await q("UPDATE trademate_private.customer_identity_metadata SET secret_hash=$4,payload=$5::jsonb,updated_at=clock_timestamp() WHERE tenant_id=$1 AND record_type='service_identity' AND record_id=$2 AND owner_id=$3 AND status='active'", [serviceId, organisationId, hash(clientSecret), JSON.stringify(record)]);
       return changed.rowCount === 1 ? { serviceIdentity: safe(record), clientSecret } : null;
     },
     async revoke(serviceId, organisationId) {
