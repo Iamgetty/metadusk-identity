@@ -62,10 +62,11 @@ export interface PermissionDecision {
 export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
   | 'business_registry' | 'business_ownership'
-  | 'age_verification' | 'address_verification' | 'phone_verification' | 'email_verification';
+  | 'age_verification' | 'address_verification' | 'phone_verification' | 'email_verification'
+  | 'aml_screening' | 'sanctions_screening' | 'pep_screening' | 'fraud_risk_assessment';
 export type VerificationOutcome = 'verified' | 'not_verified' | 'inconclusive' | 'manual_review' | 'not_supported';
 export type VerificationEvidenceType = 'government_id_front' | 'government_id_back' | 'selfie' | 'business_registration';
-export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification';
+export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification' | 'sanctions' | 'pep';
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface VerificationEvidence {
@@ -104,6 +105,8 @@ export type VerificationReasonCode =
   | 'ADDRESS_CONFIRMED' | 'ADDRESS_NOT_CONFIRMED'
   | 'PHONE_OWNERSHIP_CONFIRMED' | 'PHONE_OWNERSHIP_NOT_CONFIRMED'
   | 'EMAIL_OWNERSHIP_CONFIRMED' | 'EMAIL_OWNERSHIP_NOT_CONFIRMED'
+  | 'SANCTIONS_MATCH_FOUND' | 'SANCTIONS_NO_MATCH' | 'PEP_MATCH_FOUND' | 'PEP_NO_MATCH'
+  | 'AML_ALERT_FOUND' | 'AML_NO_ALERT' | 'FRAUD_SIGNAL_FOUND' | 'FRAUD_SIGNAL_NOT_FOUND'
   | 'SOURCE_DATA_MISMATCH' | 'SOURCE_DATA_STALE';
 export interface VerificationCheck {
   check: VerificationKind;
