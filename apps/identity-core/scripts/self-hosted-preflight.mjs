@@ -2,8 +2,11 @@ import { accessSync, constants, lstatSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MODULE_ENV_VARS = Object.freeze([
+const AUTH_MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_CUSTOMER_PROVIDER_MODULE',
+  'IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE',
+]);
+const REQUIRED_MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_CUSTOMER_METADATA_STORE_MODULE',
   'IDENTITY_SIGNING_KEY_PROVIDER_MODULE',
   'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
@@ -41,7 +44,11 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   }
   const audiences = String(env.IDENTITY_TOKEN_AUDIENCES ?? '').split(',').map(value => value.trim()).filter(Boolean);
   if (!audiences.length) errors.push('IDENTITY_TOKEN_AUDIENCES must contain at least one configured audience.');
-  for (const name of MODULE_ENV_VARS) {
+  const configuredAuthModules = AUTH_MODULE_ENV_VARS.filter(name => typeof env[name] === 'string' && env[name].trim());
+  if (configuredAuthModules.length !== 1) {
+    errors.push('Configure exactly one customer authentication module: IDENTITY_CUSTOMER_PROVIDER_MODULE or IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE.');
+  }
+  for (const name of [...REQUIRED_MODULE_ENV_VARS, ...configuredAuthModules]) {
     const value = env[name];
     if (typeof value !== 'string' || !value.trim()) {
       errors.push(name + ' must point to a trusted provider module.');
