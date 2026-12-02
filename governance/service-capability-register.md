@@ -21,7 +21,7 @@ This register tracks the seven MIVC specialist service domains under the two can
 
 ## Repository and development boundaries
 
-- This repository is the canonical MIVC parent workspace. Its top-level structure is `README.md`, `architecture/`, `governance/` and `services/`.
+- This repository is the canonical MIVC parent workspace. Its four primary human-facing sections are `README.md`, `architecture/`, `governance/` and `services/`. Supporting directories such as `.github/`, `apps/`, `docs/` and `packages/` remain at the root where required by GitHub automation, runtime source, implementation documentation and package tooling.
 - Service domains are grouped under `services/identity-center/` and `services/trust-services/`.
 - All service directories are ordinary directories in this Git repository, not nested Git repositories or submodules.
 - Keep each service's code, tests, API contracts, documentation and release evidence in its own workspace as development begins.
