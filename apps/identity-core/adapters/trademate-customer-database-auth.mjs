@@ -8,7 +8,8 @@ function digest(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function decryptTotpSecret(encrypted, key) {
+export function decryptTradeMateTotpSecret(encrypted, key) {
+  if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('Invalid TOTP encryption key.');
   if (typeof encrypted !== 'string' || encrypted.length > 4096) throw new Error('Invalid encrypted TOTP secret.');
   const parts = encrypted.split(':');
   if (parts.length !== 3 || !/^[0-9a-f]{24}$/i.test(parts[0]) ||
@@ -183,7 +184,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
         }
         let matchedCounter = null;
         try {
-          const secretBuffer = decryptTotpSecret(challenge.rows[0].encrypted_totp_secret, encryptionKey);
+          const secretBuffer = decryptTradeMateTotpSecret(challenge.rows[0].encrypted_totp_secret, encryptionKey);
           try { matchedCounter = verifyTradeMateTotp(secretBuffer.toString('utf8'), input.code); }
           finally { secretBuffer.fill(0); }
         } catch {
