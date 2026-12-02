@@ -6,7 +6,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 const b64url = bytes => {
   let binary = '';
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
 };
 const validKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
 const validJwk = (value, privateKey = false) => {
