@@ -97,7 +97,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/email-verification/requests'){if(!await limitAccountSecurity('email_verification_request',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Email verification is not configured.'}});return send(res,202,await accountSecurityService.requestEmailVerification(actor));}
   if(method==='GET'&&path==='/v1/sessions'){if(!await limitAccountSecurity('session_list',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});return send(res,200,{sessions:await accountSecurityService.listSessions(actor)})}
   let sm=/^\/v1\/sessions\/([^/]+)$/.exec(path);if(sm&&method==='DELETE'){if(!await limitAccountSecurity('session_revoke',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});return send(res,200,await accountSecurityService.revokeSession(actor,sm[1]))}
-  let organisationSessions=/^\\/v1\\/organisations\\/([^/]+)\\/security\\/members\\/([^/]+)\\/sessions$/.exec(path);
+  let organisationSessions=/^\/v1\/organisations\/([^/]+)\/security\/members\/([^/]+)\/sessions$/.exec(path);
   if(organisationSessions&&method==='GET'){
     const [,organisationId,targetIdentityId]=organisationSessions;
     if(!await authorize(actor,organisationId,'sessions:read'))return denied(res);
@@ -107,7 +107,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});
     return send(res,200,{sessions:await accountSecurityService.listSessions(targetIdentityId)});
   }
-  let organisationSession=/^\\/v1\\/organisations\\/([^/]+)\\/security\\/members\\/([^/]+)\\/sessions\\/([^/]+)$/.exec(path);
+  let organisationSession=/^\/v1\/organisations\/([^/]+)\/security\/members\/([^/]+)\/sessions\/([^/]+)$/.exec(path);
   if(organisationSession&&method==='DELETE'){
     const [,organisationId,targetIdentityId,sessionId]=organisationSession;
     if(!await authorize(actor,organisationId,'sessions:revoke'))return denied(res);
