@@ -31,7 +31,7 @@ function keyConfiguration(env) {
       if (!validKid(item?.kid) || ids.has(item.kid) || !validJwk(item.publicJwk) ||
           item.publicJwk.kid !== undefined && item.publicJwk.kid !== item.kid) return null;
       ids.add(item.kid);
-      if (item.kid === config.activeKid && !validJwk(item.privateJwk, true)) return null;
+      if (item.kid === config.activeKid && (!validJwk(item.privateJwk, true) || (item.privateJwk.kid !== undefined && item.privateJwk.kid !== item.kid))) return null;
     }
     const active = config.keys.find(item => item.kid === config.activeKid);
     if (!active || active.privateJwk.x !== active.publicJwk.x) return null;
@@ -60,6 +60,29 @@ async function importActivePrivateKey(config) {
   return crypto.subtle.importKey('jwk', active.privateJwk, { name: 'Ed25519' }, false, ['sign']);
 }
 
+async function readBoundedJson(request) {
+  const declaredLength = request.headers.get('content-length');
+  if (declaredLength !== null && /^\\d+$/.test(declaredLength) && Number(declaredLength) > 40000) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 40000) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return undefined; }
+}
+
 async function handleSigningRequest(request, env, pathname) {
   if (!['/internal/signing/v1/health', '/internal/signing/v1/sign'].includes(pathname)) return null;
   if (!await authorized(request, env)) return json({ error: 'unauthorized' }, 401);
@@ -83,14 +106,12 @@ async function handleSigningRequest(request, env, pathname) {
   }
 
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
-  let body;
-  try {
-    const raw = await request.text();
-    if (raw.length > 40000) return json({ error: 'request_too_large' }, 413);
-    body = JSON.parse(raw);
-  } catch {
+  if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
     return json({ error: 'invalid_request' }, 400);
   }
+  const body = await readBoundedJson(request);
+  if (body === null) return json({ error: 'request_too_large' }, 413);
+  if (body === undefined) return json({ error: 'invalid_request' }, 400);
   if (body?.kid !== config.activeKid || typeof body?.signingInput !== 'string' ||
       body.signingInput.length < 20 || body.signingInput.length > 32768 ||
       !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(body.signingInput)) {
