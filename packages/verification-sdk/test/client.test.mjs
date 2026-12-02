@@ -4,6 +4,7 @@ import { MetaduskIdentityClient, MetaduskIdentityError } from '../dist/index.js'
 
 const token = 'test-token-' + '0'.repeat(40);
 const jwtToken = [Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: 'test' })).toString('base64url'), 'signature'].join('.');
+// Synthetic JWT fixtures are generated at runtime for secret-scan safety.
 
 test('fetches products with a short-lived server-side bearer token and no-store cache', async () => {
   let calls = 0;
