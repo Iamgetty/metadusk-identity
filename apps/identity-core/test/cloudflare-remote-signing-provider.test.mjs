@@ -82,5 +82,5 @@ test('remote signer does not send private key material to Identity or leak signe
       throw new Error('secret endpoint and credential detail');
     },
   });
-  await assert.rejects(provider.sign({ kid: 'mdi-cloudflare-signer-test', signingInput: 'header.payload' }), /unavailable/);
+  await assert.rejects(provider.sign({ kid: 'mdi-cloudflare-signer-test', signingInput: 'a'.repeat(30) + '.' + 'b'.repeat(30) }), /unavailable/);
 });
