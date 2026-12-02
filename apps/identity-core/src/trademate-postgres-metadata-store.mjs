@@ -337,7 +337,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
           SELECT tenant_id,jti,client_id,'oidc_access',expires_at FROM trademate_private.customer_identity_oauth_issued
           WHERE tenant_id=$1 AND identity_id=$2 AND client_id=$3 AND expires_at>$4
           ON CONFLICT (tenant_id,jti) DO UPDATE SET expires_at=GREATEST(customer_identity_oauth_revoked.expires_at,EXCLUDED.expires_at)`,
-        [identityId, clientId, nowSeconds()]);
+        [tenantId, identityId, clientId, nowSeconds()]);
         await client.query('DELETE FROM trademate_private.customer_identity_oauth_pending WHERE tenant_id=$1 AND identity_id=$2 AND payload->>\'clientId\'=$3', [tenantId, identityId, clientId]);
         await client.query('DELETE FROM trademate_private.customer_identity_oauth_codes WHERE tenant_id=$1 AND identity_id=$2 AND client_id=$3', [tenantId, identityId, clientId]);
         await client.query('COMMIT');
