@@ -10,8 +10,8 @@ Repository: https://github.com/Iamgetty/metadusk-identity
 
 This repository contains implementation work for two MIVC domains:
 
-- **Identity Center (DII):** identity authority, account and identity lifecycle, and identity integration capabilities.
-- **Trust Services (MTS):** verification capabilities, including the work tracked in the verification capability registry.
+- **Digital Identity Infrastructure (DII):** identity authority, account and identity lifecycle, and identity integration capabilities.
+- **Metadusk Trust Services (MTS):** verification capabilities, including the work tracked in the verification capability registry.
 
 Keep the current DII and MTS runtime source locations intact while these domains are completed and qualified. Do not move the existing runtime source trees as part of this directory consolidation.
 
@@ -24,7 +24,7 @@ These contexts must not be conflated in configuration, documentation, tests, or 
 
 ## 3. Five service workspaces in this repository
 
-The following five additional planned service workspaces live under `services/` in this repository, alongside `services/dii/` and `services/mts/`:
+The following five additional planned service workspaces live under `services/` in this repository, alongside `services/digital-identity-infrastructure/` and `services/metadusk-trust-services/`:
 
 - `services/digital-credential-services/` — Digital Credential Services
 - `services/digital-signature-and-trust-transactions/` — Digital Signature and Trust Transactions

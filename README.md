@@ -187,21 +187,21 @@ The signing-provider qualification command is `cd apps/identity-core && npm run 
 
 Metadusk Identity contains two independently operable service domains:
 
-- **DII — Digital Identity Infrastructure:** `services/dii`. Owns identity authority, authentication, sessions, account security, organisations, authorization, applications, OAuth/OIDC and federation.
-- **MTS — Metadusk Trust Services:** `services/mts`. Owns verification products, provider orchestration, document/evidence workflows, screening and transaction trust.
+- **DII — Digital Identity Infrastructure:** `services/digital-identity-infrastructure`. Owns identity authority, authentication, sessions, account security, organisations, authorization, applications, OAuth/OIDC and federation.
+- **MTS — Metadusk Trust Services:** `services/metadusk-trust-services`. Owns verification products, provider orchestration, document/evidence workflows, screening and transaction trust.
 
 Each service directory has its own `package.json`, `service.json` manifest and README, with commands to run, build or test its existing runtime. The implementation sources remain under `apps/identity-core` (DII) and `apps/verification` (MTS) for now. This preserves existing deployment, CI, migration and import paths while establishing separate service boundaries. Moving the runtime source trees or changing production deployment paths is a later, explicit migration—not part of creating these service directories.
 
 ### Run a service
 
-From `services/dii`:
+From `services/digital-identity-infrastructure`:
 
 ```sh
 npm run install:runtime
 npm start
 ```
 
-From `services/mts`:
+From `services/metadusk-trust-services`:
 
 ```sh
 npm run install:runtime
@@ -220,8 +220,8 @@ This repository is the consolidated engineering workspace for **MIVC (Metadusk I
 
 | Service | Responsibility | Current source/workspace |
 |---|---|---|
-| **DII — Digital Identity Infrastructure (Metadusk Identity)** | Identity authority, identity lifecycle, authentication, sessions, MFA/security, organisations, authorization, applications and OAuth/OIDC | Runtime: `apps/identity-core`; service boundary: `services/dii` |
-| **MTS — Metadusk Trust Services** | Verification catalogue and orchestration, provider adapters, evidence/document workflows, screening and transaction trust | Runtime: `apps/verification`; service boundary: `services/mts` |
+| **DII — Digital Identity Infrastructure (Metadusk Identity)** | Identity authority, identity lifecycle, authentication, sessions, MFA/security, organisations, authorization, applications and OAuth/OIDC | Runtime: `apps/identity-core`; service boundary: `services/digital-identity-infrastructure` |
+| **MTS — Metadusk Trust Services** | Verification catalogue and orchestration, provider adapters, evidence/document workflows, screening and transaction trust | Runtime: `apps/verification`; service boundary: `services/metadusk-trust-services` |
 | **Digital Credential Services** | Digital credential issuance, presentation, validation, exchange, status and revocation | `services/digital-credential-services` — planned |
 | **Digital Signature and Trust Transactions** | Digital signatures, digital seals, timestamps, signing workflows and trust transactions | `services/digital-signature-and-trust-transactions` — planned |
 | **Identity Governance and Administration** | Provisioning, deprovisioning, access reviews, roles, entitlements and governance | `services/identity-governance-and-administration` — planned |
