@@ -11,7 +11,7 @@ Metadusk Identity is a headless identity and protocol service, not a customer cr
 - In both modes, the customer remains the system of record for customer identities, password hashes, authenticators, recovery factors, sessions and account lifecycle.
 - Exactly one authentication mode is configured per installation. Neither mode creates a Metadusk-owned customer credential or session database.
 - Identity identifiers are tenant-scoped to prevent collisions between customer databases.
-- PostgreSQL persistence remains an optional development adapter only; it is not a deployment prerequisite or the required system of record.
+- Metadusk-owned PostgreSQL persistence is not a deployment prerequisite. The optional PostgreSQL client driver is packaged for customer-database adapters to connect to a customer's own database; it does not provision or require a Metadusk database.
 - MAS is a separate future opt-in managed authentication service with its own database; it is not required for either current mode.
 
 ## Customer identity provider contract
