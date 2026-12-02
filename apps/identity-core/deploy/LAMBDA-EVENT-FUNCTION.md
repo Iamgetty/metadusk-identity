@@ -9,7 +9,7 @@ The Identity Core is an existing Node.js HTTP server. The AWS Lambda Web Adapter
 Use the Event Functions billing model, not Lambda Web Functions. AWS currently publishes a monthly Event Functions free allowance of 1 million requests and 400,000 GB-seconds. The separate Web Functions model bills requests, active CPU, memory held by execution environments and data transfer; do not select it for the zero-cost sandbox.
 
 References:
-- AWS Lambda Web Adapter: https://github.com/awslabs/aws-lambda-web-adapter
+- AWS Lambda Web Adapter: https://github.com/aws/aws-lambda-web-adapter
 - Lambda Function URL IAM authentication: https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html
 - Lambda Event Function VPC access: https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html
 - AWS Lambda pricing: https://aws.amazon.com/lambda/pricing/
