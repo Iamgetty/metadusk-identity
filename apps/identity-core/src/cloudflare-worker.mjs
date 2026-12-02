@@ -173,7 +173,7 @@ export default {
     }
 
     try {
-      return await invokeBackend(request, env, config);
+      return await invokeBackend(request, config);
     } catch {
       return json({
         error: "identity_backend_unavailable",
