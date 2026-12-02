@@ -1,0 +1,190 @@
+import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { verifyPassword, validatePassword } from './passwords.mjs';
+import { customerIdentityId } from './customer-identity-provider.mjs';
+import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
+
+const scrypt = promisify(scryptCallback);
+const CONTRACT_VERSION = '1.0.0';
+export const CUSTOMER_DATABASE_AUTH_CONTRACT_VERSION = CONTRACT_VERSION;
+const REQUIRED_METHODS = Object.freeze([
+  'findCredentialByEmail', 'createSession', 'verifySession', 'revokeSession', 'getIdentity',
+]);
+const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const DUMMY_PASSWORD_HASH = 'scrypt$16384$8$1$000102030405060708090a0b0c0d0e0f$87f3de2fa46b22a3d6263491073a9d684719f5faa5929cd8f531a7891f794500374fab3e16550ddc220ceb5c51f08dc3f1f4302c3f56aa410189a5b6f9e29121';
+
+function fail(message, code, status = 401) {
+  return Object.assign(new Error(message), { code, status });
+}
+function validTime(value) {
+  if (typeof value !== 'string' || value.length > 64 || !ISO_TIME.test(value) || !Number.isFinite(Date.parse(value))) return false;
+  return Date.parse(value) <= Date.now();
+}
+function validFutureTime(value) {
+  return typeof value === 'string' && value.length <= 64 && ISO_TIME.test(value) && Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now();
+}
+function supportedPasswordHash(value) {
+  if (typeof value !== 'string' || value.length > 512) return false;
+  const parts = value.split('$');
+  if (parts.length === 6 && parts[0] === 'scrypt' && parts[1] === '16384' && parts[2] === '8' && parts[3] === '1') {
+    return /^[0-9a-f]{32}$/i.test(parts[4]) && /^[0-9a-f]{128}$/i.test(parts[5]);
+  }
+  if (parts.length === 7 && parts[0] === 'scrypt' && parts[1] === 'v1' && parts[2] === '16384' && parts[3] === '8' && parts[4] === '1') {
+    return /^[A-Za-z0-9_-]{22}$/.test(parts[5]) && /^[A-Za-z0-9_-]{86}$/.test(parts[6]);
+  }
+  if (parts.length === 3 && parts[0] === 'scrypt') {
+    return /^[A-Za-z0-9_-]{22}$/.test(parts[1]) && /^[A-Za-z0-9_-]{86}$/.test(parts[2]);
+  }
+  return false;
+}
+async function dummyVerify(password) {
+  if (validatePassword(password)) {
+    try { await verifyPassword(password, DUMMY_PASSWORD_HASH); } catch {}
+  }
+}
+async function providerCall(operation) {
+  try { return await operation(); }
+  catch { throw fail('Customer database authentication provider is unavailable.', 'CUSTOMER_DATABASE_AUTH_UNAVAILABLE', 503); }
+}
+function publicIdentity(record, tenantId) {
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+      typeof record.subject !== 'string' || !record.subject || record.subject.length > 256 ||
+      !['active', 'suspended', 'closed'].includes(record.status) ||
+      (record.email !== null && record.email !== undefined && (typeof record.email !== 'string' || record.email.length > 254)) ||
+      (record.displayName !== null && record.displayName !== undefined && (typeof record.displayName !== 'string' || record.displayName.length > 100))) {
+    throw fail('Customer database returned an invalid identity record.', 'INVALID_CUSTOMER_IDENTITY', 502);
+  }
+  return {
+    id: customerIdentityId(tenantId, record.subject),
+    email: record.email ?? null,
+    displayName: record.displayName ?? null,
+    status: record.status,
+  };
+}
+function decodeIdentityId(identityId, tenantId) {
+  if (typeof identityId !== 'string' || !identityId.startsWith('mdi_ext_')) return null;
+  const parts = identityId.slice(8).split('.');
+  if (parts.length !== 2) return null;
+  try {
+    const tenant = Buffer.from(parts[0], 'base64url').toString('utf8');
+    const subject = Buffer.from(parts[1], 'base64url').toString('utf8');
+    if (tenant !== tenantId || !subject || Buffer.from(tenant).toString('base64url') !== parts[0] ||
+        Buffer.from(subject).toString('base64url') !== parts[1]) return null;
+    return subject;
+  } catch { return null; }
+}
+function validSession(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    typeof value.subject === 'string' && value.subject.length > 0 && value.subject.length <= 256 &&
+    validFutureTime(value.expiresAt) && validTime(value.authTime));
+}
+
+export function validateCustomerDatabaseAuthenticationProvider(provider) {
+  if (provider?.contractVersion !== CONTRACT_VERSION) {
+    throw new TypeError('Customer database authentication contractVersion must equal ' + CONTRACT_VERSION + '.');
+  }
+  const missing = REQUIRED_METHODS.filter(name => typeof provider?.[name] !== 'function');
+  if (missing.length) throw new TypeError('Customer database authentication provider is missing required methods: ' + missing.join(', ') + '.');
+  if (!Number.isInteger(provider.sessionTtlSeconds) || provider.sessionTtlSeconds < 300 || provider.sessionTtlSeconds > 2592000) {
+    throw new TypeError('Customer database authentication provider must set sessionTtlSeconds between 300 and 2592000.');
+  }
+  if (typeof provider.healthCheck !== 'function') {
+    throw new TypeError('Customer database authentication provider must implement healthCheck().');
+  }
+  return Object.freeze({ contractVersion: CONTRACT_VERSION, requiredMethods: REQUIRED_METHODS });
+}
+
+/**
+ * Identity-managed authentication over customer-owned credential and session storage.
+ * The provider is a narrow database adapter: it never transfers ownership of the
+ * customer's records to Metadusk Identity. Password hashes are read only for
+ * verification in memory and are never returned in public identity claims/logs.
+ */
+export function createCustomerDatabaseAuthenticationServices({ provider, tenantId }) {
+  if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) throw new TypeError('A valid customer tenant identifier is required.');
+  validateCustomerDatabaseAuthenticationProvider(provider);
+  const context = Object.freeze({ tenantId });
+
+  const identityService = Object.freeze({
+    async getById(identityId) {
+      const subject = decodeIdentityId(identityId, tenantId);
+      if (!subject) return null;
+      const record = await providerCall(() => provider.getIdentity(subject, context));
+      if (!record || record.subject !== subject) return null;
+      return publicIdentity(record, tenantId);
+    },
+    async register() { throw fail('Account registration remains owned by the customer application.', 'IDENTITY_REGISTRATION_DELEGATED', 409); },
+    async setStatus() { throw fail('Account lifecycle remains owned by the customer application.', 'IDENTITY_LIFECYCLE_DELEGATED', 409); },
+    async updateProfile() { throw fail('Profile changes remain owned by the customer application.', 'IDENTITY_PROFILE_DELEGATED', 409); },
+  });
+
+  const authenticationService = Object.freeze({
+    async login(credentials, requestContext = {}) {
+      const email = typeof credentials?.email === 'string' ? credentials.email.trim().toLowerCase() : '';
+      const password = typeof credentials?.password === 'string' ? credentials.password : '';
+      if (!email || email.length > 254 || !validatePassword(password)) {
+        await dummyVerify(password);
+        throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      }
+      const credential = await providerCall(() => provider.findCredentialByEmail(email, context));
+      if (!credential) {
+        await dummyVerify(password);
+        throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      }
+      if (!supportedPasswordHash(credential.passwordHash)) {
+        await dummyVerify(password);
+        throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      }
+      let matches = false;
+      try { matches = await verifyPassword(password, credential.passwordHash); } catch {}
+      if (!matches || credential.status !== 'active') throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      if (credential.emailVerified === false) throw fail('Verify your email address before signing in.', 'EMAIL_VERIFICATION_REQUIRED', 403);
+      if (typeof credential.subject !== 'string' || !credential.subject || credential.subject.length > 256) {
+        throw fail('Customer database returned an invalid credential record.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
+      }
+      const identity = publicIdentity({
+        subject: credential.subject, email: credential.email, displayName: credential.displayName, status: credential.status,
+      }, tenantId);
+      const token = randomBytes(32).toString('base64url');
+      const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+      const authTime = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + provider.sessionTtlSeconds * 1000).toISOString();
+      const created = await providerCall(() => provider.createSession({
+        subject: credential.subject,
+        expectedPasswordHash: credential.passwordHash,
+        tokenHash,
+        expiresAt,
+        authTime,
+        request: {
+          ipAddress: typeof requestContext.ipAddress === 'string' ? requestContext.ipAddress : null,
+          userAgent: typeof requestContext.userAgent === 'string' ? requestContext.userAgent.slice(0, 512) : null,
+        },
+      }, context));
+      if (created !== true) throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      return { identity, token, expiresAt, authTime };
+    },
+    async authenticate(token, requestContext = {}) {
+      if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
+      const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+      const session = await providerCall(() => provider.verifySession(tokenHash, context));
+      if (!validSession(session)) return null;
+      const record = await providerCall(() => provider.getIdentity(session.subject, context));
+      if (!record || record.subject !== session.subject || record.status !== 'active') {
+        try { await provider.revokeSession(tokenHash, context); } catch {}
+        return null;
+      }
+      return { identity: publicIdentity(record, tenantId), authTime: session.authTime, expiresAt: session.expiresAt };
+    },
+    async logout(token, requestContext = {}) {
+      if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return false;
+      const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+      return (await providerCall(() => provider.revokeSession(tokenHash, context))) === true;
+    },
+  });
+
+  const healthCheck = async () => (await provider.healthCheck(context)) === true;
+  const accountSecurityService = createCustomerAccountSecurityServices({ provider, tenantId });
+  return Object.freeze({ identityService, authenticationService, accountSecurityService, healthCheck });
+}
