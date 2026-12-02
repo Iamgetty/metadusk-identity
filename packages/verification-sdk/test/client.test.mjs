@@ -323,13 +323,13 @@ test('submits reference-only age, address, phone and email verification requests
     getAccessToken: () => token,
     fetcher: async (url, init) => {
       calls.push({ path: url.pathname, body: JSON.parse(init.body) });
-      return Response.json({
+      return Response.json({ apiVersion: 'v1', requestId: 'verification-request-1', verification: {
         id: 'verification-1', status: 'completed', outcome: 'verified',
         countryCode: 'NG', policyVersion: 'ng-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['SOURCE_UNAVAILABLE'],
           checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
-      });
+      } });
     },
   });
   const products = [
@@ -359,13 +359,13 @@ test('submits reference-only AML, sanctions, PEP and fraud screening requests th
     getAccessToken: () => token,
     fetcher: async (url, init) => {
       calls.push({ path: url.pathname, body: JSON.parse(init.body) });
-      return Response.json({
+      return Response.json({ apiVersion: 'v1', requestId: 'screening-request-1', verification: {
         id: 'screening-1', status: 'completed', outcome: 'verified',
         countryCode: 'NG', policyVersion: 'ng-screening-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['AML_NO_ALERT'],
           checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
-      });
+      } });
     },
   });
   const products = [
@@ -394,13 +394,13 @@ test('submits transaction monitoring and travel-rule context through the SDK', a
     getAccessToken: () => token,
     fetcher: async (_url, init) => {
       const body = JSON.parse(init.body);
-      return Response.json({
+      return Response.json({ apiVersion: 'v1', requestId: 'transaction-request-1', verification: {
         id: 'transaction-check-1', status: 'completed', outcome: 'verified',
         countryCode: 'NG', policyVersion: 'ng-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: body.kind, outcome: 'verified', reasonCodes: ['TRANSACTION_RISK_LOW'],
           checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
-      });
+      } });
     },
   });
   const transaction = {
