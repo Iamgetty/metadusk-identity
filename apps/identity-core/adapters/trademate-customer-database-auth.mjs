@@ -1,4 +1,5 @@
 import { createDecipheriv, createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const HEX_64 = /^[0-9a-f]{64}$/i;
@@ -87,10 +88,14 @@ function identityRecord(row) {
  */
 export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env }) {
   if (typeof tenantId !== 'string' || !tenantId) throw new TypeError('tenantId is required.');
-  const connectionString = env.IDENTITY_CUSTOMER_DATABASE_URL;
+  const connectionString = env.TRADEMATE_IDENTITY_DATABASE_URL;
+  const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
   const encryptionKeyHex = env.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY;
   if (typeof connectionString !== 'string' || !connectionString.startsWith('postgres')) {
     throw new TypeError('IDENTITY_CUSTOMER_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
+  }
+  if (env.TRADEMATE_IDENTITY_PGSSLMODE !== 'verify-full' || typeof caPath !== 'string' || !caPath.startsWith('/')) {
+    throw new TypeError('TradeMate customer authentication requires TLS verify-full and an absolute customer CA certificate path.');
   }
   if (typeof encryptionKeyHex !== 'string' || !HEX_64.test(encryptionKeyHex)) {
     throw new TypeError("IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY must be the customer 32-byte hexadecimal TOTP encryption key.");
@@ -98,11 +103,13 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   if (env.NODE_ENV === 'production' && env.IDENTITY_CUSTOMER_DATABASE_SSL === 'disable') {
     throw new TypeError('Customer database TLS cannot be disabled in production.');
   }
+  const ca = await readFile(caPath, 'utf8');
+  if (!ca.includes('-----BEGIN CERTIFICATE-----')) throw new TypeError('TradeMate customer database CA certificate is invalid.');
   const encryptionKey = Buffer.from(encryptionKeyHex, 'hex');
   const { Pool } = await import('pg');
   const pool = new Pool({
     connectionString,
-    ssl: env.IDENTITY_CUSTOMER_DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: true },
+    ssl: { rejectUnauthorized: true, ca },
     max: 5,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
