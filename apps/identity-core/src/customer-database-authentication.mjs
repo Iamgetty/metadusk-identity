@@ -138,6 +138,9 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
       let matches = false;
       try { matches = await verifyPassword(password, credential.passwordHash); } catch {}
       if (!matches || credential.status !== 'active') throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      if (typeof credential.subject !== 'string' || !credential.subject || credential.subject.length > 256) {
+        throw fail('Customer database returned an invalid credential record.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
+      }
       if (typeof credential.emailVerified !== 'boolean' || typeof credential.mfaEnabled !== 'boolean') {
         throw fail('Customer database returned incomplete authentication policy metadata.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
       }
@@ -154,14 +157,12 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
             userAgent: typeof requestContext.userAgent === 'string' ? requestContext.userAgent.slice(0, 512) : null,
           },
         }, context));
+        if (challenge === false || challenge === null) throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
         if (!challenge || typeof challenge !== 'object' || !validFutureTime(challenge.expiresAt) ||
             Date.parse(challenge.expiresAt) > Date.now() + 5 * 60 * 1000 + 5000) {
           throw fail('Customer database did not create a valid second-factor challenge.', 'INVALID_CUSTOMER_MFA_CHALLENGE', 502);
         }
         return { requiresTwoFactor: true, challengeToken, expiresAt: challenge.expiresAt };
-      }
-      if (typeof credential.subject !== 'string' || !credential.subject || credential.subject.length > 256) {
-        throw fail('Customer database returned an invalid credential record.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
       }
       const identity = publicIdentity({
         subject: credential.subject, email: credential.email, displayName: credential.displayName, status: credential.status,
