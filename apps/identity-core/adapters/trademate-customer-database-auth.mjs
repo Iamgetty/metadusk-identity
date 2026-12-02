@@ -97,7 +97,7 @@ function identityRecord(row) {
  * No application tables are queried directly; this adapter invokes narrowly
  * scoped SECURITY DEFINER functions only.
  */
-export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env, poolFactory } = {}) {
+export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env, poolFactory, readFileImpl = readFile } = {}) {
   if (typeof tenantId !== 'string' || !tenantId) throw new TypeError('tenantId is required.');
   const connectionString = env.TRADEMATE_IDENTITY_DATABASE_URL;
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
@@ -111,7 +111,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   if (typeof encryptionKeyHex !== 'string' || !HEX_64.test(encryptionKeyHex)) {
     throw new TypeError("IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY must be the customer 32-byte hexadecimal TOTP encryption key.");
   }
-  const ca = await readFile(caPath, 'utf8');
+  const ca = await readFileImpl(caPath, 'utf8');
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) throw new TypeError('TradeMate customer database CA certificate is invalid.');
   const encryptionKey = Buffer.from(encryptionKeyHex, 'hex');
   const createPool = poolFactory ?? (async options => {
