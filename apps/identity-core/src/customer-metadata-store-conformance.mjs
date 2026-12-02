@@ -114,6 +114,7 @@ export async function runCustomerMetadataStoreConformance({
     expiresAt,
   });
 
+  let stage = 'consent-roundtrip';
   try {
     cleanupRequired = true;
     await state.saveConsent(testIdentityId, testClientId, scopes);
@@ -129,6 +130,7 @@ export async function runCustomerMetadataStoreConformance({
     'After consent revocation, renewed consent contains only newly approved scopes and does not restore previously revoked scopes.');
     await state.saveConsent(testIdentityId, testClientId, scopes);
 
+    stage = 'pending-consent';
     const pendingHash = hash();
     const pending = pendingPayload();
     await state.createPending(pendingHash, pending, expiresAt);
@@ -161,6 +163,7 @@ export async function runCustomerMetadataStoreConformance({
     record('pending-consent-expiry', expiredPending === null,
       'Expired pending consent cannot be consumed.');
 
+    stage = 'authorization-code';
     const codeHash = hash();
     const recordForCode = codeRecord();
     await state.createAuthorizationCode(codeHash, recordForCode);
@@ -198,6 +201,7 @@ export async function runCustomerMetadataStoreConformance({
     record('authorization-code-expiry', expiredCode === null,
       'Expired authorization codes cannot be redeemed.');
 
+    stage = 'token-revocation';
     const tokenJti = 'mdi-conformance-' + runId;
     await state.recordIssuedToken(tokenJti, testIdentityId, testClientId, expiresAt);
     const beforeRevoke = await state.isTokenRevoked(tokenJti);
@@ -208,6 +212,7 @@ export async function runCustomerMetadataStoreConformance({
     record('token-revocation-persistence', beforeRevoke === false && afterRevoke === true && afterReinitialize === true,
       'Issued-token state and revocation remain observable after adapter reinitialization.');
 
+    stage = 'consent-revocation-cascade';
     const cascadePendingHash = hash();
     const cascadeCodeHash = hash();
     const cascadeJti = 'mdi-conformance-cascade-' + runId;
@@ -231,6 +236,7 @@ export async function runCustomerMetadataStoreConformance({
     record('issued-token-after-consent-revocation', postRevokeTokenAccepted === false,
       'The store refuses to record new OIDC tokens after consent has been revoked.');
 
+    stage = 'revocation-recording-race';
     await state.saveConsent(testIdentityId, testClientId, scopes);
     const raceJti = 'mdi-conformance-race-' + runId;
     const [recordResult, revokeResult] = await Promise.allSettled([
@@ -243,6 +249,7 @@ export async function runCustomerMetadataStoreConformance({
     record('revocation-recording-race', raceSafe,
       'Concurrent token recording and consent revocation cannot leave a successfully recorded token active.');
 
+    stage = 'tenant-isolation';
     await state.saveConsent(testIdentityId, testClientId, scopes);
     const foreignTenantId = tenantId === 'mdi-conformance-foreign' ? 'mdi-conformance-foreign-2' : 'mdi-conformance-foreign';
     const foreign = createCustomerMetadataRegistries({ provider, tenantId: foreignTenantId });
@@ -252,7 +259,7 @@ export async function runCustomerMetadataStoreConformance({
     await state.revokeConsent(testIdentityId, testClientId);
   } catch {
     record('provider-state-conformance', false,
-      'One or more state, transaction, expiry, replay or revocation operations failed.');
+      'One or more state, transaction, expiry, replay or revocation operations failed during ' + stage + '.');
   } finally {
     if (cleanupRequired) {
       try {
