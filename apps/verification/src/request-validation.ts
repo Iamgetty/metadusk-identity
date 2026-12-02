@@ -148,7 +148,7 @@ export async function validateCreateVerificationRequest(
     if (!plainRecord(transaction) || !hasOnlyKeys(transaction, ['assetCode', 'assetType', 'amount', 'originCountry', 'destinationCountry', 'originatorReference', 'beneficiaryReference', 'network', 'transactionHash']) ||
         typeof transaction.assetCode !== 'string' || !/^[A-Z0-9]{2,12}$/.test(transaction.assetCode) ||
         (transaction.assetType !== 'fiat' && transaction.assetType !== 'virtual_asset') ||
-        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\d{0,29})(?:\\.\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
+        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\d{0,29})(?:\.\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
         typeof transaction.originCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.originCountry) ||
         typeof transaction.destinationCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.destinationCountry) ||
         typeof transaction.originatorReference !== 'string' || transaction.originatorReference.length < 1 || transaction.originatorReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.originatorReference) ||
