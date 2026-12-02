@@ -1,4 +1,5 @@
 import { createDecipheriv, createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const HEX_64 = /^[0-9a-f]{64}$/i;
@@ -85,24 +86,30 @@ function identityRecord(row) {
  * No application tables are queried directly; this adapter invokes narrowly
  * scoped SECURITY DEFINER functions only.
  */
-export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env }) {
+export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env, PoolClass } = {}) {
   if (typeof tenantId !== 'string' || !tenantId) throw new TypeError('tenantId is required.');
-  const connectionString = env.IDENTITY_CUSTOMER_DATABASE_URL;
+  const connectionString = env.TRADEMATE_IDENTITY_DATABASE_URL ?? env.IDENTITY_CUSTOMER_DATABASE_URL;
   const encryptionKeyHex = env.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY;
+  const sslMode = env.TRADEMATE_IDENTITY_PGSSLMODE;
+  const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
   if (typeof connectionString !== 'string' || !connectionString.startsWith('postgres')) {
-    throw new TypeError('IDENTITY_CUSTOMER_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
+    throw new TypeError('TRADEMATE_IDENTITY_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
   }
   if (typeof encryptionKeyHex !== 'string' || !HEX_64.test(encryptionKeyHex)) {
     throw new TypeError("IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY must be the customer 32-byte hexadecimal TOTP encryption key.");
   }
-  if (env.NODE_ENV === 'production' && env.IDENTITY_CUSTOMER_DATABASE_SSL === 'disable') {
-    throw new TypeError('Customer database TLS cannot be disabled in production.');
+  if (sslMode !== 'verify-full' || typeof caPath !== 'string' || !caPath.startsWith('/')) {
+    throw new TypeError('TradeMate Identity database access requires TLS verify-full and an absolute customer CA certificate path.');
+  }
+  const ca = await readFile(caPath, 'utf8');
+  if (!ca.includes('-----BEGIN CERTIFICATE-----')) {
+    throw new TypeError('TradeMate Identity database CA certificate is invalid.');
   }
   const encryptionKey = Buffer.from(encryptionKeyHex, 'hex');
-  const { Pool } = await import('pg');
+  const Pool = PoolClass ?? (await import('pg')).Pool;
   const pool = new Pool({
     connectionString,
-    ssl: env.IDENTITY_CUSTOMER_DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: true },
+    ssl: { rejectUnauthorized: true, ca },
     max: 5,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
