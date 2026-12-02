@@ -130,9 +130,12 @@ The current TradeMate schema also uses narrowly scoped `SECURITY DEFINER` functi
 
 The initial mapping to qualify is:
 
-- Credential lookup: `trademate_private.resolve_password_login_credentials(email)`, returning the stable user ID, email, display name, country, status, email-verification timestamp and password hash.
-- Session creation: `trademate_private.issue_password_login_session(user_id, verified_password_hash, token_hash, expires_at, ip_address, user_agent)`, which re-checks account status, email verification and unchanged password hash before inserting the session and audit/notification records.
-- Session verification/revocation: use the existing scoped presented-session resolution and logout/revocation operations, after verifying the exact current function signatures and grants for the dedicated Identity database role.
+- Credential lookup: `trademate_private.resolve_password_login_credentials(email)` and `trademate_private.resolve_customer_identity(user_id)`, returning only the fields consumed by the reference adapter.
+- Session creation: `trademate_private.issue_customer_identity_password_login_session(user_id, verified_password_hash, token_hash, expires_at, ip_address, user_agent)`, which must re-check account status, email verification and unchanged password hash before inserting the session.
+- Session verification/revocation: `trademate_private.resolve_customer_identity_session(token_hash)` and `trademate_private.logout_presented_session(token_hash)`.
+- MFA challenge and completion: `issue_customer_identity_totp_challenge`, `resolve_totp_login_challenge`, `record_totp_login_failure` and `complete_customer_identity_totp_login`, as called by the reference adapter.
+
+These are the function names used by the current adapter code. Confirm the exact argument and return types, security-definer ownership, search path, row-level tenant boundaries and EXECUTE grants against the applied staging migration before connecting. The adapter's readiness check verifies that the dedicated `trademate_identity` role can execute each required function; it does not replace end-to-end conformance testing.
 
 This is a source-level integration map, not evidence that the Identity adapter is connected to TradeMate. The dedicated database role, function grants, session verification/revocation mapping, MFA behavior, key delivery and end-to-end TradeMate client integration must be reviewed and tested in isolated staging before activation. Do not read production credentials or use production customer accounts for conformance.
 
@@ -145,7 +148,7 @@ The adapter requires the customer's own:
 - Existing TradeMate `TOTP_ENCRYPTION_KEY`, supplied to the trusted adapter as `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` through protected secret injection. It is never committed to source control. Note that this places the key in the Identity runtime's process memory; use a customer-controlled remote verifier instead if that trust boundary is unacceptable.
 - Reviewed database migration `063_customer_identity_authentication_adapter.sql` and the updated security role bootstrap.
 
-The `trademate_identity` capability role is created as `NOLOGIN` with no elevated privileges. A separate `trademate_identity_login` principal is created with LOGIN but NOINHERIT, no elevated privileges and no direct table/function grants; it can only assume the capability role. The customer must separately provision its approved password/IAM authentication and connection secret after review. The adapter requires TLS certificate validation by default. It does not use TradeMate's broad `trademate_app` role.
+The `trademate_identity` capability role is created as `NOLOGIN` with no elevated privileges. A separate `trademate_identity_login` principal is created with LOGIN but NOINHERIT, no elevated privileges and no direct table/function grants; it can only assume the capability role. The customer must separately provision its approved password/IAM authentication and connection secret after review. The adapter requires TLS certificate validation by default. Its readiness check confirms the connection has assumed `trademate_identity` and that this role has EXECUTE permission on each required authentication/MFA function. It does not use TradeMate's broad `trademate_app` role.
 
 ## 5. Installation configuration
 
