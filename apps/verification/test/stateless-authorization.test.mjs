@@ -39,3 +39,19 @@ test('rejects malformed product requests and tenant claims', () => {
 test('rejects a token that expires before the authorization decision', () => {
   assert.throws(() => authorizeStatelessVerification(identity, 'kyc', 'verification:create', identity.expiresAt), StatelessAuthorizationError);
 });
+
+
+test('requires product-specific least-privilege scopes for age, address, phone and email checks', () => {
+  for (const [productId, scope] of [
+    ['age-verification', 'verification:age'],
+    ['address-verification', 'verification:address'],
+    ['phone-verification', 'verification:phone'],
+    ['email-verification', 'verification:email'],
+  ]) {
+    const scopedIdentity = { ...identity, productIds: [productId], scopes: [scope] };
+    const context = authorizeStatelessVerification(scopedIdentity, productId, scope);
+    assert.equal(context.productId, productId);
+    assert.deepEqual(context.scopes, [scope]);
+    assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
+  }
+});
