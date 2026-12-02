@@ -63,7 +63,8 @@ export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
   | 'business_registry' | 'business_ownership'
   | 'age_verification' | 'address_verification' | 'phone_verification' | 'email_verification'
-  | 'aml_screening' | 'sanctions_screening' | 'pep_screening' | 'fraud_risk_assessment';
+  | 'aml_screening' | 'sanctions_screening' | 'pep_screening' | 'fraud_risk_assessment'
+  | 'transaction_monitoring' | 'travel_rule';
 export type VerificationOutcome = 'verified' | 'not_verified' | 'inconclusive' | 'manual_review' | 'not_supported';
 export type VerificationEvidenceType = 'government_id_front' | 'government_id_back' | 'selfie' | 'business_registration';
 export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification';
@@ -86,12 +87,24 @@ export interface PassportChipBundle {
   sodBase64: string;
   dataGroups: readonly PassportChipDataGroup[];
 }
+export interface TransactionVerificationContext {
+  assetCode: string;
+  assetType: 'fiat' | 'virtual_asset';
+  amount: string;
+  originCountry: string;
+  destinationCountry: string;
+  originatorReference: string;
+  beneficiaryReference: string;
+  network?: string;
+  transactionHash?: string;
+}
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
   evidence: readonly VerificationEvidence[];
+  transaction?: TransactionVerificationContext;
   /** Optional NFC chip capture; access-control secrets must never be included. */
   passportChip?: PassportChipBundle;
 }
