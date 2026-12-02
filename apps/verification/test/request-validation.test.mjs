@@ -137,3 +137,41 @@ test('rejects passport chip bundles for business and liveness requests', async (
     evidence: [{ type: 'business_registration', mediaType: 'application/pdf', data: validPdf }], passportChip,
   }, now, 'kyb'), VerificationRequestValidationError);
 });
+
+
+test('accepts reference-only personal identity checks without collecting or retaining evidence', async () => {
+  for (const [productId, kind] of [
+    ['age-verification', 'age_verification'],
+    ['address-verification', 'address_verification'],
+    ['phone-verification', 'phone_verification'],
+    ['email-verification', 'email_verification'],
+  ]) {
+    const result = await validateCreateVerificationRequest({
+      kind,
+      countryCode: 'NG',
+      subject: { reference: 'customer-owned-reference-01', type: 'individual' },
+      consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+      evidence: [],
+    }, now, productId);
+    assert.equal(result.kind, kind);
+    assert.equal(result.evidence.length, 0);
+    assert.equal(result.subject.reference, 'customer-owned-reference-01');
+  }
+});
+
+test('rejects evidence or business subjects for reference-only personal identity checks', async () => {
+  const request = {
+    kind: 'phone_verification',
+    countryCode: 'NG',
+    subject: { reference: 'customer-owned-reference-01', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+  };
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, subject: { reference: 'business-1', type: 'business' },
+  }, now, 'phone-verification'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest({
+    ...request, evidence: [{ type: 'government_id_front', mediaType: 'application/pdf', data: validPdf }],
+  }, now, 'phone-verification'), VerificationRequestValidationError);
+  await assert.rejects(() => validateCreateVerificationRequest(request, now, 'email-verification'), VerificationRequestValidationError);
+});
