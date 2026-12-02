@@ -83,6 +83,26 @@ async function readBoundedJson(request) {
   try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return undefined; }
 }
 
+function decodeBase64UrlJson(value) {
+  try {
+    const binary = atob(value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - value.length % 4) % 4));
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    if (b64url(bytes) !== value) return null;
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch { return null; }
+}
+
+function validSigningInput(value, kid) {
+  const parts = value.split('.');
+  if (parts.length !== 2 || parts.some(part => !part)) return false;
+  const header = decodeBase64UrlJson(parts[0]);
+  const claims = decodeBase64UrlJson(parts[1]);
+  return Boolean(header && typeof header === 'object' && !Array.isArray(header) &&
+    header.alg === 'EdDSA' && header.typ === 'JWT' && header.kid === kid &&
+    Object.keys(header).every(key => ['alg', 'typ', 'kid'].includes(key)) &&
+    claims && typeof claims === 'object' && !Array.isArray(claims));
+}
+
 async function handleSigningRequest(request, env, pathname) {
   if (!['/internal/signing/v1/health', '/internal/signing/v1/sign'].includes(pathname)) return null;
   if (!await authorized(request, env)) return json({ error: 'unauthorized' }, 401);
@@ -113,7 +133,7 @@ async function handleSigningRequest(request, env, pathname) {
   if (body === null) return json({ error: 'request_too_large' }, 413);
   if (body === undefined) return json({ error: 'invalid_request' }, 400);
   if (body?.kid !== config.activeKid || typeof body?.signingInput !== 'string' ||
-      body.signingInput.length < 20 || body.signingInput.length > 32768 ||
+      body.signingInput.length < 20 || body.signingInput.length > 32768 || !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(body.signingInput) || !validSigningInput(body.signingInput, config.activeKid)) {
       !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(body.signingInput)) {
     return json({ error: 'invalid_signing_request' }, 400);
   }
