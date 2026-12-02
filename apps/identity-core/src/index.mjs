@@ -58,6 +58,9 @@ async function loadCustomerDatabaseAuthenticationServices() {
     throw new Error('Customer database authentication module must export createCustomerDatabaseAuthenticationProvider().');
   }
   const provider = await factory({ tenantId, env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires customer database authentication provider healthCheck().');
+  }
   return createCustomerDatabaseAuthenticationServices({ provider, tenantId });
 }
 
