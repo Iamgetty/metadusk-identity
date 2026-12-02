@@ -80,7 +80,8 @@ function identityRecord(row) {
  * TradeMate's customer-owned PostgreSQL adapter for Metadusk Identity.
  *
  * Requires the reviewed 063_customer_identity_authentication_adapter.sql
- * migration and a dedicated trademate_identity login provisioned by TradeMate.
+ * migration, a customer-provisioned trademate_identity_login principal, and
+ * membership in the restricted NOLOGIN trademate_identity capability role.
  * No application tables are queried directly; this adapter invokes narrowly
  * scoped SECURITY DEFINER functions only.
  */
@@ -106,6 +107,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
     application_name: 'metadusk-identity-customer-adapter',
+    options: '-c role=trademate_identity',
   });
 
   const provider = {
