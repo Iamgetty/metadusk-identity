@@ -4,6 +4,17 @@ import { readFile } from 'node:fs/promises';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const HEX_64 = /^[0-9a-f]{64}$/i;
 const HEX = /^[0-9a-f]+$/i;
+const CUSTOMER_AUTH_FUNCTIONS = Object.freeze([
+  'resolve_password_login_credentials',
+  'resolve_customer_identity',
+  'issue_customer_identity_password_login_session',
+  'resolve_customer_identity_session',
+  'logout_presented_session',
+  'issue_customer_identity_totp_challenge',
+  'resolve_totp_login_challenge',
+  'record_totp_login_failure',
+  'complete_customer_identity_totp_login',
+]);
 
 function digest(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex');
@@ -86,7 +97,7 @@ function identityRecord(row) {
  * No application tables are queried directly; this adapter invokes narrowly
  * scoped SECURITY DEFINER functions only.
  */
-export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env }) {
+export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env, poolFactory } = {}) {
   if (typeof tenantId !== 'string' || !tenantId) throw new TypeError('tenantId is required.');
   const connectionString = env.TRADEMATE_IDENTITY_DATABASE_URL;
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
@@ -103,8 +114,11 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   const ca = await readFile(caPath, 'utf8');
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) throw new TypeError('TradeMate customer database CA certificate is invalid.');
   const encryptionKey = Buffer.from(encryptionKeyHex, 'hex');
-  const { Pool } = await import('pg');
-  const pool = new Pool({
+  const createPool = poolFactory ?? (async options => {
+    const { Pool } = await import('pg');
+    return new Pool(options);
+  });
+  const pool = await createPool({
     connectionString,
     ssl: { rejectUnauthorized: true, ca },
     max: 5,
@@ -254,17 +268,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
 
     async healthCheck(context) {
       if (context?.tenantId !== tenantId || encryptionKey.length !== 32) return false;
-      const requiredFunctions = [
-        'resolve_password_login_credentials',
-        'resolve_customer_identity',
-        'issue_customer_identity_password_login_session',
-        'resolve_customer_identity_session',
-        'logout_presented_session',
-        'issue_customer_identity_totp_challenge',
-        'resolve_totp_login_challenge',
-        'record_totp_login_failure',
-        'complete_customer_identity_totp_login',
-      ];
+      const requiredFunctions = CUSTOMER_AUTH_FUNCTIONS;
       const result = await pool.query(
         `SELECT current_user = 'trademate_identity' AND NOT EXISTS (
            SELECT 1
