@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MetaduskIdentityClient, MetaduskIdentityError } from '../dist/index.js';
 
-const token = 'test-access-token';
+const token = 'test-token-' + '0'.repeat(40);
 
 test('fetches products with a short-lived server-side bearer token and no-store cache', async () => {
   let calls = 0;
