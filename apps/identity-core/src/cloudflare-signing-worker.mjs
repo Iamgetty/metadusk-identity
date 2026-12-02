@@ -134,7 +134,6 @@ async function handleSigningRequest(request, env, pathname) {
   if (body === undefined) return json({ error: 'invalid_request' }, 400);
   if (body?.kid !== config.activeKid || typeof body?.signingInput !== 'string' ||
       body.signingInput.length < 20 || body.signingInput.length > 32768 || !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(body.signingInput) || !validSigningInput(body.signingInput, config.activeKid)) {
-      !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(body.signingInput)) {
     return json({ error: 'invalid_signing_request' }, 400);
   }
   try {
