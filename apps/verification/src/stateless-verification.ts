@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateVerificationRequest, VerificationResult } from './contracts.js';
-import { resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
+import { CoverageUnavailableError, resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
 import { executeProviderCheck } from './provider-execution.js';
 import type { ProviderAdapter } from './provider-adapter.js';
 import { validateCreateVerificationRequest } from './request-validation.js';
@@ -67,11 +67,29 @@ export async function executeStatelessVerification(
     const route = resolveCountryCoverage(registry, adapters, {
       countryCode: request.countryCode,
       productId: options.productId,
-      subjectType: request.subject.type === 'individual' ? 'person' : 'business',
+      subjectType: request.subject.type === 'individual' ? 'person' :
+        request.subject.type === 'business' ? 'business' : 'transaction',
       assuranceLevel: 'standard',
       ...(usesNativePipeline ? {} : { verificationKind: request.kind }),
       now: createdAt,
     });
+
+    // Cross-border transaction products require explicit live approval in both
+    // origin and destination jurisdictions, backed by the same adapter. A live
+    // origin route alone must never authorize a destination-country transfer.
+    const destinationRoute = request.transaction
+      ? resolveCountryCoverage(registry, adapters, {
+          countryCode: request.transaction.destinationCountry,
+          productId: options.productId,
+          subjectType: 'transaction',
+          assuranceLevel: 'standard',
+          verificationKind: request.kind,
+          now: createdAt,
+        })
+      : undefined;
+    if (destinationRoute && destinationRoute.adapter.adapterKey !== route.adapter.adapterKey) {
+      throw new CoverageUnavailableError();
+    }
 
     const verificationId = randomUUID();
 
@@ -99,7 +117,9 @@ export async function executeStatelessVerification(
         status: 'completed',
         outcome: aggregateNativeOutcome(checks.map(item => item.outcome)),
         countryCode: resultCountryCode,
-        policyVersion: route.coverage.policyVersion,
+        policyVersion: destinationRoute
+          ? route.coverage.policyVersion + '+' + destinationRoute.coverage.policyVersion
+          : route.coverage.policyVersion,
         createdAt: createdAt.toISOString(),
         updatedAt: completedAt.toISOString(),
         checks,
