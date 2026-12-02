@@ -17,7 +17,7 @@ export interface CountryProductCoverage {
   countryCode: AfricanCountryCode;
   productId: string;
   status: CoverageStatus;
-  supportedSubjectTypes: readonly ('person' | 'business')[];
+  supportedSubjectTypes: readonly ('person' | 'business' | 'transaction')[];
   assuranceLevels: readonly string[];
   approvedAdapterKeys: readonly string[];
   policyVersion: string;
@@ -43,7 +43,7 @@ export interface CoverageRequest {
   verificationKind?: import('./contracts.js').VerificationKind;
   countryCode: string;
   productId: string;
-  subjectType: 'person' | 'business';
+  subjectType: 'person' | 'business' | 'transaction';
   assuranceLevel: string;
   now?: Date;
 }
@@ -101,7 +101,7 @@ export function validateCoverageRegistry(registry: CountryCoverageRegistry): voi
         !isCanonicalUtcTimestamp(entry.effectiveFrom) ||
         !isCanonicalUtcTimestamp(entry.reviewedAt) ||
         !Array.isArray(entry.supportedSubjectTypes) || entry.supportedSubjectTypes.length === 0 ||
-        !entry.supportedSubjectTypes.every((type: unknown) => type === 'person' || type === 'business') ||
+        !entry.supportedSubjectTypes.every((type: unknown) => type === 'person' || type === 'business' || type === 'transaction') ||
         new Set(entry.supportedSubjectTypes).size !== entry.supportedSubjectTypes.length ||
         !Array.isArray(entry.assuranceLevels) || entry.assuranceLevels.length === 0 ||
         !entry.assuranceLevels.every((level: unknown) => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)) ||
