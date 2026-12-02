@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MetaduskIdentityClient, MetaduskIdentityError } from '../dist/index.js';
 
-const token = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzdmMifQ.signature-placeholder-1234567890';
+const token = 'test-token-' + '0'.repeat(40);
+const jwtToken = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl';
 
 test('fetches products with a short-lived server-side bearer token and no-store cache', async () => {
   let calls = 0;
@@ -160,7 +161,7 @@ test('exposes headless application, organisation and authorization SDK methods',
 });
 
 test('requests OAuth client-credentials tokens and retrieves metadata and signing keys',async()=>{
- const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,init});if(url.pathname==='/oauth2/token')return Response.json({access_token:token,token_type:'Bearer',expires_in:600,scope:'organisation:read'});if(url.pathname==='/oauth2/jwks')return Response.json({keys:[{kty:'OKP',crv:'Ed25519',x:'public',use:'sig',alg:'EdDSA',kid:'key-1'}]});return Response.json({issuer:'https://identity.example.test',token_endpoint:'https://identity.example.test/oauth2/token',jwks_uri:'https://identity.example.test/oauth2/jwks',revocation_endpoint:'https://identity.example.test/oauth2/revoke',introspection_endpoint:'https://identity.example.test/oauth2/introspect',grant_types_supported:['client_credentials'],token_endpoint_auth_methods_supported:['client_secret_basic']})}});
+ const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,init});if(url.pathname==='/oauth2/token')return Response.json({access_token:jwtToken,token_type:'Bearer',expires_in:600,scope:'organisation:read'});if(url.pathname==='/oauth2/jwks')return Response.json({keys:[{kty:'OKP',crv:'Ed25519',x:'public',use:'sig',alg:'EdDSA',kid:'key-1'}]});return Response.json({issuer:'https://identity.example.test',token_endpoint:'https://identity.example.test/oauth2/token',jwks_uri:'https://identity.example.test/oauth2/jwks',revocation_endpoint:'https://identity.example.test/oauth2/revoke',introspection_endpoint:'https://identity.example.test/oauth2/introspect',grant_types_supported:['client_credentials'],token_endpoint_auth_methods_supported:['client_secret_basic']})}});
  const issued=await client.getClientCredentialsToken({clientId:'mdi_app_0123456789abcdef0123456789abcdef',clientSecret:'s'.repeat(40),scope:['organisation:read']});assert.equal(issued.expires_in,600);
  assert.equal((await client.getOAuthMetadata()).grant_types_supported[0],'client_credentials');assert.equal((await client.getSigningKeys()).keys[0].alg,'EdDSA');assert.deepEqual(calls.map(c=>c.path),['/oauth2/token','/.well-known/oauth-authorization-server','/oauth2/jwks']);assert.equal(calls[0].init.cache,'no-store');
 });
@@ -171,11 +172,11 @@ test('starts OpenID Connect authorization with fresh PKCE, state and nonce and s
  const consent=await client.completeOpenIdConnectConsent(start.consent_request_id,'approve');assert.equal(consent.approved,true);assert.deepEqual(calls.map(c=>c.path),['/oauth2/authorize','/oauth2/consent']);
 });
 test('exchanges authorization code and calls userinfo with only the returned access token',async()=>{
- const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,headers:new Headers(init.headers)});if(url.pathname==='/oauth2/token')return Response.json({access_token:token,id_token:token,token_type:'Bearer',expires_in:600,scope:'openid profile'});return Response.json({sub:'mdi_123',name:'Example User'})}});
- const result=await client.exchangeOpenIdConnectCode({clientId:'mdi_app_0123456789abcdef0123456789abcdef',redirectUri:'https://client.example.test/cb',code:'c'.repeat(43),codeVerifier:'v'.repeat(43)});assert.equal(result.token_type,'Bearer');const info=await client.getOpenIdUserInfo(result.access_token);assert.equal(info.sub,'mdi_123');assert.equal(calls[1].headers.get('authorization'),'Bearer '+token);assert.equal(calls[1].headers.has('content-type'),false);
+ const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,headers:new Headers(init.headers)});if(url.pathname==='/oauth2/token')return Response.json({access_token:jwtToken,id_token:jwtToken,token_type:'Bearer',expires_in:600,scope:'openid profile'});return Response.json({sub:'mdi_123',name:'Example User'})}});
+ const result=await client.exchangeOpenIdConnectCode({clientId:'mdi_app_0123456789abcdef0123456789abcdef',redirectUri:'https://client.example.test/cb',code:'c'.repeat(43),codeVerifier:'v'.repeat(43)});assert.equal(result.token_type,'Bearer');const info=await client.getOpenIdUserInfo(result.access_token);assert.equal(info.sub,'mdi_123');assert.equal(calls[1].headers.get('authorization'),'Bearer '+jwtToken);assert.equal(calls[1].headers.has('content-type'),false);
 });
 test('supports confidential OIDC token exchange with HTTP Basic authentication',async()=>{
- let captured;const client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{captured={headers:new Headers(init.headers),body:init.body};return Response.json({access_token:token,id_token:token,token_type:'Bearer',expires_in:600,scope:'openid'})}});
+ let captured;const client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{captured={headers:new Headers(init.headers),body:init.body};return Response.json({access_token:jwtToken,id_token:jwtToken,token_type:'Bearer',expires_in:600,scope:'openid'})}});
  await client.exchangeOpenIdConnectCode({clientId:'mdi_app_0123456789abcdef0123456789abcdef',clientSecret:'s'.repeat(40),redirectUri:'https://client.example.test/cb',code:'c'.repeat(43),codeVerifier:'v'.repeat(43)});assert.match(captured.headers.get('authorization'),/^Basic /);assert.equal(new URLSearchParams(captured.body).has('client_id'),false);
 });
 
