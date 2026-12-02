@@ -79,7 +79,7 @@ test('OAuth and OIDC protocol state and revocation are delegated to the customer
   await registries.oauthStateStore.consumePending(Buffer.from('request-hash'), 'mdi_subject_1');
   await registries.oauthStateStore.createAuthorizationCode(Buffer.from('code-hash'), { identityId: 'mdi_subject_1' });
   await registries.oauthStateStore.getAuthorizationCodeChallenge(Buffer.from('code-hash'), 'mdi_app_1', 'https://client.example.test/callback');
-  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'), 'mdi_app_1', 'https://client.example.test/callback');
+  await registries.oauthStateStore.redeemAuthorizationCode(Buffer.from('code-hash'), 'mdi_app_1', 'https://client.example.test/callback', 'synthetic-pkce-challenge');
   await registries.oauthStateStore.recordIssuedToken('jti-1', 'mdi_subject_1', 'mdi_app_1', 2000000000);
   await registries.revocationStore.revokeToken('jti-1', 'mdi_app_1', 'oidc_access', 2000000000);
   await registries.revocationStore.isTokenRevoked('jti-1');
