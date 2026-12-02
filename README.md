@@ -177,3 +177,32 @@ Current provider contract versions are enforced at runtime: customer identity pr
 
 
 The signing-provider qualification command is `cd apps/identity-core && npm run conformance:signing`. It requires a customer-supplied non-production signing module, explicit `IDENTITY_ALLOW_CONFORMANCE_SIGNING=true` and `IDENTITY_ALLOW_CONFORMANCE_ROTATION=true`, and staging/test mode. It verifies public-only Ed25519 key metadata, synthetic signing/verification, tamper and wrong-algorithm rejection, provider outage handling and key-rotation overlap. It does not prove the customer's KMS/HSM custody, access policy, backup or compromise-recovery evidence.
+
+
+## Independent service boundaries
+
+Metadusk Identity contains two independently operable service domains:
+
+- **DII — Digital Identity Infrastructure:** `services/dii`. Owns identity authority, authentication, sessions, account security, organisations, authorization, applications, OAuth/OIDC and federation.
+- **MTS — Metadusk Trust Services:** `services/mts`. Owns verification products, provider orchestration, document/evidence workflows, screening and transaction trust.
+
+Each service directory has its own `package.json`, `service.json` manifest and README, with commands to run, build or test its existing runtime. The implementation sources remain under `apps/identity-core` (DII) and `apps/verification` (MTS) for now. This preserves existing deployment, CI, migration and import paths while establishing separate service boundaries. Moving the runtime source trees or changing production deployment paths is a later, explicit migration—not part of creating these service directories.
+
+### Run a service
+
+From `services/dii`:
+
+```sh
+npm run install:runtime
+npm start
+```
+
+From `services/mts`:
+
+```sh
+npm run install:runtime
+npm run build
+npm start
+```
+
+Both services require Node.js 24 or newer. Provider availability, persistence configuration and production readiness remain governed by each service's existing runtime configuration and release controls.
