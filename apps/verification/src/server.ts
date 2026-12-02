@@ -5,6 +5,7 @@ import type { CreateVerificationRequest } from './contracts.js';
 import { readBearerToken, BearerTokenError } from './bearer-token.js';
 import { OidcTokenValidator, OidcTokenInfrastructureError, OidcTokenValidationError, type ValidatedOidcIdentity } from './oidc-token-validation.js';
 import { authorizeStatelessVerification, StatelessAuthorizationError } from './stateless-authorization.js';
+import { requiredScopeForProduct } from './scope-catalogue.js';
 import { executeStatelessVerification } from './stateless-verification.js';
 import { VerificationRequestValidationError, isVerificationKindSupportedByProduct } from './request-validation.js';
 import { EvidenceParserUnavailableError } from './evidence-validation-process.js';
@@ -183,7 +184,7 @@ async function createVerification(
       ...(validatedIdentity.scopes === undefined ? {} : { scopes: [...validatedIdentity.scopes] }),
     };
     if (runtime.oidcValidator instanceof OidcTokenValidator) clearSensitiveMemory(validatedIdentity);
-    authorization = authorizeStatelessVerification(identity, productId);
+    authorization = authorizeStatelessVerification(identity, productId, requiredScopeForProduct(productId));
     tenantId = authorization.tenantId;
   } catch (error) {
     if (error instanceof OidcTokenInfrastructureError) {
