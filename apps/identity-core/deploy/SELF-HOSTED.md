@@ -24,7 +24,7 @@ Metadusk Identity does not provision or own customer credential storage. Choose 
 5. Create `/etc/metadusk-identity` with `sudo install -d -o root -g metadusk-identity -m 0750 /etc/metadusk-identity`.
 6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
 7. Install the selected customer authentication module plus the customer metadata, signing-key and distributed rate-limiter modules at the absolute paths configured in the environment file. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
-8. From `/opt/metadusk-identity/apps/identity-core`, install the customer-authentication runtime set with `npm ci --omit=optional --omit=dev --no-audit --no-fund`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
+8. From `/opt/metadusk-identity/apps/identity-core`, install the customer-authentication runtime set with `npm ci --omit=dev --no-audit --no-fund`. This installs the optional PostgreSQL client driver used by the TradeMate customer-database adapter; it does not provision or require a Metadusk database. Do not run Metadusk database migrations for this profile.
 9. Run the self-hosted preflight as the service account with the same environment variables systemd will load:
    `node scripts/self-hosted-preflight.mjs`.
 10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
