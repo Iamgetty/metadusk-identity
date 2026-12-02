@@ -35,6 +35,7 @@ const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze
   'travel-rule': ['travel_rule'],
 });
 const TRANSACTION_KINDS = new Set(['transaction_monitoring', 'travel_rule']);
+const PERSONAL_IDENTITY_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification']);
 const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
 
 /** Whether a verification kind is part of a product's implemented request contract. */
@@ -147,12 +148,12 @@ export async function validateCreateVerificationRequest(
     if (!plainRecord(transaction) || !hasOnlyKeys(transaction, ['assetCode', 'assetType', 'amount', 'originCountry', 'destinationCountry', 'originatorReference', 'beneficiaryReference', 'network', 'transactionHash']) ||
         typeof transaction.assetCode !== 'string' || !/^[A-Z0-9]{2,12}$/.test(transaction.assetCode) ||
         (transaction.assetType !== 'fiat' && transaction.assetType !== 'virtual_asset') ||
-        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\\d{0,29})(?:\\.\\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
+        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\d{0,29})(?:\\.\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
         typeof transaction.originCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.originCountry) ||
         typeof transaction.destinationCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.destinationCountry) ||
-        typeof transaction.originatorReference !== 'string' || transaction.originatorReference.length < 1 || transaction.originatorReference.length > MAX_SUBJECT_REFERENCE || /[\\u0000-\\u001f\\u007f]/.test(transaction.originatorReference) ||
-        typeof transaction.beneficiaryReference !== 'string' || transaction.beneficiaryReference.length < 1 || transaction.beneficiaryReference.length > MAX_SUBJECT_REFERENCE || /[\\u0000-\\u001f\\u007f]/.test(transaction.beneficiaryReference) ||
-        (transaction.network !== undefined && (typeof transaction.network !== 'string' || transaction.network.length < 1 || transaction.network.length > 64 || /[\\u0000-\\u001f\\u007f]/.test(transaction.network))) ||
+        typeof transaction.originatorReference !== 'string' || transaction.originatorReference.length < 1 || transaction.originatorReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.originatorReference) ||
+        typeof transaction.beneficiaryReference !== 'string' || transaction.beneficiaryReference.length < 1 || transaction.beneficiaryReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.beneficiaryReference) ||
+        (transaction.network !== undefined && (typeof transaction.network !== 'string' || transaction.network.length < 1 || transaction.network.length > 64 || /[\u0000-\u001f\u007f]/.test(transaction.network))) ||
         (transaction.transactionHash !== undefined && (typeof transaction.transactionHash !== 'string' || transaction.transactionHash.length < 8 || transaction.transactionHash.length > 128 || !/^[A-Za-z0-9:_-]+$/.test(transaction.transactionHash))) ||
         value.subject.type !== 'transaction') throw new VerificationRequestValidationError();
   } else if (transaction !== undefined || value.subject.type === 'transaction') {
@@ -178,10 +179,11 @@ export async function validateCreateVerificationRequest(
   }
 
   const requiresFront = value.kind === 'individual_identity' || value.kind === 'government_id' || value.kind === 'face_match';
-  const evidenceFreePersonalCheck = EVIDENCE_FREE_KINDS.has(value.kind);
+  const evidenceFreePersonalCheck = PERSONAL_IDENTITY_KINDS.has(value.kind);
   const requiresSelfie = value.kind === 'face_match' || value.kind === 'liveness';
   const requiresBusinessDocument = value.kind === 'business_registry' || value.kind === 'business_ownership';
   if ((evidenceFreePersonalCheck && (value.subject.type !== 'individual' || evidence.length !== 0)) ||
+      (transactionKind && evidence.length !== 0) ||
       (requiresFront && !seen.has('government_id_front')) ||
       (requiresSelfie && !seen.has('selfie')) ||
       (requiresBusinessDocument && !seen.has('business_registration')) ||
@@ -194,7 +196,7 @@ export async function validateCreateVerificationRequest(
   return {
     kind: value.kind as CreateVerificationRequest['kind'],
     countryCode: value.countryCode,
-    subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' },
+    subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' | 'transaction' },
     consent: {
       captured: true,
       capturedAt: value.consent.capturedAt,
