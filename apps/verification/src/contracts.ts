@@ -10,7 +10,11 @@ export type VerificationKind =
   | 'age_verification'
   | 'address_verification'
   | 'phone_verification'
-  | 'email_verification';
+  | 'email_verification'
+  | 'aml_screening'
+  | 'sanctions_screening'
+  | 'pep_screening'
+  | 'fraud_risk_assessment';
 
 export type VerificationOutcome =
   | 'verified'
