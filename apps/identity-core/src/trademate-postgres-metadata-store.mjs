@@ -250,10 +250,26 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       [identityId, clientId, JSON.stringify(scopes)]);
     },
     async createPending(stateHash, payload, expiresAt) {
-      await q('DELETE FROM trademate_private.customer_identity_oauth_pending WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
-      await q('DELETE FROM trademate_private.customer_identity_oauth_codes WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
-      await q('DELETE FROM trademate_private.customer_identity_oauth_revoked WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
-      await q('DELETE FROM trademate_private.customer_identity_oauth_issued WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
+      const now = nowSeconds();
+      for (const table of [
+        'customer_identity_oauth_pending',
+        'customer_identity_oauth_codes',
+        'customer_identity_oauth_revoked',
+        'customer_identity_oauth_issued',
+      ]) {
+        await q(
+          `DELETE FROM trademate_private.${table} AS expired
+           USING (
+             SELECT ctid
+               FROM trademate_private.${table}
+              WHERE tenant_id=$1 AND expires_at <= $2
+              ORDER BY expires_at
+              LIMIT 100
+           ) AS batch
+           WHERE expired.ctid=batch.ctid`,
+          [now],
+        );
+      }
       await q('INSERT INTO trademate_private.customer_identity_oauth_pending (tenant_id,state_hash,identity_id,expires_at,payload) VALUES ($1,$2,$3,$4,$5::jsonb)',
         [digestHex(stateHash), payload.identityId, expiresAt, JSON.stringify(payload)]);
     },
@@ -264,7 +280,17 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
       return result.rows[0]?.payload ?? null;
     },
     async createAuthorizationCode(codeHash, payload) {
-      await q('DELETE FROM trademate_private.customer_identity_oauth_codes WHERE tenant_id=$1 AND expires_at <= $2', [nowSeconds()]);
+      const now = nowSeconds();
+      await q(
+        `DELETE FROM trademate_private.customer_identity_oauth_codes AS expired
+         USING (
+           SELECT ctid FROM trademate_private.customer_identity_oauth_codes
+            WHERE tenant_id=$1 AND expires_at <= $2
+            ORDER BY expires_at LIMIT 100
+         ) AS batch
+         WHERE expired.ctid=batch.ctid`,
+        [now],
+      );
       await q('INSERT INTO trademate_private.customer_identity_oauth_codes (tenant_id,code_hash,identity_id,client_id,redirect_uri,expires_at,payload) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)',
         [digestHex(codeHash), payload.identityId, payload.clientId, payload.redirectUri, payload.expiresAt, JSON.stringify(payload)]);
     },
