@@ -164,9 +164,12 @@ export async function runCustomerMetadataStoreConformance({
     const codeHash = hash();
     const recordForCode = codeRecord();
     await state.createAuthorizationCode(codeHash, recordForCode);
-    const wrongClientCode = await state.redeemAuthorizationCode(codeHash, testClientId + '-wrong', recordForCode.redirectUri);
-    const wrongRedirectCode = await state.redeemAuthorizationCode(codeHash, testClientId, 'https://wrong-redirect.example.test/callback');
-    const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
+    const expectedChallenge = await state.getAuthorizationCodeChallenge(codeHash, testClientId, recordForCode.redirectUri);
+    record('authorization-code-pkce-challenge-lookup', expectedChallenge === recordForCode.codeChallenge,
+      'The store exposes the expected PKCE challenge only for the matching unredeemed code, client and redirect URI.');
+    const wrongClientCode = await state.redeemAuthorizationCode(codeHash, testClientId + '-wrong', recordForCode.redirectUri, expectedChallenge);
+    const wrongRedirectCode = await state.redeemAuthorizationCode(codeHash, testClientId, 'https://wrong-redirect.example.test/callback', expectedChallenge);
+    const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri, expectedChallenge);
     const replayedCode = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
     record('authorization-code-client-redirect-binding', wrongClientCode === null && wrongRedirectCode === null && redeemed?.identityId === testIdentityId,
       'Wrong client IDs and redirect URIs cannot consume a valid authorization code.');
