@@ -13,7 +13,7 @@ This guide describes a Linux/systemd **staging** installation of the headless id
 - TLS termination at an approved reverse proxy or load balancer.
 - Customer-owned backups, recovery procedures and monitoring for the identity and metadata systems.
 
-Metadusk Identity does not provision or own customer credential storage. Choose one authentication mode: delegated customer authentication, where the customer's server verifies credentials; or customer-database authentication, where Identity verifies password hashes read through a narrowly scoped adapter. In both modes, customer-owned systems remain the durable source of truth for credentials and sessions. Set `IDENTITY_PERSISTENCE=memory`; PostgreSQL is an optional development adapter and is not needed for this profile.
+Metadusk Identity does not provision or own customer credential storage. Choose one authentication mode: delegated customer authentication, where the customer's server verifies credentials; or customer-database authentication, where Identity verifies password hashes read through a narrowly scoped adapter. In both modes, customer-owned systems remain the durable source of truth for credentials and sessions. Set `IDENTITY_PERSISTENCE=memory`; Metadusk-owned PostgreSQL persistence is not needed for this profile. The self-hosted image includes the optional PostgreSQL client library for the customer-database adapter, but this is only a driver: it does not provision, require or connect to a Metadusk-owned database. Delegated customer-server mode does not use the driver.
 
 ## Install a staging instance
 
