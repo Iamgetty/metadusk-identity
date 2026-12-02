@@ -86,3 +86,6 @@ The transaction products use a dedicated bounded transaction context rather than
 | `travel-rule` | `travel_rule` | `verification:travel-rule` |
 
 The transaction context contains asset code/type, a positive decimal amount, origin and destination country codes, opaque originator and beneficiary references, and optional network/transaction hash metadata. The customer or its approved provider resolves party references. This API does not claim to provide VASP directory coverage, blockchain analytics or live Travel Rule network connectivity; those capabilities require separately approved adapters and country/product routes.
+
+
+For cross-border transaction products, `countryCode` must match the transaction origin country. The origin and destination countries must each have a current live coverage record for the same product and transaction subject type, and both records must approve the same provider adapter. The response policy version combines both jurisdiction policy versions. An approved origin route alone cannot authorize a cross-border transaction.
