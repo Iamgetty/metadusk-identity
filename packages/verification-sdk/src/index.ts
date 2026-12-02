@@ -66,7 +66,7 @@ export type VerificationKind =
   | 'aml_screening' | 'sanctions_screening' | 'pep_screening' | 'fraud_risk_assessment';
 export type VerificationOutcome = 'verified' | 'not_verified' | 'inconclusive' | 'manual_review' | 'not_supported';
 export type VerificationEvidenceType = 'government_id_front' | 'government_id_back' | 'selfie' | 'business_registration';
-export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification' | 'sanctions' | 'pep';
+export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification';
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface VerificationEvidence {
