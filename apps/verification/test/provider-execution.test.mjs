@@ -347,3 +347,22 @@ test('normalizes allowlisted AML, sanctions, PEP and fraud screening reason code
     assert.equal(result.reasonCodes[0], reasonCode);
   }
 });
+
+
+test('normalizes transaction monitoring and travel-rule provider results', async () => {
+  for (const [kind, reasonCode] of [
+    ['transaction_monitoring', 'TRANSACTION_RISK_LOW'],
+    ['travel_rule', 'TRAVEL_RULE_DATA_COMPLETE'],
+  ]) {
+    const adapter = {
+      ...mockAdapter(),
+      capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+      async verify() {
+        return { check: kind, outcome: 'verified', reasonCodes: [reasonCode],
+          checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+      },
+    };
+    const result = await executeProviderCheck(adapter, { ...request, kind, evidence: [], subject: { reference: 'tx-1', type: 'transaction' } }, context);
+    assert.equal(result.reasonCodes[0], reasonCode);
+  }
+});
