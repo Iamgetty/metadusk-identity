@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyTradeMateTotp } from '../adapters/trademate-customer-database-auth.mjs';
+import { createCipheriv, randomBytes } from 'node:crypto';
+import { decryptTradeMateTotpSecret, verifyTradeMateTotp } from '../adapters/trademate-customer-database-auth.mjs';
 
 function base32Encode(input) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -18,6 +19,21 @@ function base32Encode(input) {
   if (bits) output += alphabet[(value << (5 - bits)) & 31];
   return output;
 }
+
+test('TradeMate AES-256-GCM TOTP secret format decrypts and rejects tampering', () => {
+  const key = randomBytes(32);
+  const iv = randomBytes(12);
+  const secret = base32Encode(Buffer.from('customer-owned-totp-secret'));
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
+  const payload = [iv.toString('hex'), cipher.getAuthTag().toString('hex'), encrypted.toString('hex')].join(':');
+  const plaintext = decryptTradeMateTotpSecret(payload, key);
+  assert.equal(plaintext.toString('utf8'), secret);
+  plaintext.fill(0);
+  const tampered = payload.slice(0, -2) + (payload.endsWith('00') ? '01' : '00');
+  assert.throws(() => decryptTradeMateTotpSecret(tampered, key));
+  key.fill(0);
+});
 
 test('TradeMate TOTP verifier matches the RFC 6238 SHA-1 six-digit test vector', () => {
   const secret = base32Encode(Buffer.from('12345678901234567890'));
