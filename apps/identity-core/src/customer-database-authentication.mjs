@@ -160,8 +160,13 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
           userAgent: typeof requestContext.userAgent === 'string' ? requestContext.userAgent.slice(0, 512) : null,
         },
       }, context));
-      if (created !== true) throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
-      return { identity, token, expiresAt, authTime };
+      if (created === false || created === null) throw fail('Email or password is incorrect.', 'INVALID_CREDENTIALS');
+      if (!created || typeof created !== 'object' || !validTime(created.authTime) ||
+          !validFutureTime(created.expiresAt) || Date.parse(created.expiresAt) > Date.parse(expiresAt) + 5000) {
+        try { await provider.revokeSession(tokenHash, context); } catch {}
+        throw fail('Customer database returned invalid session metadata.', 'INVALID_CUSTOMER_SESSION', 502);
+      }
+      return { identity, token, expiresAt: created.expiresAt, authTime: created.authTime };
     },
     async authenticate(token, requestContext = {}) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
