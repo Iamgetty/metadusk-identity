@@ -183,7 +183,7 @@ export async function validateCreateVerificationRequest(
   const requiresSelfie = value.kind === 'face_match' || value.kind === 'liveness';
   const requiresBusinessDocument = value.kind === 'business_registry' || value.kind === 'business_ownership';
   if ((evidenceFreePersonalCheck && (value.subject.type !== 'individual' || evidence.length !== 0)) ||
-      (transactionKind && evidence.length !== 0) ||
+      (EVIDENCE_FREE_KINDS.has(value.kind) && evidence.length !== 0) ||
       (requiresFront && !seen.has('government_id_front')) ||
       (requiresSelfie && !seen.has('selfie')) ||
       (requiresBusinessDocument && !seen.has('business_registration')) ||
