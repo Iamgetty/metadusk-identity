@@ -32,3 +32,17 @@ The production verification POST route intentionally returns HTTP 503 with `veri
 The production parser requires a separately approved isolated parser socket. Reference systemd units are templates only, not an approved or deployed configuration. No host, provider, country route, issuer, production key or infrastructure change is authorized by this repository.
 
 The service's structural file checks are not a substitute for full decoder isolation, document authenticity, face-match or liveness engines. Production use requires independent engine qualification and security review.
+
+
+## Personal identity verification products
+
+The personal identity catalogue includes age, address, phone and email verification alongside document-based KYC. These four checks accept an opaque, customer-owned subject reference and an explicit consent record; they do not require identity evidence in the request. The integrator resolves the reference in its own backend and configures an approved provider adapter to perform the check. Do not send raw phone numbers, email addresses, dates of birth, residential addresses or customer database records to this service.
+
+Supported product/kind pairs:
+
+- `age-verification` → `age_verification`
+- `address-verification` → `address_verification`
+- `phone-verification` → `phone_verification`
+- `email-verification` → `email_verification`
+
+The provider adapter receives only the opaque subject reference, country, consent metadata and product kind. It must use a customer-controlled lookup/provider arrangement where additional subject data is required, return a normalized result, honor cancellation, and retain no request or response data. The service does not invent provider coverage: a product remains unavailable until an approved country route and adapter are configured.
