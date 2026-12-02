@@ -12,7 +12,7 @@ Metadusk Identity remains a provider-neutral, headless Digital Identity Infrastr
 - Customer-selected KMS/HSM or remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
 - A shared/distributed rate limiter or approved edge control is required for production.
 - PostgreSQL remains optional for development and is not a production prerequisite.
-- Do not introduce a Metadusk-owned customer credential database or reuse TradeMate infrastructure. Customer-database authentication is permitted only against a customer's own database through the reviewed adapter contract; MAS remains a separate future managed service with its own database.
+- Do not introduce a Metadusk-owned customer credential database or repurpose TradeMate hosting/compute as Metadusk Identity infrastructure. A customer's own database (including TradeMate's database when TradeMate is the customer) may be connected only through the reviewed adapter contract and separate customer authorization; MAS remains a separate future managed service with its own database.
 - The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
 - The MCS verification route is a separate activation decision. Launching Identity Core does not automatically authorize document/biometric verification or external evidence processing.
 
