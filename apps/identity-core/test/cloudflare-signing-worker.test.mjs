@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { handleSigningRequest } from '../src/cloudflare-signing-worker.mjs';
+import worker from '../src/cloudflare-worker.mjs';
 
 function fixture() {
   const pair = generateKeyPairSync('ed25519');
@@ -27,6 +28,13 @@ function request(path, { method = 'GET', secret, body } = {}) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
+
+test('existing edge Worker routes authenticated signing calls without contacting Lambda', async () => {
+  const { env, kid } = fixture();
+  const response = await worker.fetch(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).activeKid, kid);
+});
 
 test('Cloudflare signer refuses unauthenticated health and signing requests', async () => {
   const { env } = fixture();
