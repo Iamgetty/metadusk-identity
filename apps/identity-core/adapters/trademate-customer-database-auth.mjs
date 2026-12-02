@@ -91,7 +91,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
     throw new TypeError('IDENTITY_CUSTOMER_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
   }
   if (typeof encryptionKeyHex !== 'string' || !HEX_64.test(encryptionKeyHex)) {
-    throw new TypeError('IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY must be the customer's 32-byte hexadecimal TOTP encryption key.');
+    throw new TypeError("IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY must be the customer 32-byte hexadecimal TOTP encryption key.");
   }
   if (env.NODE_ENV === 'production' && env.IDENTITY_CUSTOMER_DATABASE_SSL === 'disable') {
     throw new TypeError('Customer database TLS cannot be disabled in production.');
