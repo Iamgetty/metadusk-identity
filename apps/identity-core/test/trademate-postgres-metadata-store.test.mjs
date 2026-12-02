@@ -82,7 +82,13 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
       call.sql.includes('DELETE FROM trademate_private.customer_identity_oauth_') &&
       call.sql.includes('LIMIT 100'),
     );
-    assert.equal(cleanupCalls.length, 5, 'pending creation should bound cleanup for all four expiry tables and code creation should bound its own cleanup');
+    assert.ok(cleanupCalls.length >= 5, 'pending and authorization-code creation must perform bounded expiry cleanup');
+    for (const table of ['pending', 'codes', 'revoked', 'issued']) {
+      assert.ok(cleanupCalls.some(call => call.sql.includes('customer_identity_oauth_' + table)),
+        'expiry cleanup must cover ' + table);
+    }
+    assert.ok(cleanupCalls.filter(call => call.sql.includes('customer_identity_oauth_codes')).length >= 2,
+      'pending and authorization-code creation must both clean expired codes');
     assert.ok(cleanupCalls.every(call => call.values[0] === 'trademate-sandbox'), 'expiry cleanup must remain tenant-scoped');
     assert.equal(await store.healthCheck(), true);
     await store.close();
