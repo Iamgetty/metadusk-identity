@@ -2,7 +2,7 @@ name: Verification platform CI
 
 on:
   push:
-    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
+    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**", "fix/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main, "feature/**", "integration/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
