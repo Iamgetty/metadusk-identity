@@ -25,6 +25,8 @@ The provider must declare:
 - `sessionTtlSeconds`: integer from 300 to 2,592,000 seconds (5 minutes to 30 days)
 - `findCredentialByEmail(email, context)`
 - `createSession(input, context)`
+- `createMfaLoginChallenge(input, context)`
+- `completeMfaLogin(input, context)`
 - `verifySession(tokenHash, context)`
 - `revokeSession(tokenHash, context)`
 - `getIdentity(subject, context)`
@@ -46,7 +48,7 @@ The provider must declare:
 }
 ```
 
-Both `emailVerified` and `mfaEnabled` are required boolean policy fields; the adapter must derive them from the customer's authoritative account/MFA state. If MFA is enabled, this initial database-auth mode returns `MFA_REQUIRED` and refuses to issue a session until a customer-owned second-factor challenge flow is explicitly integrated. It must never bypass an enrolled factor. The password hash is used only in memory for verification and compare-and-swap session issuance. It must never be included in a public identity claim, API response, log, trace, error, metric label or telemetry record. Identity's public identity mapper allow-lists only the tenant-scoped ID, email, display name and account status.
+Both `emailVerified` and `mfaEnabled` are required boolean policy fields; the adapter must derive them from the customer's authoritative account/MFA state. When MFA is enabled, Identity returns a short-lived first-factor challenge and does not issue a session or cookie. The customer adapter completes the second factor against customer-owned MFA state before any session is created. The password hash is used only in memory for verification and compare-and-swap session issuance. It must never be included in a public identity claim, API response, log, trace, error, metric label or telemetry record. Identity's public identity mapper allow-lists only the tenant-scoped ID, email, display name and account status.
 
 The initial verifier supports the existing Identity scrypt formats and the TradeMate-compatible encoding `scrypt$16384$8$1$<32 hex salt chars>$<128 hex derived-key chars>`, using scrypt N=16384, r=8, p=1 and a 64-byte derived key. Unsupported schemes fail closed. Do not silently reinterpret another hash algorithm or weaken the customer's password policy.
 
@@ -73,6 +75,31 @@ The provider must atomically re-check that the account is active, email verifica
 - `revokeSession(tokenHash, context)` revokes the current session and returns a boolean.
 - The customer database remains the durable source of truth for session state and revocation. Identity keeps no local copy of customer credentials or sessions.
 - The provider must enforce tenant scoping, active-account checks and atomicity in its own database operations.
+
+### TOTP login challenge protocol
+
+The customer-database provider must implement these methods:
+
+`createMfaLoginChallenge({ subject, expectedPasswordHash, challengeTokenHash, request }, context)`:
+- Atomically re-check the active account, verified email, unchanged password hash and enabled TOTP state.
+- Create a random opaque challenge record in the customer's database, storing only the SHA-256 challenge digest.
+- Challenge lifetime must not exceed five minutes.
+- Return `{ expiresAt }`; return `false` if any account or credential precondition changed.
+- A password change, account suspension or MFA disable between password verification and challenge issuance must prevent challenge creation.
+
+`completeMfaLogin({ challengeTokenHash, code, sessionTokenHash, requestedExpiresAt, request }, context)`:
+- Resolve and lock a valid, unconsumed, unexpired challenge and its customer-owned MFA record.
+- Verify the submitted six-digit TOTP code using the customer's own encrypted authenticator secret and key custody. The adapter may use the customer's `TOTP_ENCRYPTION_KEY` or call a customer-controlled verification component; the key and decrypted secret must never be returned to Identity or logged.
+- Enforce the customer's attempt limit (TradeMate's current challenge policy is five challenge attempts), a distributed/IP/account rate limit, and monotonic TOTP counter replay prevention.
+- In one database transaction, consume the challenge, advance the last-used TOTP counter and create the customer-owned session. Invalid codes must increment the attempt counter; an expired, consumed or exhausted challenge must fail closed.
+- Store only the SHA-256 session-token digest. Return `{ subject, authTime, expiresAt }` read from the committed session.
+- A challenge can be completed once only. A failed or replayed code must never create a session.
+
+Identity generates both the challenge token and session token. Only their SHA-256 digests are sent to customer storage. The raw six-digit code is passed to the trusted customer adapter for verification but must not be written to logs, traces, metrics, telemetry or error messages. The public API is:
+- `POST /v1/sessions`: returns HTTP 202 with `requiresTwoFactor`, `challengeToken` and `expiresAt` when the account has TOTP enabled; it does not set a session cookie.
+- `POST /v1/sessions/mfa/verify`: accepts `challengeToken` and `code`; only after successful customer-side verification does it return HTTP 201, set the session cookie and return the identity.
+
+The generic Identity Core does not decrypt or persist customer TOTP secrets. The customer adapter owns that responsibility and the customer controls the encryption key. If the adapter cannot verify the factor safely, it must reject login rather than fall back to password-only authentication.
 
 ### Account lifecycle and security capabilities
 
@@ -129,7 +156,7 @@ Both modes also require the customer metadata store, signing-key provider and di
 - [ ] Only a token digest is persisted; raw session token is never sent to the database.
 - [ ] Session expiry, validation, revocation and revocation after restart are proven.
 - [ ] Tenant isolation and account-status enforcement are tested.
-- [ ] MFA and recovery flows are either integrated with customer-owned capabilities or remain explicitly customer-managed. Password-only database login must refuse accounts whose authoritative MFA flag is enabled.
+- [ ] MFA enrollment, verification and recovery remain customer-owned. The login-time TOTP challenge protocol above is mandatory for accounts whose authoritative MFA flag is enabled.
 - [ ] Database outage, timeout, TLS failure and rate-limit failure all fail closed.
 - [ ] HTTP telemetry, database logs, traces and crash reports are inspected for secrets.
 - [ ] Real adapter conformance report and independent review are recorded.
