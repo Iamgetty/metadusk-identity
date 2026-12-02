@@ -55,9 +55,13 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
     const insert = FakePool.instance.calls.find(call => call.sql.includes("record_type,record_id,owner_id,lookup_value,status,payload,secret_hash"));
     assert.ok(insert);
     assert.equal(insert.values[0], 'trademate-sandbox');
+    let assumedRole = false;
+    await FakePool.instance.options.onConnect({ query: async sql => { assumedRole = sql === 'SET ROLE trademate_identity'; } });
+    assert.equal(assumedRole, true, 'the connection must assume the dedicated customer database role');
     assert.equal(JSON.stringify(insert.values).includes(created.clientSecret), false, 'plaintext client secret must not be persisted');
     assert.match(insert.values.at(-1), /^[0-9a-f]{64}$/);
 
+    await assert.rejects(store.oauthState.createPending(Buffer.alloc(16, 1), { identityId: 'x' }, 1), /exactly 32 bytes/);
     const stateHash = Buffer.alloc(32, 7);
     await store.oauthState.createPending(stateHash, {
       identityId: 'mdi_ext_subject', clientId: 'mdi_app_test', state: 'synthetic-state-value',
