@@ -58,6 +58,13 @@ export interface Organisation {
 export interface PermissionDecision {
   allowed: boolean; reason: string; permission: string; organisationId: string; policyVersion: string;
 }
+export interface OrganisationSessionSummary {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  current: boolean;
+}
 
 export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
@@ -466,6 +473,31 @@ export class MetaduskIdentityClient {
     if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId)) throw new TypeError('Invalid organisation ID.');
     const result = await this.request<{ decision: PermissionDecision }>('/v1/authorization/decisions', { method: 'POST', body: JSON.stringify({ organisationId, permission }) });
     return result.decision;
+  }
+
+  async listOrganisationMemberSessions(organisationId: string, identityId: string): Promise<OrganisationSessionSummary[]> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId) ||
+        typeof identityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(identityId)) {
+      throw new TypeError('Valid organisation and identity IDs are required.');
+    }
+    const result = await this.request<{ sessions: OrganisationSessionSummary[] }>(
+      '/v1/organisations/' + encodeURIComponent(organisationId) + '/security/members/' + encodeURIComponent(identityId) + '/sessions',
+    );
+    return result.sessions;
+  }
+
+  async revokeOrganisationMemberSession(organisationId: string, identityId: string, sessionId: string): Promise<boolean> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId) ||
+        typeof identityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(identityId) ||
+        typeof sessionId !== 'string' || !/^[a-f0-9]{64}$/.test(sessionId)) {
+      throw new TypeError('Valid organisation, identity and session IDs are required.');
+    }
+    const result = await this.request<{ revoked: boolean }>(
+      '/v1/organisations/' + encodeURIComponent(organisationId) + '/security/members/' +
+        encodeURIComponent(identityId) + '/sessions/' + encodeURIComponent(sessionId),
+      { method: 'DELETE' },
+    );
+    return result.revoked;
   }
 
   async listProducts(): Promise<Product[]> {
