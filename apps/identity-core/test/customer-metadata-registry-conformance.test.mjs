@@ -43,6 +43,7 @@ function providerFixture() {
       createPending: async () => {},
       consumePending: async () => null,
       createAuthorizationCode: async () => {},
+      getAuthorizationCodeChallenge: async () => null,
       redeemAuthorizationCode: async () => null,
       recordIssuedToken: async () => {},
       isTokenRevoked: async () => false,
