@@ -34,7 +34,7 @@ function fixture() {
       const identity = identities.get(input.subject);
       if (!identity || identity.status !== 'active') return false;
       sessions.set(input.tokenHash, { subject: input.subject, expiresAt: input.expiresAt, authTime: input.authTime });
-      return true;
+      return { authTime: input.authTime, expiresAt: input.expiresAt };
     },
     async verifySession(tokenHash, context) {
       assert.equal(context.tenantId, 'tenant-a');
