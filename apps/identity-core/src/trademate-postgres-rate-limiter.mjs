@@ -15,7 +15,7 @@ const ACTIONS = new Set([
   'mfa_enrollment_begin',
   'mfa_enrollment_confirm',
   'mfa_disable_challenge',
-  'mfa_disable_confirm',
+  'mfa_disable',
 ]);
 
 export function customerRateLimitSubjectDigest(subject, requestContext = {}) {
