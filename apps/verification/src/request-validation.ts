@@ -16,7 +16,7 @@ const MAX_TOTAL_EVIDENCE_BYTES = 10 * 1024 * 1024;
 const MAX_SUBJECT_REFERENCE = 128;
 const MAX_NOTICE_VERSION = 64;
 const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
-const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment']);
+const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
 const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
 const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
@@ -31,8 +31,11 @@ const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze
   sanctions: ['sanctions_screening'],
   pep: ['pep_screening'],
   fraud: ['fraud_risk_assessment'],
+  'transaction-monitoring': ['transaction_monitoring'],
+  'travel-rule': ['travel_rule'],
 });
-const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment']);
+const TRANSACTION_KINDS = new Set(['transaction_monitoring', 'travel_rule']);
+const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
 
 /** Whether a verification kind is part of a product's implemented request contract. */
 export function isVerificationKindSupportedByProduct(productId: string, kind: string): boolean {
@@ -113,7 +116,7 @@ export async function validateCreateVerificationRequest(
   signal?: AbortSignal,
 ): Promise<CreateVerificationRequest> {
   if (!plainRecord(value) ||
-      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'passportChip']) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
       (productId !== undefined && (!PRODUCT_KINDS[productId] || !PRODUCT_KINDS[productId]!.includes(value.kind))) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
@@ -122,7 +125,7 @@ export async function validateCreateVerificationRequest(
       typeof value.subject.reference !== 'string' ||
       value.subject.reference.length < 1 || value.subject.reference.length > MAX_SUBJECT_REFERENCE ||
       /[\u0000-\u001f\u007f]/.test(value.subject.reference) ||
-      (value.subject.type !== 'individual' && value.subject.type !== 'business') ||
+      (value.subject.type !== 'individual' && value.subject.type !== 'business' && value.subject.type !== 'transaction') ||
       !plainRecord(value.consent) ||
       !hasOnlyKeys(value.consent, ['captured', 'capturedAt', 'noticeVersion']) ||
       value.consent.captured !== true ||
@@ -138,6 +141,23 @@ export async function validateCreateVerificationRequest(
   }
 
   const evidence = value.evidence as VerificationEvidence[];
+  const transactionKind = TRANSACTION_KINDS.has(value.kind);
+  const transaction = value.transaction;
+  if (transactionKind) {
+    if (!plainRecord(transaction) || !hasOnlyKeys(transaction, ['assetCode', 'assetType', 'amount', 'originCountry', 'destinationCountry', 'originatorReference', 'beneficiaryReference', 'network', 'transactionHash']) ||
+        typeof transaction.assetCode !== 'string' || !/^[A-Z0-9]{2,12}$/.test(transaction.assetCode) ||
+        (transaction.assetType !== 'fiat' && transaction.assetType !== 'virtual_asset') ||
+        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\\d{0,29})(?:\\.\\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
+        typeof transaction.originCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.originCountry) ||
+        typeof transaction.destinationCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.destinationCountry) ||
+        typeof transaction.originatorReference !== 'string' || transaction.originatorReference.length < 1 || transaction.originatorReference.length > MAX_SUBJECT_REFERENCE || /[\\u0000-\\u001f\\u007f]/.test(transaction.originatorReference) ||
+        typeof transaction.beneficiaryReference !== 'string' || transaction.beneficiaryReference.length < 1 || transaction.beneficiaryReference.length > MAX_SUBJECT_REFERENCE || /[\\u0000-\\u001f\\u007f]/.test(transaction.beneficiaryReference) ||
+        (transaction.network !== undefined && (typeof transaction.network !== 'string' || transaction.network.length < 1 || transaction.network.length > 64 || /[\\u0000-\\u001f\\u007f]/.test(transaction.network))) ||
+        (transaction.transactionHash !== undefined && (typeof transaction.transactionHash !== 'string' || transaction.transactionHash.length < 8 || transaction.transactionHash.length > 128 || !/^[A-Za-z0-9:_-]+$/.test(transaction.transactionHash))) ||
+        value.subject.type !== 'transaction') throw new VerificationRequestValidationError();
+  } else if (transaction !== undefined || value.subject.type === 'transaction') {
+    throw new VerificationRequestValidationError();
+  }
   let passportChip: ReturnType<typeof validatePassportChipBundle> = null;
   if (value.passportChip !== undefined) {
     if (EVIDENCE_FREE_KINDS.has(value.kind) || value.kind === 'liveness' || value.kind === 'business_registry' || value.kind === 'business_ownership' ||
@@ -166,7 +186,8 @@ export async function validateCreateVerificationRequest(
       (requiresSelfie && !seen.has('selfie')) ||
       (requiresBusinessDocument && !seen.has('business_registration')) ||
       (value.subject.type === 'business' && !requiresBusinessDocument && !EVIDENCE_FREE_KINDS.has(value.kind)) ||
-      (value.subject.type === 'individual' && requiresBusinessDocument)) {
+      (value.subject.type === 'individual' && (requiresBusinessDocument || transactionKind)) ||
+      (value.subject.type === 'transaction' && !transactionKind)) {
     throw new VerificationRequestValidationError();
   }
 
@@ -180,6 +201,7 @@ export async function validateCreateVerificationRequest(
       noticeVersion: value.consent.noticeVersion,
     },
     evidence: evidence.map((item) => ({ type: item.type, mediaType: item.mediaType, data: item.data })),
+    ...(transactionKind ? { transaction: { ...(transaction as Record<string, unknown>) } as CreateVerificationRequest['transaction'] } : {}),
     ...(passportChip ? { passportChip } : {}),
   };
 }
