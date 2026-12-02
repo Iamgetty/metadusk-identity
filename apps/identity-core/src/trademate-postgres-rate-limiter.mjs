@@ -56,6 +56,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
     idleTimeoutMillis: 10000,
     allowExitOnIdle: true,
     application_name: 'metadusk-identity-rate-limiter',
+    onConnect: async client => { await client.query('SET ROLE trademate_identity'); },
   });
 
   const limiter = async ({ action, subject, requestContext } = {}) => {
