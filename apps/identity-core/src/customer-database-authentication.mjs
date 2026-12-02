@@ -6,7 +6,7 @@ import { createCustomerAccountSecurityServices } from './customer-account-securi
 const CONTRACT_VERSION = '1.0.0';
 export const CUSTOMER_DATABASE_AUTH_CONTRACT_VERSION = CONTRACT_VERSION;
 const REQUIRED_METHODS = Object.freeze([
-  'findCredentialByEmail', 'createSession', 'verifySession', 'revokeSession', 'getIdentity',
+  'findCredentialByEmail', 'createSession', 'createMfaLoginChallenge', 'completeMfaLogin', 'verifySession', 'revokeSession', 'getIdentity',
 ]);
 const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{40,128}$/;
@@ -143,7 +143,22 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
       }
       if (credential.emailVerified === false) throw fail('Verify your email address before signing in.', 'EMAIL_VERIFICATION_REQUIRED', 403);
       if (credential.mfaEnabled === true) {
-        throw fail('This account requires a second factor that is not yet configured for this database authentication adapter.', 'MFA_REQUIRED', 501);
+        const challengeToken = randomBytes(32).toString('base64url');
+        const challengeTokenHash = createHash('sha256').update(challengeToken, 'utf8').digest('hex');
+        const challenge = await providerCall(() => provider.createMfaLoginChallenge({
+          subject: credential.subject,
+          expectedPasswordHash: credential.passwordHash,
+          challengeTokenHash,
+          request: {
+            ipAddress: typeof requestContext.ipAddress === 'string' ? requestContext.ipAddress : null,
+            userAgent: typeof requestContext.userAgent === 'string' ? requestContext.userAgent.slice(0, 512) : null,
+          },
+        }, context));
+        if (!challenge || typeof challenge !== 'object' || !validFutureTime(challenge.expiresAt) ||
+            Date.parse(challenge.expiresAt) > Date.now() + 5 * 60 * 1000 + 5000) {
+          throw fail('Customer database did not create a valid second-factor challenge.', 'INVALID_CUSTOMER_MFA_CHALLENGE', 502);
+        }
+        return { requiresTwoFactor: true, challengeToken, expiresAt: challenge.expiresAt };
       }
       if (typeof credential.subject !== 'string' || !credential.subject || credential.subject.length > 256) {
         throw fail('Customer database returned an invalid credential record.', 'INVALID_CUSTOMER_CREDENTIAL', 502);
@@ -173,6 +188,39 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
         throw fail('Customer database returned invalid session metadata.', 'INVALID_CUSTOMER_SESSION', 502);
       }
       return { identity, token, expiresAt: created.expiresAt, authTime: created.authTime };
+    },
+    async completeMfaLogin(input, requestContext = {}) {
+      const challengeToken = typeof input?.challengeToken === 'string' ? input.challengeToken : '';
+      const code = typeof input?.code === 'string' ? input.code : '';
+      if (!SESSION_TOKEN_PATTERN.test(challengeToken) || !/^\d{6}$/.test(code)) {
+        throw fail('The authenticator code is invalid or the challenge has expired.', 'INVALID_MFA_CHALLENGE');
+      }
+      const challengeTokenHash = createHash('sha256').update(challengeToken, 'utf8').digest('hex');
+      const token = randomBytes(32).toString('base64url');
+      const tokenHash = createHash('sha256').update(token, 'utf8').digest('hex');
+      const requestedExpiry = new Date(Date.now() + provider.sessionTtlSeconds * 1000).toISOString();
+      const completed = await providerCall(() => provider.completeMfaLogin({
+        challengeTokenHash,
+        code,
+        sessionTokenHash: tokenHash,
+        requestedExpiresAt: requestedExpiry,
+        request: {
+          ipAddress: typeof requestContext.ipAddress === 'string' ? requestContext.ipAddress : null,
+          userAgent: typeof requestContext.userAgent === 'string' ? requestContext.userAgent.slice(0, 512) : null,
+        },
+      }, context));
+      if (!completed || typeof completed !== 'object' || typeof completed.subject !== 'string' ||
+          !completed.subject || completed.subject.length > 256 || !validTime(completed.authTime) ||
+          !validFutureTime(completed.expiresAt) || Date.parse(completed.expiresAt) > Date.parse(requestedExpiry) + 5000) {
+        try { await provider.revokeSession(tokenHash, context); } catch {}
+        throw fail('The authenticator code is invalid or the challenge has expired.', 'INVALID_MFA_CHALLENGE');
+      }
+      const record = await providerCall(() => provider.getIdentity(completed.subject, context));
+      if (!record || record.subject !== completed.subject || record.status !== 'active') {
+        try { await provider.revokeSession(tokenHash, context); } catch {}
+        throw fail('The authenticator code is invalid or the challenge has expired.', 'INVALID_MFA_CHALLENGE');
+      }
+      return { identity: publicIdentity(record, tenantId), token, authTime: completed.authTime, expiresAt: completed.expiresAt };
     },
     async authenticate(token, requestContext = {}) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return null;
