@@ -15,6 +15,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 COPY src ./src
 COPY scripts ./scripts
 COPY adapters ./adapters
+COPY certs ./certs
 
 USER node
 EXPOSE 8788
