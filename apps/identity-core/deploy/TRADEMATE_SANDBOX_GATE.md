@@ -19,7 +19,7 @@ Required runtime invariants:
 
 ## Customer adapter implementation status
 
-1. Customer database authentication: TradeMate PR #384 adds narrow SECURITY DEFINER authentication/MFA primitives. The adapter still needs conformance testing against the real isolated database schema.
+1. Customer database authentication: TradeMate PR #384 adds narrow SECURITY DEFINER authentication/MFA primitives. The adapter uses the shared `TRADEMATE_IDENTITY_DATABASE_URL`, `TRADEMATE_IDENTITY_PGSSLMODE=verify-full` and `TRADEMATE_IDENTITY_PGSSLROOTCERT` settings, plus `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` mapped from TradeMate's existing `TOTP_ENCRYPTION_KEY` secret. Its isolated configuration test now verifies CA-backed TLS and restricted-role selection; database conformance against the real isolated schema remains pending.
 2. Metadata/OAuth/OIDC: this branch implements `trademate-postgres-metadata-store.mjs`; companion TradeMate migration 065 creates tenant-scoped metadata, consent, pending-state, authorization-code, issued-token and revocation tables. The adapter implements PKCE challenge lookup and atomic single-use code/pending-state consumption. The code and migration are proposed in draft PRs and are not applied or yet qualified against a live sandbox DB.
 3. Distributed rate limiting: TradeMate PR #386 adds the customer-owned atomic limiter function; Metadusk Identity PR #64 supplies the TLS-verified PostgreSQL adapter. Both remain draft and unmerged; CI must pass before qualification.
 4. Signing keys: customer-approved durable Ed25519 signing provider is still outstanding. It must keep private key material outside the Identity process and publish active plus still-valid previous public keys.
