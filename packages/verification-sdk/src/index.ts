@@ -61,9 +61,11 @@ export interface PermissionDecision {
 
 export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
-  | 'business_registry' | 'business_ownership';
+  | 'business_registry' | 'business_ownership'
+  | 'age_verification' | 'address_verification' | 'phone_verification' | 'email_verification';
 export type VerificationOutcome = 'verified' | 'not_verified' | 'inconclusive' | 'manual_review' | 'not_supported';
 export type VerificationEvidenceType = 'government_id_front' | 'government_id_back' | 'selfie' | 'business_registration';
+export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification';
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface VerificationEvidence {
@@ -114,6 +116,12 @@ export interface Product {
   name: string;
   description: string;
   versions: Array<{ version: string; status: string }>;
+}
+export interface VerificationProductScope {
+  productId: VerificationProductId;
+  requiredScope: string;
+  verificationKinds: readonly VerificationKind[];
+  evidenceRequired: boolean;
 }
 export interface MetaduskIdentityErrorBody {
   error?: { code?: string; message?: string; requestId?: string };
