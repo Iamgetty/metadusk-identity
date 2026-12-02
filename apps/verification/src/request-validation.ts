@@ -155,7 +155,7 @@ export async function validateCreateVerificationRequest(
         typeof transaction.beneficiaryReference !== 'string' || transaction.beneficiaryReference.length < 1 || transaction.beneficiaryReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.beneficiaryReference) ||
         (transaction.network !== undefined && (typeof transaction.network !== 'string' || transaction.network.length < 1 || transaction.network.length > 64 || /[\u0000-\u001f\u007f]/.test(transaction.network))) ||
         (transaction.transactionHash !== undefined && (typeof transaction.transactionHash !== 'string' || transaction.transactionHash.length < 8 || transaction.transactionHash.length > 128 || !/^[A-Za-z0-9:_-]+$/.test(transaction.transactionHash))) ||
-        value.subject.type !== 'transaction') throw new VerificationRequestValidationError();
+        transaction.originCountry !== value.countryCode || value.subject.type !== 'transaction') throw new VerificationRequestValidationError();
   } else if (transaction !== undefined || value.subject.type === 'transaction') {
     throw new VerificationRequestValidationError();
   }
