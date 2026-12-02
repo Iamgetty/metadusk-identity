@@ -94,10 +94,21 @@ export interface CreateVerificationRequest {
   /** Optional NFC chip capture; access-control secrets must never be included. */
   passportChip?: PassportChipBundle;
 }
+export type VerificationReasonCode =
+  | 'DOCUMENT_VALID' | 'DOCUMENT_INVALID' | 'DOCUMENT_EXPIRED' | 'DOCUMENT_UNREADABLE'
+  | 'IDENTITY_MATCH' | 'IDENTITY_MISMATCH' | 'FACE_MATCH' | 'FACE_MISMATCH'
+  | 'LIVENESS_CONFIRMED' | 'LIVENESS_FAILED' | 'RECORD_FOUND' | 'RECORD_NOT_FOUND'
+  | 'OWNERSHIP_CONFIRMED' | 'OWNERSHIP_MISMATCH' | 'INSUFFICIENT_EVIDENCE'
+  | 'DATA_MISMATCH' | 'MANUAL_REVIEW_REQUIRED' | 'SOURCE_UNAVAILABLE' | 'CONSENT_REQUIRED'
+  | 'AGE_THRESHOLD_MET' | 'AGE_THRESHOLD_NOT_MET' | 'AGE_THRESHOLD_UNDETERMINED'
+  | 'ADDRESS_CONFIRMED' | 'ADDRESS_NOT_CONFIRMED'
+  | 'PHONE_OWNERSHIP_CONFIRMED' | 'PHONE_OWNERSHIP_NOT_CONFIRMED'
+  | 'EMAIL_OWNERSHIP_CONFIRMED' | 'EMAIL_OWNERSHIP_NOT_CONFIRMED'
+  | 'SOURCE_DATA_MISMATCH' | 'SOURCE_DATA_STALE';
 export interface VerificationCheck {
   check: VerificationKind;
   outcome: VerificationOutcome;
-  reasonCodes: string[];
+  reasonCodes: VerificationReasonCode[];
   checkedAt: string;
   source: { provider: string };
 }
