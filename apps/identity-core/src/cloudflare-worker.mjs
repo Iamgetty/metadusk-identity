@@ -39,6 +39,32 @@ function backendConfiguration(env) {
   return { url, region, accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) };
 }
 
+async function readBoundedBody(request) {
+  if (["GET", "HEAD"].includes(request.method) || !request.body) return new Uint8Array();
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null && /^\\d+$/.test(declaredLength) && Number(declaredLength) > MAX_REQUEST_BYTES) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_REQUEST_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 async function backendRequest(request, config) {
   const incoming = new URL(request.url);
   const target = new URL(config.url);
@@ -63,12 +89,8 @@ async function backendRequest(request, config) {
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
   headers.set("cache-control", "no-store");
 
-  const body = ["GET", "HEAD"].includes(request.method)
-    ? new Uint8Array()
-    : new Uint8Array(await request.arrayBuffer());
-  if (body.byteLength > MAX_REQUEST_BYTES) {
-    return { error: json({ error: "request_too_large" }, 413) };
-  }
+  const body = await readBoundedBody(request);
+  if (body === null) return { error: json({ error: "request_too_large" }, 413) };
   const signed = await signLambdaFunctionUrlRequest({
     url: target.toString(),
     method: request.method,
@@ -117,7 +139,7 @@ function backendResponse(response, publicOrigin, backendOrigin) {
   });
 }
 
-async function invokeBackend(request, env, config) {
+async function invokeBackend(request, config) {
   const prepared = await backendRequest(request, config);
   if (prepared.error) return prepared.error;
   const response = await fetch(prepared.request);
@@ -142,7 +164,7 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health/ready") {
       try {
-        const response = await invokeBackend(request, env, config);
+        const response = await invokeBackend(request, config);
         if (!response.ok) return json({ service: "metadusk-identity-edge", status: "not_ready" }, 503);
         return json({ service: "metadusk-identity-edge", status: "ready" });
       } catch {
