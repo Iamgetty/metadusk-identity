@@ -62,7 +62,7 @@ async function importActivePrivateKey(config) {
 
 async function readBoundedJson(request) {
   const declaredLength = request.headers.get('content-length');
-  if (declaredLength !== null && /^\\d+$/.test(declaredLength) && Number(declaredLength) > 40000) return null;
+  if (declaredLength !== null && /^\d+$/.test(declaredLength) && Number(declaredLength) > 40000) return null;
   if (!request.body) return null;
   const reader = request.body.getReader();
   const chunks = [];
