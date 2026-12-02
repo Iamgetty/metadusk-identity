@@ -1,3 +1,24 @@
+# Repository structure
+
+The repository root is organized into the four primary entries below. Open the repository and these are the first-level items you should see:
+
+```text
+metadusk-identity/
+├── README.md
+├── architecture/
+├── governance/
+└── services/
+    ├── identity-center/
+    └── trust-services/
+```
+
+- [Architecture](architecture/mivc-architecture-and-service-boundaries.md)
+- [Governance](governance/service-capability-register.md)
+- [Identity Center services](services/identity-center/README.md)
+- [Trust Services](services/trust-services/README.md)
+
+---
+
 # Metadusk Identity & Verification Center (MIVC)
 
 **This repository is the canonical MIVC parent repository.** It consolidates the former MIVC coordination repository and the Metadusk Identity implementation repository into one engineering workspace. The former standalone MIVC repository can be retired after this consolidation is merged and the new repository's default branch is confirmed.
@@ -187,21 +208,21 @@ The signing-provider qualification command is `cd apps/identity-core && npm run 
 
 Metadusk Identity contains two independently operable service domains:
 
-- **DII — Digital Identity Infrastructure:** `services/dii`. Owns identity authority, authentication, sessions, account security, organisations, authorization, applications, OAuth/OIDC and federation.
-- **MTS — Metadusk Trust Services:** `services/mts`. Owns verification products, provider orchestration, document/evidence workflows, screening and transaction trust.
+- **DII — Digital Identity Infrastructure:** `services/identity-center/dii`. Owns identity authority, authentication, sessions, account security, organisations, authorization, applications, OAuth/OIDC and federation.
+- **MTS — Metadusk Trust Services:** `services/trust-services/mts`. Owns verification products, provider orchestration, document/evidence workflows, screening and transaction trust.
 
 Each service directory has its own `package.json`, `service.json` manifest and README, with commands to run, build or test its existing runtime. The implementation sources remain under `apps/identity-core` (DII) and `apps/verification` (MTS) for now. This preserves existing deployment, CI, migration and import paths while establishing separate service boundaries. Moving the runtime source trees or changing production deployment paths is a later, explicit migration—not part of creating these service directories.
 
 ### Run a service
 
-From `services/dii`:
+From `services/identity-center/dii`:
 
 ```sh
 npm run install:runtime
 npm start
 ```
 
-From `services/mts`:
+From `services/trust-services/mts`:
 
 ```sh
 npm run install:runtime
@@ -220,13 +241,13 @@ This repository is the consolidated engineering workspace for **MIVC (Metadusk I
 
 | Service | Responsibility | Current source/workspace |
 |---|---|---|
-| **DII — Digital Identity Infrastructure (Metadusk Identity)** | Identity authority, identity lifecycle, authentication, sessions, MFA/security, organisations, authorization, applications and OAuth/OIDC | Runtime: `apps/identity-core`; service boundary: `services/dii` |
-| **MTS — Metadusk Trust Services** | Verification catalogue and orchestration, provider adapters, evidence/document workflows, screening and transaction trust | Runtime: `apps/verification`; service boundary: `services/mts` |
-| **Digital Credential Services** | Digital credential issuance, presentation, validation, exchange, status and revocation | `services/digital-credential-services` — planned |
-| **Digital Signature and Trust Transactions** | Digital signatures, digital seals, timestamps, signing workflows and trust transactions | `services/digital-signature-and-trust-transactions` — planned |
-| **Identity Governance and Administration** | Provisioning, deprovisioning, access reviews, roles, entitlements and governance | `services/identity-governance-and-administration` — planned |
-| **Identity Intelligence Services** | Duplicate/synthetic identity signals, anomaly detection and relationship intelligence | `services/identity-intelligence-services` — planned |
-| **Privacy and Consent Services** | Privacy preferences, consent lifecycle and data-sharing permissions | `services/privacy-and-consent-services` — planned |
+| **DII — Digital Identity Infrastructure (Metadusk Identity)** | Identity authority, identity lifecycle, authentication, sessions, MFA/security, organisations, authorization, applications and OAuth/OIDC | Runtime: `apps/identity-core`; service boundary: `services/identity-center/dii` |
+| **MTS — Metadusk Trust Services** | Verification catalogue and orchestration, provider adapters, evidence/document workflows, screening and transaction trust | Runtime: `apps/verification`; service boundary: `services/trust-services/mts` |
+| **Digital Credential Services** | Digital credential issuance, presentation, validation, exchange, status and revocation | `services/identity-center/digital-credential-services` — planned |
+| **Digital Signature and Trust Transactions** | Digital signatures, digital seals, timestamps, signing workflows and trust transactions | `services/trust-services/digital-signature-and-trust-transactions` — planned |
+| **Identity Governance and Administration** | Provisioning, deprovisioning, access reviews, roles, entitlements and governance | `services/identity-center/identity-governance-and-administration` — planned |
+| **Identity Intelligence Services** | Duplicate/synthetic identity signals, anomaly detection and relationship intelligence | `services/identity-center/identity-intelligence-services` — planned |
+| **Privacy and Consent Services** | Privacy preferences, consent lifecycle and data-sharing permissions | `services/identity-center/privacy-and-consent-services` — planned |
 
 The five additional service directories are structural workspaces only; implementation has not started. Their creation does not imply operational enablement or production availability. DII and MTS retain their current runtime source locations for compatibility; their service-level directories define ownership and service commands.
 
