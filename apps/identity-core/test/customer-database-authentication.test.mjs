@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, scrypt as scryptCallback } from 'node:crypto';
+import { promisify } from 'node:util';
+import {
+  createCustomerDatabaseAuthenticationServices,
+  validateCustomerDatabaseAuthenticationProvider,
+  CUSTOMER_DATABASE_AUTH_CONTRACT_VERSION,
+} from '../src/customer-database-authentication.mjs';
+import { customerIdentityId } from '../src/customer-identity-provider.mjs';
+
+const scrypt = promisify(scryptCallback);
+async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const key = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return ['scrypt', '16384', '8', '1', salt.toString('hex'), Buffer.from(key).toString('hex')].join('$');
+}
+function fixture() {
+  const password = 'customer-owned-password-123';
+  const identities = new Map([['user-1', {
+    subject: 'user-1', email: 'person@example.com', displayName: 'Customer User', status: 'active',
+  }]]);
+  const sessions = new Map();
+  const provider = {
+    contractVersion: CUSTOMER_DATABASE_AUTH_CONTRACT_VERSION,
+    sessionTtlSeconds: 604800,
+    async findCredentialByEmail(email, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      const identity = [...identities.values()].find(x => x.email === email);
+      return identity ? { ...identity, passwordHash: await hashPassword(password), emailVerified: true } : null;
+    },
+    async createSession(input, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      const identity = identities.get(input.subject);
+      if (!identity || identity.status !== 'active') return false;
+      sessions.set(input.tokenHash, { subject: input.subject, expiresAt: input.expiresAt, authTime: input.authTime });
+      return true;
+    },
+    async verifySession(tokenHash, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      return sessions.get(tokenHash) ?? null;
+    },
+    async revokeSession(tokenHash, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      return sessions.delete(tokenHash);
+    },
+    async getIdentity(subject, context) {
+      assert.equal(context.tenantId, 'tenant-a');
+      return identities.get(subject) ?? null;
+    },
+    async healthCheck() { return true; },
+  };
+  return { provider, password, identities, sessions };
+}
+
+test('customer database authentication validates its versioned contract', () => {
+  const { provider } = fixture();
+  assert.equal(validateCustomerDatabaseAuthenticationProvider(provider).contractVersion, '1.0.0');
+  assert.throws(() => validateCustomerDatabaseAuthenticationProvider({ ...provider, contractVersion: '0.9.0' }), /contractVersion/);
+  assert.throws(() => validateCustomerDatabaseAuthenticationProvider({ ...provider, sessionTtlSeconds: 10 }), /sessionTtlSeconds/);
+});
+
+test('Identity verifies TradeMate-compatible scrypt hashes and stores only a token digest in customer storage', async () => {
+  const { provider, password, sessions } = fixture();
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ email: 'PERSON@example.com', password });
+  assert.equal(login.identity.id, customerIdentityId('tenant-a', 'user-1'));
+  assert.equal(login.token.length, 43);
+  assert.equal(sessions.size, 1);
+  const stored = [...sessions.keys()][0];
+  assert.match(stored, /^[0-9a-f]{64}$/);
+  assert.equal(stored.includes(login.token), false);
+  assert.equal(Object.hasOwn(login.identity, 'passwordHash'), false);
+});
+
+test('customer database session verification and revocation use the customer store', async () => {
+  const { provider, password, sessions } = fixture();
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  const login = await services.authenticationService.login({ email: 'person@example.com', password });
+  const verified = await services.authenticationService.authenticate(login.token);
+  assert.equal(verified.identity.id, login.identity.id);
+  assert.equal(verified.authTime, login.authTime);
+  assert.equal(await services.authenticationService.logout(login.token), true);
+  assert.equal(await services.authenticationService.authenticate(login.token), null);
+  assert.equal(sessions.size, 0);
+});
+
+test('unknown users and unsupported hashes run a dummy password verification', async () => {
+  const { provider, password } = fixture();
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ email: 'missing@example.com', password }), { code: 'INVALID_CREDENTIALS' });
+  provider.findCredentialByEmail = async () => ({ subject: 'user-1', email: 'person@example.com', status: 'active', passwordHash: 'unsupported' });
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'INVALID_CREDENTIALS' });
+});
+
+test('inactive and unverified accounts cannot obtain sessions', async () => {
+  const { provider, password, identities, sessions } = fixture();
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  identities.get('user-1').status = 'suspended';
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'INVALID_CREDENTIALS' });
+  identities.get('user-1').status = 'active';
+  provider.findCredentialByEmail = async () => ({
+    subject: 'user-1', email: 'person@example.com', displayName: 'Customer User', status: 'active',
+    passwordHash: await hashPassword(password), emailVerified: false,
+  });
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'EMAIL_VERIFICATION_REQUIRED' });
+  assert.equal(sessions.size, 0);
+});
+
+test('tenant-scoped identity identifiers cannot be resolved by another tenant', async () => {
+  const { provider, password } = fixture();
+  const first = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  const second = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-b' });
+  const login = await first.authenticationService.login({ email: 'person@example.com', password });
+  assert.equal(await second.identityService.getById(login.identity.id), null);
+});
+
+test('registration, profile changes and lifecycle remain customer-owned', async () => {
+  const { provider } = fixture();
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.identityService.register({}), { code: 'IDENTITY_REGISTRATION_DELEGATED' });
+  await assert.rejects(services.identityService.updateProfile('any', {}), { code: 'IDENTITY_PROFILE_DELEGATED' });
+  await assert.rejects(services.identityService.setStatus('any', 'suspended'), { code: 'IDENTITY_LIFECYCLE_DELEGATED' });
+});
+
+test('database adapter failures are sanitized and readiness fails closed', async () => {
+  const { provider, password } = fixture();
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  provider.findCredentialByEmail = async () => { throw new Error('private db connection string'); };
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), error =>
+    error.code === 'CUSTOMER_DATABASE_AUTH_UNAVAILABLE' && !error.message.includes('private db'));
+  provider.healthCheck = async () => false;
+  assert.equal(await services.healthCheck(), false);
+});
+
+test('database sessions are not created if the customer record changes before session issuance', async () => {
+  const { provider, password, sessions } = fixture();
+  provider.createSession = async () => false;
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'INVALID_CREDENTIALS' });
+  assert.equal(sessions.size, 0);
+});
