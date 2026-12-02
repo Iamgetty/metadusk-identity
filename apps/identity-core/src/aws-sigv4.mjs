@@ -30,8 +30,9 @@ async function hmac(key, value) {
 }
 
 function dateParts(date) {
-  const iso = date.toISOString().replace(/[:-]|.d{3}/g, "");
-  return { timestamp: iso, day: iso.slice(0, 8) };
+  const iso = date.toISOString();
+  const timestamp = iso.slice(0, 19).replace(/[-:]/g, "") + "Z";
+  return { timestamp, day: timestamp.slice(0, 8) };
 }
 
 /**
