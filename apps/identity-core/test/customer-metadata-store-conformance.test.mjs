@@ -45,6 +45,12 @@ function providerFixture() {
         const consent = consents.get(scoped(context, entry.record.identityId + ':' + entry.record.clientId)) ?? [];
         return entry.record.scopes.every(scope => consent.includes(scope)) ? entry.record.codeChallenge : null;
       },
+      async getAuthorizationCodeChallenge(codeHash, expectedClientId, expectedRedirectUri, context) {
+        const entry = codes.get(scoped(context, Buffer.from(codeHash).toString('hex')));
+        if (!entry || entry.redeemed || entry.record.clientId !== expectedClientId || entry.record.redirectUri !== expectedRedirectUri || entry.record.expiresAt <= Math.floor(Date.now() / 1000)) return null;
+        const consent = consents.get(scoped(context, entry.record.identityId + ':' + entry.record.clientId)) ?? [];
+        return entry.record.scopes.every(scope => consent.includes(scope)) ? entry.record.codeChallenge : null;
+      },
       async redeemAuthorizationCode(codeHash, expectedClientId, expectedRedirectUri, expectedChallenge, context) {
         const key = scoped(context, Buffer.from(codeHash).toString('hex'));
         const entry = codes.get(key);
