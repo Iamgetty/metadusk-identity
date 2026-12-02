@@ -196,7 +196,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
           return null;
         }
         const completed = await client.query(
-          'SELECT verified_user_id FROM trademate_private.complete_totp_login($1, $2, $3, $4, $5, $6)',
+          'SELECT verified_user_id FROM trademate_private.complete_customer_identity_totp_login($1, $2, $3, $4, $5, $6)',
           [input.challengeTokenHash, matchedCounter, input.sessionTokenHash, input.requestedExpiresAt, input.request?.ipAddress ?? null, input.request?.userAgent ?? null],
         );
         if (!completed.rowCount) {
