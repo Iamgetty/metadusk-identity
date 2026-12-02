@@ -102,7 +102,9 @@ test('Cloudflare signer retains previous public keys during rotation but signs o
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { status: 'ready', activeKid: nextKid, keyIds: [previousKid, nextKid] });
 
-  const signingInput = 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6Im1kaS1uZXctZWQyNTUxOSJ9.eyJzdWIiOiJzeW50aGV0aWMifQ';
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid: nextKid })).toString('base64url');
+  const claims = Buffer.from(JSON.stringify({ sub: 'synthetic' })).toString('base64url');
+  const signingInput = `${header}.${claims}`;
   const response = await handleSigningRequest(request('/internal/signing/v1/sign', {
     method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid: nextKid, signingInput },
   }), rotatedEnv, '/internal/signing/v1/sign');
