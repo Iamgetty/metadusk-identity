@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { AuthenticationService } from '../src/authentication-service.mjs';
+import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
 import { hashPassword } from '../src/passwords.mjs';
 
 test('first-party MFA pauses password login before issuing a session', async () => {
@@ -32,4 +34,24 @@ test('invalid MFA login challenge does not issue a session', async () => {
     accountSecurityService: { async completeMfaLogin() { return null; } },
   });
   assert.equal(await service.completeMfaLogin('invalid', '000000'), null);
+});
+
+
+test('first-party account-security readiness fails closed when email delivery is unhealthy', async () => {
+  const createService = healthCheck => createFirstPartyAccountSecurityService({
+    pool: { async query() { return { rows: [] }; } },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      healthCheck,
+    },
+  });
+
+  assert.equal(await createService(async () => true).healthCheck(), true);
+  assert.equal(await createService(async () => false).healthCheck(), false);
+  assert.equal(await createService(async () => undefined).healthCheck(), false);
+  await assert.rejects(createService(async () => { throw new Error('provider unavailable'); }).healthCheck(), /provider unavailable/);
 });
