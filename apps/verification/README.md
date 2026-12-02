@@ -46,3 +46,17 @@ Supported product/kind pairs:
 - `email-verification` → `email_verification`
 
 The provider adapter receives only the opaque subject reference, country, consent metadata and product kind. Product-specific least-privilege token scopes are required: `verification:age`, `verification:address`, `verification:phone` and `verification:email` respectively. The general `verification:create` scope does not grant access to these four products. It must use a customer-controlled lookup/provider arrangement where additional subject data is required, return a normalized result, honor cancellation, and retain no request or response data. The service does not invent provider coverage: a product remains unavailable until an approved country route and adapter are configured.
+
+
+### Personal identity verification product contracts
+
+The SDK supports the following reference-only personal identity products:
+
+| Product ID | Request kind | Required token scope |
+| --- | --- | --- |
+| `age-verification` | `age_verification` | `verification:age` |
+| `address-verification` | `address_verification` | `verification:address` |
+| `phone-verification` | `phone_verification` | `verification:phone` |
+| `email-verification` | `email_verification` | `verification:email` |
+
+Each request uses an opaque subject reference, country code and captured consent. These products accept an empty evidence array. Integrators resolve the reference and provide any necessary source data directly to their approved provider arrangement. Do not place raw personal data in the request or in logs. A catalogue entry does not imply a live provider route; the country coverage registry and its approval gates remain authoritative.
