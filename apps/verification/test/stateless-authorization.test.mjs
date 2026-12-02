@@ -55,3 +55,17 @@ test('requires product-specific least-privilege scopes for age, address, phone a
     assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
   }
 });
+
+
+test('requires distinct least-privilege scopes for AML, sanctions, PEP and fraud screening', () => {
+  for (const [productId, scope] of [
+    ['aml', 'verification:aml'],
+    ['sanctions', 'verification:sanctions'],
+    ['pep', 'verification:pep'],
+    ['fraud', 'verification:fraud'],
+  ]) {
+    const scopedIdentity = { ...identity, productIds: [productId], scopes: [scope] };
+    assert.equal(authorizeStatelessVerification(scopedIdentity, productId, scope).productId, productId);
+    assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
+  }
+});
