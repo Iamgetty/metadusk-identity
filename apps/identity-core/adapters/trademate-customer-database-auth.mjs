@@ -141,7 +141,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
     async createSession(input, context) {
       if (context?.tenantId !== tenantId) throw new Error('Tenant context mismatch.');
       const issued = await pool.query(
-        'SELECT trademate_private.issue_password_login_session($1, $2, $3, $4, $5, $6) AS session_id',
+        'SELECT trademate_private.issue_customer_identity_password_login_session($1, $2, $3, $4, $5, $6) AS session_id',
         [input.subject, input.expectedPasswordHash, input.tokenHash, input.expiresAt, input.request?.ipAddress ?? null, input.request?.userAgent ?? null],
       );
       if (!issued.rows[0]?.session_id) return false;
