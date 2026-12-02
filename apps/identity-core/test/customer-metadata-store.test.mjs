@@ -86,7 +86,7 @@ test('OAuth and OIDC protocol state and revocation are delegated to the customer
   assert.equal(registries.oauthStateStore, registries.revocationStore);
   assert.deepEqual(calls.filter(call => call.group === 'oauthState').map(call => call.name), [
     'getConsent', 'createPending', 'consumePending', 'createAuthorizationCode',
-    'redeemAuthorizationCode', 'recordIssuedToken', 'revokeToken', 'isTokenRevoked', 'revokeConsent',
+    'getAuthorizationCodeChallenge', 'redeemAuthorizationCode', 'recordIssuedToken', 'revokeToken', 'isTokenRevoked', 'revokeConsent',
   ]);
   for (const call of calls) {
     assert.equal(call.args.at(-1).tenantId, 'tenant-oauth');
