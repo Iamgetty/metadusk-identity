@@ -82,7 +82,9 @@ test('container image runs non-root with preflight and health verification', () 
     'scripts/self-hosted-preflight.mjs',
     'exec node src/index.mjs',
   ]) assert.ok(dockerfile.includes(line), 'missing Dockerfile control: ' + line);
-  assert.ok(dockerfile.includes('npm ci --omit=optional --omit=dev'));
+  assert.ok(dockerfile.includes('npm ci --omit=dev'));
+  assert.equal(dockerfile.includes('--omit=optional'), false, 'customer database adapter driver must be present in the self-hosted image');
+  assert.ok(dockerfile.includes('COPY adapters ./adapters'));
 });
 
 test('container profile is read-only, capability-free and published only on loopback', () => {
