@@ -1,6 +1,6 @@
 # Repository structure
 
-The repository's four primary human-facing sections are shown below. Supporting runtime, package, documentation and GitHub automation directories are retained where required by the implementation and GitHub tooling:
+The seven MIVC services are peers directly under `services/`. The implementation runtimes, SDK, CLI, documentation and GitHub automation remain in their existing locations until their dependencies are migrated safely.
 
 ```text
 metadusk-identity/
@@ -8,14 +8,18 @@ metadusk-identity/
 ├── architecture/
 ├── governance/
 └── services/
-    ├── identity-center/
-    └── trust-services/
+    ├── digital-identity-infrastructure/
+    ├── metadusk-trust-services/
+    ├── identity-governance-and-administration/
+    ├── identity-intelligence-services/
+    ├── digital-credential-services/
+    ├── privacy-and-consent-services/
+    └── digital-signature-and-trust-transactions/
 ```
 
 - [Architecture](architecture/mivc-architecture-and-service-boundaries.md)
 - [Governance](governance/service-capability-register.md)
-- [Identity Center services](services/identity-center/README.md)
-- [Trust Services](services/trust-services/README.md)
+- [All seven services](services/)
 
 ---
 

@@ -5,8 +5,8 @@
   "serviceType": "identity-authority",
   "runtime": "node",
   "nodeVersion": ">=24",
-  "entrypoint": "../../../apps/identity-core/src/index.mjs",
-  "runtimePackage": "../../../apps/identity-core",
+  "entrypoint": "../../apps/identity-core/src/index.mjs",
+  "runtimePackage": "../../apps/identity-core",
   "portEnvironmentVariable": "PORT",
   "defaultPort": 8788,
   "health": {

@@ -5,8 +5,8 @@
   "serviceType": "trust-verification",
   "runtime": "node",
   "nodeVersion": ">=24",
-  "entrypoint": "../../../apps/verification/dist/server.js",
-  "runtimePackage": "../../../apps/verification",
+  "entrypoint": "../../apps/verification/dist/server.js",
+  "runtimePackage": "../../apps/verification",
   "portEnvironmentVariable": "PORT",
   "health": {
     "live": "/health/live",
