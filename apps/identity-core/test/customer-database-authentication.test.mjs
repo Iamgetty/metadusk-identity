@@ -27,7 +27,7 @@ function fixture() {
     async findCredentialByEmail(email, context) {
       assert.equal(context.tenantId, 'tenant-a');
       const identity = [...identities.values()].find(x => x.email === email);
-      return identity ? { ...identity, passwordHash: await hashPassword(password), emailVerified: true } : null;
+      return identity ? { ...identity, passwordHash: await hashPassword(password), emailVerified: true, mfaEnabled: false } : null;
     },
     async createSession(input, context) {
       assert.equal(context.tenantId, 'tenant-a');
@@ -101,10 +101,29 @@ test('inactive and unverified accounts cannot obtain sessions', async () => {
   identities.get('user-1').status = 'active';
   provider.findCredentialByEmail = async () => ({
     subject: 'user-1', email: 'person@example.com', displayName: 'Customer User', status: 'active',
-    passwordHash: await hashPassword(password), emailVerified: false,
+    passwordHash: await hashPassword(password), emailVerified: false, mfaEnabled: false,
   });
   await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'EMAIL_VERIFICATION_REQUIRED' });
   assert.equal(sessions.size, 0);
+});
+
+test('accounts with enabled MFA fail closed until a second-factor challenge flow is configured', async () => {
+  const { provider, password, sessions } = fixture();
+  const originalLookup = provider.findCredentialByEmail;
+  provider.findCredentialByEmail = async (...args) => ({ ...(await originalLookup(...args)), mfaEnabled: true });
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'MFA_REQUIRED', status: 501 });
+  assert.equal(sessions.size, 0);
+});
+
+test('database adapter must return explicit email-verification and MFA policy flags', async () => {
+  const { provider, password } = fixture();
+  provider.findCredentialByEmail = async () => ({
+    subject: 'user-1', email: 'person@example.com', displayName: 'Customer User',
+    status: 'active', passwordHash: await hashPassword(password),
+  });
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'INVALID_CUSTOMER_CREDENTIAL' });
 });
 
 test('tenant-scoped identity identifiers cannot be resolved by another tenant', async () => {
