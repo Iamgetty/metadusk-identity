@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MetaduskIdentityClient, MetaduskIdentityError } from '../dist/index.js';
 
 const token = 'test-token-' + '0'.repeat(40);
-const issuedToken = 'issued-token-' + '1'.repeat(40);
+const issuedToken = [Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: 'test' })).toString('base64url'), 'signature'].join('.');
 
 test('fetches products with a short-lived server-side bearer token and no-store cache', async () => {
   let calls = 0;
