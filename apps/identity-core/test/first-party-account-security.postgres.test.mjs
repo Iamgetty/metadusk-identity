@@ -86,6 +86,16 @@ test('first-party account security persists MFA, recovery, password reset and em
       assert.equal(await security.completeMfaLogin(replayLoginChallenge.challengeToken, loginCode), null,
         'the same TOTP time-step must not authorize a second session');
 
+      // A suspended identity cannot complete an outstanding MFA challenge.
+      clock = (Math.floor(clock / 30000) + 1) * 30000;
+      const suspendedChallenge = await security.createMfaLoginChallenge(identity.id);
+      const resumedCode = totp(secret, clock);
+      await pool.query("UPDATE identities SET status='suspended' WHERE id=$1", [identity.id]);
+      assert.equal(await security.completeMfaLogin(suspendedChallenge.challengeToken, resumedCode), null);
+      await pool.query("UPDATE identities SET status='active' WHERE id=$1", [identity.id]);
+      const resumedLogin = await security.completeMfaLogin(suspendedChallenge.challengeToken, resumedCode);
+      assert.equal(resumedLogin.identity.id, identity.id);
+
       // A recovery code is single-use and cannot be replayed on a fresh challenge.
       const recovery = enabled.recoveryCodes[0];
       const recoveryChallenge = await security.createMfaLoginChallenge(identity.id);
@@ -96,7 +106,7 @@ test('first-party account security persists MFA, recovery, password reset and em
 
       // MFA removal requires a current valid TOTP and clears credential/recovery state.
       await assert.rejects(security.disableMfa(identity.id, 'totp', '000000'), { code: 'INVALID_MFA_RESPONSE' });
-      await assert.rejects(security.disableMfa(identity.id, 'totp', loginCode), { code: 'INVALID_MFA_RESPONSE' },
+      await assert.rejects(security.disableMfa(identity.id, 'totp', resumedCode), { code: 'INVALID_MFA_RESPONSE' },
         'a TOTP already consumed for login cannot be replayed to disable MFA');
       clock = (Math.floor(clock / 30000) + 1) * 30000;
       assert.deepEqual(await security.disableMfa(identity.id, 'totp', totp(secret, clock)), { disabled: true });
@@ -119,17 +129,22 @@ test('first-party account security persists MFA, recovery, password reset and em
       // Password reset consumes the token once, updates the hash and revokes existing sessions.
       const activeSession = await sessions.create(identity.id);
       await security.requestPasswordReset(identity.email);
-      assert.ok(sent.passwordReset?.token);
+      const firstResetToken = sent.passwordReset?.token;
+      assert.ok(firstResetToken);
+      await security.requestPasswordReset(identity.email);
+      const latestResetToken = sent.passwordReset?.token;
+      assert.ok(latestResetToken);
+      assert.notEqual(latestResetToken, firstResetToken);
       const resetStored = await pool.query(
-        "SELECT token_hash FROM identity_account_tokens WHERE identity_id=$1 AND purpose='password_reset'",
+        "SELECT token_hash FROM identity_account_tokens WHERE identity_id=$1 AND purpose='password_reset' AND consumed_at IS NULL",
         [identity.id],
       );
-      assert.equal(resetStored.rowCount, 1);
+      assert.equal(resetStored.rowCount, 2);
       assert.equal(resetStored.rows[0].token_hash.length, 32);
-      assert.deepEqual(await security.completePasswordReset(sent.passwordReset.token, 'Replacement integration password 2026!'),
+      assert.deepEqual(await security.completePasswordReset(firstResetToken, 'Replacement integration password 2026!'),
         { completed: true });
       assert.equal(await sessions.get(activeSession.token), null);
-      assert.deepEqual(await security.completePasswordReset(sent.passwordReset.token, 'Another replacement password 2026!'),
+      assert.deepEqual(await security.completePasswordReset(latestResetToken, 'Another replacement password 2026!'),
         { completed: false });
       const updated = await identities.findById(identity.id);
       assert.equal(await verifyPassword('Replacement integration password 2026!', updated.passwordHash), true);
