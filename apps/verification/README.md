@@ -74,3 +74,15 @@ The reference-only screening products are also exposed through the same SDK cont
 | `fraud` | `fraud_risk_assessment` | `verification:fraud` |
 
 These requests accept an opaque individual or business reference, captured consent and no uploaded evidence. Provider matching and source-data resolution happen within the customer-authorized provider integration. Screening outputs are normalized to allowlisted reason codes. No catalogue entry is a claim that a provider, dataset, country route or production entitlement is active.
+
+
+### Transaction monitoring and Travel Rule contracts
+
+The transaction products use a dedicated bounded transaction context rather than collecting names, account credentials or identity documents in the MTS API request.
+
+| Product ID | Request kind | Required token scope |
+| --- | --- | --- |
+| `transaction-monitoring` | `transaction_monitoring` | `verification:transaction-monitoring` |
+| `travel-rule` | `travel_rule` | `verification:travel-rule` |
+
+The transaction context contains asset code/type, a positive decimal amount, origin and destination country codes, opaque originator and beneficiary references, and optional network/transaction hash metadata. The customer or its approved provider resolves party references. This API does not claim to provide VASP directory coverage, blockchain analytics or live Travel Rule network connectivity; those capabilities require separately approved adapters and country/product routes.
