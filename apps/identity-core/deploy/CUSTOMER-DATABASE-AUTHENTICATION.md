@@ -134,14 +134,27 @@ The initial mapping to qualify is:
 - Session creation: `trademate_private.issue_password_login_session(user_id, verified_password_hash, token_hash, expires_at, ip_address, user_agent)`, which re-checks account status, email verification and unchanged password hash before inserting the session and audit/notification records.
 - Session verification/revocation: use the existing scoped presented-session resolution and logout/revocation operations, after verifying the exact current function signatures and grants for the dedicated Identity database role.
 
-This is a source-level integration map, not evidence that the Identity adapter is connected to TradeMate. The dedicated database role, function grants, session verification/revocation mapping, MFA behavior, and end-to-end TradeMate client integration must be reviewed and tested in isolated staging before activation. Do not read production credentials or use production customer accounts for conformance.
+This is a source-level integration map, not evidence that the Identity adapter is connected to TradeMate. The dedicated database role, function grants, session verification/revocation mapping, MFA behavior, key delivery and end-to-end TradeMate client integration must be reviewed and tested in isolated staging before activation. Do not read production credentials or use production customer accounts for conformance.
+
+### TradeMate reference adapter
+
+The repository includes a reference adapter at `apps/identity-core/adapters/trademate-customer-database-auth.mjs`. It uses only the reviewed `trademate_private` SECURITY DEFINER functions, never direct table access. It implements the TradeMate AES-256-GCM encrypted TOTP secret format and six-digit SHA-1 TOTP verification, then delegates replay protection, challenge consumption and atomic session creation to the customer's database functions.
+
+The adapter requires the customer's own:
+- Dedicated PostgreSQL connection for the `trademate_identity` role.
+- Existing TradeMate `TOTP_ENCRYPTION_KEY`, supplied to the adapter as `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` through protected secret injection. It is never committed to source control.
+- Reviewed database migration `063_customer_identity_authentication_adapter.sql` and the updated security role bootstrap.
+
+The database role is created as `NOLOGIN` with no elevated privileges. The customer must separately provision its approved login/IAM authentication and connection secret after review. The adapter requires TLS certificate validation by default. It does not use TradeMate's broad `trademate_app` role.
 
 ## 5. Installation configuration
 
 Use exactly one of:
 
 - `IDENTITY_CUSTOMER_PROVIDER_MODULE=/absolute/path/to/customer-provider.mjs`
-- `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE=/absolute/path/to/customer-database-auth.mjs`
+- `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE=/absolute/path/to/customer-database-auth.mjs` (for TradeMate, point this to `apps/identity-core/adapters/trademate-customer-database-auth.mjs`)
+- `IDENTITY_CUSTOMER_DATABASE_URL`: customer-owned PostgreSQL connection string for the dedicated `trademate_identity` role, supplied from a secret manager.
+- `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY`: customer's 32-byte hex TOTP encryption key, supplied only to the trusted customer adapter through protected secret injection.
 
 Both modes also require the customer metadata store, signing-key provider and distributed account-security rate limiter in the self-hosted profile. Set `IDENTITY_PERSISTENCE=memory`; this disables Metadusk-owned identity persistence while the customer's adapters hold their own durable data.
 
