@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
-import { decryptTradeMateTotpSecret, verifyTradeMateTotp } from '../adapters/trademate-customer-database-auth.mjs';
+import { createCustomerDatabaseAuthenticationProvider, decryptTradeMateTotpSecret, verifyTradeMateTotp } from '../adapters/trademate-customer-database-auth.mjs';
 
 function base32Encode(input) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -44,4 +44,49 @@ test('TradeMate TOTP verifier matches the RFC 6238 SHA-1 six-digit test vector',
 test('TradeMate TOTP verifier rejects malformed codes and secrets', () => {
   assert.equal(verifyTradeMateTotp(base32Encode(Buffer.from('12345678901234567890')), '12345', 59_000), null);
   assert.throws(() => verifyTradeMateTotp('not-base32!', '123456', 59_000), /Invalid TOTP secret/);
+});
+
+
+test('TradeMate auth adapter requires the shared database URL instead of a separate legacy URL', async () => {
+  await assert.rejects(
+    createCustomerDatabaseAuthenticationProvider({
+      tenantId: 'tenant-a',
+      env: {
+        IDENTITY_CUSTOMER_DATABASE_URL: 'postgresql://legacy',
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
+        TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
+        TRADEMATE_IDENTITY_PGSSLROOTCERT: '/tmp/customer-ca.pem',
+      },
+    }),
+    /TRADEMATE_IDENTITY_DATABASE_URL/,
+  );
+});
+
+test('TradeMate auth adapter requires verified TLS and a customer CA path', async () => {
+  await assert.rejects(
+    createCustomerDatabaseAuthenticationProvider({
+      tenantId: 'tenant-a',
+      env: {
+        TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://customer',
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
+        TRADEMATE_IDENTITY_PGSSLMODE: 'require',
+        TRADEMATE_IDENTITY_PGSSLROOTCERT: '/tmp/customer-ca.pem',
+      },
+    }),
+    /TLS verify-full/,
+  );
+});
+
+test('TradeMate auth adapter requires the customer-owned TOTP key', async () => {
+  await assert.rejects(
+    createCustomerDatabaseAuthenticationProvider({
+      tenantId: 'tenant-a',
+      env: {
+        TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://customer',
+        TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
+        TRADEMATE_IDENTITY_PGSSLROOTCERT: '/tmp/customer-ca.pem',
+      },
+    }),
+    /IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY/,
+  );
 });
