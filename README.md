@@ -206,3 +206,31 @@ npm start
 ```
 
 Both services require Node.js 24 or newer. Provider availability, persistence configuration and production readiness remain governed by each service's existing runtime configuration and release controls.
+
+
+## MIVC — Metadusk Identity & Verification Center
+
+This repository is the consolidated engineering workspace for **MIVC (Metadusk Identity & Verification Center)** and its seven service domains. MIVC defines the parent architecture and governance for identity, verification, credentials, signatures, trust transactions, identity governance, privacy and identity intelligence. It is an engineering/service domain, not a single monolithic runtime.
+
+### MIVC service domains
+
+| Service | Responsibility | Current source/workspace |
+|---|---|---|
+| **DII — Digital Identity Infrastructure (Metadusk Identity)** | Identity authority, identity lifecycle, authentication, sessions, MFA/security, organisations, authorization, applications and OAuth/OIDC | Runtime: `apps/identity-core`; service boundary: `services/dii` |
+| **MTS — Metadusk Trust Services** | Verification catalogue and orchestration, provider adapters, evidence/document workflows, screening and transaction trust | Runtime: `apps/verification`; service boundary: `services/mts` |
+| **Digital Credential Services** | Digital credential issuance, presentation, validation, exchange, status and revocation | `services/digital-credential-services` — planned |
+| **Digital Signature and Trust Transactions** | Digital signatures, digital seals, timestamps, signing workflows and trust transactions | `services/digital-signature-and-trust-transactions` — planned |
+| **Identity Governance and Administration** | Provisioning, deprovisioning, access reviews, roles, entitlements and governance | `services/identity-governance-and-administration` — planned |
+| **Identity Intelligence Services** | Duplicate/synthetic identity signals, anomaly detection and relationship intelligence | `services/identity-intelligence-services` — planned |
+| **Privacy and Consent Services** | Privacy preferences, consent lifecycle and data-sharing permissions | `services/privacy-and-consent-services` — planned |
+
+The five additional service directories are structural workspaces only; implementation has not started. Their creation does not imply operational enablement or production availability. DII and MTS retain their current runtime source locations for compatibility; their service-level directories define ownership and service commands.
+
+### MIVC architecture and governance
+
+- [Architecture and service boundaries](architecture/mivc-architecture-and-service-boundaries.md)
+- [Service and capability register](governance/service-capability-register.md)
+
+All service domains remain headless and API-first, with explicit contracts and provider-neutral integration boundaries. Customer-installed mode remains database-free and stateless, with no hidden persistence of customer identities, credentials, sessions, MFA secrets or tokens. The centrally operated Metadusk identity authority is a separate operating context and may use approved durable infrastructure.
+
+A service directory marked planned is not a claim that the service is implemented. Do not merge or deploy without explicit approval.
