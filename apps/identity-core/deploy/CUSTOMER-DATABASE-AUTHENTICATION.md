@@ -41,11 +41,12 @@ The provider must declare:
   displayName: "Customer User",
   status: "active", // active | suspended | closed
   emailVerified: true,
+  mfaEnabled: false,
   passwordHash: "customer-owned-scrypt-hash"
 }
 ```
 
-The password hash is used only in memory for verification and compare-and-swap session issuance. It must never be included in a public identity claim, API response, log, trace, error, metric label or telemetry record. Identity's public identity mapper allow-lists only the tenant-scoped ID, email, display name and account status.
+Both `emailVerified` and `mfaEnabled` are required boolean policy fields; the adapter must derive them from the customer's authoritative account/MFA state. If MFA is enabled, this initial database-auth mode returns `MFA_REQUIRED` and refuses to issue a session until a customer-owned second-factor challenge flow is explicitly integrated. It must never bypass an enrolled factor. The password hash is used only in memory for verification and compare-and-swap session issuance. It must never be included in a public identity claim, API response, log, trace, error, metric label or telemetry record. Identity's public identity mapper allow-lists only the tenant-scoped ID, email, display name and account status.
 
 The initial verifier supports the existing Identity scrypt formats and the TradeMate-compatible encoding `scrypt$16384$8$1$<32 hex salt chars>$<128 hex derived-key chars>`, using scrypt N=16384, r=8, p=1 and a 64-byte derived key. Unsupported schemes fail closed. Do not silently reinterpret another hash algorithm or weaken the customer's password policy.
 
@@ -128,7 +129,7 @@ Both modes also require the customer metadata store, signing-key provider and di
 - [ ] Only a token digest is persisted; raw session token is never sent to the database.
 - [ ] Session expiry, validation, revocation and revocation after restart are proven.
 - [ ] Tenant isolation and account-status enforcement are tested.
-- [ ] MFA and recovery flows are either integrated with customer-owned capabilities or remain explicitly customer-managed.
+- [ ] MFA and recovery flows are either integrated with customer-owned capabilities or remain explicitly customer-managed. Password-only database login must refuse accounts whose authoritative MFA flag is enabled.
 - [ ] Database outage, timeout, TLS failure and rate-limit failure all fail closed.
 - [ ] HTTP telemetry, database logs, traces and crash reports are inspected for secrets.
 - [ ] Real adapter conformance report and independent review are recorded.
