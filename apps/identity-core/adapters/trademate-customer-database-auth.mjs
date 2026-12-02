@@ -254,8 +254,33 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
 
     async healthCheck(context) {
       if (context?.tenantId !== tenantId || encryptionKey.length !== 32) return false;
-      const result = await pool.query('SELECT 1 AS healthy');
-      return result.rows[0]?.healthy === 1;
+      const requiredFunctions = [
+        'resolve_password_login_credentials',
+        'resolve_customer_identity',
+        'issue_customer_identity_password_login_session',
+        'resolve_customer_identity_session',
+        'logout_presented_session',
+        'issue_customer_identity_totp_challenge',
+        'resolve_totp_login_challenge',
+        'record_totp_login_failure',
+        'complete_customer_identity_totp_login',
+      ];
+      const result = await pool.query(
+        `SELECT current_user = 'trademate_identity' AND NOT EXISTS (
+           SELECT 1
+             FROM unnest($1::text[]) AS required(function_name)
+            WHERE NOT EXISTS (
+              SELECT 1
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+               WHERE n.nspname = 'trademate_private'
+                 AND p.proname = required.function_name
+                 AND has_function_privilege(current_user, p.oid, 'EXECUTE')
+            )
+         ) AS healthy`,
+        [requiredFunctions],
+      );
+      return result.rows[0]?.healthy === true;
     },
 
     async close() {
