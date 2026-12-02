@@ -118,7 +118,7 @@ test('registry rejects duplicate country/product records', () => {
 
 
 test('transaction routes require explicit transaction subject approval', () => {
-  const transactionCoverage = { ...live, productId: 'travel-rule', supportedSubjectTypes: ['transaction'] };
+  const transactionCoverage = { ...live, productId: 'travel-rule', supportedSubjectTypes: ['transaction'], approvedAdapterKeys: ['provider-travel-rule'] };
   const transactionAdapter = {
     ...adapter, adapterKey: 'provider-travel-rule', productIds: ['travel-rule'],
     capabilities: { countryCodes: ['NG'], verificationKinds: ['travel_rule'] },
