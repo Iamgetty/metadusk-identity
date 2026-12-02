@@ -165,6 +165,7 @@ export async function validateCreateVerificationRequest(
       typeof value.consent.noticeVersion !== 'string' ||
       value.consent.noticeVersion.length < 1 || value.consent.noticeVersion.length > MAX_NOTICE_VERSION ||
       !Array.isArray(value.evidence) || value.evidence.length < (EVIDENCE_FREE_KINDS.has(value.kind) ? 0 : 1) ||
+      (EVIDENCE_FREE_KINDS.has(value.kind) && value.evidence.length !== 0) ||
       value.evidence.length > MAX_EVIDENCE_ITEMS || !value.evidence.every(validEvidence)) {
     throw new VerificationRequestValidationError();
   }
