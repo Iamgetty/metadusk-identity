@@ -69,7 +69,7 @@ export async function prepareSmileIdWebApiJob(
       !Array.isArray(input.allowedCallbackHosts) || input.allowedCallbackHosts.length < 1 ||
       input.allowedCallbackHosts.length > 20 ||
       input.allowedCallbackHosts.some(host => typeof host !== 'string' ||
-        !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/i.test(host)) ||
+        !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) ||
       !boundedText(input.correlationId, 128) ||
       (input.userReference !== undefined && !boundedText(input.userReference, 128))) {
     throw new SmileIdWebApiError();
