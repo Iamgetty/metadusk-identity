@@ -62,9 +62,9 @@ The reviewer must run or independently reproduce relevant negative tests and iss
 
 ## 5. Architecture qualification — required
 
-The parser launcher contains syscall-denial handling for x86_64 and AArch64. The current dedicated host and completed runtime qualification are x86_64. AArch64 has not been independently qualified on native ARM64 hardware/runner.
+Native x86_64 and AArch64 GitHub Actions runners have now compiled and executed the production parser launcher with a syscall probe. Both architectures passed the syscall-denial checks: AF_UNIX socketpair/local send-receive remain available, while network socket creation/connect/bind/listen/accept and io_uring setup/enter/register are denied with EPERM. This closes the architecture-specific syscall-denial gate without provisioning paid AWS Graviton infrastructure.
 
-Until native ARM64 syscall-denial, parser isolation and failure-recovery tests pass, ARM64 must remain unqualified and must not be represented as launch-ready. Do not create paid AWS Graviton infrastructure for this test without separate approval.
+The full Docker runtime/container isolation qualification remains independently run on x86_64. Do not represent the full MTS container runtime as ARM64 deployment-qualified until its image build, sidecar IPC, parser failure/recovery and no-persistence qualification also run natively on ARM64.
 
 ## 6. Privacy and legal review — required
 
