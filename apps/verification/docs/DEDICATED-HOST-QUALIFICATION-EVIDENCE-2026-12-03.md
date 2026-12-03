@@ -194,3 +194,10 @@ A read-only SSM inspection was performed against dedicated host `i-0ecdbd413082e
 - A second read-only SSM inspection checked container environment metadata without printing values: the API container has `SMILE_ID_CREDENTIALS_FILE` and `SMILE_ID_ENVIRONMENT=sandbox`, but no `SMILE_ID_API_KEY` or `SMILE_ID_PARTNER_ID` environment variables. The parser sidecar has none of the credential-file/API-key/partner-ID variables and no Smile ID environment setting.
 
 This records the user's explicit approval for sandbox-secret injection only. It does not expand approval to live provider requests, production credentials, provider activation, production traffic, merge or deployment. The host remains a running billable resource; its auto-stop timer and existing budget alerts remain the cost controls, not a hard billing cap.
+
+
+## Exact-head CI follow-up — 2026-12-03
+
+PR #80 exact-head run [47192186442](https://github.com/Iamgetty/metadusk-identity/actions/runs/47192186442) completed successfully on `87a2c7e8885c2cdffd359fd32b6c43873e07d8ce`. All eight jobs passed: service typecheck/tests, SDK, CLI, identity core, final MTS image/isolated parser qualification, self-hosted Compose, secret/dependency/SBOM checks, and the production-release-boundary gate. The paired staging run [47192186320](https://github.com/Iamgetty/metadusk-identity/actions/runs/47192186320) also passed both synthetic provider/HTTP smoke and first-party PostgreSQL account-security integration.
+
+The final image secret scan and parser process-lifecycle tests support closing MTS-HQ-049, MTS-HQ-096 and MTS-HQ-109 only. They do not close the independent-review, telemetry, privacy/legal, architecture-coverage or production-approval items.
