@@ -1,5 +1,30 @@
 import test from'node:test';import assert from'node:assert/strict';
 import{InMemoryIdentityRepository}from'../src/identity-repository.mjs';import{IdentityService}from'../src/identity-service.mjs';import{InMemorySessionService}from'../src/session-service.mjs';import{AuthenticationService}from'../src/authentication-service.mjs';import{InMemoryApplicationRegistry}from'../src/application-registry.mjs';import{InMemoryOrganisationRegistry}from'../src/organisation-registry.mjs';import{OrganisationService}from'../src/organisation-service.mjs';import{InMemoryServiceIdentityRegistry}from'../src/service-identity-registry.mjs';import{AuthorizationService}from'../src/authorization-service.mjs';import{Ed25519SigningKeyStore}from'../src/oauth-signing-keys.mjs';import{OAuthAuthorizationServer}from'../src/oauth-server.mjs';import{OpenIdConnectServer}from'../src/oidc-server.mjs';import{createIdentityHttpServer}from'../src/http-server.mjs';
+
+test('OIDC endpoints fail closed with a stable not-found response when OIDC is not configured',async t=>{
+ const server=createIdentityHttpServer({identityService:{},authenticationService:{},logger:()=>{}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ for(const route of ['/ .well-known/openid-configuration','/oauth2/userinfo','/oauth2/authorize','/oauth2/consents']){
+  const path=route.replace('/ ','/');
+  const response=await fetch(base+path);
+  assert.equal(response.status,404,path);
+  assert.equal((await response.json()).error.code,'not_found',path);
+ }
+ for(const [path,body,contentType] of [
+  ['/oauth2/authorize','{}','application/json'],
+  ['/oauth2/consent','{}','application/json'],
+  ['/oauth2/consent/revoke','{}','application/json'],
+  ['/oauth2/token','grant_type=authorization_code&client_id=missing','application/x-www-form-urlencoded'],
+ ]){
+  const response=await fetch(base+path,{method:'POST',headers:{'content-type':contentType},body});
+  assert.equal(response.status,path==='/oauth2/token'?400:404,path);
+  const payload=await response.json();
+  if(path==='/oauth2/token')assert.equal(payload.error.error,'unsupported_grant_type');
+  else assert.equal(payload.error.code,'not_found');
+ }
+});
+
 test('HTTP OIDC flow authenticates user, obtains consent, exchanges PKCE code and returns scoped userinfo',async t=>{
  const repo=new InMemoryIdentityRepository(),ids=new IdentityService(repo),identity=await ids.register({email:'oidc-http@example.test',displayName:'HTTP OIDC User',password:'correct horse battery'}),sessions=new InMemorySessionService(),auth=new AuthenticationService({identityRepository:repo,identityService:ids,sessions}),login=await auth.login({email:'oidc-http@example.test',password:'correct horse battery'}),apps=new InMemoryApplicationRegistry(),app=await apps.create({ownerIdentityId:identity.id,name:'OIDC Browser',type:'public',redirectUris:['https://client.example.test/callback'],scopes:['openid','profile','email']}),orgs=new InMemoryOrganisationRegistry(),orgService=new OrganisationService(orgs,ids),services=new InMemoryServiceIdentityRegistry(),authz=new AuthorizationService({organisationRegistry:orgs,serviceIdentityRegistry:services}),keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'http://localhost',audiences:['metadusk-platform']}),oidc=new OpenIdConnectServer({applicationRegistry:apps,identityService:ids,signingKeys:keys,issuer:'http://localhost'}),server=createIdentityHttpServer({identityService:ids,authenticationService:auth,applicationRegistry:apps,organisationRegistry:orgs,organisationService:orgService,serviceIdentityRegistry:services,authorizationService:authz,oauthServer:oauth,oidcServer:oidc});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
