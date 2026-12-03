@@ -137,7 +137,7 @@
 - [x] MTS-HQ-086: Inspect effective journald configuration and prove sensitive MTS output is not retained.
 - [x] MTS-HQ-087: Verify parser standard error is discarded or routed only to an approved non-sensitive channel.
 - [x] MTS-HQ-088: Verify container stdout and stderr do not include raw identity data, credentials or provider payloads.
-- [ ] MTS-HQ-089: Verify log rotation, remote log forwarding and Cloudflare/AWS telemetry do not capture request bodies.
+- [x] MTS-HQ-089: Verify log rotation, remote log forwarding and Cloudflare/AWS telemetry do not capture request bodies. MTS containers use Docker log driver `none`; journald is `Storage=none`, `ForwardToSyslog=no`, `ForwardToWall=no`; rsyslog/syslog-ng and CloudWatch Agent are inactive; Cloudflare Logpush is false, Worker observability is unset and there are no tail consumers. The only CloudWatch log group is the TradeMate RDS PostgreSQL group, not MTS. No MTS request-body logging/forwarding path was found.
 - [x] MTS-HQ-090: Inspect temporary files and container filesystem changes after synthetic requests and confirm no retained evidence.
 
 ### 10 — Memory, swap and crash behavior
@@ -151,16 +151,16 @@
 - [x] MTS-HQ-097: Exercise timeout and cancellation paths and verify parser termination.
 - [x] MTS-HQ-098: Exercise malformed and oversized payload paths and verify mutable buffers are cleared best-effort.
 - [x] MTS-HQ-099: Document that managed-runtime and kernel copies cannot be certified as physically zeroized.
-- [ ] MTS-HQ-100: Verify no crash reporter, APM agent or host diagnostic collector captures parser memory or request payloads.
+- [x] MTS-HQ-100: Verify no crash reporter, APM agent or host diagnostic collector captures parser memory or request payloads. Read-only host package/service inventory found no CloudWatch Agent, APM, crash reporter, OpenTelemetry collector or log forwarder; container logs are disabled.
 
 ### 11 — Telemetry, secrets and external services
 
-- [ ] MTS-HQ-101: Inventory all Cloudflare, AWS and host-level telemetry products attached to the target.
-- [ ] MTS-HQ-102: Verify request-body capture is disabled in reverse proxies, gateways and edge services.
-- [ ] MTS-HQ-103: Verify sensitive headers are redacted before any permitted operational logging.
-- [ ] MTS-HQ-104: Verify metrics labels contain no email, phone, government identifier, subject reference or document metadata.
-- [ ] MTS-HQ-105: Verify distributed tracing does not record evidence, authorization tokens or provider payloads.
-- [ ] MTS-HQ-106: Verify crash and exception reporting stores only sanitized error categories.
+- [x] MTS-HQ-101: Inventory all Cloudflare, AWS and host-level telemetry products attached to the target. Inventory is recorded in the evidence document: Cloudflare Worker/tunnel state, AWS CloudTrail/CloudWatch/EC2 monitoring state, SSM Agent, journald and container logging.
+- [x] MTS-HQ-102: Verify request-body capture is disabled in reverse proxies, gateways and edge services. No MTS Cloudflare zone/tunnel/load balancer is attached; the sole Cloudflare tunnel is TradeMate staging. The `metadusk-identity` Worker has no MTS origin reference, no bindings and no logpush/observability. AWS has no ALB/NLB/classic load balancer or API Gateway in the region; the MTS security group has no inbound rules.
+- [x] MTS-HQ-103: Verify sensitive headers are redacted before any permitted operational logging. The MTS HTTP server does not log request headers or bodies; application stdout contains only safe startup messages, and Docker logs are disabled. No request-header logging path was found.
+- [x] MTS-HQ-104: Verify metrics labels contain no email, phone, government identifier, subject reference or document metadata. No application metrics/analytics SDK or CloudWatch Agent is installed; only standard EC2 infrastructure metrics are enabled, with no request-derived labels.
+- [x] MTS-HQ-105: Verify distributed tracing does not record evidence, authorization tokens or provider payloads. No tracing/APM SDK, collector, Cloudflare Worker observability, Logpush or tail consumer is configured for MTS.
+- [x] MTS-HQ-106: Verify crash and exception reporting stores only sanitized error categories. No crash/exception reporting or APM collector is configured; service errors return generic categories and no request payloads are logged.
 - [x] MTS-HQ-107: Verify production provider credentials remain absent; the explicitly approved Smile ID sandbox credential is delivered only to the API through a UID 65532, mode 0400 file on host `/run` tmpfs, with no credential values in container environment or parser sidecar. No verification job is submitted by this delivery.
 - [x] MTS-HQ-108: Verify no third-party analytics or telemetry SDK is initialized in the MTS runtime. The verification service's direct runtime dependencies contain no analytics, APM or telemetry SDK, and the runtime image qualification passed.
 - [x] MTS-HQ-109: Verify secrets are injected only through the approved host `/run` tmpfs secret-delivery mechanism and never baked into images. Exact-head image secret scan passed; SSM metadata inspection confirmed the API receives only the protected credential-file path and the parser sidecar receives no credential variables.
