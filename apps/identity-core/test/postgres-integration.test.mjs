@@ -207,7 +207,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await applications.updateScopes(created.application.clientId,owner.id,['openid']);
     await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:scopedTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
 
-    assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
+    assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),false,'scope updates already revoke the prior consent grant');
     await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:secondTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
     await assert.rejects(oidcAfterRestart.userInfo(secondTokens.access_token),{code:'INVALID_TOKEN'});
     assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
