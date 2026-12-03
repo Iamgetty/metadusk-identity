@@ -147,12 +147,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await oidcAfterRestart.userInfo(refreshed.access_token)).sub,owner.id);
     await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
     assert.equal(await oidcAfterRestart.validateAccessToken(refreshed.access_token),null);
-    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
+    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile offline_access',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
     assert.equal(secondAuthorization.consent_required,false);
     const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
     const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
     assert.equal(redemption.filter(result=>result.status==='fulfilled').length,1);
     assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
+    const secondTokens=redemption.find(result=>result.status==='fulfilled').value;
+    assert.equal(typeof secondTokens.refresh_token,'string');
     const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
     const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
     assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
@@ -174,7 +176,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}),null);
 
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
-    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:refreshed.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:secondTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
     await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
     assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
 
