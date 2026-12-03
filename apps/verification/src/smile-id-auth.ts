@@ -53,9 +53,9 @@ export function smileIdApiOrigin(environment: SmileIdEnvironment): string {
 }
 
 /**
- * Smile ID's server-side signature uses HMAC-SHA256 over the timestamp followed
- * by the partner ID, keyed by the API key. The exact timestamp returned here
- * must be sent unchanged with the signature.
+ * Smile ID's official server-side signature uses HMAC-SHA256 over the timestamp,
+ * partner ID and the literal request purpose `sid_request`, keyed by the API key.
+ * The exact timestamp returned here must be sent unchanged with the signature.
  */
 export function createSmileIdSignature(
   configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>,
