@@ -123,6 +123,21 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='GET'&&path==='/health/ready'){let ready=false;try{ready=(await readinessCheck())===true;}catch{}return ready?send(res,200,{status:'ready',service:'metadusk-identity-core'}):send(res,503,{status:'not_ready',service:'metadusk-identity-core'});}
   if(method==='POST'&&path==='/v1/identities'){const body=await readBody(req);if(!await limitAccountSecurity('identity_registration',rateLimitSubject(body.email)))return;const identity=await identityService.register(body);let emailVerification={status:'not_configured',retryable:false};if(accountSecurityService){try{await accountSecurityService.requestEmailVerification(identity.id);emailVerification={status:'sent',retryable:false}}catch(error){if(error?.code!=='ACCOUNT_SECURITY_UNAVAILABLE')throw error;emailVerification={status:'temporarily_unavailable',retryable:true}}}return send(res,201,{identity,emailVerification});}
   if(method==='POST'&&path==='/v1/sessions'){const credentials=await readBody(req);if(!await limitAccountSecurity('authentication_login',rateLimitSubject(credentials.email)))return;const s=await authenticationService.login(credentials,providerRequestContext(req));if(s.mfaRequired===true)return send(res,202,{mfaRequired:true,challengeToken:s.challengeToken,expiresIn:s.expiresIn});const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(s.expiresAt)-Date.now())/1000)));if(!SESSION_TOKEN_PATTERN.test(s.token)||!Number.isFinite(maxAge)||maxAge<1)throw Object.assign(new Error('Identity provider returned an invalid session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});res.setHeader('set-cookie','__Host-mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
+  if(method==='POST'&&path==='/v1/account-deletion/cancel'){
+    const body=await readBody(req);
+    if(!await limitAccountSecurity('account_deletion_cancel',rateLimitSubject(body.email)))return;
+    if(Object.keys(body).some(key=>!['email','password','mfaCode'].includes(key))||
+       typeof body.email!=='string'||typeof body.password!=='string'||body.password.length<12||body.password.length>128||
+       body.mfaCode!==undefined&&typeof body.mfaCode!=='string')
+      return send(res,400,{error:{code:'invalid_deletion_recovery',message:'Valid account recovery details are required.'}});
+    if(!accountDeletionService)return send(res,501,{error:{code:'capability_not_configured',message:'Account deletion recovery is not configured.'}});
+    const recovered=await authenticationService.cancelPendingDeletion({...body,requestId});
+    const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(recovered.expiresAt)-Date.now())/1000)));
+    if(!SESSION_TOKEN_PATTERN.test(recovered.token)||!Number.isFinite(maxAge)||maxAge<1)
+      throw Object.assign(new Error('Identity provider returned an invalid recovery session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});
+    res.setHeader('set-cookie','__Host-mdi_session='+recovered.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);
+    return send(res,200,{identity:recovered.identity,session:{token:recovered.token,expiresAt:recovered.expiresAt}});
+  }
   const token=bearer(req)??(method==='POST'&&path==='/v1/authorization/decisions'?oauthBearer(req):null);if(!token)return send(res,401,{error:{code:'unauthorized',message:'A valid bearer session is required.'}});
   if(method==='DELETE'&&path==='/v1/sessions/current'){await authenticationService.logout(token,providerRequestContext(req));res.setHeader('set-cookie','__Host-mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');return send(res,204,{})}
   if(method==='POST'&&path==='/v1/authorization/decisions'&&oauthServer){
