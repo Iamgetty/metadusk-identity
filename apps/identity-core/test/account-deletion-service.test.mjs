@@ -35,6 +35,9 @@ test('request schedules deletion and revokes identity credentials atomically', a
   assert.equal(result.scheduledFor, scheduledFor.toISOString());
   assert.ok(pool.statements.some(x => x.sql === 'COMMIT'));
   assert.ok(pool.statements.some(x => x.sql.includes('UPDATE identity_sessions')));
+  assert.ok(pool.statements.some(x => x.sql.includes('UPDATE oauth_consents')));
+  assert.ok(pool.statements.some(x => x.sql.includes('UPDATE identity_account_tokens')));
+  assert.ok(pool.statements.some(x => x.sql.includes('DELETE FROM identity_mfa_enrollments')));
   assert.ok(pool.statements.some(x => x.sql.includes('INSERT INTO identity_audit_events')));
 });
 
