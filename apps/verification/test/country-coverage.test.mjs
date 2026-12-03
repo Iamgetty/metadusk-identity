@@ -183,3 +183,10 @@ test('coverage registry bounds assurance-level metadata', () => {
     version: '1', entries: [{ ...live, assuranceLevels: Array.from({ length: 33 }, (_, i) => 'level-' + i) }],
   }));
 });
+
+
+test('malformed adapter registry entries fail closed without crashing provider selection',()=>{
+ const registry={version:'1',entries:[live]};
+ assert.equal(resolveCountryCoverage(registry,[null,undefined,adapter],{countryCode:'NG',productId:'kyc',subjectType:'person',assuranceLevel:'standard',now}).adapter.adapterKey,adapter.adapterKey);
+ assert.throws(()=>resolveCountryCoverage(registry,[null,undefined],{countryCode:'NG',productId:'kyc',subjectType:'person',assuranceLevel:'standard',now}),CoverageUnavailableError);
+});
