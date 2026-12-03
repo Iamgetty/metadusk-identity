@@ -163,7 +163,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const federationForTokens=new PostgresFederationRegistry(pool);
     const federationService=new ProductFederationService({registry:federationForTokens,applications,identities:new IdentityService(identities),oidcServer:oidcAfterRestart,signingKeys:keys,issuer:'https://identity.example.test',revocationStore:stateStore});
     const tokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Durable test resource',audience:'https://durable-resource.example.test/',clientIds:[created.application.clientId],scopes:['contracts:read']});
-    const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:secondTokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
     assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
     assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
     assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
@@ -177,7 +177,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
 
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
     await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:secondTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
-    await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
+    await assert.rejects(oidcAfterRestart.userInfo(secondTokens.access_token),{code:'INVALID_TOKEN'});
     assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
 
     const federation=new PostgresFederationRegistry(pool);
