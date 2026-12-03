@@ -97,6 +97,17 @@ jobs:
           }
           trap cleanup EXIT
           docker network create --internal "$network" >/dev/null
+          docker network inspect "$network" | node --input-type=commonjs -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const network = JSON.parse(input)[0];
+              assert.equal(network.Internal, true);
+              console.log("PASS: Docker network is explicitly internal with external routing disabled.");
+            });
+          '
           docker run --detach --name "$container" \
             --network "$network" \
             --network-alias mts \
@@ -121,9 +132,17 @@ jobs:
               assert.deepEqual(h.CapDrop, ["ALL"]);
               assert.ok(h.SecurityOpt.includes("no-new-privileges:true"));
               assert.equal(h.NetworkMode, "metadusk-verification-isolated");
+              assert.equal(h.Memory, 512 * 1024 * 1024);
+              assert.equal(h.NanoCpus, 1_000_000_000);
+              assert.equal(h.PidsLimit, 32);
               assert.deepEqual(c.Mounts, []);
               assert.ok(h.Tmpfs["/tmp"]);
-              console.log("PASS: non-root, read-only rootfs, no capabilities, no-new-privileges, no host mounts, isolated network, bounded tmpfs.");
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)rw(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)noexec(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)nosuid(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)nodev(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)size=16m(?:,|$)/);
+              console.log("PASS: non-root, read-only rootfs, no capabilities, no-new-privileges, no host mounts, internal network mode, 512 MiB, 1 CPU, 32 PIDs, bounded tmpfs.");
             });
           '
           runner_image=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
