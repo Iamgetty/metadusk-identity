@@ -61,6 +61,24 @@ export function createFirstPartyAccountSecurityService({pool,identityRepository,
   async revokeAllSessions(id){const{rowCount}=await pool.query('UPDATE identity_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL AND expires_at>now()',[id]);return{revoked:rowCount}},
   async listSessions(id){const{rows}=await pool.query("SELECT encode(token_hash,'hex') id,created_at,last_seen_at,expires_at FROM identity_sessions WHERE identity_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 100",[id]);return rows.map(r=>({id:r.id,createdAt:new Date(r.created_at).toISOString(),lastSeenAt:new Date(r.last_seen_at??r.created_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString(),current:false}))},
   async revokeSession(id,sid){if(typeof sid!=='string'||!/^[a-f0-9]{64}$/.test(sid))return{revoked:false};const{rowCount}=await pool.query("UPDATE identity_sessions SET revoked_at=now() WHERE identity_id=$1 AND token_hash=decode($2,'hex') AND revoked_at IS NULL",[id,sid]);return{revoked:rowCount>0}},
+  async verifyCurrentMfa(id,proof){
+    const client=await pool.connect();
+    try{
+      await client.query('BEGIN');
+      const identity=await client.query("SELECT id FROM identities WHERE id=$1 AND status='active' FOR UPDATE",[id]);
+      if(identity.rowCount!==1){await client.query('COMMIT');return{required:false,verified:false};}
+      const{rows}=await client.query('SELECT secret_ciphertext,secret_nonce,secret_tag,last_used_counter FROM identity_mfa_credentials WHERE identity_id=$1 AND enabled_at IS NOT NULL FOR UPDATE',[id]);
+      if(!rows[0]){await client.query('COMMIT');return{required:false,verified:true};}
+      const secret=decrypt({data:rows[0].secret_ciphertext,nonce:rows[0].secret_nonce,tag:rows[0].secret_tag},key);
+      const matched=matchingTotpCounter(secret,proof,now());
+      const previous=rows[0].last_used_counter===null?null:BigInt(rows[0].last_used_counter);
+      if(matched===null||(previous!==null&&BigInt(matched)<=previous)){await client.query('COMMIT');return{required:true,verified:false};}
+      const updated=await client.query('UPDATE identity_mfa_credentials SET last_used_counter=$2,updated_at=now() WHERE identity_id=$1 AND (last_used_counter IS NULL OR last_used_counter<$2)',[id,matched]);
+      if(updated.rowCount!==1){await client.query('COMMIT');return{required:true,verified:false};}
+      await client.query('COMMIT');
+      return{required:true,verified:true};
+    }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
+  },
   capabilities:Object.freeze({nativeTotp:true,recoveryCodes:true,passwordReset:true,passwordChange:true,sessionRevocationAll:true,emailVerification:true,passkeys:false})
  });
 }
