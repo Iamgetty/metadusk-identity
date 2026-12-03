@@ -87,3 +87,20 @@ test('container profile retains read-only root, dropped capabilities and private
   assert.match(compose, /cpus:\s*2\.0/);
   assert.match(compose, /nofile:[\s\S]*soft: 4096[\s\S]*hard: 4096/);
 });
+
+const firstPartyEnvPath = fileURLToPath(new URL('../deploy/identity-metadusk.env.example', import.meta.url));
+const firstPartyEnvAlternatePath = fileURLToPath(new URL('../deploy/identity.metadusk.env.example', import.meta.url));
+
+test('first-party staging templates use Metadusk Identity audience and no legacy MCS identity endpoint', async () => {
+  const [primary, alternate] = await Promise.all([
+    readFile(firstPartyEnvPath, 'utf8'),
+    readFile(firstPartyEnvAlternatePath, 'utf8'),
+  ]);
+  for (const [name, content] of [['primary', primary], ['alternate', alternate]]) {
+    assert.match(content, /^IDENTITY_AUTHORITY=metadusk$/m, name);
+    assert.match(content, /^IDENTITY_PERSISTENCE=postgres$/m, name);
+    assert.match(content, /^IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true$/m, name);
+    assert.match(content, /^IDENTITY_TOKEN_AUDIENCES=metadusk-platform$/m, name);
+    assert.doesNotMatch(content, /mcs\.metadusk\.example|MCS Security/i, name);
+  }
+});
