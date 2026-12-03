@@ -347,3 +347,7 @@ The new native matrix job ran on ubuntu-latest (x86_64) and ubuntu-24.04-arm (AA
 - socket(AF_INET), connect, bind, listen, accept, accept4, io_uring_setup, io_uring_enter and io_uring_register are denied with EPERM.
 
 This closes MTS-HQ-124 for the two architectures explicitly supported by the native launcher. The full Docker runtime/container isolation qualification remains independently run on x86_64; this evidence does not claim a full ARM64 deployment qualification.
+
+## Latest native architecture qualification evidence — 2026-12-03
+
+The exact PR #80 code head `7e34bc882225244d98e067f0c2f46eaae8f5110f` passed Verification platform CI [47201220561](https://github.com/Iamgetty/metadusk-identity/actions/runs/47201220561) and staging smoke [47201220702](https://github.com/Iamgetty/metadusk-identity/actions/runs/47201220702). Both native seccomp matrix jobs passed: x86_64 and AArch64. The 130-item qualification checklist now records 123 checks evidenced and 7 remaining approval gates.
