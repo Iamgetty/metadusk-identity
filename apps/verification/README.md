@@ -110,14 +110,17 @@ The value is a JSON array, for example:
   {
     "countryCode": "NG",
     "idTypes": ["EXACT_PARTNER_ID_TYPE"],
-    "partnerActivationConfirmed": true
+    "partnerActivationConfirmed": true,
+    "partnerEvidenceRef": "partner-ticket:SMILE-12345",
+    "partnerConfirmedAt": "2026-12-03T12:00:00.000Z",
+    "partnerConfirmedBy": "partner_admin"
   }
 ]
 ```
 
 The example identifier is a placeholder, not a claim that a Nigerian ID route is
-enabled. No country or ID type is pre-enabled in code. The registry rejects
-unconfirmed activations, unknown rollout countries, duplicate entries and
+enabled. No country or ID type is pre-enabled in code. The registry requires a non-empty opaque partner evidence reference, a canonical UTC confirmation timestamp no more than 365 days old, and an explicit partner-administrator confirmation role. A boolean assertion alone is insufficient. The registry rejects
+unconfirmed or stale activations, unknown rollout countries, duplicate entries and
 malformed identifiers. A missing setting creates an empty registry and Basic
 KYC requests are rejected before contacting Smile ID. Document verification,
 government-database lookup, face matching, liveness and legal/provider approval
