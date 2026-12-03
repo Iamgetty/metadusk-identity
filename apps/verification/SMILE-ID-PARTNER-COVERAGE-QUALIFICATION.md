@@ -50,6 +50,20 @@ For **each** of NG, KE, ZA, GH, EG, UG, RW and SN, obtain written confirmation f
 
 Record the partner evidence reference, confirmation date, partner contact/role and approval version without storing personal identity data or credentials in this repository.
 
+## Runtime activation evidence contract
+
+Even after partner confirmation is received, a country/ID-type entry is not enabled by a boolean alone. The runtime configuration must include:
+
+- the exact provider `id_type` value copied from the partner's approved configuration;
+- `partnerActivationConfirmed: true`;
+- an opaque `partnerEvidenceRef` pointing to the partner-admin ticket or written confirmation (never a person's name, email, credential or identity data);
+- a canonical UTC `partnerConfirmedAt` timestamp no more than 365 days old;
+- `partnerConfirmedBy: "partner_admin"`.
+
+The service rejects missing, stale, future-dated, malformed or unknown-country evidence, duplicate country entries, duplicate ID types and unexpected configuration fields. The 365-day freshness check is a runtime guard, not a substitute for rechecking partner entitlements before production launch. Evidence references are metadata only; reviewers must inspect the underlying partner confirmation outside this repository and approve the exact scope.
+
+No evidence has been received or recorded for the eight launch markets at the time of this qualification record. The registry therefore remains empty by default and no Basic KYC request can reach Smile ID without a separately reviewed, evidence-backed configuration.
+
 ## Release decision
 
 - Public catalogue presence: **confirmed for all eight countries**.
