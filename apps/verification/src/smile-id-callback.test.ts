@@ -62,6 +62,44 @@ test('rejects invalid signatures, unsupported job types and malformed timestamps
 });
 
 
+test('rejects oversized callback timestamps, signatures and action values', () => {
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const base = {
+    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1' },
+    ResultCode: '0840',
+    IsFinalResult: true,
+    timestamp,
+    signature,
+    Actions: {},
+  };
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    ...base, timestamp: 'x'.repeat(65),
+  }), SmileIdCallbackValidationError);
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    ...base, signature: 'x'.repeat(257),
+  }), SmileIdCallbackValidationError);
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    ...base, Actions: { Liveness_Check: 'x'.repeat(65) },
+  }), SmileIdCallbackValidationError);
+});
+
+test('returns deeply immutable callback action data', () => {
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const normalized = normalizeSmileIdCallback(configuration, {
+    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1' },
+    ResultCode: '0840',
+    IsFinalResult: true,
+    timestamp,
+    signature,
+    Actions: { Liveness_Check: 'Passed' },
+  });
+  assert.equal(Object.isFrozen(normalized), true);
+  assert.equal(Object.isFrozen(normalized.actions), true);
+  assert.throws(() => { (normalized.actions as Record<string, string>).Liveness_Check = 'Failed'; }, TypeError);
+});
+
 test('rejects callback action maps that exceed the normalization bound', () => {
   const timestamp = '2026-12-03T12:00:00.000Z';
   const signature = createSmileIdSignature(configuration, timestamp).signature;
