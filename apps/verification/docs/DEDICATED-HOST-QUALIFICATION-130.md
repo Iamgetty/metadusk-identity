@@ -1,6 +1,6 @@
 # MTS Dedicated Non-Production Host Qualification — 130 Items
 
-**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; image SBOM/vulnerability, extended negative tests, telemetry and independent acceptance remain open.**  
+**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; exact-image SBOM/vulnerability, remaining edge-case tests, telemetry and independent acceptance remain open.**  
 **Scope: MTS customer-installed runtime only.** This qualification does not introduce or require an MTS-owned database, durable cache, queue, object storage, evidence store, identity store or telemetry store. DII PostgreSQL backup/restore qualification remains separate.
 
 ## Current discovery baseline
