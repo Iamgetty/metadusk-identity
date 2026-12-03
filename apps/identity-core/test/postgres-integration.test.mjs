@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createPostgresPool, PostgresIdentityRepository, PostgresSessionService,
+  createPostgresPool, PostgresIdentityRepository, PostgresSessionService, PostgresOrganisationRegistry,
   PostgresApplicationRegistry, PostgresOrganisationRegistry,
   PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
   PostgresSigningKeyRepository, PostgresAuditEventRepository, PostgresMaintenanceService,
@@ -287,6 +287,7 @@ test('account deletion scheduling and cancellation execute against the migrated 
     const identities = new PostgresIdentityRepository(pool);
     const sessions = new PostgresSessionService(pool, { ttlSeconds: 600 });
     const deletion = new PostgresAccountDeletionService(pool);
+    const organisations = new PostgresOrganisationRegistry(pool);
     identity = await identities.create({
       email: 'deletion-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
       displayName: 'Deletion Integration',
@@ -324,12 +325,45 @@ test('account deletion scheduling and cancellation execute against the migrated 
       [identity.id],
     );
 
+    const owner = await identities.create({
+      email: 'membership-owner-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
+      displayName: 'Membership Owner',
+      passwordHash: 'scrypt$integration-test',
+    });
+    const member = await identities.create({
+      email: 'membership-member-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
+      displayName: 'Membership Member',
+      passwordHash: 'scrypt$integration-test',
+    });
+    const organisation = await organisations.create({ name: 'Membership Disposition Test', ownerIdentityId: owner.id });
+    await organisations.addMember(organisation.id, member.id, 'developer');
+    await deletion.request(member.id, { requestId: 'membership-delete-request' });
+    await pool.query(
+      "UPDATE identities SET deletion_requested_at=now()-interval '31 days', deletion_scheduled_for=now()-interval '1 day' WHERE id=$1",
+      [member.id],
+    );
+
     const dryRun = await new PostgresAccountDeletionDryRun(pool, { codeVersion: 'postgres-integration-test' }).evaluate();
     assert.equal(dryRun.mode, 'report_only');
-    assert.equal(dryRun.dueAccountCount, 1);
+    assert.equal(dryRun.dueAccountCount, 2);
     assert.equal(dryRun.destructiveExecutionAvailable, false);
-    assert.ok(dryRun.accounts[0].blockers.includes('append_only_audit_actor_references'));
-    assert.equal(dryRun.accounts[0].status, 'blocked');
+    const primaryAccount = dryRun.accounts.find(account => account.identityRef === identity.id);
+    assert.ok(primaryAccount.blockers.includes('append_only_audit_actor_references'));
+    assert.equal(primaryAccount.status, 'blocked');
+    const membershipAccount = dryRun.accounts.find(account => account.identityRef === member.id);
+    assert.ok(membershipAccount.blockers.includes('identity_memberships'));
+    assert.ok(membershipAccount.blockers.includes('append_only_audit_actor_references'));
+    assert.ok(await organisations.membership(organisation.id, member.id));
+    assert.equal(await organisations.removeMember(organisation.id, member.id), true);
+    assert.equal(await organisations.membership(organisation.id, member.id), null);
+    const afterMembershipRemoval = await new PostgresAccountDeletionDryRun(pool, {
+      codeVersion: 'postgres-integration-test',
+    }).evaluate();
+    const afterMembership = afterMembershipRemoval.accounts.find(account => account.identityRef === member.id);
+    assert.ok(afterMembership);
+    assert.ok(!afterMembership.blockers.includes('identity_memberships'));
+    assert.ok(afterMembership.blockers.includes('append_only_audit_actor_references'));
+    assert.equal(afterMembership.status, 'blocked');
 
     await assert.rejects(deletion.cancel(identity.id), { code: 'ACCOUNT_DELETION_GRACE_EXPIRED' });
     assert.equal((await pool.query('SELECT status FROM identities WHERE id=$1', [identity.id])).rows[0].status,
