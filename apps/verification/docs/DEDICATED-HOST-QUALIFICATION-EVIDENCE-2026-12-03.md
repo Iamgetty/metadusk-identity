@@ -363,3 +363,12 @@ Latest PR #80 head `46155ec0f92ceded270f5ff0cc32c4e36ec67ef1`:
 - Verification platform CI run `47227600219`: all 10 jobs passed, including ARM64 and x86_64 seccomp probes, ARM64 parser qualification, isolated production-image qualification, service tests, container/Compose validation, SBOM/secret/dependency checks and the production-release gate.
 - Identity GitHub-hosted staging runtime smoke run `47227600094`: passed.
 - No real Smile ID token exchange, verification job, production deployment or market activation was performed.
+
+
+## Final documentation/test commit CI — 2026-12-04
+
+Commit `d6d585df0e7457c89da97d3305002df32dc3de6a` passed:
+- Verification platform CI run `47228783118`: all jobs passed, including the compiled SSM document contract tests, 79 verification-service tests, ARM64 and x86_64 parser/seccomp qualification, production-image isolation, secret/dependency/SBOM checks and the release-gate assertion.
+- Identity GitHub-hosted staging runtime smoke run `47228783082`: passed.
+
+The initial attempt exposed an over-escaped assertion in the new SSM document test and one transient parser timeout under concurrent CI load. The assertion was corrected; the subsequent full run passed. The production parser limits were not relaxed.
