@@ -41,7 +41,7 @@ test('service identities receive organisation-bound client-credentials tokens li
  const created=await services.create({organisationId,name:'Build worker',scopes:['applications:manage','organisation:read']});
  const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],accessTokenTtlSeconds:300});
  await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:'wrong'}),{code:'INVALID_CLIENT'});
- await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'applications:manage'}),{code:'INVALID_SCOPE'});
+ await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'members:manage'}),{code:'INVALID_SCOPE'});
  const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'applications:manage'});
  const claims=await oauth.validateAsync(issued.access_token);
  assert.equal(claims.token_use,'service_access');
@@ -56,7 +56,7 @@ test('service identities receive organisation-bound client-credentials tokens li
 test('revoked service identity tokens cannot be introspected',async()=>{
  const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore();
  const organisationId='mdi_org_'+'b'.repeat(32);
- const created=await services.create({organisationId,name:'Scoped worker',scopes:['contracts:read']});
+ const created=await services.create({organisationId,name:'Scoped worker',scopes:['applications:manage']});
  const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test'});
  const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret});
  assert.equal((await oauth.introspectAsync(issued.access_token,created.serviceIdentity.id)).active,true);
