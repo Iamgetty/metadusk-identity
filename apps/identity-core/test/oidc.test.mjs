@@ -174,3 +174,19 @@ test('concurrent refresh-token reuse fails closed and revokes the family',async(
  assert.equal(outcomes.filter(value=>value.status==='rejected'&&value.reason.code==='INVALID_GRANT').length,2);
  assert.equal(await f.oidc.validateAccessToken(issued.access_token),null);
 });
+
+
+test('refresh-token families are revoked when a client loses a previously granted permission',async()=>{
+ const f=await fixture();
+ await f.apps.updateScopes(f.app.application.clientId,'mdi_owner',['openid','profile','email','organisation:read']);
+ const verifier=randomBytes(32).toString('base64url'),challenge=createHash('sha256').update(verifier).digest('base64url');
+ const authorization=await f.oidc.beginAuthorization({identityId:f.identity.id,authTime:new Date().toISOString(),clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],scope:'openid offline_access organisation:read',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:challenge,codeChallengeMethod:'S256'});
+ assert.equal(authorization.consent_required,true);
+ const approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:authorization.consent_request_id,decision:'approve'});
+ const code=new URL(approved.redirect_url).searchParams.get('code');
+ const tokens=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:verifier});
+ assert.ok(tokens.refresh_token);
+ await f.apps.updateScopes(f.app.application.clientId,'mdi_owner',['openid','profile','email']);
+ await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_SCOPE'});
+ await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_GRANT'});
+});
