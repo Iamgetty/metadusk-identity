@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PostgresAccountDeletionDryRun } from '../src/account-deletion-dry-run.mjs';
+import { PostgresAccountDeletionDryRun, ACCOUNT_DELETION_DRY_RUN_BATCH_LIMIT } from '../src/account-deletion-dry-run.mjs';
 
 function fakePool(rows = [], failOnSelect = null) {
   const statements = [];
@@ -64,4 +64,16 @@ test('dry run rolls back a failed read and releases its connection', async () =>
 
 test('dry run rejects invalid code version metadata', () => {
   assert.throws(() => new PostgresAccountDeletionDryRun(fakePool(), { codeVersion: '' }), /code version/);
+});
+
+
+test('dry run bounds each evaluation batch and signals remaining due accounts', async () => {
+  const rows = Array.from({ length: ACCOUNT_DELETION_DRY_RUN_BATCH_LIMIT + 1 }, (_, index) => ({
+    identity_id: 'mdi_opaque_' + index,
+    deletion_scheduled_for: '2026-12-01T00:00:00.000Z',
+  }));
+  const report = await new PostgresAccountDeletionDryRun(fakePool(rows)).evaluate();
+  assert.equal(report.dueAccountCount, ACCOUNT_DELETION_DRY_RUN_BATCH_LIMIT);
+  assert.equal(report.batchLimit, ACCOUNT_DELETION_DRY_RUN_BATCH_LIMIT);
+  assert.equal(report.hasMoreDueAccounts, true);
 });
