@@ -8,7 +8,11 @@ export class AuthenticationService {
    throw Object.assign(new Error('Account deletion recovery is unavailable.'),{code:'CAPABILITY_NOT_CONFIGURED',status:501});
   const normalized=normalizeEmail(email);
   const record=normalized?await this.identityRepository.findByEmail(normalized):null;
-  if(!record||record.status!=='pending_deletion'||typeof password!=='string'||password.length>128||!await verifyPassword(password,record.passwordHash))
+  if(!record||record.status!=='pending_deletion'){
+   await verifyPassword(typeof password==='string'?password:'','scrypt$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+   throw Object.assign(new Error('The account recovery details are invalid.'),{code:'INVALID_DELETION_RECOVERY',status:401});
+  }
+  if(typeof password!=='string'||password.length>128||!await verifyPassword(password,record.passwordHash))
    throw Object.assign(new Error('The account recovery details are invalid.'),{code:'INVALID_DELETION_RECOVERY',status:401});
   const mfa=await this.accountSecurityService.verifyCurrentMfa(record.id,mfaCode,{allowPendingDeletion:true});
   if(!mfa?.verified)
