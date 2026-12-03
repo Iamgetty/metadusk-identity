@@ -196,7 +196,7 @@
 
 Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47133052490](https://github.com/Iamgetty/metadusk-identity/actions/runs/47133052490) completed successfully on commit `48a38d98fe04c4e3b0bf8fbb60cab073cb3fd050`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
+- [Verification Platform CI run 47134178037](https://github.com/Iamgetty/metadusk-identity/actions/runs/47134178037) completed successfully on commit `e6161522616d739d8b53ba994286d30a9b828824`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
 - The service test suite passed all 62 tests, including the new sidecar socket/launcher test and native x86_64 seccomp probe. The probe confirms IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls are denied with `EPERM`, while AF_UNIX socketpair IPC remains available.
 - CI verifies a real synthetic PDF through the API-to-sidecar AF_UNIX socket, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
 - The identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
