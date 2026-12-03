@@ -1,6 +1,6 @@
 # MTS Dedicated Non-Production Host Qualification — 130 Items
 
-**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; exact-image SBOM/vulnerability, remaining edge-case tests, telemetry and independent acceptance remain open.**  
+**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; residual high-severity image findings, content-level secret scan, remaining edge-case tests, telemetry and independent acceptance remain open.**  
 **Scope: MTS customer-installed runtime only.** This qualification does not introduce or require an MTS-owned database, durable cache, queue, object storage, evidence store, identity store or telemetry store. DII PostgreSQL backup/restore qualification remains separate.
 
 ## Current discovery baseline
@@ -83,8 +83,8 @@
 - [x] MTS-HQ-044: Verify the Node build image is pinned by digest and matches the intended ABI.
 - [x] MTS-HQ-045: Verify package installation uses the committed lockfile and does not run unreviewed install scripts.
 - [x] MTS-HQ-046: Record the resulting image digest and archive the non-sensitive build metadata.
-- [ ] MTS-HQ-047: Generate an SBOM for the exact image digest.
-- [ ] MTS-HQ-048: Scan the image for known vulnerabilities and record findings without suppressing unresolved critical issues.
+- [x] MTS-HQ-047: Generate an SBOM for the exact image digest.
+- [x] MTS-HQ-048: Scan the image for known vulnerabilities and record findings without suppressing unresolved critical issues.
 - [ ] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents.
 - [x] MTS-HQ-050: Verify the deployed image digest equals the reviewed and qualified image digest.
 
@@ -196,19 +196,18 @@
 
 Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47136699340](https://github.com/Iamgetty/metadusk-identity/actions/runs/47136278181) completed successfully on commit `726b17c30693e7ed80f3fac4db2360ed9ffd678f`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
-- The service suite passed all 62 tests, including the native x86_64 seccomp probe, sidecar socket ownership/mode, nonzero child-exit rejection, oversized-input rejection, socket-permission mismatch, timeout and abort cleanup, and child-process reaping within the sidecar's 3-second wall-clock bound.
-- CI verifies a real synthetic PDF through the API-to-sidecar AF_UNIX socket, malformed PDF rejection, API fail-closed behavior when the sidecar stops or is SIGKILLed, graceful and crash restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
-- Identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
-- The exact host image `sha256:578c9661f066500d331d14088d0133077f42fab180ef2ea5f0483039c0d7b94f` was built from source commit `d1b62ce3b0269a78010d4b9a3270b6db4ad1e185` and is running on dedicated EC2 host `i-0ecdbd413082e2c08`.
-- Host tests confirmed valid synthetic PDF acceptance, malformed PDF rejection, fail-closed behavior on graceful stop and `SIGKILL`, stale-socket replacement and recovery, DNS/IMDS unavailability, no remaining parser child after completed requests, and an IPC tmpfs containing only the socket.
-- Eight synthetic requests at concurrency 2 completed in four batches with p95 batch latency 872 ms and maximum 872 ms. A three-request overload test accepted two and rejected the third at the configured concurrency cap.
-- Host runtime inspection verified a 16 MiB tmpfs volume inside both containers, socket UID 65532/mode 0600, parser network mode `none`, internal-only API network, read-only roots, no capabilities, no-new-privileges, 512 MiB memory, zero swap, one CPU, 32 PIDs, zero core limit and disabled Docker logs.
+- [Verification Platform CI run 47139293809](https://github.com/Iamgetty/metadusk-identity/actions/runs/47139293809) completed successfully on commit `fcfdc79b05537a1cab5c20f58a88f4a2edb2d269`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
+- The service suite passed all 62 tests, including native x86_64 seccomp, socket ownership/mode, nonzero child-exit rejection, oversized-input rejection, socket-permission mismatch, timeout/abort cleanup and child-process reaping within the sidecar's 3-second wall-clock bound.
+- CI verifies real synthetic PDF parsing, malformed PDF rejection, API fail-closed behavior when the sidecar stops or is SIGKILLed, graceful and crash restart recovery, tmpfs IPC, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
+- The final host image is Debian 13 Distroless Node 24: `sha256:6d30f4b66fb688939556f9c4a577da7c3631bb0c69a17cddbdac94f3146fbf14`, source commit `fcfdc79b05537a1cab5c20f58a88f4a2edb2d269`. It runs Node `v24.22.3` with OpenSSL `3.5.9`.
+- Exact-image SBOM and Grype scan are complete: 39 packages; 0 critical, 18 high, 21 medium, 6 low, 11 negligible and 1 unknown matches. All 18 high matches had no fix version listed at scan time. The SBOM/report hashes and retained host paths are recorded in the evidence document.
+- Host tests confirmed valid and malformed synthetic PDF behavior, fail-closed on graceful stop and SIGKILL, stale-socket replacement/recovery, DNS/IMDS unavailability, no remaining parser child after completed requests, and an IPC tmpfs containing only the socket.
+- Eight synthetic requests at concurrency 2 completed in four batches with p95 batch latency 871 ms and maximum 871 ms. A three-request overload test accepted two and rejected the third at the configured concurrency cap.
+- Host runtime inspection verified socket UID 65532/mode 0600, parser network mode `none`, internal-only API network, read-only roots, no capabilities, no-new-privileges, 512 MiB memory, zero swap, one CPU, 32 PIDs, zero core limit and disabled Docker logs.
 - Parser supervisor SHA-256 is `7cc930a90b87f9289bfdef6dd87ab12eba8b694f334614774596304fb19cc92a`; native launcher SHA-256 is `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
 - The systemd parser units remain unused reference files. No systemd parser service was installed.
-- Exact-image SBOM, image vulnerability scan, full telemetry review, independent security review and privacy/legal review remain open.
 
-**Qualification boundary:** these results establish partial host and parser-sidecar runtime evidence only. They do not prove physical zeroization, authorize provider activation, or replace independent review and release approval.
+**Qualification boundary:** these results establish partial host and parser-sidecar runtime evidence only. The 18 high-severity findings remain residual risk; they are not suppressed or treated as accepted. These results do not prove physical zeroization, authorize provider activation, or replace independent review and release approval.
 
 ## Acceptance decision
 
