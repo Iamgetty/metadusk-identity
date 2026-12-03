@@ -11,7 +11,7 @@ Organisation service identities are non-human principals. They authenticate to t
 - Issued tokens use the service_access token-use value and include the service identity ID, organisation ID, client ID, scope, issuer, audience, issue time, expiry and unique token ID.
 - The service identity secret is stored only as a SHA-256 hash.
 - Tokens carry the current client credential version. Secret rotation, service revocation, owner suspension/closure, permission-scope changes and password recovery invalidate tokens from earlier versions, including after the owner is reactivated.
-- Organisation owners with `service-identities:manage` may narrow or replace a service identity's permission scopes. Scope updates increment the token version; existing bearer tokens immediately fail validation.
+- Organisation owners with `service-identities:manage` may list service identities, narrow or replace a service identity's permission scopes, rotate credentials, and revoke principals. Listing is organisation-scoped and never returns credential hashes or client secrets. Scope updates increment the token version; existing bearer tokens immediately fail validation.
 
 ## Resource authorization
 
