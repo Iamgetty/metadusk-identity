@@ -196,17 +196,17 @@
 
 Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47126329978](https://github.com/Iamgetty/metadusk-identity/actions/runs/47126329978) completed successfully on documentation-updated PR head `d85a15435507e3b16180d9a1c049aeb28c86e40f`; all 8 jobs passed. Runtime code under test is from source commit `c38bac6863d8aa44af7e16201ae925d723c54721`.
-- CI MTS qualification completed 256 synthetic requests at concurrency 16, p95 28 ms, maximum 61 ms; verification POST returned HTTP 503; outbound network was unavailable; no container-layer filesystem changes were observed.
-- The exact source commit was also built and run on dedicated EC2 host `i-0ecdbd413082e2c08`. The host workload completed 256 requests at concurrency 16, p95 72 ms, maximum 111 ms; liveness/readiness returned HTTP 200; verification POST returned HTTP 503; outbound Internet and IMDS were unreachable from the container; no container-layer writes were observed.
-- The host container was verified with UID/GID `65532:65532`, read-only root filesystem, all capabilities dropped, `no-new-privileges`, no host mounts, internal-only network, bounded 16 MiB tmpfs, 512 MiB memory and memory+swap limits (zero swap), 1 CPU, 32 PIDs, core limit zero and Docker log driver `none`.
-- The host's effective journald storage is disabled and coredump handling is disabled. The parser systemd socket/service is not installed.
-- CI and host image builds came from the same source commit, but their resulting image config digests differed. The host's qualified image ID is recorded in the evidence document; byte-for-byte reproducibility between builders is not claimed.
-- A temporary 16 MiB tmpfs-backed Docker volume carried a synthetic AF_UNIX message between two network-none containers without a host bind mount; the volume and test sidecar were removed. This is only IPC feasibility evidence, not a qualified parser service.
-- A separate temporary host-systemd socket activation attempt on that volume did not start because systemd reported the matching `Accept=yes` service template was not loaded. Temporary units, test accounts, container and volume were removed; host systemd IPC remains unqualified.
-- An exact-image SBOM, image vulnerability scan, parser socket/systemd tests, syscall-denial tests, full telemetry review, independent security review and privacy/legal review remain open.
+- [Verification Platform CI run 47132399935](https://github.com/Iamgetty/metadusk-identity/actions/runs/47132399935) completed successfully on commit `604e5ef5e69fe9bc4ce5fb9c4e758d5a0baf7fd5`; all 8 jobs passed, including the MTS parser-sidecar integration and release-boundary gate.
+- CI verifies a real synthetic PDF through the API-to-sidecar AF_UNIX socket, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the container namespace, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
+- The service typecheck/test, identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs passed.
+- The exact host image `sha256:d21f78eeaa3bae497ce49488bf0a77151a5d0236236172e9a1faa43fcd4c0c47` was built from source commit `dddcfddd0fb5e480cf87e7cf97d78cd667cb55de` and is running on dedicated EC2 host `i-0ecdbd413082e2c08`.
+- The host parser accepted valid synthetic PDF input, rejected malformed input, failed closed when stopped, and recovered after restart. Eight synthetic requests at concurrency 2 completed in four batches with p95 batch latency 872 ms and maximum 872 ms. A three-request overload test accepted two and rejected the third at the configured concurrency cap.
+- Host runtime inspection verified a 16 MiB tmpfs volume inside both containers, socket UID 65532/mode 0600, parser network mode `none`, internal-only API network, read-only roots, no capabilities, no-new-privileges, 512 MiB memory, zero swap, one CPU, 32 PIDs, zero core limit and disabled Docker logs.
+- The native launcher SHA-256 is `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`. Its architecture-specific seccomp probe is being added to the automated service test suite; do not mark syscall-denial checklist items complete until the updated CI run passes.
+- The systemd parser units remain unused reference files. No systemd parser service was installed.
+- Exact-image SBOM, image vulnerability scan, extended timeout/cancellation/crash tests, full telemetry review, independent security review and privacy/legal review remain open.
 
-**Qualification boundary:** these results establish partial host and container evidence only. They do not qualify the parser socket/service, prove physical zeroization, authorize provider activation, or replace independent review and release approval.
+**Qualification boundary:** these results establish partial host and parser-sidecar runtime evidence only. They do not prove physical zeroization, authorize provider activation, or replace independent review and release approval.
 
 ## Acceptance decision
 
