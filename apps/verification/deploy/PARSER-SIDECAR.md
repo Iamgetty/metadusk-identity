@@ -7,10 +7,10 @@ The production API process and evidence parser run in separate containers. The p
 - Both containers run as UID/GID `65532:65532`.
 - The tmpfs volume is owned by UID/GID 65532 and mode 0700. The sidecar creates an AF_UNIX socket at `/run/metadusk-evidence-parser/parser.sock`, owned by UID 65532 and mode 0600.
 - The API connects to that socket and sends only the minimal evidence envelope (media type and base64 bytes). Subject, tenant, consent, provider credentials and identity context do not cross IPC.
-- The sidecar accepts at most two concurrent parser children. Each child is launched by the native launcher with a clean environment, 2-second CPU limit, 64 file descriptors, zero file growth, zero core dumps, no-new-privileges and seccomp network-syscall denial.
+- The sidecar accepts at most two concurrent parser children. Each child is launched by the native launcher with a clean environment, 2-second CPU limit, 3-second wall-clock supervisor timeout, 64 file descriptors, zero file growth, zero core dumps, no-new-privileges and seccomp network-syscall denial.
 - The parser sidecar itself uses `network_mode: none`, read-only root filesystem, no capabilities, no-new-privileges, 512 MiB memory, zero swap, one CPU, 32 PIDs, 16 MiB noexec/nosuid/nodev `/tmp`, and disabled Docker logs.
 - The API container is on an internal-only Docker network and shares only the tmpfs socket volume with the parser.
-- If the socket is absent, has unsafe ownership/mode, or the parser fails/times out, the API fails closed. It does not fall back to inline parsing in production.
+- If the socket is absent, has unsafe ownership/mode, or the parser fails/times out, the API fails closed. An API-side cancellation after the request stream has been half-closed may leave the child running briefly; the sidecar's independent 3-second wall-clock cap kills and reaps it. It does not fall back to inline parsing in production.
 - The volume is memory-backed and not an MTS-owned durable store. It is transient IPC only; it is not evidence storage or a physical-zeroization guarantee.
 
 ## Deploy
