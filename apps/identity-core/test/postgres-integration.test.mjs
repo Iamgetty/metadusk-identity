@@ -170,8 +170,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(serviceClaims.token_use,'service_access');
     assert.equal(serviceClaims.organisation_id,org.id);
     assert.equal(serviceClaims.sub,tokenService.serviceIdentity.id);
-    await serviceIdentities.revoke(tokenService.serviceIdentity.id,org.id);
+    await identities.setStatus(owner.id,'suspended');
     assert.equal(await oauth.validateAsync(serviceAccess.access_token),null);
+    await identities.setStatus(owner.id,'active');
+    assert.equal(await oauth.validateAsync(serviceAccess.access_token),null);
+    const reissuedServiceAccess=await oauth.issueClientCredentials({clientId:tokenService.serviceIdentity.id,clientSecret:tokenService.clientSecret,scope:'applications:manage'});
+    assert.ok(await oauth.validateAsync(reissuedServiceAccess.access_token));
+    await serviceIdentities.revoke(tokenService.serviceIdentity.id,org.id);
+    assert.equal(await oauth.validateAsync(reissuedServiceAccess.access_token),null);
     const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
     assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
     assert.equal(await oauth.revokeAsync(clientToken.access_token,created.application.clientId),true);
