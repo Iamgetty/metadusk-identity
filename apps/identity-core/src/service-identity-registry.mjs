@@ -7,6 +7,7 @@ export class InMemoryServiceIdentityRegistry{
  async find(id){const v=this.#items.get(id);return v?this.#safe(v):null}
  findSync(id){const v=this.#items.get(id);return v?this.#safe(v):null}
  async authenticate(id,secret){const v=this.#items.get(id);if(!v||v.status!=='active'||typeof secret!=='string')return null;const x=hash(secret),y=Buffer.from(v.secretHash,'hex');return x.length===y.length&&timingSafeEqual(x,y)?this.#safe(v):null}
+ async updateScopes(id,org,scopes){if(!Array.isArray(scopes)||scopes.length<1||scopes.length>20||new Set(scopes).size!==scopes.length||scopes.some(scope=>typeof scope!=='string'||!ALL_PERMISSIONS.includes(scope)))throw fail('Provide 1 to 20 unique scopes.','INVALID_SERVICE_SCOPES');const v=this.#items.get(id);if(!v||v.organisationId!==org||v.status!=='active')return null;v.scopes=[...scopes];v.tokenVersion=(v.tokenVersion??1)+1;v.updatedAt=new Date().toISOString();return this.#safe(v)}
  async rotate(id,org){const v=this.#items.get(id);if(!v||v.organisationId!==org||v.status!=='active')return null;const secret=randomBytes(32).toString('base64url');v.secretHash=hash(secret).toString('hex');v.tokenVersion=(v.tokenVersion??1)+1;v.updatedAt=new Date().toISOString();return{serviceIdentity:this.#safe(v),clientSecret:secret}}
  async revoke(id,org){const v=this.#items.get(id);if(!v||v.organisationId!==org)return false;v.status='revoked';v.secretHash=null;v.tokenVersion=(v.tokenVersion??1)+1;v.updatedAt=new Date().toISOString();return true}
 }
