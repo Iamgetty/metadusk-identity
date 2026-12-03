@@ -140,3 +140,7 @@ export function getPublicProductCapability(productId: string): ProductCapability
     supportedSubjectTypes: [...item.supportedSubjectTypes],
   };
 }
+
+// Validate the static release contract at module initialization so invalid
+// capability metadata cannot be served even when a caller skips the test helper.
+validateProductCapabilityRegistry();
