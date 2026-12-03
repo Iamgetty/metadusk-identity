@@ -275,7 +275,7 @@ test('account deletion scheduling and cancellation execute against the migrated 
   skip: !connectionString ? 'Set IDENTITY_TEST_DATABASE_URL to a dedicated disposable PostgreSQL database.' : false,
 }, async () => {
   const parsed = new URL(connectionString);
-  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
+  const databaseName = decodeURIComponent(parsed.pathname.slice(1));
   assert.match(databaseName, /(^|[_-])(test|testing)([_-]|$)/i,
     'Refusing to run account deletion integration tests outside a clearly named test database.');
 
