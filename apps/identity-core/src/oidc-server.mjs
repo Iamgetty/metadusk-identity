@@ -63,7 +63,7 @@ export class OpenIdConnectServer {
     if(!identity||identity.status!=='active'||!app||app.status!=='active'||(request.clientVersion??1)!==(app.tokenVersion??1))throw fail('Identity, client or requested permissions changed before consent completed.','INVALID_CONSENT');
     const consentKey=identityId+':'+request.clientId;
     if(this.stateStore)await this.stateStore.saveConsent(identityId,request.clientId,request.scopes);
-    else {const existing=this.#consents.get(consentKey),granted=existing&&(existing.clientVersion??1)===(app.tokenVersion??1)?new Set(existing.scopes):new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,{clientVersion:app.tokenVersion??1,scopes:granted});}
+    else {const existing=this.#consents.get(consentKey),sameVersion=existing&&(existing.clientVersion??1)===(app.tokenVersion??1),granted=sameVersion?new Set(existing.scopes):new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,{clientVersion:app.tokenVersion??1,scopes:granted,grantedAt:sameVersion?existing.grantedAt:new Date().toISOString()});}
     return{approved:true,...await this.#issueCode(request)};
   }
 
@@ -251,7 +251,7 @@ export class OpenIdConnectServer {
       if(!key.startsWith(identityId+':'))continue;
       const clientId=key.slice(identityId.length+1),app=await this.apps.find(clientId);
       if(!app||app.status!=='active'||(consent.clientVersion??1)!==(app.tokenVersion??1))continue;
-      output.push({clientId,clientName:app.name,scopes:[...consent.scopes],grantedAt:null});
+      output.push({clientId,clientName:app.name,scopes:[...consent.scopes],grantedAt:consent.grantedAt??null});
     }
     return output;
   }
