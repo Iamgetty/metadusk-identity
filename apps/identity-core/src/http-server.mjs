@@ -42,7 +42,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
  res.once('finish',()=>{try{logger({event:'http_request',requestId,method:String(method).slice(0,16),statusCode:res.statusCode,durationMs:Math.max(0,Math.round(performance.now()-started))})}catch{}});
  const limitAccountSecurity=async(action,subject=null)=>{if(typeof accountSecurityRateLimiter!=='function')return true;try{const allowed=await accountSecurityRateLimiter({action,subject,requestContext:providerRequestContext(req)});if(allowed===true)return true;send(res,429,{error:{code:'rate_limited',message:'Too many account-security requests. Please try again later.'}});return false}catch{send(res,503,{error:{code:'security_control_unavailable',message:'Account-security protection is temporarily unavailable.'}});return false}};
  try{
-  if(method==='GET'&&path==='/oauth2/jwks')return send(res,200,oauthServer.keys.jwks());
+  if(method==='GET'&&path==='/oauth2/jwks'){const signingKeys=oauthServer?.keys??oidcServer?.keys??federationService?.keys;if(!signingKeys)return send(res,404,{error:{code:'not_found',message:'The signing-key endpoint is not configured.'}});return send(res,200,signingKeys.jwks())}
   if(method==='GET'&&path==='/.well-known/oauth-authorization-server'){
    const grants=[...(oidcServer?['authorization_code']:[]),...(oauthServer?['client_credentials']:[]),...(federationService?['urn:ietf:params:oauth:grant-type:token-exchange']:[])];
    const metadata={...(oauthServer?.metadata()??{}),...(oidcServer?.metadata()??{}),...(federationService?.metadata()??{}),grant_types_supported:grants};
@@ -67,7 +67,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const app=await applicationRegistry.find(clientId);if(!app||app.status!=='active')return send(res,401,{error:{error:'invalid_client'}});
     if(app.type==='confidential'&&!await applicationRegistry.authenticate(clientId,credentials?.clientSecret))return send(res,401,{error:{error:'invalid_client'}});
     if(app.type==='public'&&credentials)return send(res,401,{error:{error:'invalid_client'}});
-    if(oidcServer)await oidcServer.revoke(value,clientId);if(app.type==='confidential')await oauthServer.revokeAsync(value,clientId);return send(res,200,{});
+    if(oidcServer)await oidcServer.revoke(value,clientId);if(oauthServer&&app.type==='confidential')await oauthServer.revokeAsync(value,clientId);return send(res,200,{});
    }
    if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
    const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
