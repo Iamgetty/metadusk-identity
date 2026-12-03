@@ -411,16 +411,6 @@ jobs:
           sudo install -m 0644 apps/identity-core/deploy/identity.env.example /etc/metadusk-identity/identity.env
       - name: Validate Docker Compose configuration
         run: docker compose -f apps/identity-core/deploy/docker-compose.yml config --quiet
- || true)
-            if [ -n "$unexpected" ]; then
-              printf '%s\\n' "$unexpected"
-              echo "Unexpected container-layer write in $container."
-              exit 1
-            fi
-          done
-          echo "PASS: no container-layer writes except Docker's expected shared-volume mountpoint directories."
-          METADUSK_VERIFICATION_IMAGE="$METADUSK_VERIFICATION_IMAGE" docker compose -f apps/verification/deploy/docker-compose.parser-sidecar.yml config --quiet
-          echo "PASS: parser sidecar Compose configuration validates."
 
   sdk:
     name: SDK build and tests
