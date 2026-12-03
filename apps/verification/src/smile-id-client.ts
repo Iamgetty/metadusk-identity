@@ -103,19 +103,30 @@ async function readBoundedProviderJson(response: Response): Promise<unknown> {
 }
 
 function clearStrings(value: unknown): void {
-  if (Array.isArray(value)) {
-    for (let index = 0; index < value.length; index += 1) {
-      const item = value[index];
-      if (typeof item === 'string') value[index] = '';
-      else if (item !== null && typeof item === 'object') clearStrings(item);
+  const seen = new WeakSet<object>();
+  const pending: object[] = [];
+  if (value !== null && typeof value === 'object') pending.push(value);
+  let visited = 0;
+  while (pending.length > 0 && visited < 100_000) {
+    const current = pending.pop()!;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    visited += 1;
+    if (Array.isArray(current)) {
+      for (let index = 0; index < current.length; index += 1) {
+        const item = current[index];
+        if (typeof item === 'string') current[index] = '';
+        else if (item !== null && typeof item === 'object') pending.push(item);
+      }
+      current.length = 0;
+      continue;
     }
-    return;
-  }
-  if (!isRecord(value)) return;
-  for (const key of Object.keys(value)) {
-    const item = value[key];
-    if (typeof item === 'string') value[key] = '';
-    else if (item !== null && typeof item === 'object') clearStrings(item);
+    if (!isRecord(current)) continue;
+    for (const key of Object.keys(current)) {
+      const item = current[key];
+      if (typeof item === 'string') current[key] = '';
+      else if (item !== null && typeof item === 'object') pending.push(item);
+    }
   }
 }
 
