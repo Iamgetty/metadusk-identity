@@ -100,6 +100,8 @@ The customer remains responsible for credential verification, session issuance/r
 
 ## Implementing a customer provider in TypeScript
 
+The current customer identity-provider contract is **2.0.0**, matching the DII runtime. Both `authenticate` and `verifySession` results must include the original `authTime` as an ISO-8601 timestamp; adapters generated against contract 1.0.0 must be upgraded before they can be registered.
+
 The SDK exports the versioned provider contract types for adapter authors:
 
 ```ts
