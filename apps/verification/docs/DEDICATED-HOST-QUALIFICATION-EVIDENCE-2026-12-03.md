@@ -278,3 +278,15 @@ MTS-HQ-118 is closed by a synthetic HTTP integration test: a valid synthetic gov
 - Qualification window: 2026-12-03, non-production read-only inspection and synthetic qualification only.
 - Operational owner: Metadusk Identity project owner. The host is a dedicated non-production MTS target; operator interaction for this qualification used the approved SSM path and the existing 22-hour auto-stop timer remains enabled.
 - Fresh package inventory: 515 installed RPM packages. `dnf --refresh check-update --security` refreshed repository metadata and returned exit code 0 with no security updates listed. No package updates were applied and no packages were installed.
+
+
+## Target ownership, environment and isolation verification — 2026-12-03
+
+AWS read-only control-plane inspection confirms:
+
+- Instance tags: `Project=Metadusk Identity`, `Workload=MTS`, `Environment=non-production`, `CostLimit=USD-5-monthly`, `Name=metadusk-mts-nonprod`.
+- Instance architecture is x86_64; instance type is t3.small; state is running.
+- The attached security group has zero ingress rules and one egress rule (HTTPS only).
+- The instance profile is `MetaduskMTSNonProdSSMProfile`; role `MetaduskMTSNonProdSSMRole` trusts only `ec2.amazonaws.com`.
+- Attached IAM policy is `AmazonSSMManagedInstanceCore`. The only inline policy allows `secretsmanager:GetSecretValue` on the exact Smile ID sandbox secret ARN; no production provider secret ARN is included.
+- This verifies the dedicated host's AWS ownership/environment/isolation boundary. It does not independently establish which human operators have account-wide SSM or Secrets Manager permissions; MTS-HQ-038 and MTS-HQ-040 remain open.
