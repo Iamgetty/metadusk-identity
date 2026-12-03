@@ -53,7 +53,7 @@ test('service identities receive organisation-bound client-credentials tokens li
  assert.equal(await oauth.validateAsync(issued.access_token),null);
 });
 
-test('service identity tokens cannot be introspected after their organisation is unavailable through the service registry',async()=>{
+test('revoked service identity tokens cannot be introspected',async()=>{
  const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore();
  const organisationId='mdi_org_'+'b'.repeat(32);
  const created=await services.create({organisationId,name:'Scoped worker',scopes:['contracts:read']});
