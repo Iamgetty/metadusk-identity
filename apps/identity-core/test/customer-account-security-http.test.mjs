@@ -263,3 +263,13 @@ test('registration remains successful when verification delivery is temporarily 
   assert.deepEqual(body.emailVerification, { status: 'temporarily_unavailable', retryable: true });
   assert.equal(JSON.stringify(body).includes('private SMTP'), false);
 });
+
+
+test('authenticated password changes are rate-limited and delegated to the account-security provider',async t=>{
+ let observed,change;
+ const base=await withServer(t,{accountSecurityService:{async changePassword(identityId,currentPassword,newPassword){change={identityId,currentPassword,newPassword};return{changed:true}}},async accountSecurityRateLimiter(input){observed=input;return true}});
+ const response=await fetch(base+'/v1/account/password',{method:'POST',headers:{authorization:'Bearer '+ 's'.repeat(40),'content-type':'application/json'},body:JSON.stringify({currentPassword:'Current password 2026!',newPassword:'New password value 2026!'})});
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{changed:true});
+ assert.equal(observed.action,'password_change');assert.equal(observed.subject,'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ');
+ assert.deepEqual(change,{identityId:'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ',currentPassword:'Current password 2026!',newPassword:'New password value 2026!'});
+});
