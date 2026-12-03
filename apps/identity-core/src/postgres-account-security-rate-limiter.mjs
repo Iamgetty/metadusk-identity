@@ -4,6 +4,7 @@ const DEFAULT_POLICIES = Object.freeze({
   password_reset_request: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
   password_reset_complete: Object.freeze({ subject: { limit: 10, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
   password_change: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  session_revoke_all: Object.freeze({ subject: { limit: 3, windowSeconds: 900 }, ip: { limit: 10, windowSeconds: 900 } }),
   mfa_login: Object.freeze({ subject: { limit: 5, windowSeconds: 300 }, ip: { limit: 30, windowSeconds: 300 } }),
 });
 const digest = value => createHash('sha256').update(value, 'utf8').digest();
