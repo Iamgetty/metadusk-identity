@@ -83,3 +83,20 @@ test('application owners can update OAuth scopes and invalidate existing client 
  const forbidden=await fetch(base+'/v1/applications/'+app.application.clientId+'/scopes',{method:'PATCH',headers:{authorization:'Bearer '+otherSession.token,'content-type':'application/json'},body:JSON.stringify({scopes:['applications:manage']})});
  assert.equal(forbidden.status,404);
 });
+
+
+test('organisation owners can narrow service identity scopes and invalidate prior service tokens',async t=>{
+ const identities=new IdentityService(new InMemoryIdentityRepository()),owner=await identities.register({email:'service-admin@example.test',displayName:'Service Admin',password:'correct horse battery'});
+ const sessions=new InMemorySessionService(),session=sessions.create(owner.id),authentication=new AuthenticationService({identityRepository:identities.repository,identityService:identities,sessions});
+ const organisations=new InMemoryOrganisationRegistry(),organisationService=new OrganisationService(organisations,identities),organisation=await organisationService.create({name:'Service Admin Org',ownerIdentityId:owner.id});
+ const services=new InMemoryServiceIdentityRegistry(),service=await services.create({organisationId:organisation.id,name:'Limited worker',scopes:['applications:manage','organisation:read']});
+ const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'http://localhost',audiences:['metadusk-platform']});
+ const authorizationService=new AuthorizationService({organisationRegistry:organisations,serviceIdentityRegistry:services});
+ const server=createIdentityHttpServer({identityService:identities,authenticationService:authentication,applicationRegistry:apps,organisationRegistry:organisations,organisationService,serviceIdentityRegistry:services,authorizationService,oauthServer:oauth});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const token=await oauth.issueClientCredentials({clientId:service.serviceIdentity.id,clientSecret:service.clientSecret,scope:'applications:manage'});
+ assert.ok(await oauth.validateAsync(token.access_token));
+ const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/organisations/'+organisation.id+'/service-identities/'+service.serviceIdentity.id+'/scopes',{method:'PATCH',headers:{authorization:'Bearer '+session.token,'content-type':'application/json'},body:JSON.stringify({scopes:['organisation:read']})});
+ assert.equal(response.status,200);assert.deepEqual((await response.json()).serviceIdentity.scopes,['organisation:read']);
+ assert.equal(await oauth.validateAsync(token.access_token),null);
+});
