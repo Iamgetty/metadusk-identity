@@ -162,13 +162,13 @@ test('Smile ID Basic KYC clears nested provider response strings, including arra
     Actions: { Verify_ID_Number: 'Verified' },
     nested: [{ name: 'private-name', identifiers: ['private-id'] }],
   };
-  const fetcher = async () => ({
-    ok: true,
-    json: async () => {
-      providerPayload.PartnerParams = { job_id: expectedJobId, user_id: expectedUserId };
-      return providerPayload;
-    },
-  } as unknown as Response);
+  const fetcher = async () => {
+    providerPayload.PartnerParams = { job_id: expectedJobId, user_id: expectedUserId };
+    return new Response(JSON.stringify(providerPayload), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
   let expectedJobId = '';
   let expectedUserId = '';
   const result = await submitSmileIdBasicKyc(configuration, {
@@ -244,4 +244,51 @@ test('launch gate rejects malformed readiness records instead of throwing runtim
       ? { ...country, governmentDatabaseVerification: 'maybe' as CountryProviderReadiness['governmentDatabaseVerification'] }
       : country),
   }), MivcLaunchCohortNotReadyError);
+});
+
+
+test('Smile ID Basic KYC rejects oversized streamed provider responses', async () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const serviceOptions = {
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    now: () => new Date(timestamp),
+  };
+  const input = { countryCode: 'NG', idType: 'NIN', idNumber: '12345678901' };
+  const oversized = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(48 * 1024));
+      controller.enqueue(new Uint8Array(24 * 1024));
+      controller.close();
+    },
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+  await assert.rejects(
+    submitSmileIdBasicKyc(configuration, input, {
+      ...serviceOptions,
+      fetcher: async () => oversized,
+    }),
+    SmileIdRequestError,
+  );
+});
+
+test('Smile ID Basic KYC rejects non-JSON and oversized declared response bodies', async () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const serviceOptions = {
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    now: () => new Date(timestamp),
+  };
+  const input = { countryCode: 'NG', idType: 'NIN', idNumber: '12345678901' };
+  for (const response of [
+    new Response('{}', { status: 200, headers: { 'content-type': 'text/plain' } }),
+    new Response('{}', { status: 200, headers: { 'content-type': 'application/json', 'content-length': '999999' } }),
+  ]) {
+    await assert.rejects(
+      submitSmileIdBasicKyc(configuration, input, {
+        ...serviceOptions,
+        fetcher: async () => response,
+      }),
+      SmileIdRequestError,
+    );
+  }
 });
