@@ -191,5 +191,6 @@ A read-only SSM inspection was performed against dedicated host `i-0ecdbd413082e
 - `mts-production-qualification` is healthy and `mts-parser-sidecar` is running. The runtime image is `metadusk-verification:debian13`.
 - The credential-delivery path is host tmpfs only. The API reads the protected file; the parser sidecar is not given the credential file. Shutdown cleanup unlinks the transient file. This is best-effort cleanup, not proof of physical zeroization.
 - No provider verification job was submitted. No provider request, token exchange, country activation or production credential use was performed by this inspection.
+- A second read-only SSM inspection checked container environment metadata without printing values: the API container has `SMILE_ID_CREDENTIALS_FILE` and `SMILE_ID_ENVIRONMENT=sandbox`, but no `SMILE_ID_API_KEY` or `SMILE_ID_PARTNER_ID` environment variables. The parser sidecar has none of the credential-file/API-key/partner-ID variables and no Smile ID environment setting.
 
 This records the user's explicit approval for sandbox-secret injection only. It does not expand approval to live provider requests, production credentials, provider activation, production traffic, merge or deployment. The host remains a running billable resource; its auto-stop timer and existing budget alerts remain the cost controls, not a hard billing cap.
