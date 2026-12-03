@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
-import { validateCscaTrustRelease } from '../dist/csca-trust-release-validator.js';
+import { validateCscaTrustRelease, validateAndAdvanceCscaTrustRelease } from '../dist/csca-trust-release-validator.js';
 
 const now = new Date('2026-12-01T12:00:00.000Z');
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -129,3 +129,47 @@ test('rejects a release mixing country scopes', async()=>{ const a=await anchor(
 test('rejects release sequence zero at initial high-water mark zero', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{sequence:0}); assert.equal(validate(envelope,{highestAcceptedSequence:0}).status,'unavailable'); });
 
 test('rejects signed payload containing invalid UTF-8', async()=>{ const bytes=Buffer.from([0xff,0xfe,0x7b,0x7d]); const envelope={payloadBase64:bytes.toString('base64'),signatureBase64:sign(null,bytes,privateKey).toString('base64')}; assert.equal(validate(envelope).status,'unavailable'); });
+
+test('durable trust sequence advances atomically and rejects replay', async () => {
+  const a = await anchor();
+  const { envelope } = makeEnvelope([a]);
+  let highest = 2;
+  const sequenceStore = {
+    async getHighestAcceptedSequence(countryCode) {
+      assert.equal(countryCode, 'NG');
+      return highest;
+    },
+    async compareAndSetHighestAcceptedSequence(countryCode, expected, next) {
+      assert.equal(countryCode, 'NG');
+      if (highest !== expected) return false;
+      highest = next;
+      return true;
+    },
+  };
+  const accepted = await validateAndAdvanceCscaTrustRelease({
+    envelope, releaseSigningPublicKey: publicKey, countryCode: 'NG',
+    validationTime: now, sequenceStore,
+  });
+  assert.equal(accepted.status, 'passed');
+  assert.equal(highest, 3);
+  const replay = await validateAndAdvanceCscaTrustRelease({
+    envelope, releaseSigningPublicKey: publicKey, countryCode: 'NG',
+    validationTime: now, sequenceStore,
+  });
+  assert.equal(replay.status, 'unavailable');
+  assert.equal(highest, 3);
+});
+
+test('trust release is not accepted when durable anti-rollback compare-and-set loses a race', async () => {
+  const a = await anchor();
+  const { envelope } = makeEnvelope([a]);
+  const sequenceStore = {
+    async getHighestAcceptedSequence() { return 2; },
+    async compareAndSetHighestAcceptedSequence() { return false; },
+  };
+  const result = await validateAndAdvanceCscaTrustRelease({
+    envelope, releaseSigningPublicKey: publicKey, countryCode: 'NG',
+    validationTime: now, sequenceStore,
+  });
+  assert.equal(result.status, 'unavailable');
+});
