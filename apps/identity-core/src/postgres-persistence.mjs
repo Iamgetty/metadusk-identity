@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, randomBytes } from 'node:crypto';
 import { createIdentityId } from './identity-id.mjs';
+import { PostgresAccountDeletionService } from './account-deletion-service.mjs';
 const digest=value=>createHash('sha256').update(value,'utf8').digest();
 const identityFromRow=row=>row?({id:row.id,email:row.email_normalized,displayName:row.display_name,passwordHash:row.password_hash,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),emailVerifiedAt:row.email_verified_at?new Date(row.email_verified_at).toISOString():null}):null;
 export class PostgresIdentityRepository {
@@ -313,5 +314,6 @@ export function createPostgresPersistence(pool) {
     signingKeyRepository:new PostgresSigningKeyRepository(pool),
     auditEvents:new PostgresAuditEventRepository(pool),
     maintenance:new PostgresMaintenanceService(pool),
+    accountDeletion:new PostgresAccountDeletionService(pool),
   });
 }
