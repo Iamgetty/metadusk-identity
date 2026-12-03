@@ -203,7 +203,9 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck,
-    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity, accountSecurityRateLimiter,
+    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity,
+    accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined,
+    accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer,
   });
   configureHttpServerPolicy(server);
