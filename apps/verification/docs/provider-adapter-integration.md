@@ -113,6 +113,11 @@ The Smile ID V3 token exchange is implemented as a separate sandbox-only primiti
 - Tokens are returned to the immediate caller only. The module has no token cache, persistence, logging, or job-submission behavior. JavaScript strings cannot be guaranteed to be physically zeroized; callers must keep token lifetimes short and must not retain or log them.
 - Automated tests use synthetic fixtures and mock fetchers only. They do not contact Smile ID or submit verification jobs.
 
+- Token minting accepts an allowlisted V3 `product` claim and an optional opaque `user_id` claim, encoded as multipart form fields. A user claim without a product claim is rejected. Mint a fresh token for each verification request; do not share or cache tokens between jobs.
+- The adapter deliberately does not expose Smile ID's token `payload` claim, because that claim can bind identity and consent fields. MTS must not accept raw PII as a token claim.
+- The request-header helper requires an explicit `includePartnerIdHeader` decision from the exact endpoint contract. Do not assume that the partner-ID header is universally required or universally optional; follow the current Smile ID API operation specification for the selected product.
+
+
 This V3 primitive is intentionally **not wired into** the existing V1 Basic KYC (`/v1/id_verification`) or Web API job (`/v1/upload`) paths. Do not replace V1 signing or request formats with V3 headers based on endpoint-version assumptions. Before a V3 verification product is enabled, confirm the partner account's V3 entitlement, the exact product endpoint/schema, callback semantics, supported countries/document types, and data-processing approvals with Smile ID. Implement and qualify a separate V3 product adapter and callback contract, then require the same independent country/product activation gate described above.
 
 Sandbox token minting is not proof of a successful identity check, provider product qualification, country coverage, or production authorization.
