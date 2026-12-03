@@ -134,6 +134,8 @@ A temporary, synthetic-only feasibility test was performed after the main host q
 - The containers exchanged a synthetic AF_UNIX message through the shared socket path. The volume mount was verified as tmpfs, not disk-backed storage or a host bind mount.
 - The temporary sidecar and volume were removed after the test; no qualification volume remains.
 
+A separate temporary attempt to place a host systemd `Accept=yes` socket on the Docker tmpfs volume did not start: systemd reported that the corresponding `metadusk-ipc-qual@.service` template was not loaded. The temporary units, test accounts, container and volume were removed; no persistent host unit was installed. Host systemd integration therefore remains unqualified.
+
 This proves only that a bounded tmpfs-backed Docker volume can carry AF_UNIX IPC between isolated containers without a host path bind mount. It does **not** qualify the real parser supervisor, parser child, socket permissions under load, process lifecycle or systemd sandbox. A shared tmpfs volume plus a network-none parser sidecar is a candidate design to preserve the no-host-bind and no-persistent-state requirements; it has not been approved or implemented.
 
 ## Open blockers and next actions
