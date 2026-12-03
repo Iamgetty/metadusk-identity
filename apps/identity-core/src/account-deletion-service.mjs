@@ -35,9 +35,9 @@ export class PostgresAccountDeletionService {
       // silently orphaning these resources.
       const owned = await client.query(`
         SELECT
-          (SELECT count(*)::int FROM organisations WHERE owner_identity_id=$1 AND status<>'closed') AS organisations,
-          (SELECT count(*)::int FROM applications WHERE owner_identity_id=$1 AND status='active') AS applications,
-          (SELECT count(*)::int FROM federation_resources WHERE owner_identity_id=$1 AND status='active') AS federation_resources
+          (SELECT count(*)::int FROM organisations WHERE owner_identity_id=$1) AS organisations,
+          (SELECT count(*)::int FROM applications WHERE owner_identity_id=$1) AS applications,
+          (SELECT count(*)::int FROM federation_resources WHERE owner_identity_id=$1) AS federation_resources
       `, [identityId]);
       const blockers = owned.rows[0];
       if (blockers.organisations || blockers.applications || blockers.federation_resources) {
@@ -107,7 +107,7 @@ export class PostgresAccountDeletionService {
     try {
       await client.query('BEGIN');
       const current = await client.query(
-        "SELECT id,status,deletion_scheduled_for FROM identities WHERE id=$1 FOR UPDATE",
+        "SELECT id,status,(deletion_scheduled_for > now()) AS grace_active FROM identities WHERE id=$1 FOR UPDATE",
         [identityId],
       );
       const row = current.rows[0];
@@ -115,7 +115,7 @@ export class PostgresAccountDeletionService {
         await client.query('COMMIT');
         return { cancelled: false };
       }
-      if (new Date(row.deletion_scheduled_for).getTime() <= Date.now()) {
+      if (row.grace_active !== true) {
         throw fail('The account deletion grace period has expired.', 'ACCOUNT_DELETION_GRACE_EXPIRED', 410);
       }
       const updated = await client.query(`
