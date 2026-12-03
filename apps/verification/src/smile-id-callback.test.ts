@@ -57,6 +57,6 @@ test('rejects invalid signatures, unsupported job types and malformed timestamps
     ...base, timestamp: 'not-a-date',
   }), SmileIdCallbackValidationError);
   assert.throws(() => normalizeSmileIdCallback(configuration, {
-    ...base, PartnerParams: { ...base.PartnerParams, customer_correlation_id: 'contains\\nlinebreak' },
+    ...base, PartnerParams: { ...base.PartnerParams, customer_correlation_id: 'contains\nlinebreak' },
   }), SmileIdCallbackValidationError);
 });
