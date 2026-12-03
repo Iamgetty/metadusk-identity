@@ -31,7 +31,7 @@ function requiredSecret(value: string | undefined, name: string, maxLength: numb
 const MAX_CREDENTIAL_FILE_BYTES = 4096;
 
 function readCredentialFile(path: string): { partnerId: string; apiKey: string } {
-  if (!isAbsolute(path) || path.length > 4096 || path.includes('\\0')) {
+  if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
     throw new Error('SMILE_ID_CREDENTIALS_FILE must be an absolute path.');
   }
   let descriptor: number | undefined;
