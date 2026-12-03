@@ -136,6 +136,15 @@ test("backend failures return a generic 503 without exposing exception text", as
   });
 });
 
+test("malformed AWS Region configuration fails closed", async () => {
+  const response = await worker.fetch(new Request("https://identity.example/health/ready"), {
+    ...config,
+    IDENTITY_BACKEND_REGION: "eu.north.1",
+    IDENTITY_BACKEND_URL: "https://abc123.lambda-url.eu.north.1.on.aws/",
+  });
+  assert.equal(response.status, 503);
+});
+
 test("malformed and non-HTTPS backend URLs fail closed", async () => {
   for (const backend of [
     "http://abc123.lambda-url.eu-north-1.on.aws/",
