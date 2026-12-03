@@ -1,12 +1,12 @@
 # MTS Dedicated Host Qualification Evidence — 2026-12-03
 
-**Status: PARTIAL — dedicated non-production host and container runtime qualified for synthetic smoke testing; parser IPC/systemd, image SBOM/vulnerability review, telemetry review and independent acceptance remain open.**
+**Status: PARTIAL — the dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; exact-image SBOM/vulnerability review, telemetry review, additional negative tests and independent acceptance remain open.**
 
 ## Scope and approval boundary
 
 - Target: dedicated MTS non-production EC2 host only. It is not the TradeMate staging host and is not shared with customer workloads.
-- Tests used synthetic HTTP traffic and a synthetic parser-unavailable request only. No real identity documents, biometrics, provider jobs, customer records or production secrets were used.
-- Host provisioning was explicitly approved. The parser socket/service units are still reference-only and have **not** been installed. Provider activation, country activation, production traffic, merge and production deployment remain unauthorized.
+- Tests used synthetic HTTP traffic and a synthetic PDF fixture only. No real identity documents, biometrics, provider jobs, customer records or production secrets were used.
+- Host provisioning and the parser-sidecar implementation/qualification were explicitly approved. The reference systemd parser units remain unused; the production path is the isolated Docker sidecar described below. Provider activation, country activation, production traffic, merge and production deployment remain unauthorized.
 - This record does not claim physical zeroization. It records best-effort process/container isolation and host persistence controls.
 - The EC2 instance is `t3.small` (2 vCPU, 2 GiB), not `t3.medium`. Qualification results apply only to this smaller host class.
 
@@ -39,7 +39,7 @@
 | SSH | No EC2 key pair; `sshd` disabled; root and ec2-user authorized_keys files are zero bytes |
 | IMDS | IMDSv2 required; hop limit 2; metadata tags disabled |
 
-The subnet has direct Internet Gateway routing because no NAT gateway or VPC endpoints were present in the inspected inventory. Host management and package/image retrieval use outbound HTTPS. The MTS runtime container itself is attached only to an internal Docker network. No inbound public listener is exposed by the security group.
+The subnet has direct Internet Gateway routing because no NAT gateway or VPC endpoints were present in the inspected inventory. Host management and package/image retrieval use outbound HTTPS. The parser sidecar uses Docker network mode `none`; the API uses a separate internal-only Docker network. Neither container publishes a host port. No inbound public listener is exposed by the security group.
 
 Cross-region AWS Organizations/SCP inventory permissions were not available in earlier discovery; this record certifies only the inspected `eu-north-1` resources, not resources in other regions.
 
@@ -60,88 +60,91 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 - Repository: `Iamgetty/metadusk-identity`
 - Branch: `implementation/complete-five-batch-launch`
-- Exact source commit built on host: `c38bac6863d8aa44af7e16201ae925d723c54721`
+- Exact source commit built on host: `dddcfddd0fb5e480cf87e7cf97d78cd667cb55de`
 - Dockerfile: `apps/verification/Dockerfile`
 - Build uses digest-pinned Node 24.22.3 Bookworm and Distroless Node 24 Debian 12 base images.
 - The build stage copies the CA bundle from the pinned Distroless base and switches Debian package mirrors to HTTPS. This lets the image build on the host without opening outbound HTTP.
-- Host-built image ID: `sha256:80937ff9fd63062852fefe542e33c940578a31d16710ceba56248878ec0b2f47`
-- Image size: 408,915,923 bytes.
+- Host-built image ID: `sha256:d21f78eeaa3bae497ce49488bf0a77151a5d0236236172e9a1faa43fcd4c0c47`
+- Image size: 408,929,702 bytes.
 - Runtime Node: `v24.22.3`.
 - Parser launcher: x86-64 statically linked ELF; SHA-256 `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
 
 The host image was built from the exact reviewed source commit and committed Dockerfile, with a clean checkout after the build. The CI runner independently built the same source commit; its BuildKit image config digest differed from the host Docker image ID. No claim of byte-for-byte reproducibility between those two builders is made. No image was pushed to a registry.
 
-## Actual host container configuration
+## Actual host API and parser-sidecar configuration
 
-The running qualification container was inspected and its effective cgroups were read from inside the process:
+The dedicated host now runs two containers built from the exact image above:
 
-- UID/GID `65532:65532`
-- Read-only root filesystem
-- No Linux capabilities (`CapEff=0`)
-- `no-new-privileges`
-- No host mounts and no Docker socket mount
-- Internal-only Docker network `mts-isolated`
-- `/tmp`: 16 MiB tmpfs, `noexec,nosuid,nodev`
-- Memory limit: 512 MiB
-- Memory plus swap limit: 512 MiB; effective cgroup `memory.swap.max=0`
-- CPU limit: 1 CPU
-- PID limit: 32
-- Core limit: 0
-- Docker log driver: `none`
-- Effective open-file limit observed by the Node process: 65,536
-- Two processes observed in the container during idle qualification
-- `/tmp` was empty after synthetic requests
-- No `.env`, private-key or PEM file paths found in the exported runtime container filesystem
+| Control | API container | Parser sidecar |
+|---|---|---|
+| Container | `mts-production-qualification` | `mts-parser-sidecar` |
+| UID/GID | `65532:65532` | `65532:65532` |
+| Network | Internal-only Docker network | `network_mode: none` |
+| Root filesystem | Read-only | Read-only |
+| Capabilities | All dropped | All dropped |
+| `no-new-privileges` | Enabled | Enabled |
+| Memory / memory+swap | 512 MiB / 512 MiB | 512 MiB / 512 MiB |
+| Effective swap cgroup | `memory.swap.max=0` | `memory.swap.max=0` |
+| CPU | 1 CPU (`cpu.max=100000 100000`) | 1 CPU (`cpu.max=100000 100000`) |
+| PID limit | 32 | 32 |
+| Core dumps | Disabled | Disabled |
+| Docker logging | `none` | `none` |
+| Writable temporary space | 16 MiB `/tmp` tmpfs, `noexec,nosuid,nodev` | 16 MiB `/tmp` tmpfs, `noexec,nosuid,nodev` |
 
-The container could not reach the public Internet or the EC2 metadata endpoint. The host remains manageable through SSM; no SSH login is required.
+The only shared mount is the Docker local volume `mts-parser-ipc-runtime`, configured as a 16 MiB tmpfs with UID/GID `65532:65532` and mode `0700`. The filesystem was checked **inside both container mount namespaces**: filesystem magic `0x01021994`, mountinfo type `tmpfs`, 16 MiB maximum. The host-side Docker volume directory itself is not a valid way to identify the container mount type.
 
-## Host runtime test results
+The sidecar creates `/run/metadusk-evidence-parser/parser.sock` with owner UID 65532 and mode `0600`. The parent directory is UID 65532, mode `0700`, private and non-symlinked. No host filesystem bind mount or Docker socket is present. Docker inspection shows one volume mount and no bind mounts in either container.
 
-The exact host-built image was run on the dedicated EC2 host with the configuration above. The repository's official synthetic qualification script completed:
+The API's network is internal-only (`Internal=true`) and could not reach the public Internet. The parser container has no network namespace interfaces (`NetworkMode=none`). The parser's effective cgroup values were read from inside the running sidecar: memory max 536,870,912 bytes, memory swap max 0, CPU max 100000/100000, PIDs max 32, core limit 0. The parser's `/tmp` was empty after testing; the shared IPC volume contained only the live socket. Container-layer diff contained only Docker's expected mountpoint directory metadata, with no other writes.
 
-| Measure | Host result |
-|---|---:|
-| Requests | 256 |
-| Concurrency | 16 |
-| p95 latency | 72 ms |
-| Maximum latency | 111 ms |
-| Production verification POST | HTTP 503 |
-| Liveness/readiness | HTTP 200 |
-| External Internet from container | Blocked |
-| EC2 IMDS from container | Unreachable |
-| Container-layer changes | None |
-| Health after container restart | Healthy |
+## Actual host parser-sidecar test results
 
-A direct synthetic parser call without a configured parser socket returned `EvidenceParserUnavailableError`, confirming fail-closed behavior. This is expected until an approved parser IPC design is installed.
+The API process called the production `validateEvidenceInIsolatedProcess` function over the shared AF_UNIX socket. The parser sidecar launched the actual compiled evidence-validation child through the native launcher.
+
+| Test | Host result |
+|---|---|
+| Liveness | HTTP 200 |
+| Valid synthetic PDF | Accepted by actual PDF parser |
+| Malformed synthetic PDF | Rejected |
+| Sidecar stopped while API remained running | API rejected with `EvidenceParserUnavailableError` |
+| Sidecar restarted | Socket recreated; API/parser recovered |
+| API outbound Internet | Unavailable |
+| Parser outbound Internet | No network namespace |
+| Socket ownership/mode | UID 65532, mode 0600 |
+| Shared IPC filesystem | 16 MiB tmpfs, verified inside containers |
+| Container-layer changes | Only expected mountpoint metadata; no other writes |
+
+A bounded load test ran 8 synthetic PDF requests in four batches at concurrency 2. Batch durations were 788, 872, 814 and 815 ms; p95 batch duration 872 ms, maximum 872 ms. A separate 3-request simultaneous overload test accepted two requests and rejected the third with `EvidenceParserUnavailableError`, matching the configured concurrency cap. No request payloads were persisted.
+
+The sidecar's supervisor creates a fresh native-launcher child per accepted socket connection and only returns a one-byte result after that child exits with code zero. The sidecar keeps the socket's response half open after the API half-closes its request stream. Invalid response bytes, child errors, nonzero exits and timeout paths fail closed. The full timeout/cancellation and process-crash matrix remains open.
+
+## Host persistence and crash controls
+
+- Host `/tmp` is a 16 MiB tmpfs with `noexec,nosuid,nodev`.
+- No host swap is configured.
+- Effective journald drop-in: `Storage=none`, forwarding disabled.
+- Effective coredump configuration: `Storage=none`, `ProcessSizeMax=0`, `ExternalSizeMax=0`, `JournalSizeMax=0`.
+- systemd manager default core limit is zero; `fs.suid_dumpable=0`; `kernel.core_pattern=|/bin/false`.
+- `systemd-coredump.socket` and its service template are masked.
+- Both MTS containers use Docker `--log-driver none` and `--ulimit core=0:0`.
+- The host auto-stop timer is enabled for a bounded 22-hour run. This timer is not a hard AWS billing cap; AWS charges for attached storage and any allocated public IPv4 while applicable.
+
+No static AWS credentials, `.env` files, private-key files or provider credential files were found in the inspected `/root`, `/home` and `/opt` locations. The host's `.aws` credential directories are absent. The container environment contains configuration keys only; no provider credential variables were present.
 
 ## CI evidence
 
-- Latest CI run: [47126329978](https://github.com/Iamgetty/metadusk-identity/actions/runs/47126329978)
-- CI was run on the documentation-updated PR head `d85a15435507e3b16180d9a1c049aeb28c86e40f`; the MTS runtime implementation is from source commit `c38bac6863d8aa44af7e16201ae925d723c54721`.
-- All 8 jobs completed successfully, including MTS isolated runtime qualification and production release-boundary verification.
-- CI MTS synthetic workload: 256 requests, concurrency 16, p95 28 ms, maximum 61 ms, verification POST HTTP 503, external egress blocked, no container-layer writes.
-- CI asserts no host mounts, no capabilities, read-only rootfs, no-new-privileges, 512 MiB memory, 512 MiB memory+swap (zero swap), 1 CPU, 32 PIDs, core limit zero and Docker log driver none.
-- CI also generates a repository/dependency SBOM. An SBOM for the exact built image digest and an image vulnerability scan remain outstanding.
+- Latest completed full Verification Platform CI: [run 47132399935](https://github.com/Iamgetty/metadusk-identity/actions/runs/47132399935), commit `604e5ef5e69fe9bc4ce5fb9c4e758d5a0baf7fd5`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
+- The MTS integration job verified the 16 MiB tmpfs from inside the parser container, socket UID/mode, no-network parser, internal-only API, no host bind mounts, real synthetic PDF parsing, malformed PDF rejection, fail-closed behavior when the sidecar is stopped, socket recovery after restart, and no unexpected container-layer writes.
+- The service typecheck and test job passed. The SDK, CLI, identity-core, self-hosted Compose and security/SBOM jobs also passed.
+- A further CI run on the subsequent branch head is in progress; its result is not represented as passed here.
+- CI generates a repository/dependency SBOM. An SBOM for the exact host image digest and an image vulnerability scan remain outstanding.
 
 PR #80 remains open, draft and unmerged. No production deployment, provider activation, country activation or real identity verification has occurred.
 
-## AF_UNIX IPC feasibility experiment
-
-A temporary, synthetic-only feasibility test was performed after the main host qualification:
-
-- Created a Docker local volume backed by tmpfs with a 16 MiB limit, UID/GID `65532:65532` and mode `0700`.
-- Mounted that named volume into two separate non-root containers. Both containers used `--network none`, read-only root filesystems, no capabilities, `no-new-privileges`, core limit zero and Docker log driver `none`.
-- The containers exchanged a synthetic AF_UNIX message through the shared socket path. The volume mount was verified as tmpfs, not disk-backed storage or a host bind mount.
-- The temporary sidecar and volume were removed after the test; no qualification volume remains.
-
-A separate temporary attempt to place a host systemd `Accept=yes` socket on the Docker tmpfs volume did not start: systemd reported that the corresponding `metadusk-ipc-qual@.service` template was not loaded. The temporary units, test accounts, container and volume were removed; no persistent host unit was installed. Host systemd integration therefore remains unqualified.
-
-This proves only that a bounded tmpfs-backed Docker volume can carry AF_UNIX IPC between isolated containers without a host path bind mount. It does **not** qualify the real parser supervisor, parser child, socket permissions under load, process lifecycle or systemd sandbox. A shared tmpfs volume plus a network-none parser sidecar is a candidate design to preserve the no-host-bind and no-persistent-state requirements; it has not been approved or implemented.
-
 ## Open blockers and next actions
 
-1. **Parser IPC architecture:** the reference parser uses an AF_UNIX socket, while the API container is required to have zero host filesystem bind mounts. No socket is configured in the image, and the parser service units are not installed. A temporary tmpfs-volume IPC experiment passed between two network-none containers; a real parser sidecar/supervisor still needs design, review and explicit approval.
-2. Install and qualify the parser socket/service only after the IPC design and separate approval are settled. Then run the full systemd sandbox, socket ownership, peer identity, namespace, syscall-denial, crash, timeout and overload tests.
+1. Run the native launcher seccomp probe on the supported x86_64 host and in CI, confirming network socket creation and connect/bind/listen/accept plus io_uring syscalls fail with EPERM while AF_UNIX socketpair remains available.
+2. Complete parser crash, timeout, cancellation, oversized payload, client-disconnect, socket-permission mismatch and process-lifetime tests.
 3. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
 4. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
 5. Obtain independent security review and privacy/legal acceptance.
