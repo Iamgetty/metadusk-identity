@@ -482,12 +482,12 @@ test('rejects oversized chunked bodies while streaming without accepting the rem
           '',
           (body.length).toString(16),
           '',
-        ].join('\\r\\n'));
+        ].join('\r\n'));
         socket.write(body);
-        socket.write('\\r\\n0\\r\\n\\r\\n');
+        socket.write('\r\n0\r\n\r\n');
       });
     });
-    assert.match(response, /^HTTP\\/1\\.1 413/m);
+    assert.match(response, /^HTTP\/1\.1 413/m);
     assert.match(response, /connection: close/i);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
