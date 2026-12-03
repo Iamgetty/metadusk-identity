@@ -80,7 +80,7 @@ export async function mintSmileIdV3SandboxToken(
           (claims.product === undefined || typeof claims.userId !== 'string' ||
             claims.userId.length < 1 || claims.userId.length > 128 ||
             claims.userId.trim() !== claims.userId ||
-            /[\\u0000-\\u001f\\u007f]/.test(claims.userId)))) {
+            /[\u0000-\u001f\u007f]/.test(claims.userId)))) {
       throw new SmileIdV3AuthenticationError();
     }
   }
@@ -106,6 +106,7 @@ export async function mintSmileIdV3SandboxToken(
       signal,
       redirect: 'error',
       cache: 'no-store',
+      ...(body === undefined ? {} : { body }),
     });
 
     if (!response.ok) {
