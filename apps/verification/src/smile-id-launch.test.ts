@@ -295,6 +295,7 @@ test('Smile ID Basic KYC rejects non-JSON and oversized declared response bodies
 
 
 test('Smile ID Basic KYC rejects impossible, future and out-of-policy birth dates before network calls', async () => {
+  const timestamp = '2026-12-03T12:00:00.000Z';
   const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
   const idTypeRegistry = new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true, partnerEvidenceRef: 'partner-ticket:SMILE-12345', partnerConfirmedAt: timestamp, partnerConfirmedBy: 'partner_admin' }], new Date(timestamp));
   let calls = 0;
