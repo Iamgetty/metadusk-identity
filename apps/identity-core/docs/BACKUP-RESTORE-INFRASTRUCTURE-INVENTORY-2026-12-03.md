@@ -66,3 +66,19 @@ This is an access-limited inventory, not a certification that no backups exist a
 ## Safety statement
 
 No cloud resources, databases, backups, buckets, workers, keys, deployment settings or secrets were modified. PR #80 remains open and unmerged; no production deployment or destructive account deletion is authorized.
+
+## Architecture boundary: DII versus customer-installed MTS
+
+This inventory applies only to **first-party DII's own PostgreSQL-backed identity authority**, where that persistence mode is explicitly configured and approved.
+
+It does **not** apply to customer-installed Metadusk Trust Services (MTS). MTS customer installation remains headless, stateless and database-free:
+- No PostgreSQL, SQLite, embedded database, cache, object store, local evidence store or durable queue is required or permitted as an MTS-owned persistence dependency.
+- MTS processes submitted verification information transiently in memory, returns the normalized response to the caller and clears sensitive references on completion. Runtime memory clearing is best-effort; it is not a guarantee of physical erasure.
+- MTS must not create customer identity, credential, session, MFA, evidence, verification-result, idempotency, audit or transaction records.
+- No MTS backup, snapshot, restore job, database migration or persistence sidecar is part of the customer installation.
+- A customer may operate its own systems of record independently. Those systems and their backups remain customer-owned and are outside MTS's storage boundary; MTS must not silently require them to be a Metadusk-managed database.
+
+The repository's historical `docs/verification-platform/persistence-model.md` is explicitly marked **REJECTED / NOT APPLICABLE** and must not be treated as an implementation proposal. The accepted stateless architecture and its no-persistence qualification tests govern customer-installed MTS.
+
+A successful DII PostgreSQL backup/restore exercise therefore cannot be used as evidence that MTS is stateless, and MTS statelessness cannot be used as evidence that DII's PostgreSQL backups are adequate.
+
