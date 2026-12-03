@@ -182,7 +182,7 @@
 ### 13 — Evidence, review and release controls
 
 - [x] MTS-HQ-121: Store the qualification record in the repository with exact commit and image digests.
-- [x] MTS-HQ-122: Attach sanitized host inventory and effective systemd evidence to the qualification record.
+- [x] MTS-HQ-122: Attach sanitized host inventory, parser-sidecar, tmpfs, cgroup and effective host persistence evidence to the qualification record.
 - [x] MTS-HQ-123: Attach container inspection, mount, capability and network-isolation evidence.
 - [ ] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture.
 - [x] MTS-HQ-125: Attach synthetic test results and confirm no real customer or provider data was used.
