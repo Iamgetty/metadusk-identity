@@ -1,7 +1,24 @@
 import { verifyPassword } from './passwords.mjs';
+import { normalizeEmail } from './identity-service.mjs';
 export class AuthenticationService {
- constructor({identityRepository,identityService,sessions,accountSecurityService}){if(!identityRepository||!identityService||!sessions)throw new TypeError('Authentication dependencies are required.');this.identityRepository=identityRepository;this.identityService=identityService;this.sessions=sessions;this.accountSecurityService=accountSecurityService}
+ constructor({identityRepository,identityService,sessions,accountSecurityService,accountDeletionService}){if(!identityRepository||!identityService||!sessions)throw new TypeError('Authentication dependencies are required.');this.identityRepository=identityRepository;this.identityService=identityService;this.sessions=sessions;this.accountSecurityService=accountSecurityService;this.accountDeletionService=accountDeletionService}
  async login({email,password}){const normalized=typeof email==='string'?email.trim().toLowerCase():'';const record=await this.identityRepository.findByEmail(normalized);if(!record){await verifyPassword(typeof password==='string'?password:'','scrypt$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');throw Object.assign(new Error('Email or password is incorrect.'),{code:'INVALID_CREDENTIALS'})}const valid=await verifyPassword(password,record.passwordHash);if(!valid||record.status!=='active')throw Object.assign(new Error('Email or password is incorrect.'),{code:'INVALID_CREDENTIALS'});if(this.accountSecurityService&&await this.accountSecurityService.isMfaEnabled(record.id))return this.accountSecurityService.createMfaLoginChallenge(record.id);const session=await this.sessions.create(record.id);return{identity:await this.identityService.getById(record.id),...session}}
+ async cancelPendingDeletion({email,password,mfaCode,requestId=null}){
+  if(!this.accountDeletionService||!this.accountSecurityService||typeof this.accountSecurityService.verifyCurrentMfa!=='function')
+   throw Object.assign(new Error('Account deletion recovery is unavailable.'),{code:'CAPABILITY_NOT_CONFIGURED',status:501});
+  const normalized=normalizeEmail(email);
+  const record=normalized?await this.identityRepository.findByEmail(normalized):null;
+  if(!record||record.status!=='pending_deletion'||typeof password!=='string'||password.length>128||!await verifyPassword(password,record.passwordHash))
+   throw Object.assign(new Error('The account recovery details are invalid.'),{code:'INVALID_DELETION_RECOVERY',status:401});
+  const mfa=await this.accountSecurityService.verifyCurrentMfa(record.id,mfaCode,{allowPendingDeletion:true});
+  if(!mfa?.verified)
+   throw Object.assign(new Error('The account recovery details are invalid.'),{code:'INVALID_DELETION_RECOVERY',status:401});
+  const cancelled=await this.accountDeletionService.cancel(record.id,{requestId});
+  if(!cancelled.cancelled)
+   throw Object.assign(new Error('The account recovery details are invalid.'),{code:'INVALID_DELETION_RECOVERY',status:401});
+  const session=await this.sessions.create(record.id);
+  return{identity:await this.identityService.getById(record.id),...session};
+ }
  async authenticate(token){const session=await this.sessions.get(token);if(!session)return null;const identity=await this.identityService.getById(session.identityId);if(!identity||identity.status!=='active'){await this.sessions.revoke(token);return null}return{identity,authTime:session.authTime,expiresAt:session.expiresAt}}
  async logout(token){return this.sessions.revoke(token)}
  async completeMfaLogin(token,code){if(!this.accountSecurityService)throw Object.assign(new Error('MFA is not configured.'),{code:'CAPABILITY_NOT_CONFIGURED',status:501});const result=await this.accountSecurityService.completeMfaLogin(token,code);if(!result)return null;return{...result,identity:await this.identityService.getById(result.identity.id)}}
