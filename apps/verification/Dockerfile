@@ -14,7 +14,7 @@ RUN npm run build \
   && apt-get update \
   && apt-get install -y --no-install-recommends gcc libc6-dev \
   && apt-get install -y --only-upgrade libssl3 \
-  && version_format="$(printf '\\044{Version}')" \
+  && version_format="$(printf '\044{Version}')" \
   && openssl_version="$(dpkg-query -W -f="$version_format" libssl3)" \
   && case "$openssl_version" in [0-9]*) ;; *) echo "Could not read the installed libssl3 package version." >&2; exit 1 ;; esac \
   && dpkg --compare-versions "$openssl_version" ge "3.0.22-1~deb12u2" \
