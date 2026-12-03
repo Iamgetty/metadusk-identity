@@ -54,3 +54,14 @@ test('PostgreSQL service identity scope updates require active organisation owne
  assert.match(statement,/o\.status='active'/);
  assert.deepEqual(args,['mdi_svc_'+'c'.repeat(32),organisationId,['organisation:read']]);
 });
+
+
+test('service identity listings are organisation-scoped and never expose credential hashes',async()=>{
+ const registry=new InMemoryServiceIdentityRegistry(),first=await registry.create({organisationId,name:'First worker',scopes:['organisation:read']}),otherOrg='mdi_org_'+'e'.repeat(32);
+ await registry.create({organisationId:otherOrg,name:'Other worker',scopes:['organisation:read']});
+ const listed=await registry.list(organisationId);
+ assert.equal(listed.length,1);
+ assert.equal(listed[0].id,first.serviceIdentity.id);
+ assert.equal('secretHash' in listed[0],false);
+ assert.equal('clientSecret' in listed[0],false);
+});
