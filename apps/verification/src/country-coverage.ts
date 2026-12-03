@@ -3,6 +3,8 @@
  * Registry records contain capability metadata only—never provider credentials,
  * end-user passwords, identity evidence, or raw provider responses.
  */
+import { VERIFICATION_KINDS } from './contracts.js';
+
 export const AFRICAN_ISO2_CODES = [
   'DZ','AO','BJ','BW','BF','BI','CV','CM','CF','TD','KM','CG','CD','CI','DJ','EG',
   'GQ','ER','SZ','ET','GA','GM','GH','GN','GW','KE','LS','LR','LY','MG','MW','ML',
@@ -141,7 +143,7 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
       !isAfricanCountryCode(request.countryCode) ||
       typeof request.productId !== 'string' || !PRODUCT_ID.test(request.productId)) throw new CoverageUnavailableError();
   if (request.verificationKind !== undefined &&
-      !['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule'].includes(request.verificationKind)) {
+      !VERIFICATION_KINDS.includes(request.verificationKind)) {
     throw new CoverageUnavailableError();
   }
 
