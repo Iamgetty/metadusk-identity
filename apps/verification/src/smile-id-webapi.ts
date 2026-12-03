@@ -155,7 +155,10 @@ export async function prepareSmileIdWebApiJob(
         cache: 'no-store',
       },
     );
-    if (!response.ok) throw new SmileIdWebApiError();
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new SmileIdWebApiError();
+    }
     const result: unknown = await readBoundedJson(response);
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new SmileIdWebApiError();
     const data = result as Record<string, unknown>;
@@ -204,6 +207,7 @@ export async function uploadSmileIdJobArchive(
       redirect: 'error',
       cache: 'no-store',
     });
+    await response.body?.cancel().catch(() => undefined);
     if (!response.ok) throw new SmileIdWebApiError();
   } catch {
     throw new SmileIdWebApiError();
