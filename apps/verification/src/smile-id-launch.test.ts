@@ -90,7 +90,7 @@ test('Smile ID callback verifies signature and returns only allowlisted non-PII 
   const timestamp = '2026-12-03T12:00:00.000Z';
   const signature = createSmileIdSignature(configuration, timestamp).signature;
   const normalized = normalizeSmileIdCallback(configuration, {
-    PartnerParams: { job_id: 'job-123', user_id: 'user-456' },
+    PartnerParams: { job_id: 'job-123', job_type: 4, user_id: 'user-456' },
     ResultCode: '1012',
     IsFinalResult: 'true',
     timestamp,
@@ -107,6 +107,7 @@ test('Smile ID callback verifies signature and returns only allowlisted non-PII 
     provider: 'smile-id',
     jobId: 'job-123',
     userId: 'user-456',
+    jobType: 4,
     resultCode: '1012',
     final: true,
     timestamp,
@@ -133,7 +134,7 @@ test('Smile ID callback rejects invalid signatures and malformed identifiers', (
   assert.throws(() => normalizeSmileIdCallback(configuration, { ...payload, signature: 'invalid' }),
     SmileIdCallbackValidationError);
   assert.throws(() => normalizeSmileIdCallback(configuration, {
-    ...payload, PartnerParams: { job_id: 'bad\\njob', user_id: 'user-456' },
+    ...payload, PartnerParams: { job_id: 'bad\njob', job_type: 4, user_id: 'user-456' },
   }), SmileIdCallbackValidationError);
 });
 
