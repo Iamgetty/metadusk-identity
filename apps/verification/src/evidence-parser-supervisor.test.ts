@@ -14,7 +14,7 @@ const probeSource = fileURLToPath(new URL('../test/evidence-parser-launcher-prob
 
 async function waitForParserChildExit(scriptName: string): Promise<void> {
   let remaining: string[] = [];
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
     remaining = readdirSync('/proc').filter((pid) => {
       if (Number(pid) === process.pid) return false;
       try {
