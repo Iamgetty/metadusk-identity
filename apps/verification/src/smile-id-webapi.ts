@@ -317,3 +317,25 @@ export function buildSmileIdEvidenceArchive(images: readonly SmileIdEvidenceImag
     for (const image of decoded) image.fill(0);
   }
 }
+
+
+/**
+ * Complete the non-persistent Smile ID upload handoff. The customer callback
+ * remains customer-owned; this function returns only opaque provider/job refs.
+ * The ZIP buffer is zeroed on both success and failure after the PUT settles.
+ */
+export async function submitSmileIdWebApiJob(
+  configuration: SmileIdConfiguration,
+  input: SmileIdWebApiJobInput,
+  images: readonly SmileIdEvidenceImage[],
+  options: { fetcher?: typeof fetch; signal?: AbortSignal; now?: () => Date } = {},
+): Promise<SmileIdPreparedJob> {
+  const prepared = await prepareSmileIdWebApiJob(configuration, input, options);
+  const archive = buildSmileIdEvidenceArchive(images);
+  try {
+    await uploadSmileIdJobArchive(prepared.uploadUrl, archive, options);
+    return prepared;
+  } finally {
+    archive.fill(0);
+  }
+}
