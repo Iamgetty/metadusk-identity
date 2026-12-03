@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, submitSmileIdWebApiJob, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
 
 const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
+const validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
 
 test('prepares a Smile ID Web API job using server-side signing and opaque references', async () => {
   let sent: Record<string, unknown> | undefined;
@@ -82,8 +83,7 @@ test('uploads only bounded ZIP archives to trusted Smile ID upload hosts', async
 
 
 test('builds a bounded root-level Smile ID info.json ZIP package', () => {
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
-  const archive = buildSmileIdEvidenceArchive([{ imageTypeId: 2, imageBase64: png.toString('base64') }]);
+  const archive = buildSmileIdEvidenceArchive([{ imageTypeId: 2, imageBase64: validPngBase64 }]);
   assert.equal(archive[0], 0x50);
   assert.equal(archive[1], 0x4b);
   const bytes = Buffer.from(archive);
@@ -108,7 +108,7 @@ test('submits a Smile ID job and clears the in-memory archive after upload', asy
     correlationId: 'opaque-correlation-456',
   }, [{
     imageTypeId: 2,
-    imageBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64'),
+    imageBase64: validPngBase64,
   }], {
     fetcher: async (input, init) => {
       calls += 1;
@@ -128,4 +128,23 @@ test('submits a Smile ID job and clears the in-memory archive after upload', asy
   assert.equal(result.smileJobId, '0000000456');
   assert.ok(uploadedArchive);
   assert.ok(uploadedArchive.every(byte => byte === 0));
+});
+
+
+test('rejects truncated, corrupt and oversized PNG structures before packaging', () => {
+  const valid = Buffer.from(validPngBase64, 'base64');
+  const corruptCrc = Buffer.from(valid);
+  corruptCrc[29] = corruptCrc[29]! ^ 0xff;
+  const truncated = valid.subarray(0, valid.length - 8);
+  const oversized = Buffer.from(valid);
+  oversized.writeUInt32BE(0xffffffff, 16);
+  for (const candidate of [corruptCrc, truncated, oversized]) {
+    assert.throws(() => buildSmileIdEvidenceArchive([
+      { imageTypeId: 2, imageBase64: candidate.toString('base64') },
+    ]), SmileIdWebApiError);
+  }
+  const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  assert.throws(() => buildSmileIdEvidenceArchive([
+    { imageTypeId: 2, imageBase64: fakeJpeg.toString('base64') },
+  ]), SmileIdWebApiError);
 });
