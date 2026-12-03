@@ -290,3 +290,12 @@ AWS read-only control-plane inspection confirms:
 - The instance profile is `MetaduskMTSNonProdSSMProfile`; role `MetaduskMTSNonProdSSMRole` trusts only `ec2.amazonaws.com`.
 - Attached IAM policy is `AmazonSSMManagedInstanceCore`. The only inline policy allows `secretsmanager:GetSecretValue` on the exact Smile ID sandbox secret ARN; no production provider secret ARN is included.
 - This verifies the dedicated host's AWS ownership/environment/isolation boundary. It does not independently establish which human operators have account-wide SSM or Secrets Manager permissions; MTS-HQ-038 and MTS-HQ-040 remain open.
+
+
+## Qualification operator privilege gap — 2026-12-03
+
+The AWS connector principal used for this qualification is an assumed role named `AccountFullAccessRole` with the AWS-managed `AdministratorAccess` policy and no permissions boundary. This is broader than least privilege. The MTS instance role itself remains narrow (SSM managed-instance core plus `secretsmanager:GetSecretValue` on the exact Smile ID sandbox secret), but that does **not** constrain the connected human/tool operator role.
+
+Current account inventory found one Metadusk Identity provider secret (the Smile ID sandbox secret), no production provider secret names and no S3 buckets. This current absence is not a control: an administrator could create or read future production secrets or customer data. Therefore MTS-HQ-038 and MTS-HQ-040 remain **OPEN** until a dedicated named-operator role with a permission boundary/least-privilege policy is established and verified, or the AWS connector is switched to an appropriately restricted principal. No IAM changes were made.
+
+MTS-HQ-039 also remains **OPEN**: no `SSM-SessionManagerRunShell` preference document or Session Manager logging service settings were found. The qualification used SSM Run Command, not interactive Session Manager. The exact command outputs were inspected for secrets and none were printed, but this does not establish an approved retention/logging policy.
