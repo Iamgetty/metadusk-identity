@@ -83,6 +83,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await organisations.removeMember(org.id,member.id),true);
 
     const serviceIdentities=new PostgresServiceIdentityRegistry(pool);
+    const deletion=new PostgresAccountDeletionService(pool);
     const service=await serviceIdentities.create({organisationId:org.id,name:'Build Agent',scopes:['applications:manage']});
     assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret));
     await assert.rejects(deletion.request(owner.id, { requestId: 'owner-delete-with-service-identity' }), {
