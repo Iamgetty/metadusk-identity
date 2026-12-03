@@ -46,6 +46,11 @@ test('non-owner organisation membership remains an explicit finalization blocker
     const scheduled = await deletion.request(member.id, { requestId: `membership-delete-${suffix}` });
     assert.equal(scheduled.status, 'pending_deletion');
 
+    await pool.query(
+      "UPDATE identities SET deletion_requested_at=now()-interval '31 days', deletion_scheduled_for=now()-interval '1 day' WHERE id=$1",
+      [member.id],
+    );
+
     const beforeRemoval = await new PostgresAccountDeletionDryRun(pool, {
       codeVersion: 'membership-disposition-integration-test',
     }).evaluate();
