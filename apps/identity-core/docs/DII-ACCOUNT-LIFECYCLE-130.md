@@ -183,8 +183,8 @@ Implemented on the current implementation branch (not deployed):
 
 - Migration `0017_account_deletion_grace_period.sql` adds the `pending_deletion` identity state, request/scheduled timestamps, a database check enforcing at least 30 days, and a partial due-account index.
 - `PostgresAccountDeletionService.request()` locks the identity row, refuses requests while any organisation, OAuth application, or federation resource remains owned by the identity, transitions the identity atomically, revokes interactive sessions and refresh tokens, increments application token versions, revokes outstanding access tokens, clears pending consent/authorization state and MFA login challenges, and writes an audit event.
-- The HTTP `POST /v1/account-deletion/requests` endpoint is first-party DII-only, rate-limited, requires a session authenticated within the preceding 10 minutes, returns a 202 schedule, and clears the current session cookie.
-- `PostgresAccountDeletionService.cancel()` is implemented internally. It locks the identity row, uses PostgreSQL time to enforce the grace-period boundary, restores active status, records an audit event, and explicitly requires a fresh session. It does not restore revoked credentials.
+- The HTTP `POST /v1/account-deletion/requests` endpoint is first-party DII-only, rate-limited, requires a session authenticated within the preceding 10 minutes, the exact `DELETE MY ACCOUNT` confirmation phrase, and a current unused TOTP proof when MFA is enabled. It returns a 202 schedule and clears the current session cookie.
+- `PostgresAccountDeletionService.cancel()` locks the identity row, uses PostgreSQL time to enforce the grace-period boundary, restores active status, records an audit event, and does not restore revoked credentials. The unauthenticated recovery route requires the account email and current password, plus a current unused TOTP proof when MFA is enabled, and creates a fresh session only after successful cancellation.
 - Automated service tests cover the fixed grace period, scheduling, ownership blockers, transactional rollback, cancellation, and expiry.
 
 Not yet complete and therefore not launch-ready:
