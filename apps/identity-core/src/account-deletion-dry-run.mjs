@@ -10,6 +10,7 @@ const DRY_RUN_SQL = `
     WHERE status = 'pending_deletion'
       AND deletion_scheduled_for <= transaction_timestamp()
     ORDER BY deletion_scheduled_for, id
+    LIMIT 501
   )
   SELECT
     due.id AS identity_id,
