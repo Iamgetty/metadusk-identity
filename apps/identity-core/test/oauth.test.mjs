@@ -95,3 +95,14 @@ test('existing OAuth tokens lose permissions removed from the current client gra
  assert.equal(await oauth.validateAsync(issued.access_token),null);
  assert.equal(oauth.validate(issued.access_token),null);
 });
+
+
+test('application scope updates invalidate prior tokens and prevent refresh of removed permissions',async()=>{
+ const {apps,oauth}=setup(),created=await client(apps,['applications:manage','organisation:read']);
+ const issued=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:created.clientSecret,scope:'applications:manage'});
+ assert.ok(await oauth.validateAsync(issued.access_token));
+ const updated=await apps.updateScopes(created.application.clientId,'mdi_owner',['organisation:read']);
+ assert.deepEqual(updated.scopes,['organisation:read']);
+ assert.equal(await oauth.validateAsync(issued.access_token),null);
+ await assert.rejects(oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:created.clientSecret,scope:'applications:manage'}),{code:'INVALID_SCOPE'});
+});
