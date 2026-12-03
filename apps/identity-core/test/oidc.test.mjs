@@ -148,3 +148,16 @@ test('OIDC discovery advertises refresh_token only alongside the implemented aut
  assert.deepEqual(metadata.grant_types_supported,['authorization_code','refresh_token']);
  assert.ok(metadata.scopes_supported.includes('offline_access'));
 });
+
+
+test('revoking a refresh token revokes its whole family and associated access tokens',async()=>{
+ const f=await fixture();
+ const request=await f.oidc.beginAuthorization({identityId:f.identity.id,authTime:new Date().toISOString(),clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],scope:'openid offline_access',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:f.challenge,codeChallengeMethod:'S256'});
+ const approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:request.consent_request_id,decision:'approve'});
+ const code=new URL(approved.redirect_url).searchParams.get('code');
+ const issued=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});
+ const rotated=await f.oidc.exchangeRefreshToken({refreshToken:issued.refresh_token,clientId:f.app.application.clientId});
+ assert.equal(await f.oidc.revoke(rotated.refresh_token,f.app.application.clientId),true);
+ assert.equal(await f.oidc.validateAccessToken(rotated.access_token),null);
+ await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:rotated.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_GRANT'});
+});
