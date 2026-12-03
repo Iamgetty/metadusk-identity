@@ -80,7 +80,8 @@ export function assertMivcLaunchCohortReady(
     })
     .map(({ code }) => code);
 
-  if (byCountry.size !== MIVC_INITIAL_LAUNCH_COUNTRIES.length ||
+  if (readiness.countries.length !== MIVC_INITIAL_LAUNCH_COUNTRIES.length ||
+      byCountry.size !== MIVC_INITIAL_LAUNCH_COUNTRIES.length ||
       readiness.countries.some(({ countryCode }) =>
         !MIVC_INITIAL_LAUNCH_COUNTRIES.some(({ code }) => code === countryCode)) ||
       blocked.length > 0) {
