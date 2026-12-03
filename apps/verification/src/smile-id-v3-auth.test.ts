@@ -250,3 +250,33 @@ test('allows the documented residency document verification product scope', asyn
   });
   assert.equal(sentProduct, 'residency_document_verification');
 });
+
+
+test('verifies Smile ID V3 response signatures with the exact raw timestamp', () => {
+  const rawTimestamp = '2026-12-03T12:34:56+00:00';
+  const signature = createSmileIdSignature(configuration, rawTimestamp).signature;
+  assert.equal(verifySmileIdV3ResponseSignature(configuration, rawTimestamp, signature), true);
+  assert.equal(
+    verifySmileIdV3ResponseSignature(configuration, new Date(rawTimestamp).toISOString(), signature),
+    false,
+  );
+  assert.equal(
+    verifySmileIdV3ResponseSignature(configuration, rawTimestamp, `${signature.slice(0, -2)}AA`),
+    false,
+  );
+});
+
+test('rejects malformed or production-environment V3 response signature inputs', () => {
+  const timestamp = '2026-12-03T12:34:56.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  assert.equal(verifySmileIdV3ResponseSignature(configuration, ` ${timestamp}`, signature), false);
+  assert.equal(verifySmileIdV3ResponseSignature(configuration, timestamp, 'not-base64'), false);
+  assert.equal(
+    verifySmileIdV3ResponseSignature({ ...configuration, environment: 'production' }, timestamp, signature),
+    false,
+  );
+  assert.equal(
+    verifySmileIdV3ResponseSignature({ ...configuration, apiKey: ' bad ' }, timestamp, signature),
+    false,
+  );
+});
