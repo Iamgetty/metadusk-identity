@@ -63,20 +63,25 @@ export function createIdentityHttpServer({identityService,authenticationService,
      return send(res,200,await oidcServer.exchangeRefreshToken({refreshToken:form.get('refresh_token')??'',clientId,clientSecret:credentials?.clientSecret,scope:form.get('scope')??undefined}));
     }
     if(form.get('grant_type')!=='client_credentials')return send(res,400,{error:{error:'unsupported_grant_type'}});
+    if(!oauthServer)return send(res,400,{error:{error:'unsupported_grant_type'}});
     if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
-    const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
     return send(res,200,await oauthServer.issueClientCredentials({clientId:credentials.clientId,clientSecret:credentials.clientSecret,scope:form.get('scope')??'',audience:form.get('audience')??undefined}));
    }
    const value=form.get('token')??'';
    if(path==='/oauth2/revoke'){
     const clientId=credentials?.clientId??form.get('client_id');if(!clientId)return send(res,401,{error:{error:'invalid_client'}});
-    const app=await applicationRegistry.find(clientId);if(!app||app.status!=='active')return send(res,401,{error:{error:'invalid_client'}});
-    if(app.type==='confidential'&&!await applicationRegistry.authenticate(clientId,credentials?.clientSecret))return send(res,401,{error:{error:'invalid_client'}});
-    if(app.type==='public'&&credentials)return send(res,401,{error:{error:'invalid_client'}});
-    if(oidcServer)await oidcServer.revoke(value,clientId);if(oauthServer&&app.type==='confidential')await oauthServer.revokeAsync(value,clientId);return send(res,200,{});
+    const app=await applicationRegistry.find(clientId),service=await serviceIdentityRegistry?.find(clientId);
+    const appAuthenticated=Boolean(app&&app.status==='active'&&(app.type==='public'?!credentials:await applicationRegistry.authenticate(clientId,credentials?.clientSecret)));
+    const serviceAuthenticated=Boolean(service&&service.status==='active'&&credentials&&await serviceIdentityRegistry.authenticate(clientId,credentials.clientSecret));
+    if(!appAuthenticated&&!serviceAuthenticated)return send(res,401,{error:{error:'invalid_client'}});
+    if(oidcServer)await oidcServer.revoke(value,clientId);
+    if(oauthServer&&(serviceAuthenticated||app?.type==='confidential'))await oauthServer.revokeAsync(value,clientId);
+    return send(res,200,{});
    }
-   if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
-   const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
+   if(!credentials||!oauthServer)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
+   const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);
+   const serviceAuthenticated=await serviceIdentityRegistry?.authenticate(credentials.clientId,credentials.clientSecret);
+   if(!authenticated&&!serviceAuthenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
    return send(res,200,await oauthServer.introspectAsync(value,credentials.clientId));
   }
   if(method==='GET'&&path==='/oauth2/authorize'){
