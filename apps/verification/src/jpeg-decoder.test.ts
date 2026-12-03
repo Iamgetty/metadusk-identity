@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { decodeJpegPixels } from './jpeg-decoder.js';
+import { hasValidImageContainer } from './evidence-format-validation.js';
+
+function renderJpeg(progressive: boolean): Buffer {
+  const args = ['-size', '32x24', 'gradient:black-white'];
+  if (progressive) args.push('-interlace', 'Plane');
+  args.push('-quality', '82', 'jpeg:-');
+  const result = spawnSync('convert', args, {
+    encoding: null,
+    maxBuffer: 1024 * 1024,
+    timeout: 5_000,
+  });
+  if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length === 0) {
+    throw new Error('Synthetic JPEG fixture renderer must succeed.');
+  }
+  return Buffer.from(result.stdout);
+}
+
+test('fully decodes bounded baseline JPEG pixels', async () => {
+  const jpeg = renderJpeg(false);
+  try {
+    assert.equal(hasValidImageContainer(jpeg, 'image/jpeg'), true);
+    assert.equal(await decodeJpegPixels(jpeg), true);
+  } finally {
+    jpeg.fill(0);
+  }
+});
+
+test('fully decodes bounded progressive JPEG pixels', async () => {
+  const jpeg = renderJpeg(true);
+  try {
+    assert.equal(hasValidImageContainer(jpeg, 'image/jpeg'), true);
+    assert.equal(await decodeJpegPixels(jpeg), true);
+  } finally {
+    jpeg.fill(0);
+  }
+});
+
+test('rejects JPEG bytes that cannot be decoded', async () => {
+  const malformed = Buffer.from([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01,
+    0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00,
+    0x3f, 0x00, 0x12, 0xff, 0xd9,
+  ]);
+  try {
+    assert.equal(await decodeJpegPixels(malformed), false);
+  } finally {
+    malformed.fill(0);
+  }
+});
