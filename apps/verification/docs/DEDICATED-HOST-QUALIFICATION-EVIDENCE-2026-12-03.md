@@ -96,7 +96,7 @@ The only shared mount is the Docker local volume `mts-parser-ipc-runtime`, confi
 
 The sidecar creates `/run/metadusk-evidence-parser/parser.sock` with owner UID 65532 and mode `0600`. The parent directory is UID 65532, mode `0700`, private and non-symlinked. No host filesystem bind mount or Docker socket is present. Docker inspection shows one volume mount and no bind mounts in either container.
 
-The API's network is internal-only (`Internal=true`) and could not reach the public Internet. The parser container has no network namespace interfaces (`NetworkMode=none`). The parser's effective cgroup values were read from inside the running sidecar: memory max 536,870,912 bytes, memory swap max 0, CPU max 100000/100000, PIDs max 32, core limit 0. The parser's `/tmp` was empty after testing; the shared IPC volume contained only the live socket. Container-layer diff contained only Docker's expected mountpoint directory metadata, with no other writes.
+The API's network is internal-only (`Internal=true`) and could not reach the public Internet. The parser container has no network namespace interfaces (`NetworkMode=none`). The parser's effective cgroup values were read from inside the running sidecar: memory max 536,870,912 bytes, memory swap max 0, CPU max 100000/100000, PIDs max 32, core limit 0. The parser's `/tmp` was empty after testing; the shared IPC volume contained only the live socket. Container-layer diff contained only Docker's expected mountpoint directory metadata, with no other writes. A final runtime-image path scan found no `.env`, private-key or PEM paths. This is a path scan, not a complete content-level secret scan; full image secret-content review remains open.
 
 ## Actual host parser-sidecar test results
 
