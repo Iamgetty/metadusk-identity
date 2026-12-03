@@ -200,11 +200,11 @@ Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-0
 - The service test suite passed all 62 tests, including the new sidecar socket/launcher test and native x86_64 seccomp probe. The probe confirms IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls are denied with `EPERM`, while AF_UNIX socketpair IPC remains available.
 - CI verifies a real synthetic PDF through the API-to-sidecar AF_UNIX socket, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
 - The identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
-- The exact host image `sha256:d21f78eeaa3bae497ce49488bf0a77151a5d0236236172e9a1faa43fcd4c0c47` was built from source commit `dddcfddd0fb5e480cf87e7cf97d78cd667cb55de` and is running on dedicated EC2 host `i-0ecdbd413082e2c08`.
+- The exact host image `sha256:578c9661f066500d331d14088d0133077f42fab180ef2ea5f0483039c0d7b94f` was built from source commit `d1b62ce3b0269a78010d4b9a3270b6db4ad1e185` and is running on dedicated EC2 host `i-0ecdbd413082e2c08`.
 - Host tests confirmed valid synthetic PDF acceptance, malformed PDF rejection, fail-closed behavior when the sidecar stops, restart recovery, DNS and EC2 metadata endpoint unavailability, no remaining parser child after completed requests, and an IPC tmpfs containing only the socket.
 - Eight synthetic requests at concurrency 2 completed in four batches with p95 batch latency 872 ms and maximum 872 ms. A three-request overload test accepted two and rejected the third at the configured concurrency cap.
 - Host runtime inspection verified a 16 MiB tmpfs volume inside both containers, socket UID 65532/mode 0600, parser network mode `none`, internal-only API network, read-only roots, no capabilities, no-new-privileges, 512 MiB memory, zero swap, one CPU, 32 PIDs, zero core limit and disabled Docker logs.
-- The native launcher SHA-256 is `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
+- The parser supervisor SHA-256 is `7cc930a90b87f9289bfdef6dd87ab12eba8b694f334614774596304fb19cc92a`; native launcher SHA-256 is `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
 - The systemd parser units remain unused reference files. No systemd parser service was installed.
 - Exact-image SBOM, image vulnerability scan, extended timeout/cancellation/crash tests, full telemetry review, independent security review and privacy/legal review remain open.
 
