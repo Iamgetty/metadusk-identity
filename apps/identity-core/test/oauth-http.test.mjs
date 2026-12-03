@@ -79,6 +79,7 @@ test('application owners can update OAuth scopes and invalidate existing client 
  const updated=await fetch(base+'/v1/applications/'+app.application.clientId+'/scopes',{method:'PATCH',headers,body:JSON.stringify({scopes:['organisation:read']})});
  assert.equal(updated.status,200);assert.deepEqual((await updated.json()).application.scopes,['organisation:read']);
  assert.equal(await oauth.validateAsync(token.access_token),null);
- const forbidden=await fetch(base+'/v1/applications/'+app.application.clientId+'/scopes',{method:'PATCH',headers:{authorization:'Bearer '+(sessions.create('mdi_other').token),'content-type':'application/json'},body:JSON.stringify({scopes:['applications:manage']})});
+ const other=await identities.register({email:'other-owner@example.test',displayName:'Other Owner',password:'correct horse battery'}),otherSession=sessions.create(other.id);
+ const forbidden=await fetch(base+'/v1/applications/'+app.application.clientId+'/scopes',{method:'PATCH',headers:{authorization:'Bearer '+otherSession.token,'content-type':'application/json'},body:JSON.stringify({scopes:['applications:manage']})});
  assert.equal(forbidden.status,404);
 });
