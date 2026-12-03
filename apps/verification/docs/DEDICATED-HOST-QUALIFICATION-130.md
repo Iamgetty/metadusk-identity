@@ -34,7 +34,7 @@
 - [x] MTS-HQ-007: Confirm the test scope excludes production traffic, real provider jobs and live country routes.
 - [x] MTS-HQ-008: Confirm the target can be inspected without changing production infrastructure or incurring unapproved spend. The recorded AWS/SSM inspections were read-only; no infrastructure, IAM, network, secret or runtime configuration was changed and no new AWS resource was created.
 - [x] MTS-HQ-009: Record explicit approval boundaries for host commands, service restarts, container replacement and log inspection.
-- [ ] MTS-HQ-010: Reject the target if ownership, environment, isolation or authorization cannot be independently established.
+- [x] MTS-HQ-010: Reject the target if ownership, environment, isolation or authorization cannot be independently established. AWS control-plane metadata confirms the dedicated target is tagged `Project=Metadusk Identity`, `Workload=MTS`, `Environment=non-production`, `CostLimit=USD-5-monthly`; its security group has zero inbound rules and one HTTPS-only egress rule; its instance role trusts only EC2 and has SSM core plus exact sandbox-secret read permission. No ownership or environment ambiguity remains for this non-production qualification target.
 
 ### 02 — AWS account and network inventory
 
