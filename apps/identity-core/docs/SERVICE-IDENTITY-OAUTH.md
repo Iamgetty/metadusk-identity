@@ -10,6 +10,7 @@ Organisation service identities are non-human principals. They authenticate to t
 - The requested audience must be in the configured OAuth audience allowlist.
 - Issued tokens use the service_access token-use value and include the service identity ID, organisation ID, client ID, scope, issuer, audience, issue time, expiry and unique token ID.
 - The service identity secret is stored only as a SHA-256 hash.
+- Tokens carry the current client credential version. Secret rotation, service revocation, owner suspension/closure and password recovery invalidate tokens from earlier versions, including after the owner is reactivated.
 
 ## Resource authorization
 
