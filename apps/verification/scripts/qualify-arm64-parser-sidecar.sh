@@ -107,7 +107,7 @@ docker inspect "$parser" "$api" | node --input-type=commonjs -e '
   });
 '
 
-pdf_base64="$(node --input-type=module -e "import('./apps/verification/test/synthetic-pdf.mjs').then(m=>process.stdout.write(m.createSyntheticPdf().toString('base64')))"
+pdf_base64="$(node --input-type=module -e 'import("./apps/verification/test/synthetic-pdf.mjs").then(m => process.stdout.write(m.createSyntheticPdf().toString("base64")))' )"
 docker exec --env "MTS_SYNTHETIC_PDF=$pdf_base64" "$api" /nodejs/bin/node -e '
   import("./dist/evidence-validation-process.js").then(async m => {
     const accepted = await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "application/pdf", data: process.env.MTS_SYNTHETIC_PDF }]);
