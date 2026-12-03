@@ -87,6 +87,16 @@ function clearProviderOutput(value: unknown): void {
         new Uint8Array(current).fill(0);
         return;
       }
+      if (current instanceof Map) {
+        for (const [key, item] of current) { clear(key, depth + 1); clear(item, depth + 1); }
+        current.clear();
+        return;
+      }
+      if (current instanceof Set) {
+        for (const item of current) clear(item, depth + 1);
+        current.clear();
+        return;
+      }
       if (Array.isArray(current)) {
         for (let index = 0; index < current.length && visited < 10_000; index += 1) {
           visited += 1;
