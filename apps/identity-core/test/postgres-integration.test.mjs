@@ -85,6 +85,11 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const serviceIdentities=new PostgresServiceIdentityRegistry(pool);
     const service=await serviceIdentities.create({organisationId:org.id,name:'Build Agent',scopes:['applications:manage']});
     assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret));
+    await assert.rejects(deletion.request(owner.id, { requestId: 'owner-delete-with-service-identity' }), {
+      code: 'ACCOUNT_DELETION_OWNERSHIP_BLOCKED',
+    });
+    assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret),
+      'an owned organisation and its service identity must remain intact when owner deletion is blocked');
     const rotatedService=await serviceIdentities.rotate(service.serviceIdentity.id,org.id);
     assert.equal(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret),null);
     assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret));
