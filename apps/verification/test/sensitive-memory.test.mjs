@@ -41,3 +41,17 @@ test('does not throw for frozen values or traverse accessor properties', () => {
   assert.equal(getterCalled, false);
   assert.equal(value.secret, 'immutable-secret');
 });
+
+
+test('clears sensitive Map and Set containers and recursively clears their object values', () => {
+  const nested = { evidenceReference: 'provider-private-reference' };
+  const bytes = new Uint8Array([9, 8, 7]);
+  const map = new Map([['provider-token', nested], ['buffer', bytes]]);
+  const set = new Set(['sensitive-screening-result', nested]);
+  const request = { map, set };
+  clearSensitiveMemory(request);
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.evidenceReference, '');
+  assert.deepEqual([...bytes], [0, 0, 0]);
+});
