@@ -22,3 +22,5 @@ The production API process and evidence parser run in separate containers. The p
 5. Confirm the parser is healthy before enabling any verification traffic. Run synthetic parser conformance and fail-closed tests first.
 
 This Compose file is a deployment reference. It does not authorize production deployment, provider activation, country activation or production traffic. Do not mount host directories or Docker sockets into either container. Do not replace the tmpfs volume with a disk-backed volume.
+
+The Compose deployment defines a dedicated parser socket healthcheck and a separate API HTTP healthcheck. For manual `docker run` qualification, disable the image's API-only default healthcheck on the parser container and verify its socket separately; otherwise Docker will incorrectly mark the parser unhealthy because it does not expose the API HTTP endpoint.
