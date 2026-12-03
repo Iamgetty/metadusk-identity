@@ -19,6 +19,7 @@ import { StatelessTenantConcurrencyLimiter } from './stateless-concurrency-limit
 import type { NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
+import { loadSmileIdConfiguration } from './smile-id-auth.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
@@ -479,6 +480,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
+  const smileIdConfiguration = loadSmileIdConfiguration();
+  if (smileIdConfiguration && smileIdConfiguration.environment !== 'sandbox') {
+    throw new Error('The dedicated MTS runtime is restricted to Smile ID sandbox credentials.');
+  }
+  if (smileIdConfiguration) process.stdout.write('Smile ID sandbox credentials loaded from protected runtime configuration\\n');
   const runtime = loadVerificationRuntimeFromEnv();
   const server = createVerificationServer(runtime);
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity service listening on ${host}:${port}\\n`));
