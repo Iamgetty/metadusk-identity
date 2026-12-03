@@ -9,6 +9,7 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
   const result = await prepareSmileIdWebApiJob(configuration, {
     jobType: 4,
     callbackUrl: 'https://customer.example.com/mts/smile-id/callback',
+    allowedCallbackHosts: ['customer.example.com'],
     correlationId: 'opaque-correlation-123',
   }, {
     now: () => new Date('2026-12-03T12:00:00.000Z'),
@@ -35,16 +36,16 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
 
 test('rejects non-HTTPS callbacks and untrusted upload hosts', async () => {
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 2, callbackUrl: 'https://customer.example.com/callback', correlationId: 'opaque-1',
+    jobType: 2, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 5, callbackUrl: 'https://customer.example.com/callback', correlationId: 'opaque-1',
+    jobType: 5, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 4, callbackUrl: 'http://customer.example.com/callback', correlationId: 'opaque-1',
+    jobType: 4, callbackUrl: 'http://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 4, callbackUrl: 'https://customer.example.com/callback', correlationId: 'opaque-1',
+    jobType: 4, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['other.example.com'], correlationId: 'opaque-1',
   }, {
     fetcher: async () => new Response(JSON.stringify({
       upload_url: 'https://attacker.example/steal', smile_job_id: '123', code: '2202',
