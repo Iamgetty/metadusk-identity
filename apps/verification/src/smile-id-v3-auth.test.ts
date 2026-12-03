@@ -114,18 +114,18 @@ test('does not expose provider, credential, or transport error details', async (
 
 
 test('builds V3 resource headers with the short-lived token and partner identity', () => {
-  const headers = buildSmileIdV3RequestHeaders(configuration, jwt);
+  const headers = buildSmileIdV3RequestHeaders(configuration, jwt, { includePartnerIdHeader: true });
   assert.deepEqual(headers, {
     'SmileID-Partner-ID': '9691',
     'SmileID-Token': jwt,
     accept: 'application/json',
   });
   assert.throws(
-    () => buildSmileIdV3RequestHeaders({ ...configuration, environment: 'production' }, jwt),
+    () => buildSmileIdV3RequestHeaders({ ...configuration, environment: 'production' }, jwt, { includePartnerIdHeader: true }),
     SmileIdV3AuthenticationError,
   );
   assert.throws(
-    () => buildSmileIdV3RequestHeaders(configuration, 'not-a-jwt'),
+    () => buildSmileIdV3RequestHeaders(configuration, 'not-a-jwt', { includePartnerIdHeader: true }),
     SmileIdV3AuthenticationError,
   );
 });
@@ -214,4 +214,13 @@ test('mints a fresh V3 token for each request instead of reusing a previous toke
   const second = await mintSmileIdV3SandboxToken(configuration, { fetcher });
   assert.notEqual(first, second);
   assert.equal(calls, 2);
+});
+
+
+test('omits the partner-ID header when the endpoint contract does not require it', () => {
+  const headers = buildSmileIdV3RequestHeaders(configuration, jwt, { includePartnerIdHeader: false });
+  assert.deepEqual(headers, {
+    'SmileID-Token': jwt,
+    accept: 'application/json',
+  });
 });
