@@ -172,6 +172,7 @@ export class OpenIdConnectServer {
     if(rotated.status==='invalid_scope')throw fail('Refresh-token scopes cannot be expanded.','INVALID_SCOPE');
     if(rotated.status!=='rotated'||rotated.clientId!==clientId)throw fail('Refresh token is invalid, expired, revoked or not issued to this client.','INVALID_GRANT');
     const scopes=requested??rotated.scopes;
+    if(rotated.scopes.some(value=>!oidcScopes.has(value)&&!app.scopes.includes(value))){for(const value of this.#refreshTokens.values())if(value.familyId===rotated.familyId)value.revoked=true;for(const[jti,value]of this.#issued)if(value.familyId===rotated.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);throw fail('A previously granted scope is no longer enabled for this client.','INVALID_SCOPE');}
     const identity=await this.identities.getById(rotated.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
     const jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:rotated.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:scopes.join(' '),token_use:'oidc_access'};
