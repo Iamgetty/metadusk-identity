@@ -134,10 +134,12 @@ export class OpenIdConnectServer {
     const replacement=randomBytes(32).toString('base64url'),now=this.now();
     let rotated;
     if(this.stateStore) {
-      rotated=await this.stateStore.rotateRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),newTokenHash:Buffer.from(digest(replacement),'hex'),expiresAt:now+this.refreshTtl,now});
+      rotated=await this.stateStore.rotateRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),newTokenHash:Buffer.from(digest(replacement),'hex'),expiresAt:now+this.refreshTtl,now,expectedClientId:clientId,requestedScopes:requested});
     } else {
       const key=digest(refreshToken),prior=this.#refreshTokens.get(key);
       if(!prior)rotated={status:'invalid'};
+      else if(prior.clientId!==clientId)rotated={status:'invalid'};
+      else if(requested&&requested.some(value=>!prior.scopes.includes(value)))rotated={status:'invalid_scope'};
       else if(prior.consumed||prior.revoked) {
         for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
         for(const[jti,value]of this.#issued)if(value.familyId===prior.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);
@@ -156,9 +158,9 @@ export class OpenIdConnectServer {
       }
     }
     if(rotated.status==='replay')throw fail('Refresh-token reuse was detected; the token family has been revoked.','INVALID_GRANT');
+    if(rotated.status==='invalid_scope')throw fail('Refresh-token scopes cannot be expanded.','INVALID_SCOPE');
     if(rotated.status!=='rotated'||rotated.clientId!==clientId)throw fail('Refresh token is invalid, expired, revoked or not issued to this client.','INVALID_GRANT');
     const scopes=requested??rotated.scopes;
-    if(scopes.some(value=>!rotated.scopes.includes(value)))throw fail('Refresh-token scopes cannot be expanded.','INVALID_SCOPE');
     const identity=await this.identities.getById(rotated.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
     const jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:rotated.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:scopes.join(' '),token_use:'oidc_access'};
