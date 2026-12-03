@@ -150,7 +150,7 @@ test('Smile ID signatures normalize numeric timestamps to ISO 8601', () => {
 import { submitSmileIdBasicKyc, SmileIdRequestError } from './smile-id-client.js';
 import { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
 
-test('Smile ID Basic KYC clears nested provider response strings, including arrays', async () => {
+test('Smile ID Basic KYC never returns nested provider identity fields', async () => {
   const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
   const timestamp = '2026-12-03T12:00:00.000Z';
   const signature = createSmileIdSignature(configuration, timestamp).signature;
@@ -184,10 +184,10 @@ test('Smile ID Basic KYC clears nested provider response strings, including arra
     },
   });
   assert.equal(result.outcome, 'verified');
-  assert.deepEqual(providerPayload.nested, [{ name: '', identifiers: [''] }]);
-  assert.deepEqual(providerPayload.PartnerParams, { job_id: '', user_id: '' });
-  assert.equal(providerPayload.timestamp, '');
-  assert.equal(providerPayload.signature, '');
+  assert.deepEqual(Object.keys(result).sort(), ['checkedAt', 'jobId', 'outcome', 'provider', 'resultCode', 'userId'].sort());
+  assert.equal(JSON.stringify(result).includes('private-name'), false);
+  assert.equal(JSON.stringify(result).includes('private-id'), false);
+  assert.equal(JSON.stringify(result).includes('12345678901'), false);
 });
 
 
