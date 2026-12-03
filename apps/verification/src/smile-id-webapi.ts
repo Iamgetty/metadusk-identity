@@ -59,9 +59,9 @@ const MAX_PROVIDER_RESPONSE_BYTES = 64 * 1024;
 async function readBoundedJson(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type') ?? '';
   const declaredLength = response.headers.get('content-length');
-  if (!/^application\/(?:[a-z0-9.+-]+\\+)?json(?:\s*;|$)/i.test(contentType) ||
+  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType) ||
       (declaredLength !== null &&
-        (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_PROVIDER_RESPONSE_BYTES)) ||
+        (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_PROVIDER_RESPONSE_BYTES)) ||
       !response.body) {
     throw new SmileIdWebApiError();
   }
