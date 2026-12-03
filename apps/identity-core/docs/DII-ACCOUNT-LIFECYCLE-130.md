@@ -82,24 +82,24 @@
 - [ ] 60. Test partial failure rollback across all revocation writes
 
 ## 7. Deletion request and grace period
-- [ ] 61. Define a 30-day deletion grace period
-- [ ] 62. Require authenticated recent reauthentication for deletion requests
-- [ ] 63. Require MFA proof when MFA is enabled
-- [ ] 64. Require explicit confirmation distinct from ordinary profile update
-- [ ] 65. Record requested-at and scheduled-at timestamps
-- [ ] 66. Use database time as lifecycle authority
-- [ ] 67. Transition active identity to pending-deletion atomically
-- [ ] 68. Reject duplicate pending-deletion requests safely
-- [ ] 69. Revoke interactive sessions immediately after request
-- [ ] 70. Revoke refresh and service credentials immediately after request
+- [x] 61. Define a 30-day deletion grace period
+- [x] 62. Require authenticated recent reauthentication for deletion requests
+- [x] 63. Require MFA proof when MFA is enabled
+- [x] 64. Require explicit confirmation distinct from ordinary profile update
+- [x] 65. Record requested-at and scheduled-at timestamps
+- [x] 66. Use database time as lifecycle authority
+- [x] 67. Transition active identity to pending-deletion atomically
+- [x] 68. Reject duplicate pending-deletion requests safely
+- [x] 69. Revoke interactive sessions immediately after request
+- [x] 70. Revoke refresh and service credentials immediately after request
 
 ## 8. Deletion cancellation
-- [ ] 71. Expose an authenticated cancellation endpoint
-- [ ] 72. Require the identity to remain inside the grace period
-- [ ] 73. Lock lifecycle row during cancellation
+- [x] 71. Expose an authenticated cancellation endpoint
+- [x] 72. Require the identity to remain inside the grace period
+- [x] 73. Lock lifecycle row during cancellation
 - [ ] 74. Reject cancellation after finalization begins
-- [ ] 75. Restore active status without restoring revoked sessions
-- [ ] 76. Require a fresh login after cancellation
+- [x] 75. Restore active status without restoring revoked sessions
+- [x] 76. Require a fresh login after cancellation
 - [ ] 77. Preserve verified-email status unless email changed
 - [ ] 78. Invalidate stale deletion confirmation tokens
 - [ ] 79. Make cancellation idempotent
@@ -130,20 +130,20 @@
 - [ ] 100. Obtain privacy/legal approval for final retention policy
 
 ## 11. API and authorization
-- [ ] 101. Use authenticated routes for deletion request and cancellation
-- [ ] 102. Apply account-security rate limits to lifecycle endpoints
-- [ ] 103. Reject unknown JSON fields on lifecycle requests
-- [ ] 104. Return stable machine-readable lifecycle error codes
+- [x] 101. Use authenticated routes for deletion request and cancellation
+- [x] 102. Apply account-security rate limits to lifecycle endpoints
+- [x] 103. Reject unknown JSON fields on lifecycle requests
+- [x] 104. Return stable machine-readable lifecycle error codes
 - [ ] 105. Avoid exposing whether unrelated identities exist
 - [ ] 106. Require self-service identity match for personal deletion
 - [ ] 107. Require privileged approval for organization ownership exceptions
 - [ ] 108. Document endpoint idempotency semantics
-- [ ] 109. Set no-store headers on all lifecycle responses
+- [x] 109. Set no-store headers on all lifecycle responses
 - [ ] 110. Keep customer-installed provider lifecycle behavior customer-owned
 
 ## 12. Reliability and recovery
-- [ ] 111. Make lifecycle state changes transactional
-- [ ] 112. Use database constraints for valid state and timestamp combinations
+- [x] 111. Make lifecycle state changes transactional
+- [x] 112. Use database constraints for valid state and timestamp combinations
 - [ ] 113. Handle database outages without claiming success
 - [ ] 114. Ensure worker retries cannot double-finalize accounts
 - [ ] 115. Define dead-letter and operator recovery process without PII payloads
@@ -189,10 +189,10 @@ Implemented on the current implementation branch (not deployed):
 
 Not yet complete and therefore not launch-ready:
 
-- MFA proof and a separate explicit confirmation step are not yet required by the deletion-request endpoint.
-- There is not yet a safe customer-facing cancellation/recovery route. A pending-deletion identity cannot authenticate through the normal login/session flow, so the internal cancellation method must not be exposed as an ordinary authenticated route.
+- A separate idempotency-key contract and broader end-to-end MFA abuse tests remain to be completed.
+- Cancellation recovery is now exposed through a dedicated unauthenticated recovery route requiring the account email, current password, and a current unused TOTP code when MFA is enabled. It is rate-limited and creates a fresh session only after successful cancellation.
 - No due-account finalization worker exists. No identity or dependent data is hard-deleted.
 - Legal holds, statutory retention, backup/replica deletion replay, ownership-transfer UX, and restore qualification remain unresolved.
-- The account-deletion service is currently wired only into the first-party PostgreSQL persistence composition; customer-installed/headless provider mode remains customer-owned and unchanged.
+- The account-deletion service is wired only into the first-party PostgreSQL persistence composition; customer-installed/headless provider mode remains customer-owned and unchanged.
 
 Do not mark this workstream complete until the remaining items have dedicated implementation, tests, operational controls, and release evidence.
