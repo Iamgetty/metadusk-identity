@@ -198,6 +198,15 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.notEqual(replacementTokenResource.id,tokenResource.id);
     assert.equal(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}),null);
 
+    await applications.updateScopes(created.application.clientId,owner.id,['openid','organisation:read']);
+    const scopedAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid offline_access organisation:read',state:'scope-state-987654',nonce:'scope-nonce-987654',codeChallenge:challenge});
+    assert.equal(scopedAuthorization.consent_required,true);
+    const scopedApproval=await oidcAfterRestart.completeConsent({identityId:owner.id,consentRequestId:scopedAuthorization.consent_request_id,decision:'approve'});
+    const scopedCode=new URL(scopedApproval.redirect_url).searchParams.get('code');
+    const scopedTokens=await oidcAfterRestart.exchangeCode({code:scopedCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
+    await applications.updateScopes(created.application.clientId,owner.id,['openid']);
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:scopedTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_SCOPE'});
+
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
     await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:secondTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
     await assert.rejects(oidcAfterRestart.userInfo(secondTokens.access_token),{code:'INVALID_TOKEN'});
