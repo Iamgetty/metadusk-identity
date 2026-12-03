@@ -60,7 +60,7 @@ const capability = (
 
 export const PRODUCT_CAPABILITIES: readonly ProductCapability[] = Object.freeze([
   capability('kyc', 'partial',
-    ['individual_identity', 'government_id'], ['individual'], 'required',
+    ['individual_identity', 'government_id', 'face_match', 'liveness'], ['individual'], 'required',
     'Request validation, document parsing and selected MRZ/passport processing exist. Approved document-authenticity providers and production qualification are not connected.'),
   capability('kyb', 'partial',
     ['business_registry', 'business_ownership'], ['business'], 'required',
