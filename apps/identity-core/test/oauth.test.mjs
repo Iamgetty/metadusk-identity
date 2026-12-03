@@ -83,3 +83,15 @@ test('credential rotation invalidates previously issued application and service 
  const newServiceToken=await oauth.issueClientCredentials({clientId:service.serviceIdentity.id,clientSecret:rotatedService.clientSecret});
  assert.ok(await oauth.validateAsync(newServiceToken.access_token));
 });
+
+
+test('existing OAuth tokens lose permissions removed from the current client grant',async()=>{
+ const keys=new Ed25519SigningKeyStore(),app={clientId:'mdi_app_test',type:'confidential',status:'active',scopes:['applications:manage'],tokenVersion:1};
+ const apps={authenticate:async()=>app,find:async()=>app,findSync:()=>app};
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test'});
+ const issued=await oauth.issueClientCredentials({clientId:app.clientId,clientSecret:'synthetic-secret'});
+ assert.ok(await oauth.validateAsync(issued.access_token));
+ app.scopes=['organisation:read'];
+ assert.equal(await oauth.validateAsync(issued.access_token),null);
+ assert.equal(oauth.validate(issued.access_token),null);
+});
