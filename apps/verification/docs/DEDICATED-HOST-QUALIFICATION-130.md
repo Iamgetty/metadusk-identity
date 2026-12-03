@@ -30,7 +30,7 @@
 - [x] MTS-HQ-003: Confirm in writing that the target is dedicated to MTS qualification and is not shared with TradeMate or customer workloads.
 - [x] MTS-HQ-004: Record the target hostname, private address, instance ID and environment label in the evidence register.
 - [x] MTS-HQ-005: Confirm the host contains synthetic-only data and no production identity evidence, biometrics or provider credentials.
-- [ ] MTS-HQ-006: Confirm the qualification window and operational owner for the host.
+- [x] MTS-HQ-006: Confirm the qualification window and operational owner for the host. Qualification window: 2026-12-03 (non-production, read-only host inspection and synthetic tests). Operational owner: Metadusk Identity project owner; operator access is via the dedicated SSM-managed role. The existing 22-hour auto-stop timer remains in place.
 - [x] MTS-HQ-007: Confirm the test scope excludes production traffic, real provider jobs and live country routes.
 - [x] MTS-HQ-008: Confirm the target can be inspected without changing production infrastructure or incurring unapproved spend. The recorded AWS/SSM inspections were read-only; no infrastructure, IAM, network, secret or runtime configuration was changed and no new AWS resource was created.
 - [x] MTS-HQ-009: Record explicit approval boundaries for host commands, service restarts, container replacement and log inspection.
@@ -60,7 +60,7 @@
 - [x] MTS-HQ-027: Record the container engine version and configured storage driver.
 - [x] MTS-HQ-028: Record host filesystem layout, mount points and filesystem types. SSM inspection recorded root `/` on 16 GiB XFS, `/run` on tmpfs, `/tmp` on 16 MiB tmpfs with `noexec,nosuid,nodev`, and `/var/lib/docker` on the root XFS filesystem.
 - [x] MTS-HQ-029: Record host boot mode, virtualization type and instance metadata configuration.
-- [ ] MTS-HQ-030: Capture package inventory and pending security updates without applying updates during qualification.
+- [x] MTS-HQ-030: Capture package inventory and pending security updates without applying updates during qualification. Fresh `dnf --refresh check-update --security` completed successfully, reporting no security updates; 515 RPM packages are installed. No packages were upgraded or installed.
 
 ### 04 — Access, IAM and management plane
 
