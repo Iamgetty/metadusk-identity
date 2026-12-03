@@ -41,6 +41,54 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+const MAX_BASIC_KYC_RESPONSE_BYTES = 64 * 1024;
+
+async function readBoundedProviderJson(response: Response): Promise<unknown> {
+  const contentType = response.headers.get('content-type') ?? '';
+  const declaredLength = response.headers.get('content-length');
+  if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType) ||
+      (declaredLength !== null &&
+        (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BASIC_KYC_RESPONSE_BYTES)) ||
+      !response.body) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new SmileIdRequestError();
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BASIC_KYC_RESPONSE_BYTES) {
+        value.fill(0);
+        await reader.cancel().catch(() => undefined);
+        throw new SmileIdRequestError();
+      }
+      chunks.push(value);
+    }
+    if (total === 0) throw new SmileIdRequestError();
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+    } catch {
+      throw new SmileIdRequestError();
+    } finally {
+      bytes.fill(0);
+    }
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+    reader.releaseLock();
+  }
+}
+
 function clearStrings(value: unknown): void {
   if (Array.isArray(value)) {
     for (let index = 0; index < value.length; index += 1) {
@@ -117,8 +165,11 @@ export async function submitSmileIdBasicKyc(
       redirect: 'error',
       cache: 'no-store',
     });
-    if (!response.ok) throw new SmileIdRequestError();
-    const parsed: unknown = await response.json();
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new SmileIdRequestError();
+    }
+    const parsed: unknown = await readBoundedProviderJson(response);
     if (!isRecord(parsed)) throw new SmileIdRequestError();
     providerResponse = parsed;
 
