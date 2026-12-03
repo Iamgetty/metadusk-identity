@@ -44,7 +44,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
  try{
   if(method==='GET'&&path==='/oauth2/jwks'){const keyStores=[oauthServer?.keys,oidcServer?.keys,federationService?.keys].filter(Boolean);if(!keyStores.length)return send(res,404,{error:{code:'not_found',message:'The signing-key endpoint is not configured.'}});const keysById=new Map();for(const store of keyStores){for(const jwk of store.jwks().keys??[]){const fingerprint=[jwk.kty,jwk.crv,jwk.x,jwk.alg??'',jwk.use??''].join(':');const prior=keysById.get(jwk.kid);if(prior&&prior.fingerprint!==fingerprint)return send(res,503,{error:{code:'signing_key_configuration_conflict',message:'The signing-key configuration is temporarily unavailable.'}});keysById.set(jwk.kid,{fingerprint,jwk})}}return send(res,200,{keys:[...keysById.values()].map(value=>value.jwk)})}
   if(method==='GET'&&path==='/.well-known/oauth-authorization-server'){
-   const grants=[...(oidcServer?['authorization_code']:[]),...(oauthServer?['client_credentials']:[]),...(federationService?['urn:ietf:params:oauth:grant-type:token-exchange']:[])];
+   const grants=[...(oidcServer?['authorization_code','refresh_token']:[]),...(oauthServer?['client_credentials']:[]),...(federationService?['urn:ietf:params:oauth:grant-type:token-exchange']:[])];
    const metadata={...(oauthServer?.metadata()??{}),...(oidcServer?.metadata()??{}),...(federationService?.metadata()??{}),grant_types_supported:grants};
    if(oidcServer){metadata.response_types_supported=['code'];metadata.code_challenge_methods_supported=['S256']}
    return send(res,200,metadata);
@@ -56,6 +56,11 @@ export function createIdentityHttpServer({identityService,authenticationService,
    if(path==='/oauth2/token'){
     if(form.get('grant_type')==='urn:ietf:params:oauth:grant-type:token-exchange'){if(!credentials||!federationService)return send(res,401,{error:{error:'invalid_client'}});return send(res,200,await federationService.exchange({clientId:credentials.clientId,clientSecret:credentials.clientSecret,subjectToken:form.get('subject_token')??'',subjectTokenType:form.get('subject_token_type')??'',requestedTokenType:form.get('requested_token_type')??'',audience:form.get('audience')??'',scope:form.get('scope')??''}))}
     if(form.get('grant_type')==='authorization_code'){const clientId=credentials?.clientId??form.get('client_id');if(!clientId)return send(res,401,{error:{error:'invalid_client'}});return send(res,200,await oidcServer.exchangeCode({code:form.get('code')??'',clientId,clientSecret:credentials?.clientSecret,redirectUri:form.get('redirect_uri')??'',codeVerifier:form.get('code_verifier')??''}))}
+    if(form.get('grant_type')==='refresh_token'){
+     const clientId=credentials?.clientId??form.get('client_id');
+     if(!clientId||credentials&&form.get('client_id')&&form.get('client_id')!==credentials.clientId)return send(res,401,{error:{error:'invalid_client'}});
+     return send(res,200,await oidcServer.exchangeRefreshToken({refreshToken:form.get('refresh_token')??'',clientId,clientSecret:credentials?.clientSecret,scope:form.get('scope')??undefined}));
+    }
     if(form.get('grant_type')!=='client_credentials')return send(res,400,{error:{error:'unsupported_grant_type'}});
     if(!credentials)return send(res,401,{error:{error:'invalid_client',error_description:'Confidential client authentication is required.'}});
     const authenticated=await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret);if(!authenticated)return send(res,401,{error:{error:'invalid_client',error_description:'Client authentication failed.'}});
