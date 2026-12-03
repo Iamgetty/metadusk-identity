@@ -124,3 +124,10 @@ The proposed policy statements were tested with IAM `SimulateCustomPolicy`; no r
 | `ec2:RunInstances` | Explicit deny |
 
 This validates the core resource/tag allow conditions and sensitive-action denies in the policy skeleton. It does **not** validate a deployed role, trust policy, permissions boundary, organization SCP, actual SSM document content or the effective permissions of the current `AccountFullAccessRole`. MTS-HQ-038 and MTS-HQ-040 remain open until the dedicated role is created under explicit approval, the connector is switched to it, and live negative-access tests pass.
+
+
+## Fixed SSM document template
+
+A fixed read-only document template now exists at `apps/verification/deploy/ssm/MTS-ReadOnly-Qualification-Document.json`. It has no parameters and runs only a fixed list of service/container/mount/architecture/credential-file-metadata/package-count inspections. It never reads the credential file contents, accepts no arbitrary shell string, makes no network request and performs no package or service mutation.
+
+A Node test at `apps/verification/test/ssm-qualification-document.test.mjs` validates the no-parameter shape and rejects forbidden command fragments. The document has **not** been created in AWS. It must receive independent review and explicit approval before deployment.
