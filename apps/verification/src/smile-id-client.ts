@@ -38,7 +38,7 @@ function validText(value: string, max: number): boolean {
 }
 
 function validDateOnly(value: string, now: Date): boolean {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match || !Number.isFinite(now.getTime())) return false;
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   if (year < 1900 || month < 1 || month > 12) return false;
