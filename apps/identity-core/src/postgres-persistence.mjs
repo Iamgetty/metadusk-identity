@@ -217,6 +217,7 @@ const EXPIRED_STATE_PRUNE_TARGETS = Object.freeze([
   ['pendingConsents', 'oauth_pending_consents', 'expires_at <= $1'],
   ['authorizationCodes', 'oauth_authorization_codes', 'expires_at <= $1 OR redeemed_at IS NOT NULL'],
   ['issuedTokens', 'oauth_issued_tokens', 'expires_at <= $1'],
+  ['refreshTokens', 'oauth_refresh_tokens', 'expires_at <= $1'],
   ['oauthRevocations', 'oauth_token_revocations', 'expires_at <= $1'],
   ['federationRevocations', 'federation_token_revocations', 'expires_at <= $1'],
   ['accountSecurityRateLimits', 'identity_account_security_rate_limits', 'expires_at <= $1'],
