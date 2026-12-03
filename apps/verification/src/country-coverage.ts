@@ -162,7 +162,7 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
   // This keeps routing deterministic when adapters are registered in a different
   // order across otherwise equivalent service instances.
   const adapter = coverage.approvedAdapterKeys
-    .map((adapterKey) => adapters.find((candidate) => candidate.adapterKey === adapterKey))
+    .map((adapterKey) => adapters.find((candidate) => candidate !== null && typeof candidate === 'object' && candidate.adapterKey === adapterKey))
     .find((candidate) => candidate !== undefined &&
       typeof candidate.adapterKey === 'string' &&
       candidate.status === 'enabled' &&
