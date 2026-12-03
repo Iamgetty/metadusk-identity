@@ -64,3 +64,16 @@ test('OIDC-only deployment serves JWKS and revokes public-client tokens without 
  assert.equal(revoked.status,200);
  assert.equal(await oidc.validateAccessToken(token),null);
 });
+
+test('combined OAuth and OIDC JWKS publishes keys from distinct configured signing stores',async t=>{
+ const apps=new InMemoryApplicationRegistry(),oauthKeys=new Ed25519SigningKeyStore(),oidcKeys=new Ed25519SigningKeyStore();
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:oauthKeys,issuer:'http://localhost'});
+ const oidc=new OpenIdConnectServer({applicationRegistry:apps,identityService:{},signingKeys:oidcKeys,issuer:'http://localhost'});
+ const server=createIdentityHttpServer({identityService:{},authenticationService:{},applicationRegistry:apps,oauthServer:oauth,oidcServer:oidc});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const response=await fetch('http://127.0.0.1:'+server.address().port+'/oauth2/jwks');
+ assert.equal(response.status,200);
+ const {keys}=await response.json();
+ assert.equal(keys.length,2);
+ assert.deepEqual(new Set(keys.map(key=>key.kid)),new Set([oauthKeys.jwks().keys[0].kid,oidcKeys.jwks().keys[0].kid]));
+});
