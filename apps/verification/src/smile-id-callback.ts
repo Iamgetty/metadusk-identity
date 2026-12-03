@@ -70,9 +70,11 @@ export function normalizeSmileIdCallback(
        payload.PartnerParams.job_type !== 4 && payload.PartnerParams.job_type !== '4') ||
       (payload.SmileJobID !== undefined && !boundedIdentifier(payload.SmileJobID)) ||
       typeof payload.ResultCode !== 'string' || !/^\d{4}$/.test(payload.ResultCode) ||
-      typeof payload.timestamp !== 'string' ||
-      typeof payload.signature !== 'string' ||
+      typeof payload.timestamp !== 'string' || payload.timestamp.length < 1 || payload.timestamp.length > 64 ||
+      typeof payload.signature !== 'string' || payload.signature.length > 256 ||
       !Number.isFinite(Date.parse(payload.timestamp)) ||
+      Object.entries(payload.Actions).some(([key, value]) =>
+        key.length > 64 || typeof value !== 'string' || value.length > 64) ||
       (payload.IsFinalResult !== 'true' && payload.IsFinalResult !== 'false' &&
        payload.IsFinalResult !== true && payload.IsFinalResult !== false) ||
       !verifySmileIdSignature(configuration, payload.timestamp, payload.signature)) {
