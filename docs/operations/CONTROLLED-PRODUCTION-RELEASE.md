@@ -6,7 +6,7 @@
 
 A production release requires a separate explicit written authorization from the authorized product owner and the designated security, privacy/legal, operations and customer/controller owners. Completion of the 12-batch roadmap, CI, an independent assessment recommendation or a draft PR does not itself authorize production deployment.
 
-The current Identity Core production startup guard and MCS no-persistence verification route gate must remain in place until every approval is recorded for the exact release SHA, artifact digest, configuration revision, customer, provider, jurisdiction and intended processing purpose.
+The current Identity Core production startup guard and MTS no-persistence verification route gate must remain in place until every approval is recorded for the exact release SHA, artifact digest, configuration revision, customer, provider, jurisdiction and intended processing purpose.
 
 ## Entry gates
 
