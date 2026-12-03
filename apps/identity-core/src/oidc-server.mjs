@@ -39,7 +39,7 @@ export class OpenIdConnectServer {
     const priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):[...(this.#consents.get(consentKey)??[])];
     const prior=new Set(priorScopes);
     const authTimeMs=typeof authTime==='string'&&isoTimestampPattern.test(authTime)?Date.parse(authTime):NaN;
-    if(!Number.isFinite(authTimeMs)||authTimeMs>this.now()*1000)throw fail('A valid original authentication time is required.','INVALID_AUTH_TIME');
+    const clockValue=this.now();const serverNowMs=clockValue>1e12?clockValue:clockValue*1000;if(!Number.isFinite(authTimeMs)||!Number.isFinite(serverNowMs)||authTimeMs>serverNowMs)throw fail('A valid original authentication time is required.','INVALID_AUTH_TIME');
     const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:Math.floor(authTimeMs/1000)};
     if(scopes.every(s=>prior.has(s)))return this.#issueCode(request);
     const id=randomBytes(24).toString('base64url'),key=Buffer.from(digest(id),'hex');
