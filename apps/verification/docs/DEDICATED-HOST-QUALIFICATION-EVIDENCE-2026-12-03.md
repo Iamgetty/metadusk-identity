@@ -60,13 +60,14 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 - Repository: `Iamgetty/metadusk-identity`
 - Branch: `implementation/complete-five-batch-launch`
-- Exact source commit built on host: `d1b62ce3b0269a78010d4b9a3270b6db4ad1e185`
+- Exact source commit built on host: `fcfdc79b05537a1cab5c20f58a88f4a2edb2d269`
 - Dockerfile: `apps/verification/Dockerfile`
 - Build uses digest-pinned Node 24.22.3 Bookworm and Distroless Node 24 Debian 12 base images.
 - The build stage copies the CA bundle from the pinned Distroless base and switches Debian package mirrors to HTTPS. This lets the image build on the host without opening outbound HTTP.
-- Host-built image ID: `sha256:578c9661f066500d331d14088d0133077f42fab180ef2ea5f0483039c0d7b94f`
-- Image size: 408,930,292 bytes.
-- Runtime Node: `v24.22.3`.
+- Host-built image ID: `sha256:6d30f4b66fb688939556f9c4a577da7c3631bb0c69a17cddbdac94f3146fbf14`
+- Image size: 411,805,939 bytes.
+- Runtime Node: `v24.22.3`; runtime OpenSSL: `3.5.9`.
+- Runtime base: `gcr.io/distroless/nodejs24-debian13:nonroot@sha256:8beef58914f2d015cc01f24e8b004761363b7613163049cb7b751eb475cfe5a7`.
 - Parser supervisor: SHA-256 `7cc930a90b87f9289bfdef6dd87ab12eba8b694f334614774596304fb19cc92a`.
 - Parser launcher: x86-64 statically linked ELF; SHA-256 `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
 
@@ -135,21 +136,33 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 ## CI evidence
 
-- [Verification Platform CI run 47136699340](https://github.com/Iamgetty/metadusk-identity/actions/runs/47136278181) completed successfully on commit `726b17c30693e7ed80f3fac4db2360ed9ffd678f`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
+- [Verification Platform CI run 47139293809](https://github.com/Iamgetty/metadusk-identity/actions/runs/47139293809) completed successfully on commit `fcfdc79b05537a1cab5c20f58a88f4a2edb2d269`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
 - The service suite passed all 62 tests. The parser-sidecar test covers private AF_UNIX socket ownership/mode, successful one-shot child response, nonzero child exit, socket permission mismatch, oversized input, API timeout, API cancellation and child-process reaping.
 - The native x86_64 seccomp probe passed: IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls return `EPERM`; AF_UNIX socketpair remains available for internal IPC.
 - CI sidecar integration verified real synthetic PDF parsing, malformed PDF rejection, API fail-closed behavior when the sidecar stops or is SIGKILLed, graceful and crash restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
 - Identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
-- CI generates a repository/dependency SBOM. An SBOM for the exact host image digest and an image vulnerability scan remain outstanding.
+- The host runtime is the same Debian 13 image built from this source commit and is running on dedicated EC2 host `i-0ecdbd413082e2c08`.
 
-PR #80 remains open, draft and unmerged. No production deployment, provider activation, country activation or real identity verification has occurred.
+## Exact-image SBOM and vulnerability scan
+
+The first Debian 12 runtime image scan found one critical and 20 high-severity matches. That image was not retained as the final host image. The Dockerfile was moved to the pinned Debian 13 Distroless Node 24 base, then the exact final host image was scanned again.
+
+- Scanner versions: Syft `1.57.2`; Grype `0.122.0`.
+- Exact scanned image: `sha256:6d30f4b66fb688939556f9c4a577da7c3631bb0c69a17cddbdac94f3146fbf14`.
+- SBOM: 39 packages; SPDX JSON SHA-256 `d5b872e7e7b8c47da737d53e44b082cb82304caf2614d5c79250baff5b293619`.
+- Grype report: 57 matches — 0 critical, 18 high, 21 medium, 6 low, 11 negligible and 1 unknown. All 18 high matches had no fixed version listed by the Grype database at scan time.
+- Grype JSON SHA-256: `2f8ad30e9353a736bf49abb3a980dfe8a59e276ee2ff55936b698dfe82518395`.
+- The SBOM and report are retained on the dedicated qualification host at `/var/tmp/mts-image-review/mts-verification-debian13.spdx.json` and `/var/tmp/mts-image-review/mts-verification-debian13-grype.json`.
+- No vulnerability findings were suppressed. The remaining high-severity findings are unresolved residual risk and require patch availability or explicit risk acceptance before production release.
 
 ## Open blockers and next actions
 
-1. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
-2. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
-3. Obtain independent security review and privacy/legal acceptance.
-4. Keep the production release gate closed until all required checks and explicit release approval are complete.
+1. Review and disposition the 18 high-severity findings with no fix versions in the exact-image Grype report; rescan when Debian security updates become available.
+2. Complete a content-level secret scan of the final image; the current scan only confirms no `.env`, private-key or PEM file paths.
+3. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
+4. Obtain independent security review and privacy/legal acceptance.
+5. Complete remaining edge cases and architecture coverage recorded in the 130-item plan.
+6. Keep the production release gate closed until all required checks and explicit release approval are complete.
 
 ## Acceptance decision
 
