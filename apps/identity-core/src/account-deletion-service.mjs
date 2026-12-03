@@ -42,7 +42,7 @@ export class PostgresAccountDeletionService {
       const blockers = owned.rows[0];
       if (blockers.organisations || blockers.applications || blockers.federation_resources) {
         throw fail(
-          'Transfer or close all owned organisations, applications, and federation resources before requesting deletion.',
+          'Transfer ownership or complete approved removal of all owned organisations, applications, and federation resources before requesting deletion.',
           'ACCOUNT_DELETION_OWNERSHIP_BLOCKED',
         );
       }
