@@ -215,3 +215,10 @@ Read-only SSM and AWS API inspection recorded:
 - `/tmp`: tmpfs, 16 MiB, mounted `nosuid,nodev,noexec`.
 - `/var/lib/docker` resides on the root XFS filesystem; it is not a separate ephemeral volume.
 - The read-only inventory counted 515 installed RPM packages. This did not run package updates or establish whether security updates are pending; MTS-HQ-030 remains open.
+
+
+## SSM operator/session logging control gap — 2026-12-03
+
+Read-only SSM control-plane inspection did not find an account-level `SSM-SessionManagerRunShell` preferences document. The queried Session Manager service-setting IDs for CloudWatch/S3 logging, encryption, idle timeout, maximum duration and Run As returned `ServiceSettingNotFound`. This does not establish that all SSM activity is unlogged: Run Command API activity remains subject to AWS control-plane auditing, and the command output used for this qualification was retrieved through `GetCommandInvocation`.
+
+MTS-HQ-038 and MTS-HQ-039 remain **OPEN**. Named-operator restrictions and the approved session/command output retention policy must be verified separately. Do not enable interactive Session Manager access or broaden operator permissions as a workaround.
