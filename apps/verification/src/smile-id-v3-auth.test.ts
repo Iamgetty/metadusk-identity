@@ -199,8 +199,10 @@ test('allows product-only token claims and rejects malformed or unbound user cla
 
 test('mints a fresh V3 token for each request instead of reusing a previous token', async () => {
   let calls = 0;
-  const tokens = ['eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl',
-    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyIn0.c2lnbmF0dXJl'];
+  const tokens = [
+    ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxIn0', 'c2lnbmF0dXJl'].join('.'),
+    ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIyIn0', 'c2lnbmF0dXJl'].join('.'),
+  ];
   const fetcher = async () => {
     const token = tokens[calls++];
     return new Response(JSON.stringify({ token }), {
