@@ -91,15 +91,15 @@
 - [x] 67. Transition active identity to pending-deletion atomically
 - [x] 68. Reject duplicate pending-deletion requests safely
 - [x] 69. Revoke interactive sessions immediately after request
-- [x] 70. Revoke refresh and service credentials immediately after request
+- [x] 70. Revoke refresh tokens and invalidate owned application credentials immediately after request
 
 ## 8. Deletion cancellation
-- [x] 71. Expose an authenticated cancellation endpoint
+- [x] 71. Expose a credential-verified cancellation recovery endpoint
 - [x] 72. Require the identity to remain inside the grace period
 - [x] 73. Lock lifecycle row during cancellation
 - [ ] 74. Reject cancellation after finalization begins
 - [x] 75. Restore active status without restoring revoked sessions
-- [x] 76. Require a fresh login after cancellation
+- [x] 76. Require fresh credential verification and establish a new session after cancellation
 - [ ] 77. Preserve verified-email status unless email changed
 - [ ] 78. Invalidate stale deletion confirmation tokens
 - [ ] 79. Make cancellation idempotent
@@ -134,12 +134,12 @@
 - [x] 102. Apply account-security rate limits to lifecycle endpoints
 - [x] 103. Reject unknown JSON fields on lifecycle requests
 - [x] 104. Return stable machine-readable lifecycle error codes
-- [ ] 105. Avoid exposing whether unrelated identities exist
-- [ ] 106. Require self-service identity match for personal deletion
+- [x] 105. Avoid exposing whether unrelated identities exist
+- [x] 106. Require self-service identity match for personal deletion
 - [ ] 107. Require privileged approval for organization ownership exceptions
 - [ ] 108. Document endpoint idempotency semantics
 - [x] 109. Set no-store headers on all lifecycle responses
-- [ ] 110. Keep customer-installed provider lifecycle behavior customer-owned
+- [x] 110. Keep customer-installed provider lifecycle behavior customer-owned
 
 ## 12. Reliability and recovery
 - [x] 111. Make lifecycle state changes transactional
