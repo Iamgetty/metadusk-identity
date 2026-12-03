@@ -105,14 +105,17 @@ export async function submitSmileIdBasicKyc(
     if (!isRecord(parsed)) throw new SmileIdRequestError();
     providerResponse = parsed;
 
-    const responseTimestamp = typeof parsed.timestamp === 'string' || typeof parsed.timestamp === 'number'
-      ? String(parsed.timestamp)
+    const rawTimestamp = typeof parsed.timestamp === 'string' || typeof parsed.timestamp === 'number'
+      ? parsed.timestamp
       : '';
+    const responseTimestamp = typeof rawTimestamp === 'number'
+      ? new Date(rawTimestamp).toISOString()
+      : rawTimestamp;
     const responseSignature = typeof parsed.signature === 'string' ? parsed.signature : '';
     const partnerParams = parsed.PartnerParams;
     const actions = parsed.Actions;
     if (!responseTimestamp || !responseSignature ||
-        !verifySmileIdSignature(configuration, responseTimestamp, responseSignature) ||
+        !verifySmileIdSignature(configuration, rawTimestamp, responseSignature) ||
         !isRecord(partnerParams) || partnerParams.job_id !== jobId ||
         partnerParams.user_id !== userId || typeof parsed.ResultCode !== 'string' ||
         !/^\d{4}$/.test(parsed.ResultCode) || !isRecord(actions)) {
