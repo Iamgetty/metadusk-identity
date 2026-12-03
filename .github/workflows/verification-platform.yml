@@ -75,6 +75,82 @@ jobs:
         working-directory: apps/identity-core
         run: npm test
 
+  verification-container:
+    name: MTS production-image isolated runtime qualification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Build the standalone MTS image
+        run: docker build --pull --file apps/verification/Dockerfile --tag metadusk-verification:ci .
+      - name: Run MTS with a read-only root filesystem and isolated networking
+        env:
+          METADUSK_QUALIFICATION_BASE_URL: http://127.0.0.1:18080
+        run: |
+          set -euo pipefail
+          network=metadusk-verification-isolated
+          container=metadusk-verification-qualification
+          cleanup() {
+            docker rm --force "$container" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create --internal "$network" >/dev/null
+          docker run --detach --name "$container" \
+            --network "$network" \
+            --publish 127.0.0.1:18080:8080 \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --pids-limit 32 \
+            --memory 512m \
+            --cpus 1 \
+            metadusk-verification:ci
+          docker inspect "$container" | node --input-type=commonjs -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const c = JSON.parse(input)[0];
+              const h = c.HostConfig;
+              assert.equal(c.Config.User, "65532:65532");
+              assert.equal(h.ReadonlyRootfs, true);
+              assert.deepEqual(h.CapDrop, ["ALL"]);
+              assert.ok(h.SecurityOpt.includes("no-new-privileges:true"));
+              assert.equal(h.NetworkMode, "metadusk-verification-isolated");
+              assert.deepEqual(c.Mounts, []);
+              assert.ok(h.Tmpfs["/tmp"]);
+              console.log("PASS: non-root, read-only rootfs, no capabilities, no-new-privileges, no host mounts, isolated network, bounded tmpfs.");
+            });
+          '
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 40 ]; then
+              docker logs "$container"
+              exit 1
+            fi
+            sleep 1
+          done
+          node apps/verification/scripts/qualify-container-runtime.mjs
+          docker exec "$container" /nodejs/bin/node -e '
+            fetch("https://example.com", { signal: AbortSignal.timeout(1500) })
+              .then(() => { process.stderr.write("Unexpected outbound network access.\\n"); process.exit(1); })
+              .catch(() => process.stdout.write("PASS: outbound network unavailable in isolated container.\\n"));
+          '
+          if [ -n "$(docker diff "$container")" ]; then
+            docker diff "$container"
+            echo "Unexpected writes to the container root filesystem."
+            exit 1
+          fi
+          echo "PASS: no container-layer filesystem changes after synthetic qualification traffic."
+
   sdk:
     name: SDK build and tests
     runs-on: ubuntu-latest
@@ -114,7 +190,7 @@ jobs:
 
   release-boundary:
     name: Verify production release remains gated
-    needs: [service, identity-core, sdk, cli, self-hosted-container, security]
+    needs: [service, identity-core, sdk, cli, self-hosted-container, verification-container, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -126,10 +202,11 @@ jobs:
           SDK_RESULT: ${{ needs.sdk.result }}
           CLI_RESULT: ${{ needs.cli.result }}
           CONTAINER_RESULT: ${{ needs.self-hosted-container.result }}
+          VERIFICATION_CONTAINER_RESULT: ${{ needs.verification-container.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
         run: |
           set -euo pipefail
-          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$SECURITY_RESULT"; do
+          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$VERIFICATION_CONTAINER_RESULT" "$SECURITY_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "Required verification dependency did not succeed: $result"
               exit 1
