@@ -108,8 +108,10 @@ test('first-party account security persists MFA, recovery, password reset and em
       await assert.rejects(security.disableMfa(identity.id, 'totp', '000000'), { code: 'INVALID_MFA_RESPONSE' });
       await assert.rejects(security.disableMfa(identity.id, 'totp', resumedCode), { code: 'INVALID_MFA_RESPONSE' },
         'a TOTP already consumed for login cannot be replayed to disable MFA');
+      const sessionBeforeMfaRemoval = await sessions.create(identity.id);
       clock = (Math.floor(clock / 30000) + 1) * 30000;
       assert.deepEqual(await security.disableMfa(identity.id, 'totp', totp(secret, clock)), { disabled: true });
+      assert.equal(await sessions.get(sessionBeforeMfaRemoval.token), null, 'MFA removal must revoke existing sessions');
       assert.equal(await security.isMfaEnabled(identity.id), false);
       assert.equal((await pool.query('SELECT 1 FROM identity_recovery_codes WHERE identity_id=$1', [identity.id])).rowCount, 0);
 
