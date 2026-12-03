@@ -231,3 +231,35 @@ test('successful first-party registration automatically requests email verificat
   assert.equal((await response.json()).identity.emailVerified, false);
   assert.equal(verificationRequests, 1);
 });
+
+
+test('registration remains successful when verification delivery is temporarily unavailable', async (t) => {
+  const base = await withServer(t, {
+    identityService: {
+      async register(input) {
+        return { id: 'mdi_delivery_retry_identity', email: input.email, emailVerified: false };
+      },
+    },
+    accountSecurityService: {
+      async requestEmailVerification() {
+        throw Object.assign(new Error('private SMTP credentials must not be exposed'), {
+          code: 'ACCOUNT_SECURITY_UNAVAILABLE',
+        });
+      },
+    },
+  });
+  const response = await fetch(base + '/v1/identities', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'delivery-retry@example.com',
+      displayName: 'Delivery Retry',
+      password: 'a sufficiently long password',
+    }),
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.identity.id, 'mdi_delivery_retry_identity');
+  assert.deepEqual(body.emailVerification, { status: 'temporarily_unavailable', retryable: true });
+  assert.equal(JSON.stringify(body).includes('private SMTP'), false);
+});
