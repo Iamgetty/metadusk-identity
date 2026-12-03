@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { PRODUCT_CAPABILITIES, getProductCapability, getPublicProductCapability } from '../dist/product-capabilities.js';
 import { createVerificationServer } from '../dist/server.js';
 
-const CATALOG_URL = new URL('../../../../packages/verification-cli/catalog/products.json', import.meta.url);
+const CATALOG_URL = new URL('../../../packages/verification-cli/catalog/products.json', import.meta.url);
 const expectedStatus = new Map([
   ['kyc', 'partial'],
   ['kyb', 'partial'],
