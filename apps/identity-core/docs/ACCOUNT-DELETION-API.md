@@ -48,7 +48,7 @@ Cancellation is rejected once the database clock reaches the scheduled deletion 
 
 - The 30-day schedule is persisted and enforced by a database constraint.
 - Scheduling and cancellation are transactional and lock the identity row.
-- Scheduling revokes sessions, refresh tokens, outstanding access tokens, application token versions, pending OAuth consent/authorization state, and MFA login challenges.
+- Scheduling revokes sessions, refresh tokens, outstanding access tokens, application token versions, OAuth consents, pending OAuth consent/authorization state, password-reset/email-verification tokens, MFA enrollment challenges, and MFA login challenges.
 - The finalization worker is not implemented. No identity or dependent personal data is hard-deleted by these routes.
 - Legal holds, statutory retention, dependent-record policy, backup/replica deletion replay, and restore qualification remain release blockers.
 - Customer-installed MTS remains headless, stateless, and database-free; its lifecycle is owned by the customer identity provider.
