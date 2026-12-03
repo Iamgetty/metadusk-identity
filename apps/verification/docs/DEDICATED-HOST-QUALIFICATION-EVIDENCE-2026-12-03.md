@@ -134,7 +134,7 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 ## CI evidence
 
-- [Verification Platform CI run 47133052490](https://github.com/Iamgetty/metadusk-identity/actions/runs/47133052490) completed successfully on commit `48a38d98fe04c4e3b0bf8fbb60cab073cb3fd050`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
+- [Verification Platform CI run 47134178037](https://github.com/Iamgetty/metadusk-identity/actions/runs/47134178037) completed successfully on commit `e6161522616d739d8b53ba994286d30a9b828824`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
 - The service test suite passed all 62 tests. The new parser-sidecar test verifies private AF_UNIX socket ownership/mode, a bounded one-shot parser child, successful response handling and fail-closed behavior when a child exits nonzero.
 - The native x86_64 seccomp probe passed: IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls return `EPERM`; AF_UNIX socketpair remains available for internal IPC.
 - CI sidecar integration verified real synthetic PDF parsing, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
