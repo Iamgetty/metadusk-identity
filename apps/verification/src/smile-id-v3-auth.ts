@@ -1,4 +1,4 @@
-import type { SmileIdConfiguration } from './smile-id-auth.js';
+import { verifySmileIdSignature, type SmileIdConfiguration } from './smile-id-auth.js';
 
 const SANDBOX_ORIGIN = 'https://testapi.smileidentity.com';
 const MAX_RESPONSE_BYTES = 16 * 1024;
@@ -195,4 +195,33 @@ export function buildSmileIdV3RequestHeaders(
     'SmileID-Token': token,
     accept: 'application/json',
   });
+}
+
+
+/**
+ * Verify the Smile ID V3 Response-Signature header on a synchronous response
+ * or provider callback. The timestamp is signed exactly as received; never
+ * parse and re-serialize it before verification.
+ */
+export function verifySmileIdV3ResponseSignature(
+  configuration: SmileIdConfiguration,
+  responseTimestamp: string,
+  responseSignature: string,
+): boolean {
+  if (configuration.environment !== 'sandbox' ||
+      !validPartnerId(configuration.partnerId) ||
+      typeof configuration.apiKey !== 'string' ||
+      configuration.apiKey.length < 1 || configuration.apiKey.length > 512 ||
+      configuration.apiKey.trim() !== configuration.apiKey ||
+      /[\\u0000-\\u001f\\u007f]/.test(configuration.apiKey) ||
+      typeof responseTimestamp !== 'string' ||
+      responseTimestamp.length < 1 || responseTimestamp.length > 64 ||
+      responseTimestamp.trim() !== responseTimestamp ||
+      /[\\u0000-\\u001f\\u007f]/.test(responseTimestamp) ||
+      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(responseTimestamp) ||
+      typeof responseSignature !== 'string' ||
+      !/^[A-Za-z0-9+/]{43}=$/.test(responseSignature)) {
+    return false;
+  }
+  return verifySmileIdSignature(configuration, responseTimestamp, responseSignature);
 }
