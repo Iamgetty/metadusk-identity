@@ -1,4 +1,16 @@
 const encoder = new TextEncoder();
+const AWS_REGION_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*-\\d+$/;
+
+export function isLambdaFunctionUrlHost(hostname, region) {
+  if (typeof hostname !== "string" || typeof region !== "string" ||
+      !AWS_REGION_PATTERN.test(region)) return false;
+  const suffix = ".lambda-url." + region + ".on.aws";
+  if (!hostname.endsWith(suffix)) return false;
+  const functionId = hostname.slice(0, -suffix.length);
+  // A Function URL has exactly one DNS label before lambda-url; accepting
+  // multiple labels would broaden the configured destination unnecessarily.
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(functionId);
+}
 
 function hex(bytes) {
   return [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join("");
@@ -55,7 +67,7 @@ export async function signLambdaFunctionUrlRequest({
   const target = new URL(url);
   if (target.protocol !== "https:" || target.username || target.password || target.port ||
       target.hash || target.pathname === "" || !/^[a-z0-9-]{3,32}$/.test(region ?? "") ||
-      !target.hostname.endsWith(".lambda-url." + region + ".on.aws")) {
+      !isLambdaFunctionUrlHost(target.hostname, region)) {
     throw new TypeError("A valid HTTPS Lambda Function URL in the configured AWS Region is required.");
   }
   if (typeof accessKeyId !== "string" || !/^[A-Z0-9]{16,32}$/.test(accessKeyId) ||
