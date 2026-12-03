@@ -142,6 +142,14 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const authenticatedAt=Date.parse(auth.authTime);
     if(!Number.isFinite(authenticatedAt)||Date.now()-authenticatedAt>10*60*1000||authenticatedAt>Date.now()+60*1000)
       return send(res, 401, {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
+    const body=await readBody(req);
+    if(Object.keys(body).some(key=>!['confirmation','mfaCode'].includes(key))||body.confirmation!=='DELETE MY ACCOUNT')
+      return send(res,400,{error:{code:'explicit_confirmation_required',message:'Submit the exact confirmation phrase to request account deletion.'}});
+    if(!accountSecurityService||typeof accountSecurityService.verifyCurrentMfa!=='function')
+      return send(res,501,{error:{code:'mfa_confirmation_unavailable',message:'Account deletion confirmation is not fully configured.'}});
+    const mfa=await accountSecurityService.verifyCurrentMfa(actor,body.mfaCode);
+    if(!mfa.verified)
+      return send(res,401,{error:{code:'mfa_confirmation_required',message:'A current, unused authenticator code is required when MFA is enabled.'}});
     const result=await accountDeletionService.request(actor,{requestId});
     res.setHeader('set-cookie','__Host-mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
     return send(res,202,{deletion:result});
