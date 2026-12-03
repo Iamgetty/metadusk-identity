@@ -60,13 +60,14 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 - Repository: `Iamgetty/metadusk-identity`
 - Branch: `implementation/complete-five-batch-launch`
-- Exact source commit built on host: `dddcfddd0fb5e480cf87e7cf97d78cd667cb55de`
+- Exact source commit built on host: `d1b62ce3b0269a78010d4b9a3270b6db4ad1e185`
 - Dockerfile: `apps/verification/Dockerfile`
 - Build uses digest-pinned Node 24.22.3 Bookworm and Distroless Node 24 Debian 12 base images.
 - The build stage copies the CA bundle from the pinned Distroless base and switches Debian package mirrors to HTTPS. This lets the image build on the host without opening outbound HTTP.
-- Host-built image ID: `sha256:d21f78eeaa3bae497ce49488bf0a77151a5d0236236172e9a1faa43fcd4c0c47`
-- Image size: 408,929,702 bytes.
+- Host-built image ID: `sha256:578c9661f066500d331d14088d0133077f42fab180ef2ea5f0483039c0d7b94f`
+- Image size: 408,930,292 bytes.
 - Runtime Node: `v24.22.3`.
+- Parser supervisor: SHA-256 `7cc930a90b87f9289bfdef6dd87ab12eba8b694f334614774596304fb19cc92a`.
 - Parser launcher: x86-64 statically linked ELF; SHA-256 `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
 
 The host image was built from the exact reviewed source commit and committed Dockerfile, with a clean checkout after the build. The CI runner independently built the same source commit; its BuildKit image config digest differed from the host Docker image ID. No claim of byte-for-byte reproducibility between those two builders is made. No image was pushed to a registry.
