@@ -68,6 +68,22 @@ export function assertMivcLaunchCohortReady(
     throw new MivcLaunchCohortNotReadyError(MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => code));
   }
 
+  const expectedCodes = new Set(MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => code));
+  const validCapabilities = new Set<CountryVerificationCapability>([
+    'confirmed', 'not_confirmed', 'unavailable',
+  ]);
+  const entriesValid = readiness.countries.every((entry) =>
+    Boolean(entry) && typeof entry === 'object' &&
+    expectedCodes.has(entry.countryCode) &&
+    validCapabilities.has(entry.documentVerification) &&
+    validCapabilities.has(entry.governmentDatabaseVerification) &&
+    validCapabilities.has(entry.biometricFaceMatch) &&
+    validCapabilities.has(entry.liveness) &&
+    typeof entry.launchApprovalsComplete === 'boolean');
+  if (!entriesValid) {
+    throw new MivcLaunchCohortNotReadyError(MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => code));
+  }
+
   const byCountry = new Map(readiness.countries.map((entry) => [entry.countryCode, entry]));
   const blocked = MIVC_INITIAL_LAUNCH_COUNTRIES
     .filter(({ code }) => {
