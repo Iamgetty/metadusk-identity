@@ -11,6 +11,7 @@ const ALLOWED_V3_PRODUCTS = new Set([
   'address_verification',
   'document_verification',
   'enhanced_document_verification',
+  'residency_document_verification',
   'enhanced_kyc',
   'phone_number_verification',
   'smart_selfie_authentication',
@@ -26,6 +27,7 @@ export type SmileIdV3Product =
   | 'address_verification'
   | 'document_verification'
   | 'enhanced_document_verification'
+  | 'residency_document_verification'
   | 'enhanced_kyc'
   | 'phone_number_verification'
   | 'smart_selfie_authentication'
