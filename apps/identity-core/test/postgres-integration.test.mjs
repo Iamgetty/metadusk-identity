@@ -168,7 +168,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
     assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
 
-    const preReplacementToken=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    const preReplacementToken=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:secondTokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
     assert.ok(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}));
     assert.equal(await federationForTokens.revoke(tokenResource.id,owner.id),true);
     const replacementTokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Replacement durable resource',audience:tokenResource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']});
