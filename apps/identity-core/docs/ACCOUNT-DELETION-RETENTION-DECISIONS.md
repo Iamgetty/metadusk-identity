@@ -53,12 +53,18 @@ Open decisions: whether membership removal is self-service before deletion, admi
 Service identities are organisation-scoped credentials, not personal credentials. A membership in another party's organisation does not make those credentials owned by the departing member.
 
 Required controls:
-- Keep deletion blocked while the identity owns an organisation that contains service identities.
+- Keep deletion blocked while the identity owns an organisation; this also blocks organisations that contain service identities.
+- The PostgreSQL integration test creates an organisation-scoped service identity, verifies that owner deletion is rejected with `ACCOUNT_DELETION_OWNERSHIP_BLOCKED`, and confirms that the service credential remains valid after the rejected request.
+- Service-identity rotation replaces the stored secret hash and advances `token_version`; the old secret must fail authentication.
+- Service-identity revocation clears the secret hash, marks the identity revoked and advances `token_version`; the rotated secret must fail authentication.
+- OAuth service-token validation is separately tested against scope changes, owner suspension and service-identity revocation so previously issued tokens do not remain valid after those changes.
 - Require an explicit ownership transfer or approved organisation closure before account finalization.
 - During an approved organisation closure, revoke service-identity tokens and rotate/retire secret material before removing organisation records.
 - Record credential retirement and verify that previously issued tokens fail.
 - Keep global token/federation revocation records under a separately approved retention policy.
 - Never infer that deleting a human identity automatically revokes service identities in organisations owned by someone else.
+
+**Current implementation boundary:** there is no organisation-closure/finalization workflow. The checks above qualify request-time ownership blocking and the existing service-credential rotation/revocation primitives only; they do not authorize deletion of an organisation or its service identities.
 
 ## Global revocation records and backup replay
 
