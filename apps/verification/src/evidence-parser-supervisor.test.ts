@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { startEvidenceParserSupervisor } from './evidence-parser-supervisor.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 
 const launcherSource = fileURLToPath(new URL('../scripts/evidence-parser-launcher.c', import.meta.url));
+const probeSource = fileURLToPath(new URL('../test/evidence-parser-launcher-probe.c', import.meta.url));
 
 test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot parser process', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-sidecar-'));
@@ -25,6 +26,16 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
 
   try {
     execFileSync('cc', ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', launcherSource, '-o', launcherPath]);
+    const probePath = join(directory, 'evidence-parser-launcher-probe');
+    execFileSync('cc', ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', probeSource, '-o', probePath]);
+    const probe = spawnSync(launcherPath, [probePath], {
+      encoding: 'utf8',
+      env: {},
+      timeout: 5000,
+    });
+    assert.equal(probe.error, undefined, probe.error?.message);
+    assert.equal(probe.signal, null);
+    assert.equal(probe.status, 0, `seccomp probe failed: status=${probe.status}, stderr=${probe.stderr}`);
     const supervisor = await startEvidenceParserSupervisor({ socketPath, launcherPath, childPath });
     const previousSocket = process.env.METADUSK_PARSER_SOCKET;
     const previousNodeEnv = process.env.NODE_ENV;
