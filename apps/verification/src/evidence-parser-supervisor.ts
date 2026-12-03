@@ -91,6 +91,7 @@ export async function startEvidenceParserSupervisor(
     let settled = false;
     let inputBytes = 0;
     let outputBytes = 0;
+    const outputChunks: Buffer[] = [];
     const timer = setTimeout(() => terminate(), PARSER_TIMEOUT_MS);
 
     const cleanup = (): void => {
@@ -126,9 +127,19 @@ export async function startEvidenceParserSupervisor(
     children.add(child);
 
     child.once('error', terminate);
-    child.once('close', () => {
+    child.once('close', (code) => {
       cleanup();
-      if (!socket.destroyed) socket.end();
+      const response = Buffer.concat(outputChunks, outputBytes);
+      for (const chunk of outputChunks) chunk.fill(0);
+      outputChunks.length = 0;
+      const validResponse = code === 0 && response.length === 1 &&
+        (response[0] === 0x30 || response[0] === 0x31);
+      if (!socket.destroyed && validResponse) {
+        socket.end(response, () => response.fill(0));
+      } else {
+        response.fill(0);
+        socket.destroy();
+      }
     });
     child.stdin?.once('error', terminate);
     child.stdout?.once('error', terminate);
@@ -161,7 +172,8 @@ export async function startEvidenceParserSupervisor(
         terminate();
         return;
       }
-      if (!socket.write(chunk)) child?.stdout?.pause();
+      outputChunks.push(Buffer.from(chunk));
+      chunk.fill(0);
     });
     socket.on('drain', () => child?.stdout?.resume());
   });
