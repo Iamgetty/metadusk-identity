@@ -124,7 +124,7 @@ test('Smile ID callback rejects invalid signatures and malformed identifiers', (
   const timestamp = '2026-12-03T12:00:00.000Z';
   const signature = createSmileIdSignature(configuration, timestamp).signature;
   const payload = {
-    PartnerParams: { job_id: 'job-123', user_id: 'user-456' },
+    PartnerParams: { job_id: 'job-123', job_type: 4, user_id: 'user-456' },
     ResultCode: '1012',
     IsFinalResult: 'true',
     timestamp,
