@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import {
   MIVC_INITIAL_LAUNCH_COUNTRIES,
   MIVC_LAUNCH_COHORT_ID,
@@ -329,4 +332,43 @@ test('Smile ID provider response scrubbing handles deeply nested JSON without re
     now: () => new Date(timestamp), fetcher,
   });
   assert.equal(result.outcome, 'verified');
+});
+
+
+test('Smile ID credentials load from a private, owner-only runtime file', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'smile-id-credentials-'));
+  const path = join(directory, 'credentials.json');
+  try {
+    writeFileSync(path, JSON.stringify({ partner_id: 'partner-file', api_key: 'file-api-key' }), { mode: 0o400 });
+    chmodSync(path, 0o400);
+    assert.deepEqual(loadSmileIdConfiguration({
+      SMILE_ID_CREDENTIALS_FILE: path,
+      SMILE_ID_ENVIRONMENT: 'sandbox',
+    }), {
+      partnerId: 'partner-file',
+      apiKey: 'file-api-key',
+      environment: 'sandbox',
+    });
+    assert.throws(() => loadSmileIdConfiguration({
+      SMILE_ID_CREDENTIALS_FILE: path,
+      SMILE_ID_PARTNER_ID: 'duplicate-source',
+    }));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('Smile ID credential file rejects permissive permissions and unexpected fields', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'smile-id-credentials-'));
+  const path = join(directory, 'credentials.json');
+  try {
+    writeFileSync(path, JSON.stringify({ partner_id: 'partner-file', api_key: 'file-api-key' }), { mode: 0o600 });
+    chmodSync(path, 0o644);
+    assert.throws(() => loadSmileIdConfiguration({ SMILE_ID_CREDENTIALS_FILE: path }));
+    writeFileSync(path, JSON.stringify({ partner_id: 'partner-file', api_key: 'file-api-key', extra: true }), { mode: 0o400 });
+    chmodSync(path, 0o400);
+    assert.throws(() => loadSmileIdConfiguration({ SMILE_ID_CREDENTIALS_FILE: path }));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
