@@ -72,7 +72,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const clientId=credentials?.clientId??form.get('client_id');if(!clientId)return send(res,401,{error:{error:'invalid_client'}});
     const app=await applicationRegistry.find(clientId),service=await serviceIdentityRegistry?.find(clientId);
     const appAuthenticated=Boolean(app&&app.status==='active'&&(app.type==='public'?!credentials:await applicationRegistry.authenticate(clientId,credentials?.clientSecret)));
-    const serviceAuthenticated=Boolean(service&&service.status==='active'&&credentials&&await serviceIdentityRegistry.authenticate(clientId,credentials.clientSecret));
+    const serviceAuthenticated=Boolean(service&&service.status==='active'&&serviceIdentityRegistry&&credentials&&await serviceIdentityRegistry.authenticate(clientId,credentials.clientSecret));
     if(!appAuthenticated&&!serviceAuthenticated)return send(res,401,{error:{error:'invalid_client'}});
     if(oidcServer)await oidcServer.revoke(value,clientId);
     if(oauthServer&&(serviceAuthenticated||app?.type==='confidential'))await oauthServer.revokeAsync(value,clientId);
@@ -124,6 +124,15 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/sessions'){const credentials=await readBody(req);if(!await limitAccountSecurity('authentication_login',rateLimitSubject(credentials.email)))return;const s=await authenticationService.login(credentials,providerRequestContext(req));if(s.mfaRequired===true)return send(res,202,{mfaRequired:true,challengeToken:s.challengeToken,expiresIn:s.expiresIn});const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(s.expiresAt)-Date.now())/1000)));if(!SESSION_TOKEN_PATTERN.test(s.token)||!Number.isFinite(maxAge)||maxAge<1)throw Object.assign(new Error('Identity provider returned an invalid session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});res.setHeader('set-cookie','__Host-mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
   const token=bearer(req);if(!token)return send(res,401,{error:{code:'unauthorized',message:'A valid bearer session is required.'}});
   if(method==='DELETE'&&path==='/v1/sessions/current'){await authenticationService.logout(token,providerRequestContext(req));res.setHeader('set-cookie','__Host-mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');return send(res,204,{})}
+  if(method==='POST'&&path==='/v1/authorization/decisions'&&oauthServer){
+   const serviceClaims=await oauthServer.validateAsync(token);
+   if(serviceClaims?.token_use==='service_access'){
+    const body=await readBody(req);
+    if(body.organisationId!==serviceClaims.organisation_id||body.serviceIdentityId&&body.serviceIdentityId!==serviceClaims.sub)return denied(res);
+    const decision=await authorizationService.decide({serviceIdentityId:serviceClaims.sub,organisationId:body.organisationId,permission:body.permission});
+    return send(res,200,{decision});
+   }
+  }
   const auth=await authenticationService.authenticate(token,providerRequestContext(req));if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The session is invalid or expired.'}});
   const actor=auth.identity.id;
   if(method==='POST'&&path==='/v1/email-verification/requests'){if(!await limitAccountSecurity('email_verification_request',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Email verification is not configured.'}});return send(res,202,await accountSecurityService.requestEmailVerification(actor));}
