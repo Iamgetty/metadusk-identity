@@ -77,6 +77,9 @@ export class PostgresAccountDeletionService {
         WHERE identity_id=$1 AND expires_at>now()
         ON CONFLICT(jti) DO NOTHING
       `, [identityId]);
+      await client.query("UPDATE oauth_consents SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL", [identityId]);
+      await client.query('UPDATE identity_account_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE identity_id=$1 AND consumed_at IS NULL', [identityId]);
+      await client.query('DELETE FROM identity_mfa_enrollments WHERE identity_id=$1', [identityId]);
       await client.query('DELETE FROM oauth_pending_consents WHERE identity_id=$1', [identityId]);
       await client.query(
         'DELETE FROM oauth_authorization_codes WHERE identity_id=$1 AND redeemed_at IS NULL',
