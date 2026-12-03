@@ -154,6 +154,16 @@ export interface Product {
   description: string;
   versions: Array<{ version: string; status: string }>;
 }
+
+export interface ProductCapability {
+  id: string;
+  implementationStatus: 'partial' | 'contract_only';
+  providerIntegrationStatus: 'not_configured';
+  operationalStatus: 'disabled';
+  supportedOperations: string[];
+  supportedVerificationKinds: VerificationKind[];
+  notes: string;
+}
 export interface VerificationProductScope {
   productId: VerificationProductId;
   requiredScope: string;
@@ -503,6 +513,14 @@ export class MetaduskIdentityClient {
   async listProducts(): Promise<Product[]> {
     const result = await this.request<{ products: Product[] }>('/v1/products');
     return result.products;
+  }
+
+  async getProductCapabilities(productId: string): Promise<ProductCapability> {
+    if (!/^[a-z][a-z0-9-]{1,63}$/.test(productId)) throw new TypeError('Invalid product ID.');
+    const result = await this.request<{ capability: ProductCapability }>(
+      `/v1/products/${encodeURIComponent(productId)}/capabilities`,
+    );
+    return result.capability;
   }
 
   async getProductVersions(productId: string): Promise<Array<{ version: string; status: string }>> {
