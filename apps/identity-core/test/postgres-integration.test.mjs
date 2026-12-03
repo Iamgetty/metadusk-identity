@@ -156,6 +156,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const secondTokens=redemption.find(result=>result.status==='fulfilled').value;
     assert.equal(typeof secondTokens.refresh_token,'string');
     const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,serviceIdentityRegistry:serviceIdentities,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const preSuspensionClientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.ok(await oauth.validateAsync(preSuspensionClientToken.access_token));
+    await identities.setStatus(owner.id,'suspended');
+    assert.equal(await oauth.validateAsync(preSuspensionClientToken.access_token),null);
+    await identities.setStatus(owner.id,'active');
+    assert.equal(await oauth.validateAsync(preSuspensionClientToken.access_token),null);
+    const postReactivationClientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.ok(await oauth.validateAsync(postReactivationClientToken.access_token));
     const tokenService=await serviceIdentities.create({organisationId:org.id,name:'Token Agent',scopes:['applications:manage']});
     const serviceAccess=await oauth.issueClientCredentials({clientId:tokenService.serviceIdentity.id,clientSecret:tokenService.clientSecret,scope:'applications:manage'});
     const serviceClaims=await oauth.validateAsync(serviceAccess.access_token);
