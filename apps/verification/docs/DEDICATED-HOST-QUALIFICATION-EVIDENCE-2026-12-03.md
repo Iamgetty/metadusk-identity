@@ -155,6 +155,18 @@ The first Debian 12 runtime image scan found one critical and 20 high-severity m
 - The SBOM and report are retained on the dedicated qualification host at `/var/tmp/mts-image-review/mts-verification-debian13.spdx.json` and `/var/tmp/mts-image-review/mts-verification-debian13-grype.json`.
 - No vulnerability findings were suppressed. The remaining high-severity findings are unresolved residual risk and require patch availability or explicit risk acceptance before production release.
 
+### High-severity finding triage notes
+
+The 18 high-severity matches represent 12 unique Debian CVEs:
+
+- OpenSSL QUIC: `CVE-2026-124709`, `CVE-2026-107494`, `CVE-2026-95691`
+- OpenSSL CMS/PKCS#7/PEM: `CVE-2026-107496`, `CVE-2026-121482`, `CVE-2026-107493`
+- OpenSSL DANE/AES-GCM-SIV: `CVE-2026-84786`, `CVE-2026-95692`, `CVE-2026-88823`
+- GCC/libstdc++: `CVE-2026-95619`, `CVE-2026-102010`
+- glibc gettext environment handling: `CVE-2026-84243`
+
+The initial code-path review found that the API uses Node's `node:http` server, the parser child uses PDF.js and the local JPEG decoder, the parser has `network_mode: none`, and the child launcher supplies only a minimal `LANG`/`TZ` environment (no `LANGUAGE`). The MTS application code does not directly invoke QUIC, DANE, CMS/PKCS#7, AES-GCM-SIV or PEM_X509_INFO APIs. This makes several reported attack paths appear outside the exercised request flow, but it is **not** a formal exploitability determination: the OpenSSL and C++ runtime libraries remain present in the image and may be reachable through runtime internals. No findings are suppressed or allowlisted. Independent security review and explicit risk disposition remain mandatory.
+
 ## Open blockers and next actions
 
 1. Review and disposition the 18 high-severity findings with no fix versions in the exact-image Grype report; rescan when Debian security updates become available.
