@@ -1,22 +1,25 @@
 export const VERIFICATION_API_VERSION = 'v1' as const;
 
-export type VerificationKind =
-  | 'individual_identity'
-  | 'government_id'
-  | 'face_match'
-  | 'liveness'
-  | 'business_registry'
-  | 'business_ownership'
-  | 'age_verification'
-  | 'address_verification'
-  | 'phone_verification'
-  | 'email_verification'
-  | 'aml_screening'
-  | 'sanctions_screening'
-  | 'pep_screening'
-  | 'fraud_risk_assessment'
-  | 'transaction_monitoring'
-  | 'travel_rule';
+export const VERIFICATION_KINDS = [
+  'individual_identity',
+  'government_id',
+  'face_match',
+  'liveness',
+  'business_registry',
+  'business_ownership',
+  'age_verification',
+  'address_verification',
+  'phone_verification',
+  'email_verification',
+  'aml_screening',
+  'sanctions_screening',
+  'pep_screening',
+  'fraud_risk_assessment',
+  'transaction_monitoring',
+  'travel_rule',
+] as const;
+
+export type VerificationKind = typeof VERIFICATION_KINDS[number];
 
 export type VerificationOutcome =
   | 'verified'
