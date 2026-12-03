@@ -1,4 +1,4 @@
-import type { CreateVerificationRequest, VerificationEvidence } from './contracts.js';
+import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
 
@@ -16,7 +16,7 @@ const MAX_TOTAL_EVIDENCE_BYTES = 10 * 1024 * 1024;
 const MAX_SUBJECT_REFERENCE = 128;
 const MAX_NOTICE_VERSION = 64;
 const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
-const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
+const KINDS: ReadonlySet<string> = new Set(VERIFICATION_KINDS);
 const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
 const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
