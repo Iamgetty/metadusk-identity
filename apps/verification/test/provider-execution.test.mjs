@@ -366,3 +366,21 @@ test('normalizes transaction monitoring and travel-rule provider results', async
     assert.equal(result.reasonCodes[0], reasonCode);
   }
 });
+
+
+test('scrubs Map and Set values from provider-owned output graphs', async () => {
+  const nested = { rawIdentity: 'sensitive-map-identity' };
+  const binary = new Uint8Array([4, 3, 2, 1]);
+  const map = new Map([['provider-key', nested], ['binary', binary]]);
+  const set = new Set(['sensitive-set-result', nested]);
+  const retainedResponse = {
+    ...structuredClone(validResult),
+    rawPayload: { map, set },
+  };
+  const result = await executeProviderCheck(mockAdapter(async () => retainedResponse), request, context);
+  assert.equal(result.outcome, 'verified');
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.rawIdentity, '');
+  assert.deepEqual([...binary], [0, 0, 0, 0]);
+});
