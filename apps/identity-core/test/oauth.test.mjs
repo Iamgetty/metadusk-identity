@@ -1,5 +1,5 @@
 import test from'node:test';import assert from'node:assert/strict';
-import{InMemoryApplicationRegistry}from'../src/application-registry.mjs';import{Ed25519SigningKeyStore}from'../src/oauth-signing-keys.mjs';import{OAuthAuthorizationServer}from'../src/oauth-server.mjs';
+import{InMemoryApplicationRegistry}from'../src/application-registry.mjs';import{InMemoryServiceIdentityRegistry}from'../src/service-identity-registry.mjs';import{Ed25519SigningKeyStore}from'../src/oauth-signing-keys.mjs';import{OAuthAuthorizationServer}from'../src/oauth-server.mjs';
 function setup(){let now=1800000000;const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform','trademask-api'],accessTokenTtlSeconds:300,now:()=>now});return{apps,keys,oauth,setNow:v=>now=v}}
 async function client(apps,scopes=['organisation:read','applications:manage']){return apps.create({ownerIdentityId:'mdi_owner',name:'Backend integration',type:'confidential',redirectUris:['https://backend.example.test/callback'],scopes})}
 test('client credentials issues signed tokens for approved audiences',async()=>{const{apps,oauth}=setup(),a=await client(apps);await assert.rejects(oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret,audience:'unknown'}),{code:'INVALID_AUDIENCE'});const t=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret,scope:'organisation:read',audience:'trademask-api'});assert.equal(t.token_type,'Bearer');assert.equal(t.expires_in,300);const c=oauth.validate(t.access_token,{audience:'trademask-api'});assert.equal(c.client_id,a.application.clientId);assert.equal(c.scope,'organisation:read')});
@@ -33,3 +33,33 @@ test('synchronous OAuth validation and introspection cannot bypass durable revoc
 });
 
 test('revoked applications invalidate already-issued synchronous OAuth tokens',async()=>{const{apps,oauth}=setup(),a=await client(apps),token=await oauth.issueClientCredentials({clientId:a.application.clientId,clientSecret:a.clientSecret});assert.ok(oauth.validate(token.access_token));await apps.revoke(a.application.clientId,'mdi_owner');assert.equal(oauth.validate(token.access_token),null);assert.equal(oauth.introspect(token.access_token,a.application.clientId).active,false)});
+
+
+test('service identities receive organisation-bound client-credentials tokens limited to their scopes',async()=>{
+ const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore();
+ const organisationId='mdi_org_'+'a'.repeat(32);
+ const created=await services.create({organisationId,name:'Build worker',scopes:['contracts:read','contracts:create']});
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],accessTokenTtlSeconds:300});
+ await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:'wrong'}),{code:'INVALID_CLIENT'});
+ await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'applications:manage'}),{code:'INVALID_SCOPE'});
+ const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'contracts:read'});
+ const claims=await oauth.validateAsync(issued.access_token);
+ assert.equal(claims.token_use,'service_access');
+ assert.equal(claims.sub,created.serviceIdentity.id);
+ assert.equal(claims.organisation_id,organisationId);
+ assert.equal(claims.scope,'contracts:read');
+ assert.equal(oauth.validate(issued.access_token).token_use,'service_access');
+ await services.revoke(created.serviceIdentity.id,organisationId);
+ assert.equal(await oauth.validateAsync(issued.access_token),null);
+});
+
+test('service identity tokens cannot be introspected after their organisation is unavailable through the service registry',async()=>{
+ const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore();
+ const organisationId='mdi_org_'+'b'.repeat(32);
+ const created=await services.create({organisationId,name:'Scoped worker',scopes:['contracts:read']});
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test'});
+ const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret});
+ assert.equal((await oauth.introspectAsync(issued.access_token,created.serviceIdentity.id)).active,true);
+ await services.revoke(created.serviceIdentity.id,organisationId);
+ assert.equal((await oauth.introspectAsync(issued.access_token,created.serviceIdentity.id)).active,false);
+});
