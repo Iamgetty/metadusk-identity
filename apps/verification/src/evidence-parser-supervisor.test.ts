@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startEvidenceParserSupervisor } from './evidence-parser-supervisor.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
+import type { VerificationEvidence } from './contracts.js';
 
 const launcherSource = fileURLToPath(new URL('../scripts/evidence-parser-launcher.c', import.meta.url));
 const probeSource = fileURLToPath(new URL('../test/evidence-parser-launcher-probe.c', import.meta.url));
@@ -47,19 +48,19 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
       assert.equal(socketStat.mode & 0o777, 0o600);
       process.env.METADUSK_PARSER_SOCKET = socketPath;
       process.env.NODE_ENV = 'production';
-      const evidence = [{ type: 'selfie' as const, mediaType: 'image/png', data: 'AAAA' }];
+      const evidence: VerificationEvidence = { type: 'selfie', mediaType: 'image/png', data: 'AAAA' };
       const oversized = await validateEvidenceInIsolatedProcess([
-        { ...evidence[0], data: 'A'.repeat(14 * 1024 * 1024 + 1) },
+        { ...evidence, data: 'A'.repeat(14 * 1024 * 1024 + 1) },
       ]);
       assert.equal(oversized, false);
 
       chmodSync(socketPath, 0o644);
-      await assert.rejects(validateEvidenceInIsolatedProcess(evidence), {
+      await assert.rejects(validateEvidenceInIsolatedProcess([evidence]), {
         name: 'EvidenceParserUnavailableError',
       });
       chmodSync(socketPath, 0o600);
 
-      const accepted = await validateEvidenceInIsolatedProcess(evidence);
+      const accepted = await validateEvidenceInIsolatedProcess([evidence]);
       assert.equal(accepted, true);
       await supervisor.close();
       assert.throws(() => lstatSync(socketPath), { code: 'ENOENT' });
@@ -93,7 +94,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
         childPath: slowChildPath,
       });
       try {
-        await assert.rejects(validateEvidenceInIsolatedProcess(evidence, undefined, 100), {
+        await assert.rejects(validateEvidenceInIsolatedProcess([evidence], undefined, 100), {
           name: 'EvidenceParserUnavailableError',
         });
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -119,7 +120,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
       });
       try {
         const controller = new AbortController();
-        const pending = validateEvidenceInIsolatedProcess(evidence, controller.signal);
+        const pending = validateEvidenceInIsolatedProcess([evidence], controller.signal);
         setTimeout(() => controller.abort(), 100);
         await assert.rejects(pending, { name: 'OperationAbortedError' });
         await new Promise((resolve) => setTimeout(resolve, 100));
