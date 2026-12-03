@@ -131,3 +131,10 @@ This validates the core resource/tag allow conditions and sensitive-action denie
 A fixed read-only document template now exists at `apps/verification/deploy/ssm/MTS-ReadOnly-Qualification-Document.json`. It has no parameters and runs only a fixed list of service/container/mount/architecture/credential-file-metadata/package-count inspections. It never reads the credential file contents, accepts no arbitrary shell string, makes no network request and performs no package or service mutation.
 
 A Node test at `apps/verification/test/ssm-qualification-document.test.mjs` validates the no-parameter shape and rejects forbidden command fragments. The document has **not** been created in AWS. It must receive independent review and explicit approval before deployment.
+
+
+## Human operator identity prerequisite — 2026-12-04
+
+A read-only IAM inventory found 19 roles, zero IAM users, zero IAM groups and no `AWSReservedSSO_*` Identity Center roles. The only account-wide administrator role in the inventory, `AccountFullAccessRole`, trusts an AWS service principal rather than a named human principal. It is attached to `AdministratorAccess` and is not an acceptable human operator trust target.
+
+Therefore a least-privilege operator role cannot yet be safely created with a human trust policy. First establish or identify the intended named AWS IAM Identity Center permission-set role (preferred) or another dedicated operator role ARN. Do not trust the AWS service principal from `AccountFullAccessRole`, do not trust the account root broadly, and do not reuse TradeMate deployment/diagnostic roles for MTS. Once the named principal ARN is available, the proposed trust policy can be restricted to that exact principal and the role can be tested before the AWS connector is switched.
