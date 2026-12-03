@@ -61,11 +61,11 @@ export function createFirstPartyAccountSecurityService({pool,identityRepository,
   async revokeAllSessions(id){const{rowCount}=await pool.query('UPDATE identity_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL AND expires_at>now()',[id]);return{revoked:rowCount}},
   async listSessions(id){const{rows}=await pool.query("SELECT encode(token_hash,'hex') id,created_at,last_seen_at,expires_at FROM identity_sessions WHERE identity_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 100",[id]);return rows.map(r=>({id:r.id,createdAt:new Date(r.created_at).toISOString(),lastSeenAt:new Date(r.last_seen_at??r.created_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString(),current:false}))},
   async revokeSession(id,sid){if(typeof sid!=='string'||!/^[a-f0-9]{64}$/.test(sid))return{revoked:false};const{rowCount}=await pool.query("UPDATE identity_sessions SET revoked_at=now() WHERE identity_id=$1 AND token_hash=decode($2,'hex') AND revoked_at IS NULL",[id,sid]);return{revoked:rowCount>0}},
-  async verifyCurrentMfa(id,proof){
+  async verifyCurrentMfa(id,proof,{allowPendingDeletion=false}={}){
     const client=await pool.connect();
     try{
       await client.query('BEGIN');
-      const identity=await client.query("SELECT id FROM identities WHERE id=$1 AND status='active' FOR UPDATE",[id]);
+      const identity=await client.query(allowPendingDeletion?"SELECT id FROM identities WHERE id=$1 AND status IN ('active','pending_deletion') FOR UPDATE":"SELECT id FROM identities WHERE id=$1 AND status='active' FOR UPDATE",[id]);
       if(identity.rowCount!==1){await client.query('COMMIT');return{required:false,verified:false};}
       const{rows}=await client.query('SELECT secret_ciphertext,secret_nonce,secret_tag,last_used_counter FROM identity_mfa_credentials WHERE identity_id=$1 AND enabled_at IS NOT NULL FOR UPDATE',[id]);
       if(!rows[0]){await client.query('COMMIT');return{required:false,verified:true};}
