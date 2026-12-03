@@ -3,6 +3,7 @@
 FROM gcr.io/distroless/nodejs24-debian12:nonroot@sha256:14d42e2511532589a7c7e01a753667a74fcc96266e137e8125006b87b0c32d0a AS runtime-base
 
 FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
+COPY --from=runtime-base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 WORKDIR /workspace/apps/verification
 RUN test "$(node --version)" = "v24.22.3"
 COPY apps/verification/package.json apps/verification/package-lock.json ./
@@ -11,6 +12,8 @@ COPY apps/verification/tsconfig.json ./tsconfig.json
 COPY apps/verification/src ./src
 COPY apps/verification/scripts/evidence-parser-launcher.c ./evidence-parser-launcher.c
 RUN npm run build \
+  && sed -i "s|http://deb.debian.org|https://deb.debian.org|g" /etc/apt/sources.list.d/debian.sources \
+  && test -s /etc/ssl/certs/ca-certificates.crt \
   && apt-get update \
   && apt-get install -y --no-install-recommends gcc libc6-dev \
   && apt-get install -y --only-upgrade libssl3 \
