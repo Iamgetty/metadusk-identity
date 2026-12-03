@@ -25,7 +25,7 @@ export async function verifyPostgres(pool){const{rows}=await pool.query("SELECT 
 import { timingSafeEqual } from 'node:crypto';
 import { validateRedirectUris } from './application-registry.mjs';
 import { ALL_PERMISSIONS } from './permissions.mjs';
-const OIDC_APP_SCOPES=['openid','profile','email'];
+const OIDC_APP_SCOPES=['openid','profile','email','offline_access'];
 function validateAppScopes(scopes){if(!Array.isArray(scopes)||scopes.length>ALL_PERMISSIONS.length||new Set(scopes).size!==scopes.length||scopes.some(scope=>!ALL_PERMISSIONS.includes(scope)&&!OIDC_APP_SCOPES.includes(scope)))throw fail('Application scopes must be unique permissions from the central catalogue.','INVALID_APPLICATION_SCOPES');return [...scopes]}
 
 const fail=(message,code)=>Object.assign(new Error(message),{code});
@@ -155,7 +155,7 @@ export class PostgresOAuthStateStore {
     return {status:'replay'};
    }
    if(requestedScopes&&requestedScopes.some(scope=>!row.scopes.includes(scope))){await client.query('COMMIT');return {status:'invalid_scope'};}
-   if(row.scopes.some(scope=>!activeApplication.scopes.includes(scope))){await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);await client.query('COMMIT');return {status:'invalid_scope'};}
+   if(row.scopes.some(scope=>!['openid','profile','email','offline_access'].includes(scope)&&!activeApplication.scopes.includes(scope))){await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);await client.query('COMMIT');return {status:'invalid_scope'};}
    if(new Date(row.expires_at).getTime()<=now*1000){await client.query('COMMIT');return {status:'expired'};}
    if(!consent.rows[0]||row.scopes.some(scope=>!consent.rows[0].scopes.includes(scope))) {
     await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);
