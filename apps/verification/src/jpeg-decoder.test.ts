@@ -109,7 +109,7 @@ test('JPEG decoder boundary remains total under deterministic bounded mutations'
       const candidate = Buffer.from(jpeg);
       try {
         const offset = 2 + next(candidate.length - 4);
-        candidate[offset] ^= 1 << next(8);
+        candidate[offset] = candidate[offset]! ^ (1 << next(8));
         const result = await decodeJpegPixels(candidate);
         assert.equal(typeof result, 'boolean');
       } finally {
