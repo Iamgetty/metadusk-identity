@@ -13,7 +13,16 @@ This document defines the evidence required before a document parser or image de
 - A timeout, crash, malformed output, worker restart, resource-limit breach, or policy violation must fail closed. Do not retry the same hostile input automatically.
 - Do not persist evidence, extracted text, thumbnails, parser output, or diagnostics containing personal data. Keep temporary artifacts in memory or an explicitly approved ephemeral worker filesystem that is destroyed with the worker.
 
-## Current implementation record\n\n- JPEG pixel decoder: `@jsquash/jpeg@1.6.0`, pinned in `package.json` and `package-lock.json`; package integrity is recorded in the lockfile. The package has no runtime dependencies and is licensed Apache-2.0. Its decoder is a WebAssembly build of MozJPEG 3.3.1; the codec notice identifies the underlying IJG, modified BSD-3-Clause and zlib licensing terms. Preserve the upstream package and codec notices in distributed artifacts.\n- JPEG decoding occurs only after bounded JPEG marker/segment preflight and only inside `evidence-validation-child.js`, which is launched as a disposable parser process. The API process does not import the decoder. The worker compiles the pinned WASM module locally; no network fetch or remote WASM locator is configured.\n- The worker rejects compressed JPEG input above 5 MiB and preflight rejects images above 12 million pixels. The existing systemd profile imposes 512 MiB memory, 100% CPU quota, four-second service lifetime, 64 file descriptors, no network namespace, and the native launcher imposes a two-second CPU limit. The parent API deadline remains three seconds. Decoded RGBA bytes are overwritten after validation; the worker is then terminated.\n- Automated tests now generate baseline and progressive JPEG fixtures and require successful pixel decoding; malformed JPEG bytes must fail. These tests are implementation checks, not a fuzzing corpus or independent security qualification.\n- PNG processing reconstructs and validates non-interlaced scanlines under a strict inflate-output cap; it is not a general-purpose PNG rendering/normalization pipeline. PDF.js remains a structural parser with bounded page/operator/text extraction.\n- The npm package publishes prebuilt WebAssembly. The repository has not yet demonstrated a reproducible rebuild of the exact distributed WASM bytes, a complete SBOM/license scan for the embedded codec, or independent security review. These remain release blockers.\n\n## Required decoder qualification
+## Current implementation record
+
+- JPEG pixel decoder: `@jsquash/jpeg@1.6.0`, pinned in `package.json` and `package-lock.json`; package integrity is recorded in the lockfile. The package has no runtime dependencies and is licensed Apache-2.0. Its decoder is a WebAssembly build of MozJPEG 3.3.1; the codec notice identifies the underlying IJG, modified BSD-3-Clause and zlib licensing terms. Preserve the upstream package and codec notices in distributed artifacts.
+- JPEG decoding occurs only after bounded JPEG marker/segment preflight and only inside `evidence-validation-child.js`, which is launched as a disposable parser process. The API process does not import the decoder. The worker compiles the pinned WASM module locally; no network fetch or remote WASM locator is configured.
+- The worker rejects compressed JPEG input above 5 MiB and preflight rejects images above 12 million pixels. The existing systemd profile imposes 512 MiB memory, 100% CPU quota, four-second service lifetime, 64 file descriptors, no network namespace, and the native launcher imposes a two-second CPU limit. The parent API deadline remains three seconds. Decoded RGBA bytes are overwritten after validation; the worker is then terminated.
+- Automated tests now generate baseline and progressive JPEG fixtures and require successful pixel decoding; malformed JPEG bytes must fail. These tests are implementation checks, not a fuzzing corpus or independent security qualification.
+- PNG processing reconstructs and validates non-interlaced scanlines under a strict inflate-output cap; it is not a general-purpose PNG rendering/normalization pipeline. PDF.js remains a structural parser with bounded page/operator/text extraction.
+- The npm package publishes prebuilt WebAssembly. The repository has not yet demonstrated a reproducible rebuild of the exact distributed WASM bytes, a complete SBOM/license scan for the embedded codec, or independent security review. These remain release blockers.
+
+## Required decoder qualification
 
 For each selected decoder and pinned version, record:
 
@@ -29,7 +38,8 @@ For each selected decoder and pinned version, record:
 
 ## Acceptance tests
 
-- Valid baseline and progressive JPEGs fully decode within configured limits (automated implementation tests added).\n- Valid supported non-interlaced PNGs pass bounded inflate and scanline reconstruction; unsupported interlaced PNGs are rejected.
+- Valid baseline and progressive JPEGs fully decode within configured limits (automated implementation tests added).
+- Valid supported non-interlaced PNGs pass bounded inflate and scanline reconstruction; unsupported interlaced PNGs are rejected.
 - Truncated, malformed and adversarial files are rejected without process crash propagation or API availability impact.
 - Dimensions and decoded-pixel limits are enforced before full allocation.
 - A small compressed file that expands beyond the output budget is terminated safely.
