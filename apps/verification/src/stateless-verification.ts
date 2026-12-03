@@ -125,7 +125,7 @@ export async function executeStatelessVerification(
     }
 
     const adapter = adapters.find((candidate) => candidate.adapterKey === route.adapter.adapterKey);
-    if (!adapter) throw new Error('The approved provider adapter is unavailable.');
+    if (!adapter || adapter.key !== route.adapter.adapterKey) throw new CoverageUnavailableError();
 
     const check = await executeProviderCheck(adapter, request, {
       tenantId,
