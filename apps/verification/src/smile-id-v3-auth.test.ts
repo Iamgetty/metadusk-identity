@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mintSmileIdV3SandboxToken, SmileIdV3AuthenticationError } from './smile-id-v3-auth.js';
+import { mintSmileIdV3SandboxToken, buildSmileIdV3RequestHeaders, SmileIdV3AuthenticationError } from './smile-id-v3-auth.js';
 
 const configuration = {
   partnerId: '9691',
