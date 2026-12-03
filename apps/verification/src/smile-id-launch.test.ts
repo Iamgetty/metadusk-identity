@@ -145,3 +145,45 @@ test('Smile ID signatures normalize numeric timestamps to ISO 8601', () => {
   assert.equal(generated.timestamp, new Date(milliseconds).toISOString());
   assert.equal(verifySmileIdSignature(configuration, milliseconds, generated.signature), true);
 });
+
+
+import { submitSmileIdBasicKyc } from './smile-id-client.js';
+
+test('Smile ID Basic KYC clears nested provider response strings, including arrays', async () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const providerPayload: Record<string, unknown> = {
+    timestamp,
+    signature,
+    PartnerParams: { job_id: '', user_id: '' },
+    ResultCode: '1012',
+    Actions: { Verify_ID_Number: 'Verified' },
+    nested: [{ name: 'private-name', identifiers: ['private-id'] }],
+  };
+  const fetcher = async () => ({
+    ok: true,
+    json: async () => {
+      providerPayload.PartnerParams = { job_id: expectedJobId, user_id: expectedUserId };
+      return providerPayload;
+    },
+  } as unknown as Response);
+  let expectedJobId = '';
+  let expectedUserId = '';
+  const result = await submitSmileIdBasicKyc(configuration, {
+    countryCode: 'NG', idType: 'NIN', idNumber: '12345678901',
+  }, {
+    now: () => new Date(timestamp),
+    fetcher: async (input, init) => {
+      const body = JSON.parse(String(init?.body)) as { partner_params: { job_id: string; user_id: string } };
+      expectedJobId = body.partner_params.job_id;
+      expectedUserId = body.partner_params.user_id;
+      return fetcher();
+    },
+  });
+  assert.equal(result.outcome, 'verified');
+  assert.deepEqual(providerPayload.nested, [{ name: '', identifiers: [''] }]);
+  assert.deepEqual(providerPayload.PartnerParams, { job_id: '', user_id: '' });
+  assert.equal(providerPayload.timestamp, '');
+  assert.equal(providerPayload.signature, '');
+});
