@@ -38,7 +38,7 @@ test('snapshots metadata and preserves disabled state', () => {
   assert.equal(result[0]?.status, 'disabled');
   assert.equal(Object.isFrozen(result[0]?.countryCodes), true);
   assert.equal(Object.isFrozen(result[0]?.capabilities), true);
-  source.countryCodes = ['KE'];
+  (source.countryCodes as string[]).push('KE');
   assert.deepEqual(result[0]?.countryCodes, ['NG']);
 });
 
