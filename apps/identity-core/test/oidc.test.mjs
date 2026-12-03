@@ -84,3 +84,32 @@ test('S256 PKCE challenge must have the exact SHA-256 base64url length', async (
     codeChallengeMethod: 'S256',
   }), { code: 'INVALID_PKCE' });
 });
+
+test('authorization evaluates auth_time using the configured server clock', async () => {
+ const f = await fixture();
+ const fixedNow = Math.floor(Date.parse('2026-12-03T00:00:00.000Z') / 1000);
+ const clocked = new OpenIdConnectServer({
+  applicationRegistry: f.apps,
+  identityService: f.identityService,
+  signingKeys: f.keys,
+  issuer: 'https://identity.example.test',
+  now: () => fixedNow,
+ });
+ const request = {
+  identityId: f.identity.id,
+  clientId: f.app.application.clientId,
+  redirectUri: f.app.application.redirectUris[0],
+  scope: 'openid',
+  state: randomBytes(16).toString('base64url'),
+  nonce: randomBytes(16).toString('base64url'),
+  codeChallenge: f.challenge,
+  codeChallengeMethod: 'S256',
+ };
+ await assert.rejects(
+  clocked.beginAuthorization({ ...request, authTime: '2026-12-03T00:00:01.000Z' }),
+  { code: 'INVALID_AUTH_TIME' },
+ );
+ await assert.doesNotReject(
+  clocked.beginAuthorization({ ...request, authTime: '2026-12-02T23:59:59.000Z' }),
+ );
+});
