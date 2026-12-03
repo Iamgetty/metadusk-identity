@@ -35,6 +35,9 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
 
 test('rejects non-HTTPS callbacks and untrusted upload hosts', async () => {
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
+    jobType: 2, callbackUrl: 'https://customer.example.com/callback', correlationId: 'opaque-1',
+  }), SmileIdWebApiError);
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
     jobType: 4, callbackUrl: 'http://customer.example.com/callback', correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
