@@ -96,3 +96,29 @@ For cross-border transaction products, `countryCode` must match the transaction 
 For Smile ID Web API jobs, the customer supplies an HTTPS callback URL whose exact hostname is allowlisted in the server-side integration configuration. The MTS helper signs and submits the job, uploads the in-memory evidence archive, and returns opaque provider/job references only. It does not host a callback receiver or retain job state.
 
 The callback normalizer verifies the provider signature and returns the provider job reference, user reference, job type, result code, finality flag, timestamp and allowlisted action values. When the provider echoes `PartnerParams.customer_correlation_id`, the normalized result exposes it as `correlationId`; this value must be an opaque customer-generated key, never personal data. Customers must correlate the callback against their own job record and implement durable idempotency, replay handling, progressive-result updates and final decision policy in their own systems. A valid signature alone does not establish that a callback is fresh, expected or final. Do not treat intermediate callbacks as a completed decision, and do not assume that provider job creation means verification passed.
+
+
+### Smile ID country ID-type activation
+
+Basic KYC is fail-closed by country and exact provider ID-type identifier. Configure
+`SMILE_ID_ENABLED_ID_TYPES_JSON` only after the Smile ID partner administrator has
+confirmed that each listed ID type is activated for the relevant partner account.
+The value is a JSON array, for example:
+
+```json
+[
+  {
+    "countryCode": "NG",
+    "idTypes": ["EXACT_PARTNER_ID_TYPE"],
+    "partnerActivationConfirmed": true
+  }
+]
+```
+
+The example identifier is a placeholder, not a claim that a Nigerian ID route is
+enabled. No country or ID type is pre-enabled in code. The registry rejects
+unconfirmed activations, unknown rollout countries, duplicate entries and
+malformed identifiers. A missing setting creates an empty registry and Basic
+KYC requests are rejected before contacting Smile ID. Document verification,
+government-database lookup, face matching, liveness and legal/provider approval
+remain separate launch qualifications.
