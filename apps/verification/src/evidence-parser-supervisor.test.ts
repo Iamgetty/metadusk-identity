@@ -68,7 +68,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
       writeFileSync(failingChildPath, [
         "process.stdin.resume();",
         "process.stdin.on('end', () => process.stdout.write('1', () => process.exit(1)));",
-      ].join('\\n'), { mode: 0o600 });
+      ].join('\n'), { mode: 0o600 });
       const failingSupervisor = await startEvidenceParserSupervisor({
         socketPath,
         launcherPath,
@@ -86,7 +86,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
       writeFileSync(slowChildPath, [
         "process.stdin.resume();",
         "process.stdin.on('end', () => setTimeout(() => process.stdout.write('1'), 5000));",
-      ].join('\\n'), { mode: 0o600 });
+      ].join('\n'), { mode: 0o600 });
       const timeoutSupervisor = await startEvidenceParserSupervisor({
         socketPath,
         launcherPath,
@@ -111,7 +111,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
       writeFileSync(abortChildPath, [
         "process.stdin.resume();",
         "process.stdin.on('end', () => setTimeout(() => process.stdout.write('1'), 5000));",
-      ].join('\\n'), { mode: 0o600 });
+      ].join('\n'), { mode: 0o600 });
       const abortSupervisor = await startEvidenceParserSupervisor({
         socketPath,
         launcherPath,
