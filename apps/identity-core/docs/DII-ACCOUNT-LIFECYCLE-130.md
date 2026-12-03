@@ -172,6 +172,27 @@
 - [x] Password change revokes sessions and OAuth credentials in a transaction.
 - [x] TOTP enrollment, replay protection, recovery codes and disable flow exist.
 - [x] Account-security rate-limit integration exists in HTTP routes.
-- [ ] Account deletion request, 30-day grace period and cancellation are not implemented.
+- [ ] Account deletion lifecycle is only partially implemented; see the current implementation boundary below.
 - [ ] Finalization worker and ownership/dependency policy are not implemented.
 - [ ] End-to-end deletion and restore/replay qualification is not complete.
+
+
+## Implementation progress — 2026-12-03
+
+Implemented on the current implementation branch (not deployed):
+
+- Migration `0017_account_deletion_grace_period.sql` adds the `pending_deletion` identity state, request/scheduled timestamps, a database check enforcing at least 30 days, and a partial due-account index.
+- `PostgresAccountDeletionService.request()` locks the identity row, refuses requests while any organisation, OAuth application, or federation resource remains owned by the identity, transitions the identity atomically, revokes interactive sessions and refresh tokens, increments application token versions, revokes outstanding access tokens, clears pending consent/authorization state and MFA login challenges, and writes an audit event.
+- The HTTP `POST /v1/account-deletion/requests` endpoint is first-party DII-only, rate-limited, requires a session authenticated within the preceding 10 minutes, returns a 202 schedule, and clears the current session cookie.
+- `PostgresAccountDeletionService.cancel()` is implemented internally. It locks the identity row, uses PostgreSQL time to enforce the grace-period boundary, restores active status, records an audit event, and explicitly requires a fresh session. It does not restore revoked credentials.
+- Automated service tests cover the fixed grace period, scheduling, ownership blockers, transactional rollback, cancellation, and expiry.
+
+Not yet complete and therefore not launch-ready:
+
+- MFA proof and a separate explicit confirmation step are not yet required by the deletion-request endpoint.
+- There is not yet a safe customer-facing cancellation/recovery route. A pending-deletion identity cannot authenticate through the normal login/session flow, so the internal cancellation method must not be exposed as an ordinary authenticated route.
+- No due-account finalization worker exists. No identity or dependent data is hard-deleted.
+- Legal holds, statutory retention, backup/replica deletion replay, ownership-transfer UX, and restore qualification remain unresolved.
+- The account-deletion service is currently wired only into the first-party PostgreSQL persistence composition; customer-installed/headless provider mode remains customer-owned and unchanged.
+
+Do not mark this workstream complete until the remaining items have dedicated implementation, tests, operational controls, and release evidence.
