@@ -306,3 +306,26 @@ test('Smile ID Basic KYC rejects impossible, future and out-of-policy birth date
   }
   assert.equal(calls, 0);
 });
+
+
+test('Smile ID provider response scrubbing handles deeply nested JSON without recursive stack growth', async () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const nested = '['.repeat(12_000) + '"sensitive-provider-field"' + ']'.repeat(12_000);
+  const fetcher = async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { partner_params: { job_id: string; user_id: string } };
+    const payload = '{"timestamp":' + JSON.stringify(timestamp) +
+      ',"signature":' + JSON.stringify(signature) +
+      ',"PartnerParams":' + JSON.stringify(body.partner_params) +
+      ',"ResultCode":"1012","Actions":{"Verify_ID_Number":"Verified"},"nested":' + nested + '}';
+    return new Response(payload, { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const result = await submitSmileIdBasicKyc(configuration, {
+    countryCode: 'NG', idType: 'NIN', idNumber: '12345678901',
+  }, {
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    now: () => new Date(timestamp), fetcher,
+  });
+  assert.equal(result.outcome, 'verified');
+});
