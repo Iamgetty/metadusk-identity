@@ -12,6 +12,9 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 workdir="$(mktemp -d)"
+# The pinned Distroless scanner runs as its non-root UID. Make only this
+# ephemeral directory traversable and the exported archive readable.
+chmod 0755 "$workdir"
 cleanup() {
   rm -rf "$workdir"
 }
@@ -20,6 +23,7 @@ trap cleanup EXIT
 image_archive="$workdir/mts-runtime-image.tar"
 echo "Exporting final runtime image for offline secret scanning..."
 docker save --output "$image_archive" "$IMAGE"
+chmod 0444 "$image_archive"
 
 echo "Pulling the pinned Trivy scanner..."
 docker pull "$SCANNER_IMAGE" >/dev/null
