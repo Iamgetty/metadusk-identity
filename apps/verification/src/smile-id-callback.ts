@@ -10,6 +10,12 @@ const SAFE_ACTIONS = new Set([
   'Selfie_To_ID_Card_Compare',
   'Selfie_To_ID_Authority_Compare',
   'Register_Selfie',
+  'Selfie_Provided',
+  'Selfie_To_Registered_Selfie_Compare',
+  'Human_Review_Selfie_Check',
+  'Human_Review_Compare',
+  'Human_Review_Update_Selfie',
+  'Update_Registered_Selfie_On_File',
 ]);
 const SAFE_ACTION_VALUES = new Set([
   'Verified', 'Returned', 'Passed', 'Failed', 'Under Review',
@@ -21,6 +27,8 @@ export interface NormalizedSmileIdCallback {
   provider: 'smile-id';
   jobId: string;
   userId: string;
+  jobType: 2 | 4;
+  smileJobId?: string;
   resultCode: string;
   final: boolean;
   timestamp: string;
@@ -56,9 +64,13 @@ export function normalizeSmileIdCallback(
       !isRecord(payload.Actions) ||
       !boundedIdentifier(payload.PartnerParams.job_id) ||
       !boundedIdentifier(payload.PartnerParams.user_id) ||
+      (payload.PartnerParams.job_type !== 2 && payload.PartnerParams.job_type !== '2' &&
+       payload.PartnerParams.job_type !== 4 && payload.PartnerParams.job_type !== '4') ||
+      (payload.SmileJobID !== undefined && !boundedIdentifier(payload.SmileJobID)) ||
       typeof payload.ResultCode !== 'string' || !/^\d{4}$/.test(payload.ResultCode) ||
       typeof payload.timestamp !== 'string' ||
       typeof payload.signature !== 'string' ||
+      !Number.isFinite(Date.parse(payload.timestamp)) ||
       (payload.IsFinalResult !== 'true' && payload.IsFinalResult !== 'false' &&
        payload.IsFinalResult !== true && payload.IsFinalResult !== false) ||
       !verifySmileIdSignature(configuration, payload.timestamp, payload.signature)) {
@@ -76,6 +88,8 @@ export function normalizeSmileIdCallback(
     provider: 'smile-id',
     jobId: payload.PartnerParams.job_id,
     userId: payload.PartnerParams.user_id,
+    jobType: Number(payload.PartnerParams.job_type) as 2 | 4,
+    ...(typeof payload.SmileJobID === 'string' ? { smileJobId: payload.SmileJobID } : {}),
     resultCode: payload.ResultCode,
     final: payload.IsFinalResult === 'true' || payload.IsFinalResult === true,
     timestamp: payload.timestamp,
