@@ -9,8 +9,8 @@ MTS remains headless, stateless and database-free. Smile ID callbacks must be de
 1. The customer creates a durable verification-attempt record and an unpredictable opaque correlation ID before asking MTS to prepare a provider job.
 2. The customer calls the MTS job-preparation function with its fixed HTTPS callback URL, exact callback-host allowlist, job type and opaque correlation ID.
 3. MTS submits the provider job-preparation request and returns the provider upload details. MTS does not persist the attempt, callback URL, job identifiers or result.
-4. The customer atomically stores the returned MTS job ID, provider job ID, provider user ID and correlation relationship before uploading evidence to the provider.
-5. Smile ID calls the customer receiver directly. The receiver reads the raw request only into bounded memory, verifies the provider signature with the customer's sandbox/production secret, and passes the payload through the MTS callback normalizer or an equivalent pinned implementation.
+4. The customer atomically stores the returned provider job ID, provider user ID, SmileJobID (when returned) and correlation relationship before uploading evidence to the provider.
+5. Smile ID calls the customer receiver directly. The receiver reads the raw request only into bounded memory, verifies the provider signature with the customer's sandbox/production secret, and passes the payload through the MTS callback normalization logic (if integrated from reviewed source) or an equivalent pinned implementation.
 6. The receiver verifies that the callback job ID, user ID, job type and correlation ID match the stored attempt. Unknown or mismatched callbacks are rejected and alerted without logging payload contents.
 7. The receiver computes a cryptographic digest of the exact raw callback body and inserts a callback-receipt row under a unique constraint. In the same database transaction, it applies only a permitted state transition and records the normalized, allowlisted outcome.
 8. The receiver returns success only after the transaction commits. A duplicate delivery with the same receipt digest is acknowledged idempotently; a conflicting callback must not overwrite a terminal result.
@@ -19,7 +19,7 @@ MTS remains headless, stateless and database-free. Smile ID callbacks must be de
 
 The customer owns the following records and retention policy:
 
-- Verification attempt: opaque customer attempt ID, correlation ID, MTS job ID, provider job ID/user ID, product/country/document-type approval version, current state, creation/expiry timestamps.
+- Verification attempt: opaque customer attempt ID, correlation ID, provider job ID/user ID, SmileJobID, product/country/document-type approval version, current state, creation/expiry timestamps.
 - Callback receipt: provider identifier, provider job ID, raw-body digest, received timestamp, normalized result code/action set, final flag and processing status.
 - State transition: previous state, next state, decision policy version and commit timestamp.
 
