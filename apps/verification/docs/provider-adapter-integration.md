@@ -93,3 +93,12 @@ Cancellation requirements for HTTP adapter callbacks:
 - Declared oversized response bodies are cancelled before parsing, just like streamed responses that exceed the configured byte cap.
 
 Cancellation is cooperative. A callback that ignores its signal may continue internal work after the service has timed out; this is why adapters must be reviewed and tested, not treated as a sandbox.
+
+
+## Reviewed runtime registration boundary
+
+`src/provider-runtime-registry.ts` validates and snapshots adapter instances before they enter the service runtime. `loadVerificationRuntimeFromEnv` accepts those instances only through its typed dependency-injection argument. Provider modules are not selected by environment variable, imported dynamically, or constructed from user-controlled configuration.
+
+The executable service currently calls the runtime loader without injected adapters. Therefore its provider registry remains empty. A future provider implementation must be statically imported and constructed in reviewed source, then passed through the same validation boundary only after its provider-specific approval record and activation authorization exist. The presence of an adapter instance is not, by itself, permission to transmit identity evidence: the independent country/product coverage registry and route approvals remain mandatory.
+
+The registry snapshots country, product, assurance and verification-kind metadata, rejects duplicate or inconsistent declarations, and preserves disabled status. It does not store credentials, evidence, customer attempts, provider responses or any end-user identity data. Do not add dynamic module loading or provider endpoint/secret values to the coverage registry as a shortcut.
