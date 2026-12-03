@@ -337,3 +337,13 @@ All V3 tests use mock fetchers and synthetic signatures. No V3 verification endp
 ## Latest consolidated review-packet head — 2026-12-03
 
 The current PR #80 head `38fb77ab96aecdaa5c938583a11d2a0c2e1b9b85` passed the full Verification platform CI run [47200448859](https://github.com/Iamgetty/metadusk-identity/actions/runs/47200448859), including the release-gate check, and staging smoke [47200447575](https://github.com/Iamgetty/metadusk-identity/actions/runs/47200447575). All code changes were already tested on the preceding exact code head; this latest head adds only review-packet documentation. PR #80 remains draft and unmerged.
+
+## Native parser seccomp qualification on x86_64 and AArch64 — 2026-12-03
+
+The exact PR #80 head 7e34bc882225244d98e067f0c2f46eaae8f5110f passed Verification platform CI [47201220561](https://github.com/Iamgetty/metadusk-identity/actions/runs/47201220561), including the production-release gate, and staging smoke [47201220702](https://github.com/Iamgetty/metadusk-identity/actions/runs/47201220702).
+
+The new native matrix job ran on ubuntu-latest (x86_64) and ubuntu-24.04-arm (AArch64), compiled the actual evidence-parser-launcher.c and a syscall probe on each architecture, and executed the probe through the production launcher. Both architectures passed:
+- AF_UNIX socketpair and local send/receive remain available for private IPC.
+- socket(AF_INET), connect, bind, listen, accept, accept4, io_uring_setup, io_uring_enter and io_uring_register are denied with EPERM.
+
+This closes MTS-HQ-124 for the two architectures explicitly supported by the native launcher. The full Docker runtime/container isolation qualification remains independently run on x86_64; this evidence does not claim a full ARM64 deployment qualification.
