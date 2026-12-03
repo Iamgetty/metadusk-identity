@@ -179,3 +179,17 @@ The initial code-path review found that the API uses Node's `node:http` server, 
 ## Acceptance decision
 
 **OPEN — partial host/container qualification only.** This evidence is not production approval, does not prove physical zeroization, and does not authorize provider activation, country enablement, production traffic, merge or deployment.
+
+
+## Current sandbox credential-delivery verification — 2026-12-03
+
+A read-only SSM inspection was performed against dedicated host `i-0ecdbd413082e2c08` in `eu-north-1` after the V3 adapter changes. The EC2 instance was `running`, type `t3.small`, and SSM reported `Online`.
+
+- `mts-runtime.service` is active.
+- Host `/run` is a `tmpfs`.
+- The approved Smile ID sandbox credential file exists at `/run/metadusk-mts-secrets/smile-id.json`, owned by UID/GID `65532:65532`, mode `0400`, size 70 bytes. The credential contents were not read or printed.
+- `mts-production-qualification` is healthy and `mts-parser-sidecar` is running. The runtime image is `metadusk-verification:debian13`.
+- The credential-delivery path is host tmpfs only. The API reads the protected file; the parser sidecar is not given the credential file. Shutdown cleanup unlinks the transient file. This is best-effort cleanup, not proof of physical zeroization.
+- No provider verification job was submitted. No provider request, token exchange, country activation or production credential use was performed by this inspection.
+
+This records the user's explicit approval for sandbox-secret injection only. It does not expand approval to live provider requests, production credentials, provider activation, production traffic, merge or deployment. The host remains a running billable resource; its auto-stop timer and existing budget alerts remain the cost controls, not a hard billing cap.
