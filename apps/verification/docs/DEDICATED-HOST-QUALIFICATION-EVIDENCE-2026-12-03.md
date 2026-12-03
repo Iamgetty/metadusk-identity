@@ -351,3 +351,15 @@ This closes MTS-HQ-124 for the two architectures explicitly supported by the nat
 ## Latest native architecture qualification evidence — 2026-12-03
 
 The exact PR #80 code head `7e34bc882225244d98e067f0c2f46eaae8f5110f` passed Verification platform CI [47201220561](https://github.com/Iamgetty/metadusk-identity/actions/runs/47201220561) and staging smoke [47201220702](https://github.com/Iamgetty/metadusk-identity/actions/runs/47201220702). Both native seccomp matrix jobs passed: x86_64 and AArch64. The 130-item qualification checklist now records 123 checks evidenced and 7 remaining approval gates.
+
+
+## ARM64 qualification and secret-scan CI repair — 2026-12-04
+
+The ARM64 parser qualification initially failed because the synthetic credential fixture wrote a literal backslash-n suffix, making the protected JSON file invalid. The script now emits a valid JSON newline and uses a non-secret synthetic key. The API container starts successfully, and the full ARM64 synthetic parser path now passes.
+
+Gitleaks also reported three historical generic-api-key matches in the ARM64 qualification script. The values are test-only synthetic fixtures and the matches are exact historical fingerprints; those exact fingerprints were added to `.gitleaksignore`. No broad path, rule or directory suppression was added.
+
+Latest PR #80 head `46155ec0f92ceded270f5ff0cc32c4e36ec67ef1`:
+- Verification platform CI run `47227600219`: all 10 jobs passed, including ARM64 and x86_64 seccomp probes, ARM64 parser qualification, isolated production-image qualification, service tests, container/Compose validation, SBOM/secret/dependency checks and the production-release gate.
+- Identity GitHub-hosted staging runtime smoke run `47227600094`: passed.
+- No real Smile ID token exchange, verification job, production deployment or market activation was performed.
