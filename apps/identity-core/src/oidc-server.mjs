@@ -105,7 +105,7 @@ export class OpenIdConnectServer {
     if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
-    const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:record.scopes.join(' '),token_use:'oidc_access'};
+    const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,client_version:app.tokenVersion??1,scope:record.scopes.join(' '),token_use:'oidc_access'};
     const accessToken=await this.keys.signClaims(access);
     const offlineAccess=record.scopes.includes('offline_access');
     let refreshToken;
@@ -115,11 +115,11 @@ export class OpenIdConnectServer {
       familyId=randomBytes(24).toString('base64url');
       const refreshExpiresAt=now+this.refreshTtl;
       if(this.stateStore)await this.stateStore.createRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),familyId,identityId:record.identityId,clientId,scopes:record.scopes,authTime:record.authTime,expiresAt:refreshExpiresAt,jti,accessExpiresAt:access.exp});
-      else this.#refreshTokens.set(digest(refreshToken),{familyId,identityId:record.identityId,clientId,scopes:[...record.scopes],authTime:record.authTime,expiresAt:refreshExpiresAt,consumed:false,revoked:false});
+      else this.#refreshTokens.set(digest(refreshToken),{familyId,identityId:record.identityId,clientId,scopes:[...record.scopes],authTime:record.authTime,clientVersion:app.tokenVersion??1,expiresAt:refreshExpiresAt,consumed:false,revoked:false});
     }
     if(this.stateStore&&!offlineAccess)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);
     else if(!this.stateStore)this.#issued.set(jti,{identityId:record.identityId,clientId,exp:access.exp,familyId});
-    const idToken=await this.keys.signClaims({iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,nonce:record.nonce,auth_time:record.authTime});
+    const idToken=await this.keys.signClaims({iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,nonce:record.nonce,auth_time:record.authTime,client_version:app.tokenVersion??1});
     return{access_token:accessToken,token_type:'Bearer',expires_in:this.accessTtl,scope:access.scope,id_token:idToken,...(refreshToken?{refresh_token:refreshToken}: {})};
   }
 
@@ -138,7 +138,7 @@ export class OpenIdConnectServer {
     } else {
       const key=digest(refreshToken),prior=this.#refreshTokens.get(key);
       if(!prior)rotated={status:'invalid'};
-      else if(prior.clientId!==clientId)rotated={status:'invalid'};
+      else if(prior.clientId!==clientId||(prior.clientVersion??1)!==(app.tokenVersion??1)) {for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;rotated={status:'invalid'};}
       else if(prior.consumed||prior.revoked||prior.processing) {
         for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
         for(const[jti,value]of this.#issued)if(value.familyId===prior.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);
@@ -162,7 +162,7 @@ export class OpenIdConnectServer {
           } else {
             prior.processing=false;
             prior.consumed=true;
-            rotated={status:'rotated',familyId:prior.familyId,identityId:prior.identityId,clientId:prior.clientId,scopes:[...prior.scopes],authTime:prior.authTime};
+            rotated={status:'rotated',familyId:prior.familyId,identityId:prior.identityId,clientId:prior.clientId,scopes:[...prior.scopes],authTime:prior.authTime,clientVersion:prior.clientVersion??1};
             this.#refreshTokens.set(digest(replacement),{...rotated,expiresAt:prior.expiresAt,consumed:false,revoked:false});
           }
         }
@@ -175,7 +175,7 @@ export class OpenIdConnectServer {
     if(rotated.scopes.some(value=>!oidcScopes.has(value)&&!app.scopes.includes(value))){for(const value of this.#refreshTokens.values())if(value.familyId===rotated.familyId)value.revoked=true;for(const[jti,value]of this.#issued)if(value.familyId===rotated.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);throw fail('A previously granted scope is no longer enabled for this client.','INVALID_SCOPE');}
     const identity=await this.identities.getById(rotated.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
-    const jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:rotated.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,scope:scopes.join(' '),token_use:'oidc_access'};
+    const jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:rotated.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,client_version:app.tokenVersion??1,scope:scopes.join(' '),token_use:'oidc_access'};
     const accessToken=await this.keys.signClaims(access);
     if(this.stateStore)await this.stateStore.recordIssuedToken(jti,rotated.identityId,clientId,access.exp,rotated.familyId);
     else this.#issued.set(jti,{identityId:rotated.identityId,clientId,exp:access.exp,familyId:rotated.familyId});
@@ -209,6 +209,9 @@ export class OpenIdConnectServer {
     if(typeof token!=='string'||token.length>16384)return null;
     const claims=this.keys.verifyToken(token),now=this.now();
     if(!claims||claims.iss!==this.issuer||claims.token_use!=='oidc_access'||typeof claims.sub!=='string'||typeof claims.client_id!=='string'||claims.aud!==claims.client_id||!Number.isInteger(claims.iat)||!Number.isInteger(claims.exp)||claims.exp<=now||claims.iat>now+30||typeof claims.jti!=='string'||typeof claims.scope!=='string')return null;
+    if(!Number.isSafeInteger(claims.client_version)||claims.client_version<1)return null;
+    const app=await this.apps.find(claims.client_id);
+    if(!app||app.status!=='active'||(app.tokenVersion??1)!==claims.client_version)return null;
     if(this.stateStore?await this.stateStore.isTokenRevoked(claims.jti):this.#revoked.has(claims.jti))return null;
     return claims;
   }
