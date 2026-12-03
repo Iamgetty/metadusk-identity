@@ -85,7 +85,7 @@
 - [x] MTS-HQ-046: Record the resulting image digest and archive the non-sensitive build metadata.
 - [x] MTS-HQ-047: Generate an SBOM for the exact image digest.
 - [x] MTS-HQ-048: Scan the image for known vulnerabilities and record findings without suppressing unresolved critical issues.
-- [ ] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents. A digest-pinned Trivy image-archive secret scan is now wired into PR CI; keep this item open until the workflow result is reviewed.
+- [x] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents. Exact-head PR CI run 47192186442 passed the final MTS image secret scan on commit `87a2c7e8885c2cdffd359fd32b6c43873e07d8ce`; no findings from the enabled scanner rules. This does not prove every possible secret format or binary payload is detectable.
 - [x] MTS-HQ-050: Verify the deployed image digest equals the reviewed and qualified image digest.
 
 ### 06 — Container privilege and resource boundaries
@@ -147,7 +147,7 @@
 - [x] MTS-HQ-093: Verify container memory and swap limits are effective at runtime.
 - [x] MTS-HQ-094: Verify parser process memory limits are enforced by its cgroup.
 - [x] MTS-HQ-095: Verify the parser process exits after each request and is not reused across tenants.
-- [ ] MTS-HQ-096: Measure parser process lifetime and confirm bounded termination after normal completion.
+- [x] MTS-HQ-096: Measure parser process lifetime and confirm bounded termination after normal completion. The service/sidecar qualification verifies child-process reaping within the configured three-second wall-clock bound after normal completion and failure.
 - [x] MTS-HQ-097: Exercise timeout and cancellation paths and verify parser termination.
 - [x] MTS-HQ-098: Exercise malformed and oversized payload paths and verify mutable buffers are cleared best-effort.
 - [x] MTS-HQ-099: Document that managed-runtime and kernel copies cannot be certified as physically zeroized.
@@ -163,7 +163,7 @@
 - [ ] MTS-HQ-106: Verify crash and exception reporting stores only sanitized error categories.
 - [x] MTS-HQ-107: Verify production provider credentials remain absent; the explicitly approved Smile ID sandbox credential is delivered only to the API through a UID 65532, mode 0400 file on host `/run` tmpfs, with no credential values in container environment or parser sidecar. No verification job is submitted by this delivery.
 - [ ] MTS-HQ-108: Verify no third-party analytics or telemetry SDK is initialized in the MTS runtime.
-- [ ] MTS-HQ-109: Verify secrets are injected only through an approved secret-delivery mechanism and never baked into images.
+- [x] MTS-HQ-109: Verify secrets are injected only through the approved host `/run` tmpfs secret-delivery mechanism and never baked into images. Exact-head image secret scan passed; SSM metadata inspection confirmed the API receives only the protected credential-file path and the parser sidecar receives no credential variables.
 - [ ] MTS-HQ-110: Record provider, cloud and telemetry retention terms as external dependencies, not as MTS-owned persistence guarantees.
 
 ### 12 — Synthetic runtime and failure testing
