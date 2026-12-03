@@ -281,3 +281,12 @@ test('password change fails closed when a customer identity provider has not imp
  assert.equal(response.status,501);
  assert.equal((await response.json()).error.code,'capability_not_configured');
 });
+
+
+test('all-session revocation is rate-limited and delegated to the configured identity provider',async t=>{
+ let observed,subject;
+ const base=await withServer(t,{accountSecurityService:{async revokeAllSessions(id){subject=id;return{revoked:3}}},async accountSecurityRateLimiter(input){observed=input;return true}});
+ const response=await fetch(base+'/v1/sessions/revoke-all',{method:'POST',headers:{authorization:'Bearer '+ 's'.repeat(40)}});
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{revoked:3});
+ assert.equal(observed.action,'session_revoke_all');assert.equal(subject,'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ');
+});
