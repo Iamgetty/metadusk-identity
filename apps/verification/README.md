@@ -130,3 +130,20 @@ inflated within a strict output bound; JPEG marker/segment and scan framing are 
 This is input hardening, not a qualified full JPEG decoder, document-authenticity
 engine, malware scanner or biometric/liveness engine. Those remain separate
 isolated-engine qualification gates.
+
+
+## Product capability and release contract
+
+The product capability endpoint, `GET /v1/products/:productId/capabilities`, exposes the contract boundary for each product. In addition to implementation status, it reports the exact least-privilege token scope, supported subject types, evidence policy, consent requirement, jurisdiction/provider approval gates and the customer-data retention policy.
+
+The registry is descriptive and fail-closed: every product currently reports `providerIntegrationStatus: not_configured`, `operationalStatus: disabled`, and `customerDataRetention: none`. These values are not environment-overridable. A product cannot become operational because its request schema or SDK type exists. A live route still requires an enabled adapter, current country/product coverage, matching subject and assurance capabilities, and all required legal, provider-contract, security, operations and privacy approvals.
+
+Evidence policies are explicit:
+
+- `required`: the product requires bounded evidence input validated before provider execution.
+- `reference_only`: the request carries only an opaque customer-owned subject reference, country and consent; the customer/provider resolves any additional source data.
+- `transaction_context`: the request carries bounded transaction metadata and opaque party references, not identity records or account credentials.
+
+The registry is checked against the least-privilege scope catalogue. Scope drift, duplicate product identifiers, empty operation/kind/subject declarations, or an attempt to advertise provider activation, operational availability or customer-data retention causes registry validation to fail. The endpoint returns defensive copies of all public arrays.
+
+This capability contract is part of implementation batch 6. It does not activate a provider, alter the production no-persistence gate, enable a country route or claim any product is ready for production.
