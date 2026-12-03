@@ -140,7 +140,7 @@ async function validateEvidence(parsed: unknown): Promise<boolean> {
     try {
       if (bytes.length < 1 || bytes.length > MAX_EVIDENCE_BYTES) return false;
       if (evidence.mediaType === 'image/jpeg') {
-        if (!hasValidImageContainer(bytes, evidence.mediaType) || !await decodeJpegPixels(bytes)) return false;
+        if (!await decodeJpegPixels(bytes)) return false;
       } else if (evidence.mediaType === 'image/png') {
         if (!hasValidImageContainer(bytes, evidence.mediaType)) return false;
       } else if (evidence.mediaType === 'application/pdf') {
