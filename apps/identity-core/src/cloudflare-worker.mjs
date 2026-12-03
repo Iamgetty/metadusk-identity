@@ -1,4 +1,4 @@
-import { signLambdaFunctionUrlRequest } from "./aws-sigv4.mjs";
+import { isLambdaFunctionUrlHost, signLambdaFunctionUrlRequest } from "./aws-sigv4.mjs";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -35,7 +35,7 @@ function backendConfiguration(env) {
   try { url = new URL(env.IDENTITY_BACKEND_URL); } catch { return null; }
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
       url.pathname !== "/" || url.search || url.hash ||
-      !url.hostname.endsWith(".lambda-url." + region + ".on.aws")) return null;
+      !isLambdaFunctionUrlHost(url.hostname, region)) return null;
   return { url, region, accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) };
 }
 
