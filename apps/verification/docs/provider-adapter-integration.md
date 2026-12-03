@@ -145,3 +145,17 @@ The generated SDK also exposes status, replay, fraud-reporting and service-catal
 Source: https://github.com/smileidentity/smileid-sdk-go/blob/main/generated/operations/operations.go
 
 The existing V1 Basic KYC and V1 Web API job routes remain unchanged. Do not switch them to V3 merely by changing the host or adding a token header. A separate product-specific V3 adapter and callback/result-verification implementation must be qualified with synthetic tests before any sandbox verification job is considered. No V3 verification endpoint has been called by this work.
+
+
+## V3 response authenticity and retry semantics
+
+- Smile ID's official server SDK exposes `Response-Signature` and `Response-Timestamp` on synchronous V3 responses but explicitly leaves signature verification to the integrator. The same signature method is used for the provider callback.
+- The existing V1 signature verifier uses Smile ID's documented HMAC-SHA256 construction: HMAC key = API key; message = the exact raw timestamp string followed by partner ID followed by `sid_request`; encoded as base64. The V3 helper `verifySmileIdV3ResponseSignature` now applies that verifier in sandbox only, requires a canonical base64 signature and ISO timestamp, and uses constant-time comparison. It deliberately does not normalize or re-serialize the timestamp.
+- The verifier has synthetic tests for valid signatures, tampered signatures, malformed headers, production-environment rejection and timestamp normalization mismatch. It has not yet been wired into a V3 callback endpoint or product request flow; no provider result is trusted by a live route as a consequence of this helper alone.
+- Official SDK guidance warns that V3 synchronous verification requests can return 408, 424 or 500 after the job may already have run. If an error includes a job ID, retrieve that job's outcome; do not automatically resubmit because it may create and bill a second lookup. A 500 with no job ID indicates no job was created.
+- The V3 synchronous Basic KYC and Enhanced KYC endpoints ignore the default callback URL. Asynchronous endpoints use a configured or explicitly supplied callback URL. The customer-owned authority must own idempotency, job correlation and durable result state; MTS must not create its own persistent job ledger.
+
+Official SDK sources:
+- https://github.com/smileidentity/smile-identity-core-js/blob/main/src/signature.ts
+- https://github.com/smileidentity/smileid-sdk-go/blob/main/resources.go
+- https://github.com/smileidentity/smileid-sdk-go/blob/main/generated/models/models.go
