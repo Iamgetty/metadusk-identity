@@ -20,6 +20,19 @@ export function clearSensitiveMemory(value: unknown): void {
         new Uint8Array(current).fill(0);
         return;
       }
+      if (current instanceof Map) {
+        for (const [key, item] of current) {
+          clear(key, depth + 1);
+          clear(item, depth + 1);
+        }
+        current.clear();
+        return;
+      }
+      if (current instanceof Set) {
+        for (const item of current) clear(item, depth + 1);
+        current.clear();
+        return;
+      }
       for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(current))) {
         if (!('value' in descriptor)) continue;
         if (typeof descriptor.value === 'string') {
