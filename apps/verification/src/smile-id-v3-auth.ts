@@ -213,12 +213,12 @@ export function verifySmileIdV3ResponseSignature(
       typeof configuration.apiKey !== 'string' ||
       configuration.apiKey.length < 1 || configuration.apiKey.length > 512 ||
       configuration.apiKey.trim() !== configuration.apiKey ||
-      /[\\u0000-\\u001f\\u007f]/.test(configuration.apiKey) ||
+      /[\u0000-\u001f\u007f]/.test(configuration.apiKey) ||
       typeof responseTimestamp !== 'string' ||
       responseTimestamp.length < 1 || responseTimestamp.length > 64 ||
       responseTimestamp.trim() !== responseTimestamp ||
-      /[\\u0000-\\u001f\\u007f]/.test(responseTimestamp) ||
-      !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(responseTimestamp) ||
+      /[\u0000-\u001f\u007f]/.test(responseTimestamp) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(responseTimestamp) ||
       typeof responseSignature !== 'string' ||
       !/^[A-Za-z0-9+/]{43}=$/.test(responseSignature)) {
     return false;
