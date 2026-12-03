@@ -94,11 +94,14 @@ export async function submitSmileIdBasicKyc(
   let providerResponse: Record<string, unknown> | undefined;
   try {
     const fetcher = options.fetcher ?? fetch;
+    const requestSignal = options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(20_000)])
+      : AbortSignal.timeout(20_000);
     const response = await fetcher(`${smileIdApiOrigin(configuration.environment)}/v1/id_verification`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(requestBody),
-      signal: options.signal,
+      signal: requestSignal,
     });
     if (!response.ok) throw new SmileIdRequestError();
     const parsed: unknown = await response.json();
