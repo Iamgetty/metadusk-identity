@@ -8,7 +8,7 @@ function fakePool(rows = [], failOnSelect = null) {
     async query(sql) {
       const statement = String(sql).replace(/\\s+/g, ' ').trim();
       statements.push(statement);
-      if (statement.startsWith('SELECT')) {
+      if (statement.startsWith('SELECT') || statement.startsWith('WITH')) {
         if (failOnSelect) throw failOnSelect;
         return { rows };
       }
