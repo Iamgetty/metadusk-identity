@@ -29,6 +29,7 @@ directory = "/run/metadusk-mts-secrets"
 target = os.path.join(directory, "smile-id.json")
 raw = bytearray(sys.stdin.buffer.read(4097))
 temporary = None
+encoded = bytearray()
 try:
     if len(raw) < 2 or len(raw) > 4096:
         raise SystemExit("Smile ID sandbox secret payload size is invalid.")
