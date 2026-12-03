@@ -43,3 +43,14 @@ test('service identity permission updates are owner-organisation bound and advan
  assert.equal(await registry.updateScopes(created.serviceIdentity.id,'mdi_org_'+'b'.repeat(32),['identity:read']),null);
  await assert.rejects(registry.updateScopes(created.serviceIdentity.id,organisationId,['*']),{code:'INVALID_SERVICE_SCOPES'});
 });
+
+
+test('PostgreSQL service identity scope updates require active organisation ownership and advance token version',async()=>{
+ let statement,args;
+ const registry=new PostgresServiceIdentityRegistry({async query(sql,values){statement=sql;args=values;return{rows:[{id:'mdi_svc_'+'c'.repeat(32),organisation_id:organisationId,name:'Worker',scopes:['organisation:read'],status:'active',token_version:2,created_at:new Date(0),updated_at:new Date(0)}]}}});
+ const updated=await registry.updateScopes('mdi_svc_'+'c'.repeat(32),organisationId,['organisation:read']);
+ assert.equal(updated.tokenVersion,2);
+ assert.match(statement,/JOIN identities owner/);
+ assert.match(statement,/o\.status='active'/);
+ assert.deepEqual(args,['mdi_svc_'+'c'.repeat(32),organisationId,['organisation:read']]);
+});
