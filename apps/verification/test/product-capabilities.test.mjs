@@ -101,3 +101,12 @@ test('capability policies distinguish evidence, reference-only and transaction p
   assert.deepEqual(getProductCapability('kyb')?.supportedSubjectTypes, ['business']);
   assert.deepEqual(getProductCapability('travel-rule')?.supportedSubjectTypes, ['transaction']);
 });
+
+
+test('capability registry rejects duplicate, unknown and malformed verification metadata',()=>{
+ const original=getPublicProductCapability('kyc');assert.ok(original);
+ assert.throws(()=>validateProductCapabilityRegistry([{...original,supportedVerificationKinds:['individual_identity','individual_identity']}]),/invalid or unsafe entry/);
+ assert.throws(()=>validateProductCapabilityRegistry([{...original,supportedVerificationKinds:['unknown_kind']}]),/invalid or unsafe entry/);
+ assert.throws(()=>validateProductCapabilityRegistry([{...original,supportedSubjectTypes:['individual','invalid']}]),/invalid or unsafe entry/);
+ assert.throws(()=>validateProductCapabilityRegistry([{...original,notes:'x'.repeat(1001)}]),/invalid or unsafe entry/);
+});
