@@ -1,3 +1,4 @@
+import { VERIFICATION_KINDS } from './contracts.js';
 import { requiredScopeForProduct, isSupportedOperationScope } from './scope-catalogue.js';
 
 /**
@@ -113,9 +114,15 @@ export function validateProductCapabilityRegistry(
         item.requiredScope !== requiredScopeForProduct(item.id) ||
         item.supportedOperations.length !== 1 ||
         item.supportedOperations[0] !== item.requiredScope ||
-        item.supportedVerificationKinds.length === 0 ||
-        item.supportedSubjectTypes.length === 0 ||
+        !Array.isArray(item.supportedVerificationKinds) || item.supportedVerificationKinds.length === 0 ||
+        new Set(item.supportedVerificationKinds).size !== item.supportedVerificationKinds.length ||
+        item.supportedVerificationKinds.some((kind) => !(VERIFICATION_KINDS as readonly string[]).includes(kind)) ||
+        !Array.isArray(item.supportedSubjectTypes) || item.supportedSubjectTypes.length === 0 ||
+        new Set(item.supportedSubjectTypes).size !== item.supportedSubjectTypes.length ||
+        item.supportedSubjectTypes.some((subject) => !['individual', 'business', 'transaction'].includes(subject)) ||
+        !['partial', 'contract_only'].includes(item.implementationStatus) ||
         !['required', 'reference_only', 'transaction_context'].includes(item.evidencePolicy) ||
+        typeof item.notes !== 'string' || item.notes.length < 1 || item.notes.length > 1000 ||
         item.consentRequired !== true || item.countryApprovalRequired !== true ||
         item.providerApprovalRequired !== true || item.customerDataRetention !== 'none' ||
         item.providerIntegrationStatus !== 'not_configured' ||
