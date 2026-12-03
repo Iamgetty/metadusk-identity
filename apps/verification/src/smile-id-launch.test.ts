@@ -82,3 +82,57 @@ test('Smile ID signature matches the documented timestamp + partner ID HMAC inpu
   assert.equal(verifySmileIdSignature(configuration, timestamp, expected), true);
   assert.equal(verifySmileIdSignature(configuration, timestamp, 'invalid'), false);
 });
+
+import { normalizeSmileIdCallback, SmileIdCallbackValidationError } from './smile-id-callback.js';
+
+test('Smile ID callback verifies signature and returns only allowlisted non-PII fields', () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key' };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const normalized = normalizeSmileIdCallback(configuration, {
+    PartnerParams: { job_id: 'job-123', user_id: 'user-456' },
+    ResultCode: '1012',
+    IsFinalResult: 'true',
+    timestamp,
+    signature,
+    Actions: {
+      Verify_ID_Number: 'Verified',
+      Return_Personal_Info: 'Returned',
+      Unrecognized_Action: 'Sensitive value',
+    },
+    FullName: 'Must never be returned',
+    IDNumber: 'Must never be returned',
+  });
+  assert.deepEqual(normalized, {
+    provider: 'smile-id',
+    jobId: 'job-123',
+    userId: 'user-456',
+    resultCode: '1012',
+    final: true,
+    timestamp,
+    actions: {
+      Verify_ID_Number: 'Verified',
+      Return_Personal_Info: 'Returned',
+    },
+  });
+  assert.equal(JSON.stringify(normalized).includes('Must never be returned'), false);
+});
+
+test('Smile ID callback rejects invalid signatures and malformed identifiers', () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key' };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const payload = {
+    PartnerParams: { job_id: 'job-123', user_id: 'user-456' },
+    ResultCode: '1012',
+    IsFinalResult: 'true',
+    timestamp,
+    signature,
+    Actions: {},
+  };
+  assert.throws(() => normalizeSmileIdCallback(configuration, { ...payload, signature: 'invalid' }),
+    SmileIdCallbackValidationError);
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    ...payload, PartnerParams: { job_id: 'bad\\njob', user_id: 'user-456' },
+  }), SmileIdCallbackValidationError);
+});
