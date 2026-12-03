@@ -155,7 +155,15 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
     const secondTokens=redemption.find(result=>result.status==='fulfilled').value;
     assert.equal(typeof secondTokens.refresh_token,'string');
-    const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,serviceIdentityRegistry:serviceIdentities,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const tokenService=await serviceIdentities.create({organisationId:org.id,name:'Token Agent',scopes:['applications:manage']});
+    const serviceAccess=await oauth.issueClientCredentials({clientId:tokenService.serviceIdentity.id,clientSecret:tokenService.clientSecret,scope:'applications:manage'});
+    const serviceClaims=await oauth.validateAsync(serviceAccess.access_token);
+    assert.equal(serviceClaims.token_use,'service_access');
+    assert.equal(serviceClaims.organisation_id,org.id);
+    assert.equal(serviceClaims.sub,tokenService.serviceIdentity.id);
+    await serviceIdentities.revoke(tokenService.serviceIdentity.id,org.id);
+    assert.equal(await oauth.validateAsync(serviceAccess.access_token),null);
     const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
     assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
     assert.equal(await oauth.revokeAsync(clientToken.access_token,created.application.clientId),true);
