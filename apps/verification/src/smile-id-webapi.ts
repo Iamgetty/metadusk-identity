@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdSignature, smileIdApiOrigin } from './smile-id-auth.js';
 
@@ -182,6 +183,109 @@ export interface SmileIdEvidenceImage {
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_COUNT = 8;
 
+const MAX_IMAGE_PIXELS = 16_000_000;
+const MAX_DECODED_IMAGE_BYTES = 64 * 1024 * 1024;
+
+function validPng(data: Buffer): boolean {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (data.length < 45 || !data.subarray(0, 8).equals(signature)) return false;
+  let offset = 8, width = 0, height = 0, channels = 0;
+  let sawHeader = false, sawPalette = false, sawImageData = false, imageDataEnded = false, sawEnd = false;
+  const imageParts: Buffer[] = [];
+  try {
+    while (offset + 12 <= data.length) {
+      const length = data.readUInt32BE(offset);
+      if (length > MAX_IMAGE_BYTES || offset + 12 + length > data.length) return false;
+      const type = data.toString('ascii', offset + 4, offset + 8);
+      if (!/^[A-Za-z]{4}$/.test(type)) return false;
+      const chunkData = data.subarray(offset + 8, offset + 8 + length);
+      if (data.readUInt32BE(offset + 8 + length) !== crc32(data.subarray(offset + 4, offset + 8 + length))) return false;
+      if (!sawHeader && type !== 'IHDR') return false;
+      if (type === 'IHDR') {
+        if (sawHeader || length !== 13) return false;
+        width = chunkData.readUInt32BE(0); height = chunkData.readUInt32BE(4);
+        const depth = chunkData[8]!, color = chunkData[9]!;
+        if (!width || !height || width > 8192 || height > 8192 || width * height > MAX_IMAGE_PIXELS ||
+            depth !== 8 || ![0, 2, 3, 4, 6].includes(color) ||
+            chunkData[10] !== 0 || chunkData[11] !== 0 || chunkData[12] !== 0) return false;
+        channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[color]!;
+        sawHeader = true;
+      } else if (type === 'PLTE') {
+        if (sawImageData || length === 0 || length > 768 || length % 3 !== 0) return false;
+        sawPalette = true;
+      } else if (type === 'IDAT') {
+        if (imageDataEnded || !length) return false;
+        sawImageData = true;
+        imageParts.push(Buffer.from(chunkData));
+      } else if (type === 'IEND') {
+        if (length !== 0 || !sawImageData || offset + 12 !== data.length) return false;
+        sawEnd = true; offset += 12; break;
+      } else {
+        if (sawImageData) imageDataEnded = true;
+        if (type[0] === type[0]!.toUpperCase()) return false;
+      }
+      if (type !== 'IDAT' && sawImageData) imageDataEnded = true;
+      offset += 12 + length;
+    }
+    if (!sawHeader || !sawImageData || !sawEnd || offset !== data.length) return false;
+    if (data[25] === 3 && !sawPalette) return false;
+    const rowBytes = width * channels;
+    const expectedBytes = (rowBytes + 1) * height;
+    if (expectedBytes > MAX_DECODED_IMAGE_BYTES) return false;
+    const decoded = inflateSync(Buffer.concat(imageParts), { maxOutputLength: expectedBytes });
+    try {
+      if (decoded.length !== expectedBytes) return false;
+      for (let row = 0; row < height; row += 1) if (decoded[row * (rowBytes + 1)]! > 4) return false;
+      return true;
+    } finally { decoded.fill(0); }
+  } catch { return false; }
+  finally { for (const part of imageParts) part.fill(0); }
+}
+
+function validJpeg(data: Buffer): boolean {
+  if (data.length < 16 || data[0] !== 0xff || data[1] !== 0xd8) return false;
+  let offset = 2, sawFrame = false, sawScan = false, sawQuantization = false, sawHuffman = false;
+  while (offset < data.length) {
+    if (data[offset] !== 0xff) return false;
+    while (offset < data.length && data[offset] === 0xff) offset += 1;
+    if (offset >= data.length) return false;
+    const marker = data[offset++]!;
+    if (marker === 0xd9) return sawFrame && sawScan && sawQuantization && sawHuffman && offset === data.length;
+    if (marker === 0xd8 || marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) return false;
+    if (offset + 2 > data.length) return false;
+    const length = data.readUInt16BE(offset);
+    if (length < 2 || offset + length > data.length) return false;
+    const start = offset + 2, end = offset + length;
+    if (marker === 0xdb) sawQuantization = true;
+    if (marker === 0xc4) sawHuffman = true;
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+      if (sawFrame || length < 8) return false;
+      const precision = data[start]!, height = data.readUInt16BE(start + 1), width = data.readUInt16BE(start + 3);
+      const components = data[start + 5]!;
+      if (precision !== 8 || !width || !height || width > 8192 || height > 8192 ||
+          width * height > MAX_IMAGE_PIXELS || ![1, 3, 4].includes(components) ||
+          length !== 8 + components * 3) return false;
+      sawFrame = true;
+    }
+    if (marker === 0xda) {
+      if (!sawFrame || length < 6) return false;
+      sawScan = true; offset = end;
+      while (offset < data.length) {
+        if (data[offset] !== 0xff) { offset += 1; continue; }
+        let next = offset + 1;
+        while (next < data.length && data[next] === 0xff) next += 1;
+        if (next >= data.length) return false;
+        const following = data[next]!;
+        if (following === 0x00 || (following >= 0xd0 && following <= 0xd7)) { offset = next + 1; continue; }
+        break;
+      }
+      continue;
+    }
+    offset = end;
+  }
+  return false;
+}
+
 function decodeEvidenceImage(value: string): Buffer {
   if (typeof value !== 'string' || value.length < 4 ||
       value.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 || value.length % 4 !== 0 ||
@@ -194,8 +298,8 @@ function decodeEvidenceImage(value: string): Buffer {
     decoded.fill(0);
     throw new SmileIdWebApiError();
   }
-  const jpeg = decoded[0] === 0xff && decoded[1] === 0xd8 && decoded[2] === 0xff;
-  const png = decoded.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const jpeg = decoded[0] === 0xff && decoded[1] === 0xd8 && validJpeg(decoded);
+  const png = decoded[0] === 0x89 && validPng(decoded);
   if (!jpeg && !png) {
     decoded.fill(0);
     throw new SmileIdWebApiError();
