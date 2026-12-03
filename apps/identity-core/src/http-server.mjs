@@ -141,7 +141,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     if(!accountDeletionService)return send(res,501,{error:{code:'capability_not_configured',message:'Account deletion is not configured by this identity provider.'}});
     const authenticatedAt=Date.parse(auth.authTime);
     if(!Number.isFinite(authenticatedAt)||Date.now()-authenticatedAt>10*60*1000||authenticatedAt>Date.now()+60*1000)
-      return send(res, reauthenticateStatusCode(), {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
+      return send(res, 401, {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
     const result=await accountDeletionService.request(actor,{requestId});
     res.setHeader('set-cookie','__Host-mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
     return send(res,202,{deletion:result});
