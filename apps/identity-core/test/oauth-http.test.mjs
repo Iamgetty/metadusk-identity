@@ -63,3 +63,22 @@ test('service identities obtain scoped OAuth tokens and authorize organisation-b
  assert.equal(revoke.status,200);
  assert.equal((await(await introspect()).json()).active,false);
 });
+
+
+test('application owners can update OAuth scopes and invalidate existing client tokens over HTTP',async t=>{
+ const identities=new IdentityService(new InMemoryIdentityRepository()),owner=await identities.register({email:'app-owner@example.test',displayName:'Application Owner',password:'correct horse battery'});
+ const sessions=new InMemorySessionService(),session=sessions.create(owner.id),authentication=new AuthenticationService({identityRepository:identities.repository,identityService:identities,sessions});
+ const apps=new InMemoryApplicationRegistry(),app=await apps.create({ownerIdentityId:owner.id,name:'Scoped application',type:'confidential',redirectUris:['https://client.example.test/callback'],scopes:['applications:manage','organisation:read']});
+ const keys=new Ed25519SigningKeyStore(),oauth=new OAuthAuthorizationServer({applicationRegistry:apps,signingKeys:keys,issuer:'http://localhost',audiences:['metadusk-platform']});
+ const organisations=new InMemoryOrganisationRegistry(),organisationService=new OrganisationService(organisations,identities),services=new InMemoryServiceIdentityRegistry(),authorizationService=new AuthorizationService({organisationRegistry:organisations,serviceIdentityRegistry:services});
+ const server=createIdentityHttpServer({identityService:identities,authenticationService:authentication,applicationRegistry:apps,organisationRegistry:organisations,organisationService,serviceIdentityRegistry:services,authorizationService,oauthServer:oauth});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port,headers={authorization:'Bearer '+session.token,'content-type':'application/json'};
+ const token=await oauth.issueClientCredentials({clientId:app.application.clientId,clientSecret:app.clientSecret,scope:'applications:manage'});
+ assert.ok(await oauth.validateAsync(token.access_token));
+ const updated=await fetch(base+'/v1/applications/'+app.application.clientId+'/scopes',{method:'PATCH',headers,body:JSON.stringify({scopes:['organisation:read']})});
+ assert.equal(updated.status,200);assert.deepEqual((await updated.json()).application.scopes,['organisation:read']);
+ assert.equal(await oauth.validateAsync(token.access_token),null);
+ const forbidden=await fetch(base+'/v1/applications/'+app.application.clientId+'/scopes',{method:'PATCH',headers:{authorization:'Bearer '+(sessions.create('mdi_other').token),'content-type':'application/json'},body:JSON.stringify({scopes:['applications:manage']})});
+ assert.equal(forbidden.status,404);
+});
