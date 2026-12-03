@@ -40,10 +40,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function clearStrings(value: Record<string, unknown>): void {
+function clearStrings(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const item = value[index];
+      if (typeof item === 'string') value[index] = '';
+      else if (item !== null && typeof item === 'object') clearStrings(item);
+    }
+    return;
+  }
+  if (!isRecord(value)) return;
   for (const key of Object.keys(value)) {
-    if (typeof value[key] === 'string') value[key] = '';
-    else if (isRecord(value[key])) clearStrings(value[key] as Record<string, unknown>);
+    const item = value[key];
+    if (typeof item === 'string') value[key] = '';
+    else if (item !== null && typeof item === 'object') clearStrings(item);
   }
 }
 
@@ -102,6 +112,8 @@ export async function submitSmileIdBasicKyc(
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(requestBody),
       signal: requestSignal,
+      redirect: 'error',
+      cache: 'no-store',
     });
     if (!response.ok) throw new SmileIdRequestError();
     const parsed: unknown = await response.json();
