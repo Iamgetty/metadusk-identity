@@ -221,3 +221,26 @@ test('scrubs late native stage output after a timeout', async () => {
   assert.deepEqual(lateResult.rawPayload.mixedMetadata, []);
   assert.deepEqual(lateResult.reasonCodes, []);
 });
+
+
+test('scrubs Map and Set values from native-stage output graphs', async () => {
+  const nested = { privateStageValue: 'native-map-sensitive-value' };
+  const bytes = new Uint8Array([7, 6, 5]);
+  const map = new Map([['sensitive-key', nested], ['binary', bytes]]);
+  const set = new Set(['sensitive-set-value', nested]);
+  const stages = makeStages();
+  stages[0] = {
+    key: 'document_detection',
+    run: async () => ({
+      outcome: 'verified',
+      reasonCodes: ['DOCUMENT_VALID'],
+      rawPayload: { map, set },
+    }),
+  };
+  const result = await executeNativeVerificationPipeline(makeRequest(), stages);
+  assert.equal(result[0].outcome, 'verified');
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.privateStageValue, '');
+  assert.deepEqual([...bytes], [0, 0, 0]);
+});
