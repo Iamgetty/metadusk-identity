@@ -161,7 +161,7 @@
 - [ ] MTS-HQ-104: Verify metrics labels contain no email, phone, government identifier, subject reference or document metadata.
 - [ ] MTS-HQ-105: Verify distributed tracing does not record evidence, authorization tokens or provider payloads.
 - [ ] MTS-HQ-106: Verify crash and exception reporting stores only sanitized error categories.
-- [ ] MTS-HQ-107: Verify provider credentials are absent from the host until an approved provider integration is explicitly authorized.
+- [x] MTS-HQ-107: Verify production provider credentials remain absent; the explicitly approved Smile ID sandbox credential is delivered only to the API through a UID 65532, mode 0400 file on host `/run` tmpfs, with no credential values in container environment or parser sidecar. No verification job is submitted by this delivery.
 - [ ] MTS-HQ-108: Verify no third-party analytics or telemetry SDK is initialized in the MTS runtime.
 - [ ] MTS-HQ-109: Verify secrets are injected only through an approved secret-delivery mechanism and never baked into images.
 - [ ] MTS-HQ-110: Record provider, cloud and telemetry retention terms as external dependencies, not as MTS-owned persistence guarantees.
