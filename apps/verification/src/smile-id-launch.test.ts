@@ -75,6 +75,7 @@ test('Smile ID signature matches the documented timestamp + partner ID HMAC inpu
   const expected = createHmac('sha256', configuration.apiKey)
     .update(timestamp, 'utf8')
     .update(configuration.partnerId, 'utf8')
+    .update('sid_request', 'utf8')
     .digest('base64');
   const generated = createSmileIdSignature(configuration, timestamp);
   assert.deepEqual(generated, { signature: expected, timestamp });
