@@ -13,6 +13,7 @@ import { OAuthAuthorizationServer } from '../src/oauth-server.mjs';
 import { ProductFederationService } from '../src/product-federation.mjs';
 import { IdentityService } from '../src/identity-service.mjs';
 import { PostgresAccountDeletionService } from '../src/account-deletion-service.mjs';
+import { PostgresAccountDeletionDryRun } from '../src/account-deletion-dry-run.mjs';
 
 const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
 
@@ -322,6 +323,14 @@ test('account deletion scheduling and cancellation execute against the migrated 
       "UPDATE identities SET deletion_requested_at=now()-interval '31 days', deletion_scheduled_for=now()-interval '1 day' WHERE id=$1",
       [identity.id],
     );
+
+    const dryRun = await new PostgresAccountDeletionDryRun(pool, { codeVersion: 'postgres-integration-test' }).evaluate();
+    assert.equal(dryRun.mode, 'report_only');
+    assert.equal(dryRun.dueAccountCount, 1);
+    assert.equal(dryRun.destructiveExecutionAvailable, false);
+    assert.ok(dryRun.accounts[0].blockers.includes('append_only_audit_actor_references'));
+    assert.equal(dryRun.accounts[0].status, 'blocked');
+
     await assert.rejects(deletion.cancel(identity.id), { code: 'ACCOUNT_DELETION_GRACE_EXPIRED' });
     assert.equal((await pool.query('SELECT status FROM identities WHERE id=$1', [identity.id])).rows[0].status,
       'pending_deletion');
