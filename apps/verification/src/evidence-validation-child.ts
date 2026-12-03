@@ -138,7 +138,11 @@ async function validateEvidence(parsed: unknown): Promise<boolean> {
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(evidence.data)) return false;
     const bytes = Buffer.from(evidence.data, 'base64');
     try {
-      if (bytes.length < 1 || bytes.length > MAX_EVIDENCE_BYTES) return false;
+      // Node's Base64 decoder accepts non-zero unused padding bits. Require
+      // one canonical representation so equivalent evidence cannot acquire
+      // different encoded identities across gateways and customer systems.
+      if (bytes.length < 1 || bytes.length > MAX_EVIDENCE_BYTES ||
+          bytes.toString('base64') !== evidence.data) return false;
       if (evidence.mediaType === 'image/jpeg') {
         if (!await decodeJpegPixels(bytes)) return false;
       } else if (evidence.mediaType === 'image/png') {
