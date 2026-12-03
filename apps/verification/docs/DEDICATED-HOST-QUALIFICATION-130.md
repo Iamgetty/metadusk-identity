@@ -46,7 +46,7 @@
 - [x] MTS-HQ-016: Inspect network ACLs and record stateless ingress and egress rules.
 - [x] MTS-HQ-017: Identify VPC endpoints used by the host and their permitted services.
 - [x] MTS-HQ-018: Verify no shared NAT, proxy or egress gateway grants unintended access to unrelated workloads.
-- [ ] MTS-HQ-019: Record DNS resolver and private hosted-zone behavior relevant to the service.
+- [x] MTS-HQ-019: Record DNS resolver and private hosted-zone behavior relevant to the service. SSM host inspection recorded resolver `10.80.0.2`, search domain `eu-north-1.compute.internal`; VPC DNS support and hostnames are enabled; Route 53 reports no private hosted zones associated with the host VPC.
 - [x] MTS-HQ-020: Capture the inventory timestamp and API permission errors so missing visibility is not mistaken for absence.
 
 ### 03 — Host identity and operating-system baseline
@@ -58,7 +58,7 @@
 - [x] MTS-HQ-025: Record CPU architecture and verify it matches the built parser launcher architecture.
 - [x] MTS-HQ-026: Record installed Node.js version and compare it with the pinned MTS runtime requirement.
 - [x] MTS-HQ-027: Record the container engine version and configured storage driver.
-- [ ] MTS-HQ-028: Record host filesystem layout, mount points and filesystem types.
+- [x] MTS-HQ-028: Record host filesystem layout, mount points and filesystem types. SSM inspection recorded root `/` on 16 GiB XFS, `/run` on tmpfs, `/tmp` on 16 MiB tmpfs with `noexec,nosuid,nodev`, and `/var/lib/docker` on the root XFS filesystem.
 - [x] MTS-HQ-029: Record host boot mode, virtualization type and instance metadata configuration.
 - [ ] MTS-HQ-030: Capture package inventory and pending security updates without applying updates during qualification.
 
