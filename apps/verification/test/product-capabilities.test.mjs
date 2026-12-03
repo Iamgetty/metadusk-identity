@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PRODUCT_CAPABILITIES, getProductCapability, getPublicProductCapability, validateProductCapabilityRegistry } from '../dist/product-capabilities.js';
 import { createVerificationServer } from '../dist/server.js';
+import { isVerificationKindSupportedByProduct } from '../dist/request-validation.js';
 
 const CATALOG_URL = new URL('../../../packages/verification-cli/catalog/products.json', import.meta.url);
 const expectedStatus = new Map([
@@ -109,4 +110,13 @@ test('capability registry rejects duplicate, unknown and malformed verification 
  assert.throws(()=>validateProductCapabilityRegistry([{...original,supportedVerificationKinds:['unknown_kind']}]),/invalid or unsafe entry/);
  assert.throws(()=>validateProductCapabilityRegistry([{...original,supportedSubjectTypes:['individual','invalid']}]),/invalid or unsafe entry/);
  assert.throws(()=>validateProductCapabilityRegistry([{...original,notes:'x'.repeat(1001)}]),/invalid or unsafe entry/);
+});
+
+
+test('request validation derives supported product kinds from the public capability registry',()=>{
+ for(const item of PRODUCT_CAPABILITIES){
+  for(const kind of item.supportedVerificationKinds)assert.equal(isVerificationKindSupportedByProduct(item.id,kind),true);
+  assert.equal(isVerificationKindSupportedByProduct(item.id,'unknown_kind'),false);
+ }
+ assert.equal(isVerificationKindSupportedByProduct('unknown-product','individual_identity'),false);
 });
