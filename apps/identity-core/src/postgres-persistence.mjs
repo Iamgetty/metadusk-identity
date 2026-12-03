@@ -176,6 +176,9 @@ export class PostgresOAuthStateStore {
   const client=await this.pool.connect();
   try {
    await client.query('BEGIN');
+   const candidate=await client.query('SELECT identity_id FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2',[tokenHash,clientId]);
+   if(!candidate.rows[0]){await client.query('COMMIT');return false;}
+   await client.query('SELECT id FROM identities WHERE id=$1 FOR SHARE',[candidate.rows[0].identity_id]);
    const found=await client.query('SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 FOR UPDATE',[tokenHash,clientId]);
    const row=found.rows[0];
    if(!row){await client.query('COMMIT');return false;}
