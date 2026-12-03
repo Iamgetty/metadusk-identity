@@ -60,3 +60,18 @@ test('rejects invalid signatures, unsupported job types and malformed timestamps
     ...base, PartnerParams: { ...base.PartnerParams, customer_correlation_id: 'contains\nlinebreak' },
   }), SmileIdCallbackValidationError);
 });
+
+
+test('rejects callback action maps that exceed the normalization bound', () => {
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const actions = Object.fromEntries(Array.from({ length: 65 }, (_, index) => ['action-' + index, 'Verified']));
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1' },
+    ResultCode: '0840',
+    IsFinalResult: true,
+    timestamp,
+    signature,
+    Actions: actions,
+  }), SmileIdCallbackValidationError);
+});
