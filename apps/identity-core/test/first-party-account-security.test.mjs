@@ -118,3 +118,33 @@ test('email verification cannot activate a suspended identity', async () => {
   assert.equal(calls.includes('COMMIT'), true);
   assert.equal(calls.some(sql => sql.startsWith('UPDATE identities')), false);
 });
+
+
+test('password reset revokes refresh-token families as well as sessions and access tokens', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      if (sql.includes('SELECT t.identity_id')) return { rows: [{ identity_id: 'mdi_test_identity' }], rowCount: 1 };
+      if (sql.startsWith('UPDATE identities')) return { rows: [{ id: 'mdi_test_identity' }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  const result = await service.completePasswordReset('r'.repeat(43), 'a new sufficiently long password');
+  assert.deepEqual(result, { completed: true });
+  assert.equal(calls.some(({ sql }) => sql.includes('UPDATE oauth_refresh_tokens SET revoked_at')), true);
+  assert.equal(calls.some(({ sql }) => sql.includes('INSERT INTO oauth_token_revocations')), true);
+  assert.equal(calls.some(({ sql }) => sql.includes('UPDATE identity_sessions SET revoked_at')), true);
+});
