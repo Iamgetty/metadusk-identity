@@ -234,3 +234,19 @@ test('omits the partner-ID header when the endpoint contract does not require it
     accept: 'application/json',
   });
 });
+
+
+test('allows the documented residency document verification product scope', async () => {
+  let sentProduct: FormDataEntryValue | null = null;
+  await mintSmileIdV3SandboxToken(configuration, {
+    claims: { product: 'residency_document_verification' },
+    fetcher: async (_input, init) => {
+      sentProduct = (init?.body as FormData).get('product');
+      return new Response(JSON.stringify({ token: jwt }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  assert.equal(sentProduct, 'residency_document_verification');
+});
