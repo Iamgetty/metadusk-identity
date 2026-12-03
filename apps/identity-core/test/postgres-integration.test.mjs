@@ -221,6 +221,12 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await federation.findByAudience(resource.audience)).id,replacement.id);
 
     const revocableApp=await applications.create({ownerIdentityId:owner.id,name:'Revocation Test Client',type:'confidential',redirectUris:['https://revocation.example.test/callback'],scopes:['openid']});
+    const versionedApp=await applications.create({ownerIdentityId:owner.id,name:'Refresh Version Client',type:'confidential',redirectUris:['https://refresh-version.example.test/callback'],scopes:['openid']});
+    await stateStore.saveConsent(owner.id,versionedApp.application.clientId,['openid']);
+    const versionedRefresh='r'.repeat(43),versionedRefreshHash=(await import('node:crypto')).createHash('sha256').update(versionedRefresh).digest();
+    await stateStore.createRefreshToken({tokenHash:versionedRefreshHash,familyId:'refresh-client-version-family',identityId:owner.id,clientId:versionedApp.application.clientId,scopes:['openid'],authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+3600,clientVersion:versionedApp.application.tokenVersion});
+    const rotatedVersionedApp=await applications.rotate(versionedApp.application.clientId,owner.id);
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:versionedRefresh,clientId:versionedApp.application.clientId,clientSecret:rotatedVersionedApp.clientSecret}),{code:'INVALID_GRANT'});
     const revocationOAuth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
     const liveClientToken=await revocationOAuth.issueClientCredentials({clientId:revocableApp.application.clientId,clientSecret:revocableApp.clientSecret});
     assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,true);
