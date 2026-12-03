@@ -116,7 +116,56 @@ export class PostgresOAuthStateStore {
  async createAuthorizationCode(codeHash,record){const client=await this.pool.connect();try{await client.query('BEGIN');await lockActiveOAuthParties(client,record.identityId,record.clientId);const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[record.identityId,record.clientId]);if(!consent.rows[0]||record.scopes.some(scope=>!consent.rows[0].scopes.includes(scope)))throw fail('Active consent is required to create an authorization code.','INVALID_CONSENT');await client.query('INSERT INTO oauth_authorization_codes(code_hash,client_id,identity_id,redirect_uri,scopes,code_challenge,nonce,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[codeHash,record.clientId,record.identityId,record.redirectUri,record.scopes,record.codeChallenge,record.nonce,new Date(record.authTime*1000),new Date(record.expiresAt*1000)]);await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}}
  async getAuthorizationCodeChallenge(codeHash,expectedClientId,expectedRedirectUri){const{rows}=await this.pool.query('SELECT code_challenge FROM oauth_authorization_codes WHERE code_hash=$1 AND client_id=$2 AND redirect_uri=$3 AND redeemed_at IS NULL AND expires_at>now() LIMIT 1',[codeHash,expectedClientId,expectedRedirectUri]);return rows[0]?.code_challenge??null}
  async redeemAuthorizationCode(codeHash,expectedClientId,expectedRedirectUri,expectedCodeChallenge){if(typeof expectedClientId!=='string'||typeof expectedRedirectUri!=='string'||typeof expectedCodeChallenge!=='string')throw new TypeError('Expected client, redirect URI and verified PKCE challenge are required for authorization-code redemption.');const client=await this.pool.connect();try{await client.query('BEGIN');const candidate=await client.query('SELECT identity_id,client_id,scopes,code_challenge FROM oauth_authorization_codes WHERE code_hash=$1 AND client_id=$2 AND redirect_uri=$3 AND redeemed_at IS NULL AND expires_at>now()',[codeHash,expectedClientId,expectedRedirectUri]);if(!candidate.rows[0]||candidate.rows[0].code_challenge!==expectedCodeChallenge){await client.query('COMMIT');return null}await lockActiveOAuthParties(client,candidate.rows[0].identity_id,candidate.rows[0].client_id);const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[candidate.rows[0].identity_id,candidate.rows[0].client_id]);if(!consent.rows[0]||candidate.rows[0].scopes.some(scope=>!consent.rows[0].scopes.includes(scope))){await client.query('COMMIT');return null}const{rows}=await client.query('UPDATE oauth_authorization_codes SET redeemed_at=now() WHERE code_hash=$1 AND client_id=$2 AND redirect_uri=$3 AND code_challenge=$4 AND redeemed_at IS NULL AND expires_at>now() RETURNING client_id,identity_id,redirect_uri,scopes,code_challenge,nonce,auth_time,expires_at',[codeHash,expectedClientId,expectedRedirectUri,expectedCodeChallenge]);await client.query('COMMIT');const row=rows[0];return row?{clientId:row.client_id,identityId:row.identity_id,redirectUri:row.redirect_uri,scopes:row.scopes,codeChallenge:row.code_challenge,nonce:row.nonce,authTime:Math.floor(new Date(row.auth_time).getTime()/1000),expiresAt:Math.floor(new Date(row.expires_at).getTime()/1000)}:null}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}}
- async recordIssuedToken(jti,identityId,clientId,expiresAt){const client=await this.pool.connect();try{await client.query('BEGIN');await lockActiveOAuthParties(client,identityId,clientId);const consent=await client.query('SELECT 1 FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[identityId,clientId]);if(!consent.rows[0])throw Object.assign(new Error('OIDC consent has been revoked.'),{code:'INVALID_CONSENT'});await client.query('INSERT INTO oauth_issued_tokens(jti,identity_id,client_id,expires_at) VALUES($1,$2,$3,$4)',[jti,identityId,clientId,new Date(expiresAt*1000)]);await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}}
+ async recordIssuedToken(jti,identityId,clientId,expiresAt,familyId=null){const client=await this.pool.connect();try{await client.query('BEGIN');await lockActiveOAuthParties(client,identityId,clientId);const consent=await client.query('SELECT 1 FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[identityId,clientId]);if(!consent.rows[0])throw Object.assign(new Error('OIDC consent has been revoked.'),{code:'INVALID_CONSENT'});await client.query('INSERT INTO oauth_issued_tokens(jti,identity_id,client_id,expires_at,refresh_family_id) VALUES($1,$2,$3,$4,$5)',[jti,identityId,clientId,new Date(expiresAt*1000),familyId]);await client.query('COMMIT')}catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}}
+ async createRefreshToken({tokenHash,familyId,identityId,clientId,scopes,authTime,expiresAt}) {
+  const client=await this.pool.connect();
+  try {
+   await client.query('BEGIN');
+   await lockActiveOAuthParties(client,identityId,clientId);
+   const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[identityId,clientId]);
+   if(!consent.rows[0]||scopes.some(scope=>!consent.rows[0].scopes.includes(scope)))throw fail('Active consent is required to issue a refresh token.','INVALID_CONSENT');
+   await client.query('INSERT INTO oauth_refresh_tokens(token_hash,family_id,identity_id,client_id,scopes,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[tokenHash,familyId,identityId,clientId,scopes,new Date(authTime*1000),new Date(expiresAt*1000)]);
+   await client.query('COMMIT');
+   return true;
+  } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+ }
+ async rotateRefreshToken({tokenHash,newTokenHash,expiresAt,now}) {
+  const client=await this.pool.connect();
+  try {
+   await client.query('BEGIN');
+   const found=await client.query('SELECT family_id,identity_id,client_id,scopes,auth_time,expires_at,consumed_at,revoked_at FROM oauth_refresh_tokens WHERE token_hash=$1 FOR UPDATE',[tokenHash]);
+   const row=found.rows[0];
+   if(!row){await client.query('COMMIT');return {status:'invalid'};}
+   if(row.consumed_at||row.revoked_at) {
+    await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=$1',[row.family_id]);
+    await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
+      SELECT jti,client_id,'oidc_access',expires_at FROM oauth_issued_tokens
+      WHERE refresh_family_id=$1 AND expires_at>now() ON CONFLICT(jti) DO NOTHING`,[row.family_id]);
+    await client.query('COMMIT');
+    return {status:'replay'};
+   }
+   if(new Date(row.expires_at).getTime()<=now*1000){await client.query('COMMIT');return {status:'expired'};}
+   await lockActiveOAuthParties(client,row.identity_id,row.client_id);
+   const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[row.identity_id,row.client_id]);
+   if(!consent.rows[0]||row.scopes.some(scope=>!consent.rows[0].scopes.includes(scope))) {
+    await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);
+    await client.query('COMMIT');
+    return {status:'consent_revoked'};
+   }
+   const consumed=await client.query('UPDATE oauth_refresh_tokens SET consumed_at=now() WHERE token_hash=$1 AND consumed_at IS NULL AND revoked_at IS NULL RETURNING token_hash',[tokenHash]);
+   if(!consumed.rows[0]) {
+    await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=$1',[row.family_id]);
+    await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
+      SELECT jti,client_id,'oidc_access',expires_at FROM oauth_issued_tokens
+      WHERE refresh_family_id=$1 AND expires_at>now() ON CONFLICT(jti) DO NOTHING`,[row.family_id]);
+    await client.query('COMMIT');
+    return {status:'replay'};
+   }
+   await client.query('INSERT INTO oauth_refresh_tokens(token_hash,family_id,identity_id,client_id,scopes,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[newTokenHash,row.family_id,row.identity_id,row.client_id,row.scopes,row.auth_time,new Date(expiresAt*1000)]);
+   await client.query('COMMIT');
+   return {status:'rotated',familyId:row.family_id,identityId:row.identity_id,clientId:row.client_id,scopes:row.scopes,authTime:Math.floor(new Date(row.auth_time).getTime()/1000)};
+  } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+ }
  async isTokenRevoked(jti){const{rows}=await this.pool.query('SELECT 1 FROM oauth_token_revocations WHERE jti=$1 AND expires_at>now() LIMIT 1',[jti]);return rows.length>0}
  async revokeToken(jti,clientId,tokenUse,expiresAt){await this.pool.query('INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) VALUES($1,$2,$3,$4) ON CONFLICT(jti) DO NOTHING',[jti,clientId,tokenUse,new Date(expiresAt*1000)])}
  async revokeConsent(identityId,clientId){const client=await this.pool.connect();try{await client.query('BEGIN');const deleted=await client.query('DELETE FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 RETURNING identity_id',[identityId,clientId]);await client.query('DELETE FROM oauth_pending_consents WHERE identity_id=$1 AND client_id=$2',[identityId,clientId]);await client.query('DELETE FROM oauth_authorization_codes WHERE identity_id=$1 AND client_id=$2 AND redeemed_at IS NULL',[identityId,clientId]);await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
