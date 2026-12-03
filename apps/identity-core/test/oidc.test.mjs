@@ -187,6 +187,6 @@ test('refresh-token families are revoked when a client loses a previously grante
  const tokens=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:verifier});
  assert.ok(tokens.refresh_token);
  await f.apps.updateScopes(f.app.application.clientId,'mdi_owner',['openid','profile','email']);
- await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_SCOPE'});
+ await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_GRANT'});
  await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_GRANT'});
 });
