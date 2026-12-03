@@ -299,3 +299,21 @@ The AWS connector principal used for this qualification is an assumed role named
 Current account inventory found one Metadusk Identity provider secret (the Smile ID sandbox secret), no production provider secret names and no S3 buckets. This current absence is not a control: an administrator could create or read future production secrets or customer data. Therefore MTS-HQ-038 and MTS-HQ-040 remain **OPEN** until a dedicated named-operator role with a permission boundary/least-privilege policy is established and verified, or the AWS connector is switched to an appropriately restricted principal. No IAM changes were made.
 
 MTS-HQ-039 also remains **OPEN**: no `SSM-SessionManagerRunShell` preference document or Session Manager logging service settings were found. The qualification used SSM Run Command, not interactive Session Manager. The exact command outputs were inspected for secrets and none were printed, but this does not establish an approved retention/logging policy.
+
+
+## External provider and cloud retention dependencies — 2026-12-03
+
+**Smile ID**
+- Smile ID's public Privacy Policy (last updated 2026-02-02) states that personal information is retained only as long as needed for the collection purpose or as required/permitted by law, and notes possible retention for fraud prevention and identity authentication. It refers to a separate Smile ID Data Retention Policy but does not publish a fixed universal retention period in the policy.
+- The policy also states that identity-verification data may be shared with partners/service providers and transferred to the United States and other jurisdictions. The signed Data Processing Agreement, Data Retention Policy, country-specific terms and deletion/exception procedures must be obtained from Smile ID before live verification. No 30-day or 90-day provider deletion guarantee is assumed.
+- Public policy: https://usesmileid.com/assets/docs/04-Privacy-Policy.pdf
+
+**AWS**
+- AWS Systems Manager Run Command execution history is available for up to 30 days. This includes command history and may expose command output to principals with access to the SSM history APIs. Do not pass credentials or identity data as plaintext command parameters or print them in output.
+- CloudTrail Event History is available by default for 90 days of management events in each Region, even when no customer-created trail exists. This account currently has no CloudTrail trail; the default Event History remains an external AWS retention surface.
+- No MTS S3 log destination, MTS CloudWatch Logs group or CloudTrail trail is configured. The only CloudWatch log group in the Region is for the TradeMate RDS instance.
+- AWS references: https://docs.aws.amazon.com/systems-manager/latest/userguide/running-commands.html and https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html
+
+**Cloudflare**
+- MTS-specific Worker Logpush is disabled, Worker observability is unset and no tail consumers are configured. The TradeMate staging tunnel is not an MTS ingress path.
+- These external provider terms are not MTS-owned persistence guarantees. MTS-HQ-128 legal/privacy review remains open; the signed Smile ID retention terms and AWS command-output access/retention approval must be reviewed before production.
