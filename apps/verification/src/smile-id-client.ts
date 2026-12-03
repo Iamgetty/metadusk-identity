@@ -152,7 +152,7 @@ export async function submitSmileIdBasicKyc(
       !/^[A-Z0-9_-]+$/.test(idType) || !validText(idNumber, 128) ||
       (input.firstName !== undefined && !validText(input.firstName, 128)) ||
       (input.lastName !== undefined && !validText(input.lastName, 128)) ||
-      (input.dateOfBirth !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.dateOfBirth)) ||
+      (input.dateOfBirth !== undefined && !validDateOnly(input.dateOfBirth, currentTime)) ||
       (input.gender !== undefined && !['M', 'F', 'O'].includes(input.gender))) {
     throw new SmileIdRequestError();
   }
