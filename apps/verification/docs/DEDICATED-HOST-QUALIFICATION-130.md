@@ -190,6 +190,20 @@
 - [ ] MTS-HQ-129: Keep the production verification gate closed until every required host and parser criterion is accepted.
 - [ ] MTS-HQ-130: Require explicit release approval before any provider activation, country enablement or production deployment.
 
+## Automated CI evidence — container-level only
+
+The following evidence was recorded on **2026-12-03** for commit `b6113ca8a96f7d98bfe4f8030c8ca768922fb2c7`:
+
+- [Verification Platform CI run 47112807860](https://github.com/Iamgetty/metadusk-identity/actions/runs/47112807860) completed successfully, including the MTS production-image isolated runtime qualification and the production release-boundary check.
+- The production MTS Docker image built successfully. The corrected Debian package-version guard read the installed `libssl3` version without the previous malformed-version warning.
+- Runtime inspection confirmed UID/GID `65532:65532`, read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, no host mounts, an internal-only container network and bounded `/tmp` tmpfs.
+- The synthetic harness completed 256 requests at concurrency 16; p95 was 34 ms and maximum latency was 66 ms.
+- The production verification POST returned HTTP 503 as required while the release gate remains closed.
+- An outbound HTTPS attempt from the MTS container failed as expected, and `docker diff` reported no container-layer filesystem changes after the test.
+- No provider, customer identity, document, biometric or persistent operational data was used.
+
+**Qualification boundary:** this is ephemeral GitHub-hosted container evidence, not evidence from a dedicated AWS host. It does not close any of the 130 host-specific checklist items, prove the effective systemd parser service, qualify the host kernel, journald, swap, crash dumps or external telemetry, or authorize production verification.
+
 ## Acceptance decision
 
 The host qualification remains **OPEN** until all applicable items are evidenced on the exact reviewed host and image, all unresolved exceptions are accepted by the independent reviewer, and the release authority approves the result. Passing GitHub Actions or an ephemeral container run alone cannot close this qualification.
