@@ -45,7 +45,7 @@ test('PostgreSQL session lookup rejects malformed tokens and maps active session
   const calls=[];
   const pool={query:async(sql,values)=>{calls.push({sql,values});return{rows:[{
     identity_id:'mdi_identity',created_at:new Date('2026-01-01T00:00:00Z'),
-    expires_at:new Date('2026-01-01T01:00:00Z'),
+    last_seen_at:new Date('2026-01-01T00:05:00Z'),expires_at:new Date('2026-01-01T01:00:00Z'),
   }]};}};
   const sessions=new PostgresSessionService(pool);
   assert.equal(await sessions.get('short'),null);
@@ -53,6 +53,7 @@ test('PostgreSQL session lookup rejects malformed tokens and maps active session
   const session=await sessions.get('A'.repeat(43));
   assert.equal(session.identityId,'mdi_identity');
   assert.equal(session.authTime,'2026-01-01T00:00:00.000Z');
+  assert.equal(session.lastSeenAt,'2026-01-01T00:05:00.000Z');
   assert.match(calls[0].sql,/s\.revoked_at IS NULL AND s\.expires_at>now\(\)/);
 });
 
