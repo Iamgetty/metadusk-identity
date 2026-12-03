@@ -88,9 +88,9 @@ export async function mintSmileIdV3SandboxToken(
   const signal = options.signal
     ? AbortSignal.any([options.signal, AbortSignal.timeout(10_000)])
     : AbortSignal.timeout(10_000);
+  let body: FormData | undefined;
 
   try {
-    let body: FormData | undefined;
     if (claims?.product !== undefined) {
       body = new FormData();
       if (claims.userId !== undefined) body.append('user_id', claims.userId);
@@ -166,6 +166,9 @@ export async function mintSmileIdV3SandboxToken(
     }
   } catch {
     throw new SmileIdV3AuthenticationError();
+  } finally {
+    body?.delete('user_id');
+    body?.delete('product');
   }
 }
 
