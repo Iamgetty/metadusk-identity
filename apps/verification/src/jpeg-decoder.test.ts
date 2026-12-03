@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { decodeJpegPixels } from './jpeg-decoder.js';
 import { hasValidImageContainer } from './evidence-format-validation.js';
+import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 
 function renderJpeg(progressive: boolean): Buffer {
   const args = ['-size', '32x24', 'gradient:black-white'];
@@ -49,5 +50,24 @@ test('rejects JPEG bytes that cannot be decoded', async () => {
     assert.equal(await decodeJpegPixels(malformed), false);
   } finally {
     malformed.fill(0);
+  }
+});
+
+test('isolated parser accepts baseline and progressive JPEG evidence', async () => {
+  for (const progressive of [false, true]) {
+    const jpeg = renderJpeg(progressive);
+    try {
+      assert.equal(
+        await validateEvidenceInIsolatedProcess([{
+          type: 'selfie',
+          mediaType: 'image/jpeg',
+          data: jpeg.toString('base64'),
+        }]),
+        true,
+        progressive ? 'progressive JPEG must decode in the disposable child' : 'baseline JPEG must decode in the disposable child',
+      );
+    } finally {
+      jpeg.fill(0);
+    }
   }
 });
