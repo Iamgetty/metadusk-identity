@@ -63,3 +63,23 @@ test('revoked service identity tokens cannot be introspected',async()=>{
  await services.revoke(created.serviceIdentity.id,organisationId);
  assert.equal((await oauth.introspectAsync(issued.access_token,created.serviceIdentity.id)).active,false);
 });
+
+
+test('credential rotation invalidates previously issued application and service tokens',async()=>{
+ const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore();
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test'});
+ const app=await client(apps),appToken=await oauth.issueClientCredentials({clientId:app.application.clientId,clientSecret:app.clientSecret});
+ assert.ok(await oauth.validateAsync(appToken.access_token));
+ const rotatedApp=await apps.rotate(app.application.clientId,'mdi_owner');
+ assert.equal(await oauth.validateAsync(appToken.access_token),null);
+ const newAppToken=await oauth.issueClientCredentials({clientId:app.application.clientId,clientSecret:rotatedApp.clientSecret});
+ assert.ok(await oauth.validateAsync(newAppToken.access_token));
+ const organisationId='mdi_org_'+'c'.repeat(32);
+ const service=await services.create({organisationId,name:'Rotation worker',scopes:['applications:manage']});
+ const serviceToken=await oauth.issueClientCredentials({clientId:service.serviceIdentity.id,clientSecret:service.clientSecret});
+ assert.ok(await oauth.validateAsync(serviceToken.access_token));
+ const rotatedService=await services.rotate(service.serviceIdentity.id,organisationId);
+ assert.equal(await oauth.validateAsync(serviceToken.access_token),null);
+ const newServiceToken=await oauth.issueClientCredentials({clientId:service.serviceIdentity.id,clientSecret:rotatedService.clientSecret});
+ assert.ok(await oauth.validateAsync(newServiceToken.access_token));
+});
