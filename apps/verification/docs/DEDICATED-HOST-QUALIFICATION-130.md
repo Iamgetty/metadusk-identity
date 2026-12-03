@@ -1,17 +1,17 @@
 # MTS Dedicated Non-Production Host Qualification — 130 Items
 
-**Status: PARTIAL — dedicated non-production MTS host provisioned and exact-commit production image tested; parser IPC/systemd qualification and independent acceptance remain open.**  
+**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; image SBOM/vulnerability, extended negative tests, telemetry and independent acceptance remain open.**  
 **Scope: MTS customer-installed runtime only.** This qualification does not introduce or require an MTS-owned database, durable cache, queue, object storage, evidence store, identity store or telemetry store. DII PostgreSQL backup/restore qualification remains separate.
 
 ## Current discovery baseline
 
 - A dedicated MTS non-production EC2 host is now provisioned in AWS account `661406600284`, region `eu-north-1`: `i-0ecdbd413082e2c08`. It is isolated in a new MTS VPC and is not the TradeMate staging host.
 - The host runs Amazon Linux 2023 on `t3.small`, is SSM-managed, has no inbound security-group rules, and uses an HTTPS-only host egress rule. The subnet uses an Internet Gateway route; its default network ACL remains allow-all and is recorded in the evidence.
-- The actual PR #80 MTS image has been built from the reviewed branch and exercised on this host using synthetic traffic. Container resource, filesystem, network, log and core-dump controls have been inspected at runtime.
+- The exact PR #80 MTS image has been built from the reviewed branch and exercised on this host using synthetic HTTP and PDF traffic. The API and parser sidecar run as separate containers, sharing only a 16 MiB tmpfs AF_UNIX socket volume. Container resource, filesystem, network, log and core-dump controls have been inspected at runtime.
 - Host evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 - AWS Organizations/SCP inventory permissions did not provide cross-region visibility in earlier discovery. Host absence in other regions remains unknown.
-- The repository contains parser systemd reference units. They are **not installed**. The API currently fails closed when the AF_UNIX parser socket is not configured.
-- No parser service installation, provider activation, country activation, production traffic, merge or production deployment is authorized by this qualification record.
+- The repository's systemd parser units remain reference-only and are **not installed**. The approved production-path candidate is the Docker parser sidecar in `apps/verification/deploy/docker-compose.parser-sidecar.yml`.
+- No provider activation, country activation, production traffic, merge or production deployment is authorized by this qualification record.
 
 ## Execution rules
 
@@ -19,7 +19,7 @@
 - Use synthetic payloads only. Do not submit real identity documents, biometrics, customer records or provider credentials.
 - Do not create infrastructure or incur new cloud spend without explicit approval. The existing 22-hour host timer is not a hard AWS billing cap.
 - Keep production verification disabled until independent review and release approval.
-- CI and host container smoke tests are useful source/build evidence but do not replace parser/systemd, syscall, external telemetry, independent security or privacy/legal qualification.
+- CI and host sidecar smoke tests are useful source/build evidence but do not replace full timeout/cancellation, external telemetry, independent security or privacy/legal qualification.
 
 ## Qualification checklist
 
@@ -101,56 +101,56 @@
 - [x] MTS-HQ-059: Set and verify a memory limit appropriate to the parser and API workload.
 - [x] MTS-HQ-060: Set and verify CPU, PID, file-descriptor and process-count limits.
 
-### 07 — Parser socket and systemd isolation
+### 07 — Parser sidecar and AF_UNIX socket isolation
 
-- [ ] MTS-HQ-061: Install the reference parser socket and service units only on the dedicated qualification host after approval.
-- [ ] MTS-HQ-062: Record cryptographic hashes of the exact installed socket unit, service template and launcher binary.
-- [ ] MTS-HQ-063: Capture `systemctl cat` output for the effective parser socket and service units.
-- [ ] MTS-HQ-064: Capture `systemctl show` output for all security-relevant effective unit properties.
-- [ ] MTS-HQ-065: Run `systemd-analyze security` and review every exposed or weakly sandboxed control.
-- [ ] MTS-HQ-066: Verify `Accept=yes` creates one transient parser service instance per accepted connection.
-- [ ] MTS-HQ-067: Verify the parser receives only the expected connected AF_UNIX socket descriptor.
-- [ ] MTS-HQ-068: Verify the socket path is canonical, private, non-symlinked and owned by the expected API identity.
-- [ ] MTS-HQ-069: Verify socket mode is exactly `0600` and the parent directory cannot be modified by untrusted users.
+- [x] MTS-HQ-061: Deploy the isolated parser sidecar from the reviewed MTS image only on the dedicated qualification host after approval.
+- [x] MTS-HQ-062: Record cryptographic hashes of the exact sidecar image, parser supervisor and native launcher binary.
+- [x] MTS-HQ-063: Capture Docker inspection output for the effective parser and API containers plus the shared tmpfs volume.
+- [x] MTS-HQ-064: Capture effective cgroup, socket, mount, network and security properties for the parser sidecar.
+- [ ] MTS-HQ-065: Review the native launcher seccomp profile and its runtime probe results for exposed or weak controls.
+- [x] MTS-HQ-066: Verify the sidecar supervisor creates one transient parser child per accepted AF_UNIX connection.
+- [x] MTS-HQ-067: Verify the parser child receives only bounded stdin/stdout pipes and a minimal environment.
+- [x] MTS-HQ-068: Verify the socket path is canonical, private, non-symlinked and owned by the API runtime identity.
+- [x] MTS-HQ-069: Verify socket mode is exactly `0600` and the parent tmpfs directory is private and non-writable by untrusted users.
 - [ ] MTS-HQ-070: Verify parser peer identity, socket lifecycle and path-race protections with independent reviewer-approved tests.
 
-### 08 — Network isolation and egress
+### 08 — Network namespace, seccomp and egress isolation
 
-- [ ] MTS-HQ-071: Verify the parser service runs in a private network namespace.
-- [ ] MTS-HQ-072: Verify parser address-family restrictions permit only the required AF_UNIX IPC.
-- [ ] MTS-HQ-073: Verify the parser cannot create IPv4 or IPv6 sockets.
-- [ ] MTS-HQ-074: Verify parser `connect`, `bind`, `listen`, `accept` and `accept4` operations fail closed.
-- [ ] MTS-HQ-075: Verify the parser cannot use `io_uring` networking or asynchronous syscall paths.
-- [ ] MTS-HQ-076: Verify the parser cannot access host network interfaces or host network namespaces.
+- [x] MTS-HQ-071: Verify the parser sidecar runs with Docker network mode `none`.
+- [ ] MTS-HQ-072: Verify the native launcher permits required AF_UNIX socketpair IPC while denying network socket creation.
+- [ ] MTS-HQ-073: Verify the parser child cannot create IPv4 or IPv6 sockets.
+- [ ] MTS-HQ-074: Verify parser `connect`, `bind`, `listen`, `accept` and `accept4` operations fail with `EPERM`.
+- [ ] MTS-HQ-075: Verify parser `io_uring` setup, enter and register syscalls fail with `EPERM`.
+- [x] MTS-HQ-076: Verify the parser has no host network namespace or host network interface access.
 - [x] MTS-HQ-077: Verify the API's outbound network policy is explicitly documented separately from parser isolation.
 - [x] MTS-HQ-078: Verify provider egress is disabled while no provider adapter is approved and registered.
-- [ ] MTS-HQ-079: Verify DNS resolution and metadata-service access are unavailable to the parser.
-- [ ] MTS-HQ-080: Record negative network tests, syscall traces and their architecture-specific results.
+- [x] MTS-HQ-079: Verify DNS resolution and EC2 metadata-service access are unavailable to the parser.
+- [ ] MTS-HQ-080: Record negative network and syscall-denial probe results for the qualified x86_64 architecture.
 
 ### 09 — Filesystem, temporary data and logs
 
-- [ ] MTS-HQ-081: Verify the parser has no writable host filesystem path.
-- [ ] MTS-HQ-082: Verify the parser's `/run` and temporary paths are absent or read-only as designed.
-- [ ] MTS-HQ-083: Verify no application evidence, OCR output or provider response is written to disk.
+- [x] MTS-HQ-081: Verify the parser has no writable host filesystem path.
+- [x] MTS-HQ-082: Verify the parser's `/run` and temporary paths are absent or read-only as designed.
+- [x] MTS-HQ-083: Verify no application evidence, OCR output or provider response is written to disk.
 - [ ] MTS-HQ-084: Verify no database, Redis, cache, queue, object-storage or durable telemetry client is configured.
-- [ ] MTS-HQ-085: Verify no persistent volume, EFS, EBS data mount or object-store bucket is attached for MTS state.
+- [x] MTS-HQ-085: Verify no persistent volume, EFS, EBS data mount or object-store bucket is attached for MTS state.
 - [x] MTS-HQ-086: Inspect effective journald configuration and prove sensitive MTS output is not retained.
-- [ ] MTS-HQ-087: Verify parser standard error is discarded or routed only to an approved non-sensitive channel.
-- [ ] MTS-HQ-088: Verify container stdout and stderr do not include raw identity data, credentials or provider payloads.
+- [x] MTS-HQ-087: Verify parser standard error is discarded or routed only to an approved non-sensitive channel.
+- [x] MTS-HQ-088: Verify container stdout and stderr do not include raw identity data, credentials or provider payloads.
 - [ ] MTS-HQ-089: Verify log rotation, remote log forwarding and Cloudflare/AWS telemetry do not capture request bodies.
-- [ ] MTS-HQ-090: Inspect temporary files and container filesystem changes after synthetic requests and confirm no retained evidence.
+- [x] MTS-HQ-090: Inspect temporary files and container filesystem changes after synthetic requests and confirm no retained evidence.
 
 ### 10 — Memory, swap and crash behavior
 
-- [ ] MTS-HQ-091: Record host swap configuration and verify sensitive parser memory is not paged to persistent swap.
+- [x] MTS-HQ-091: Record host swap configuration and verify sensitive parser memory is not paged to persistent swap.
 - [x] MTS-HQ-092: Verify parser coredumps are disabled by effective host policy.
 - [x] MTS-HQ-093: Verify container memory and swap limits are effective at runtime.
-- [ ] MTS-HQ-094: Verify parser process memory limits are enforced by its cgroup.
-- [ ] MTS-HQ-095: Verify the parser process exits after each request and is not reused across tenants.
+- [x] MTS-HQ-094: Verify parser process memory limits are enforced by its cgroup.
+- [x] MTS-HQ-095: Verify the parser process exits after each request and is not reused across tenants.
 - [ ] MTS-HQ-096: Measure parser process lifetime and confirm bounded termination after normal completion.
 - [ ] MTS-HQ-097: Exercise timeout and cancellation paths and verify parser termination.
 - [ ] MTS-HQ-098: Exercise malformed and oversized payload paths and verify mutable buffers are cleared best-effort.
-- [ ] MTS-HQ-099: Document that managed-runtime and kernel copies cannot be certified as physically zeroized.
+- [x] MTS-HQ-099: Document that managed-runtime and kernel copies cannot be certified as physically zeroized.
 - [ ] MTS-HQ-100: Verify no crash reporter, APM agent or host diagnostic collector captures parser memory or request payloads.
 
 ### 11 — Telemetry, secrets and external services
