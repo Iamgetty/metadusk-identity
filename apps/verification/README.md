@@ -122,3 +122,11 @@ malformed identifiers. A missing setting creates an empty registry and Basic
 KYC requests are rejected before contacting Smile ID. Document verification,
 government-database lookup, face matching, liveness and legal/provider approval
 remain separate launch qualifications.
+
+
+Smile ID evidence image preflight validates bounded dimensions and file structure before
+ZIP packaging. PNG chunks and CRCs are checked and the compressed scanline stream is
+inflated within a strict output bound; JPEG marker/segment and scan framing are checked.
+This is input hardening, not a qualified full JPEG decoder, document-authenticity
+engine, malware scanner or biometric/liveness engine. Those remain separate
+isolated-engine qualification gates.
