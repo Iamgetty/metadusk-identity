@@ -4,7 +4,7 @@
 
 **Hard safety boundary:** no hard-delete worker may execute destructive statements in production until legal/privacy approval, dependency handling, backup/restore replay, independent review, and explicit release approval are recorded. The first worker milestone is report-only dry run.
 
-**Current baseline (2026-12-03):** deletion requests and 30-day cancellation are implemented on the implementation branch. Commit `46384f7b07d548ce04878985ee98eee4056882b0` passed verification platform CI, including identity-core tests (321 passed, 0 failed, 2 skipped), service typecheck/tests, SDK, CLI, container/Compose, secret/dependency/SBOM checks, release-gate verification, and staging HTTP smoke. The new PostgreSQL integration test exercises real scheduling and cancellation SQL against the migrated test schema; this does not qualify a finalization worker or every dependent-table deletion statement.
+**Current baseline (2026-12-03):** deletion requests and 30-day cancellation are implemented on the implementation branch. Commit `7cc099ad02952588eda18653aa51d36d8ddfa2d1` passed verification platform CI (all 7 jobs, including Identity Core PostgreSQL integration) and the staging runtime smoke workflow (both PostgreSQL account-security integration and synthetic-provider HTTP smoke). The PostgreSQL integration suite now also verifies that an organisation owner cannot schedule deletion while an organisation-scoped service identity remains attached, and that the service credential stays valid after the rejected request. Existing rotation/revocation assertions verify old secrets are rejected. This does not qualify an organisation-closure workflow, a finalization worker or every dependent-table deletion statement.
 
 ## A. Policy and data inventory
 - [ ] 1. Define the legal entity acting as data controller for first-party DII accounts
@@ -27,7 +27,7 @@
 - [x] 16. Enumerate all direct foreign keys referencing identities (including audit actor reference)
 - [x] 17. Enumerate indirect references through organisations and memberships
 - [x] 18. Enumerate OAuth applications and their issued credentials
-- [ ] 19. Enumerate service identities and organisation-scoped secrets
+- [x] 19. Enumerate service identities and organisation-scoped secrets (organisation-owned service credentials, token-version revocation, rotation and retirement paths inspected and exercised)
 - [x] 20. Enumerate federation resources, clients, grants and issued tokens
 - [ ] 21. Enumerate verification-provider references without copying customer payloads
 - [x] 22. Enumerate audit events and their actor/subject foreign-key behavior
