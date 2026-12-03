@@ -147,3 +147,12 @@ Evidence policies are explicit:
 The registry is checked against the least-privilege scope catalogue. Scope drift, duplicate product identifiers, empty operation/kind/subject declarations, or an attempt to advertise provider activation, operational availability or customer-data retention causes registry validation to fail. The endpoint returns defensive copies of all public arrays.
 
 This capability contract is part of implementation batch 6. It does not activate a provider, alter the production no-persistence gate, enable a country route or claim any product is ready for production.
+
+
+## Provider orchestration and routing policy
+
+For a live country/product route, `approvedAdapterKeys` is an ordered policy list. MTS evaluates adapters in that declared order and selects the first adapter that is enabled and matches the country, product, assurance level and exact requested verification kind. The runtime registration order cannot silently change the provider selected for a jurisdiction.
+
+This ordering is not an automatic fallback after a provider failure. A provider execution failure returns a normalized error; MTS does not retry another provider unless a future explicit policy and idempotency-safe contract authorize that behavior. This avoids duplicate or conflicting verification submissions. Country policy remains the authority for provider priority, and every candidate must still satisfy all approval and capability checks.
+
+This routing behavior is part of Batch 7 implementation. It does not activate any adapter or change the current no-live-routes-by-default posture.
