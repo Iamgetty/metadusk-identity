@@ -10,11 +10,11 @@ function adapter(overrides: Partial<RuntimeProviderAdapter> = {}): RuntimeProvid
     countryCodes: ['NG'],
     productIds: ['identity'],
     assuranceLevels: ['standard'],
-    capabilities: { countryCodes: ['NG'], verificationKinds: ['document'] },
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id'] },
     async validateEvidence() {},
     async verify() {
       return {
-        check: 'document',
+        check: 'government_id',
         outcome: 'inconclusive',
         reasonCodes: ['SOURCE_UNAVAILABLE'],
         checkedAt: '2026-01-01T00:00:00.000Z',
@@ -58,13 +58,13 @@ test('rejects unsupported countries and products', () => {
 test('rejects duplicate capability metadata', () => {
   assert.throws(() => normalizeProviderAdapterRegistry([adapter({ countryCodes: ['NG', 'NG'] })]));
   assert.throws(() => normalizeProviderAdapterRegistry([adapter({
-    capabilities: { countryCodes: ['NG'], verificationKinds: ['document', 'document'] },
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id', 'government_id'] },
   })]));
 });
 
 test('capability countries must be a subset of approved countries', () => {
   assert.throws(() => normalizeProviderAdapterRegistry([adapter({
-    capabilities: { countryCodes: ['KE'], verificationKinds: ['document'] },
+    capabilities: { countryCodes: ['KE'], verificationKinds: ['government_id'] },
   })]));
 });
 
