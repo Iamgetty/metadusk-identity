@@ -93,7 +93,7 @@ The dedicated host now runs two containers built from the exact image above:
 | Docker logging | `none` | `none` |
 | Writable temporary space | 16 MiB `/tmp` tmpfs, `noexec,nosuid,nodev` | 16 MiB `/tmp` tmpfs, `noexec,nosuid,nodev` |
 
-The only shared mount is the Docker local volume `mts-parser-ipc-runtime`, configured as a 16 MiB tmpfs with UID/GID `65532:65532` and mode `0700`. The filesystem was checked **inside both container mount namespaces**: filesystem magic `0x01021994`, mountinfo type `tmpfs`, 16 MiB maximum. The host-side Docker volume directory itself is not a valid way to identify the container mount type.
+The only shared mount is the Docker local volume `mts-parser-ipc-debian13-test`, configured as a 16 MiB tmpfs with UID/GID `65532:65532` and mode `0700`. The filesystem was checked **inside both container mount namespaces**: filesystem magic `0x01021994`, mountinfo type `tmpfs`, 16 MiB maximum. The host-side Docker volume directory itself is not a valid way to identify the container mount type.
 
 The sidecar creates `/run/metadusk-evidence-parser/parser.sock` with owner UID 65532 and mode `0600`. The parent directory is UID 65532, mode `0700`, private and non-symlinked. No host filesystem bind mount or Docker socket is present. Docker inspection shows one volume mount and no bind mounts in either container.
 
