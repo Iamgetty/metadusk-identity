@@ -61,6 +61,55 @@ test('rejects wrong issuer, audience, expired and not-yet-valid tokens', async (
   await assert.rejects(() => instance.validate(token({ nbf: Math.floor(now / 1000) + 600 })), OidcTokenValidationError);
 });
 
+test('validates OIDC nonce when the relying party supplies the expected value', async () => {
+  const instance = validator();
+  const expectedNonce = 'nonce-value-with-sufficient-entropy-123';
+  await assert.rejects(
+    () => instance.validate(token({ nonce: 'different-nonce-value-123456789' }), { nonce: expectedNonce }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token(), { nonce: expectedNonce }),
+    OidcTokenValidationError,
+  );
+  const identity = await instance.validate(token({ nonce: expectedNonce }), { nonce: expectedNonce });
+  assert.equal(identity.subject, 'opaque-user-subject');
+});
+
+test('enforces max_age using a valid original auth_time claim', async () => {
+  const instance = validator();
+  const currentSeconds = Math.floor(now / 1000);
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: currentSeconds - 600 }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: currentSeconds + 600 }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: 'recently' }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  const identity = await instance.validate(
+    token({ auth_time: currentSeconds - 120 }),
+    { maxAuthenticationAgeSeconds: 300 },
+  );
+  assert.equal(identity.subject, 'opaque-user-subject');
+});
+
+test('rejects malformed relying-party nonce and max_age policy', async () => {
+  const instance = validator();
+  await assert.rejects(
+    () => instance.validate(token(), { nonce: 'short' }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token(), { maxAuthenticationAgeSeconds: 0 }),
+    OidcTokenValidationError,
+  );
+});
+
 test('rejects authorization tokens whose lifetime exceeds the configured maximum', async () => {
   await assert.rejects(() => validator().validate(token({
     iat: Math.floor(now / 1000) - 5,
