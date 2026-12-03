@@ -4,7 +4,7 @@
 
 **Hard safety boundary:** no hard-delete worker may execute destructive statements in production until legal/privacy approval, dependency handling, backup/restore replay, independent review, and explicit release approval are recorded. The first worker milestone is report-only dry run.
 
-**Current baseline:** deletion requests and 30-day cancellation are implemented on the implementation branch. CI for commit `796c002665bd005ceae80a2acfe23024f0e12f76` passed both verification platform CI and GitHub-hosted staging runtime smoke. The existing service tests use a fake pool; CI success is not evidence that every deletion SQL statement has been exercised against the complete production schema.
+**Current baseline (2026-12-03):** deletion requests and 30-day cancellation are implemented on the implementation branch. Commit `46384f7b07d548ce04878985ee98eee4056882b0` passed verification platform CI, including identity-core tests (321 passed, 0 failed, 2 skipped), service typecheck/tests, SDK, CLI, container/Compose, secret/dependency/SBOM checks, release-gate verification, and staging HTTP smoke. The new PostgreSQL integration test exercises real scheduling and cancellation SQL against the migrated test schema; this does not qualify a finalization worker or every dependent-table deletion statement.
 
 ## A. Policy and data inventory
 - [ ] 1. Define the legal entity acting as data controller for first-party DII accounts
@@ -156,10 +156,10 @@
 
 ## Current findings to resolve before implementation advances
 
-1. The latest two CI workflows passed, including the identity-core unit/PostgreSQL integration job and staging HTTP smoke. However, the new account-deletion service tests currently use a fake pool; a dedicated real-PostgreSQL test of the new service SQL is still required.
-2. The service increments `applications.token_version` after it has already blocked deletion whenever any owned application exists. Under the current ownership guard, that update is unreachable for owned applications and should be removed or redesigned as part of the dependency policy.
+1. A real-PostgreSQL integration test now exercises account-deletion scheduling and cancellation against the migrated test schema, including grace-period timestamps, session revocation, duplicate requests, cancellation, and expired cancellation. Finalization SQL does not exist and will require its own real-PostgreSQL qualification.
+2. The unreachable `applications.token_version` update was removed. The hard ownership blocker remains in place for organisations, applications, and federation resources.
 3. The current deletion transaction does not explicitly increment `service_identities.token_version`. The service-identity dependency policy must establish whether all such identities are covered by organisation ownership blockers; if not, revoke them explicitly before allowing deletion.
-4. HTTP integration coverage is still needed for recent-authentication enforcement, explicit phrase, MFA replay, ownership blocking, cancellation password/MFA checks, enumeration resistance, rate limiting, cookies and customer-installed mode.
+4. HTTP coverage now exercises recent-authentication enforcement, exact confirmation, unknown-field rejection, MFA failure, ownership-blocker mapping, rate limiting, cookie clearing, fresh-session response, and customer-installed capability unavailability. Authentication-service tests now exercise real password hashing/verification, MFA proof, generic unknown/non-pending recovery errors, cancellation race failure, and fresh-session creation. Additional real-PostgreSQL HTTP/MFA replay and concurrent lifecycle race coverage remains.
 5. No finalization worker, legal-hold schema, retention policy engine, tombstone replay or destructive execution path is implemented.
 
 **Release status:** scheduling and cancellation only. No finalization execution is implemented or authorized.
