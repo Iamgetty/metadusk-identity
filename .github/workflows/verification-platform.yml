@@ -101,7 +101,7 @@ jobs:
           docker network create --internal "$network" >/dev/null
           docker run --detach --name "$container" \
             --network "$network" \
-            --publish 127.0.0.1:18080:8080 \
+            --network-alias mts \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
             --cap-drop ALL \
@@ -128,17 +128,23 @@ jobs:
               console.log("PASS: non-root, read-only rootfs, no capabilities, no-new-privileges, no host mounts, isolated network, bounded tmpfs.");
             });
           '
-          for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
-              break
-            fi
-            if [ "$attempt" -eq 40 ]; then
-              docker logs "$container"
-              exit 1
-            fi
-            sleep 1
-          done
-          node apps/verification/scripts/qualify-container-runtime.mjs
+          runner_image=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+          docker run --rm --network "$network" "$runner_image" node --input-type=module -e '
+            let ready = false;
+            for (let attempt = 0; attempt < 40; attempt++) {
+              try {
+                const response = await fetch("http://mts:8080/health/live", { signal: AbortSignal.timeout(1000) });
+                if (response.ok) { ready = true; break; }
+              } catch {}
+              await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            if (!ready) { process.stderr.write("MTS container did not become live on the isolated network.\\n"); process.exit(1); }
+            process.stdout.write("PASS: MTS liveness probe reachable from isolated test harness.\\n");
+          '
+          docker run --rm --network "$network" --read-only \
+            --volume "$GITHUB_WORKSPACE/apps/verification/scripts/qualify-container-runtime.mjs:/qualify.mjs:ro" \
+            --env METADUSK_QUALIFICATION_BASE_URL=http://mts:8080 \
+            "$runner_image" node /qualify.mjs
           docker exec "$container" /nodejs/bin/node -e '
             fetch("https://example.com", { signal: AbortSignal.timeout(1500) })
               .then(() => { process.stderr.write("Unexpected outbound network access.\\n"); process.exit(1); })
