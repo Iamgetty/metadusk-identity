@@ -4,10 +4,9 @@ set -euo pipefail
 : "${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the reviewed MTS image}"
 readonly network="mts-parser-api-debian13-test"
 readonly ipc_volume="mts-parser-ipc-debian13-test"
-readonly secret_volume="mts-smileid-credentials"
 readonly socket="/run/metadusk-evidence-parser/parser.sock"
 
-bash /opt/metadusk-identity-host/apps/verification/deploy/prepare-smileid-secret-volume.sh
+bash /opt/metadusk-identity-host/apps/verification/deploy/prepare-smileid-secret-runtime.sh
 
 # Validate the actual protected file with the reviewed application loader before
 # replacing either running container. This emits no credential material.
