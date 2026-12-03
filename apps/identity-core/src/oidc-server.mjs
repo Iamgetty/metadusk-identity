@@ -176,6 +176,6 @@ export class OpenIdConnectServer {
   }
 
   metadata() {
-    return{issuer:this.issuer,authorization_endpoint:this.issuer+'/oauth2/authorize',token_endpoint:this.issuer+'/oauth2/token',userinfo_endpoint:this.issuer+'/oauth2/userinfo',jwks_uri:this.issuer+'/oauth2/jwks',revocation_endpoint:this.issuer+'/oauth2/revoke',response_types_supported:['code'],response_modes_supported:['query'],grant_types_supported:['authorization_code','client_credentials'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['EdDSA'],scopes_supported:['openid','profile','email'],token_endpoint_auth_methods_supported:['client_secret_basic','none'],code_challenge_methods_supported:['S256'],claims_supported:['sub','iss','aud','exp','iat','nonce','auth_time','name','email']};
+    return{issuer:this.issuer,authorization_endpoint:this.issuer+'/oauth2/authorize',token_endpoint:this.issuer+'/oauth2/token',userinfo_endpoint:this.issuer+'/oauth2/userinfo',jwks_uri:this.issuer+'/oauth2/jwks',revocation_endpoint:this.issuer+'/oauth2/revoke',response_types_supported:['code'],response_modes_supported:['query'],grant_types_supported:['authorization_code'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['EdDSA'],scopes_supported:['openid','profile','email'],token_endpoint_auth_methods_supported:['client_secret_basic','none'],code_challenge_methods_supported:['S256'],claims_supported:['sub','iss','aud','exp','iat','nonce','auth_time','name','email']};
   }
 }
