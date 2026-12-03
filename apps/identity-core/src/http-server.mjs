@@ -57,6 +57,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     if(form.get('grant_type')==='urn:ietf:params:oauth:grant-type:token-exchange'){if(!credentials||!federationService)return send(res,401,{error:{error:'invalid_client'}});return send(res,200,await federationService.exchange({clientId:credentials.clientId,clientSecret:credentials.clientSecret,subjectToken:form.get('subject_token')??'',subjectTokenType:form.get('subject_token_type')??'',requestedTokenType:form.get('requested_token_type')??'',audience:form.get('audience')??'',scope:form.get('scope')??''}))}
     if(form.get('grant_type')==='authorization_code'){const clientId=credentials?.clientId??form.get('client_id');if(!clientId)return send(res,401,{error:{error:'invalid_client'}});return send(res,200,await oidcServer.exchangeCode({code:form.get('code')??'',clientId,clientSecret:credentials?.clientSecret,redirectUri:form.get('redirect_uri')??'',codeVerifier:form.get('code_verifier')??''}))}
     if(form.get('grant_type')==='refresh_token'){
+     if(!oidcServer)return send(res,400,{error:{error:'unsupported_grant_type'}});
      const clientId=credentials?.clientId??form.get('client_id');
      if(!clientId||credentials&&form.get('client_id')&&form.get('client_id')!==credentials.clientId)return send(res,401,{error:{error:'invalid_client'}});
      return send(res,200,await oidcServer.exchangeRefreshToken({refreshToken:form.get('refresh_token')??'',clientId,clientSecret:credentials?.clientSecret,scope:form.get('scope')??undefined}));
