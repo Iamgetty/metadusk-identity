@@ -16,12 +16,26 @@ const DUMMY_PASSWORD_HASH = 'scrypt$16384$8$1$000102030405060708090a0b0c0d0e0f$8
 function fail(message, code, status = 401) {
   return Object.assign(new Error(message), { code, status });
 }
+function validIsoDateTime(value) {
+  if (typeof value !== 'string' || value.length > 64 || !ISO_TIME.test(value)) return false;
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,9})?(Z|([+-])(\\d{2}):(\\d{2}))$/.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, , , offsetHourText, offsetMinuteText] = match;
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+  const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthDays = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > monthDays[month - 1] ||
+      hour > 23 || minute > 59 || second > 59) return false;
+  if (offsetHourText !== undefined &&
+      (Number(offsetHourText) > 23 || Number(offsetMinuteText) > 59)) return false;
+  return Number.isFinite(Date.parse(value));
+}
 function validTime(value) {
-  if (typeof value !== 'string' || value.length > 64 || !ISO_TIME.test(value) || !Number.isFinite(Date.parse(value))) return false;
-  return Date.parse(value) <= Date.now();
+  return validIsoDateTime(value) && Date.parse(value) <= Date.now();
 }
 function validFutureTime(value) {
-  return typeof value === 'string' && value.length <= 64 && ISO_TIME.test(value) && Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now();
+  return validIsoDateTime(value) && Date.parse(value) > Date.now();
 }
 function supportedPasswordHash(value) {
   if (typeof value !== 'string' || value.length > 512) return false;
