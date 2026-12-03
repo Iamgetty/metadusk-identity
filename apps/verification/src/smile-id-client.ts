@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto';
+import type { SmileIdConfiguration } from './smile-id-auth.js';
+import { createSmileIdSignature, smileIdApiOrigin, verifySmileIdSignature } from './smile-id-auth.js';
+
+export interface SmileIdBasicKycInput {
+  countryCode: string;
+  idType: string;
+  idNumber: string;
+  /** Optional comparison fields supported by the selected national ID route. */
+  firstName?: string;
+  lastName?: string;
+  dateOfBirth?: string;
+  gender?: string;
+}
+
+export interface SmileIdBasicKycResult {
+  provider: 'smile-id';
+  jobId: string;
+  userId: string;
+  resultCode: string;
+  outcome: 'verified' | 'not_verified' | 'inconclusive';
+  checkedAt: string;
+}
+
+export type SmileIdFetch = typeof fetch;
+
+export class SmileIdRequestError extends Error {
+  constructor() {
+    super('Smile ID could not complete the identity check.');
+    this.name = 'SmileIdRequestError';
+  }
+}
+
+function validText(value: string, max: number): boolean {
+  return typeof value === 'string' && value.length > 0 && value.length <= max &&
+    value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function clearStrings(value: Record<string, unknown>): void {
+  for (const key of Object.keys(value)) {
+    if (typeof value[key] === 'string') value[key] = '';
+    else if (isRecord(value[key])) clearStrings(value[key] as Record<string, unknown>);
+  }
+}
+
+/**
+ * Executes Smile ID Basic KYC (synchronous IDApi endpoint). This path is for
+ * identity-number checks; biometric/document-image jobs use Smile ID's separate
+ * asynchronous Web API and must use the customer-controlled callback workflow.
+ *
+ * Raw ID details and the provider response are scrubbed best-effort and are
+ * never included in the returned domain result or error message.
+ */
+export async function submitSmileIdBasicKyc(
+  configuration: SmileIdConfiguration,
+  input: SmileIdBasicKycInput,
+  options: { signal?: AbortSignal; fetcher?: SmileIdFetch; now?: () => Date } = {},
+): Promise<SmileIdBasicKycResult> {
+  const { countryCode, idType, idNumber } = input;
+  if (!/^[A-Z]{2}$/.test(countryCode) || !validText(idType, 64) ||
+      !/^[A-Z0-9_-]+$/.test(idType) || !validText(idNumber, 128) ||
+      (input.firstName !== undefined && !validText(input.firstName, 128)) ||
+      (input.lastName !== undefined && !validText(input.lastName, 128)) ||
+      (input.dateOfBirth !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.dateOfBirth)) ||
+      (input.gender !== undefined && !['M', 'F', 'O'].includes(input.gender))) {
+    throw new SmileIdRequestError();
+  }
+
+  const now = options.now ?? (() => new Date());
+  const timestamp = now().toISOString();
+  const signature = createSmileIdSignature(configuration, timestamp);
+  const jobId = randomUUID();
+  const userId = randomUUID();
+  const requestBody: Record<string, unknown> = {
+    partner_id: configuration.partnerId,
+    partner_params: { user_id: userId, job_id: jobId, job_type: 5 },
+    country: countryCode,
+    id_type: idType,
+    id_number: idNumber,
+    entered: 'true',
+    ...signature,
+    source_sdk: 'javascript',
+    source_sdk_version: '1.0.0',
+    ...(input.firstName === undefined ? {} : { first_name: input.firstName }),
+    ...(input.lastName === undefined ? {} : { last_name: input.lastName }),
+    ...(input.dateOfBirth === undefined ? {} : { dob: input.dateOfBirth }),
+    ...(input.gender === undefined ? {} : { gender: input.gender }),
+  };
+
+  let providerResponse: Record<string, unknown> | undefined;
+  try {
+    const fetcher = options.fetcher ?? fetch;
+    const response = await fetcher(`${smileIdApiOrigin(configuration.environment)}/v1/id_verification`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(requestBody),
+      signal: options.signal,
+    });
+    if (!response.ok) throw new SmileIdRequestError();
+    const parsed: unknown = await response.json();
+    if (!isRecord(parsed)) throw new SmileIdRequestError();
+    providerResponse = parsed;
+
+    const responseTimestamp = typeof parsed.timestamp === 'string' || typeof parsed.timestamp === 'number'
+      ? String(parsed.timestamp)
+      : '';
+    const responseSignature = typeof parsed.signature === 'string' ? parsed.signature : '';
+    const partnerParams = parsed.PartnerParams;
+    const actions = parsed.Actions;
+    if (!responseTimestamp || !responseSignature ||
+        !verifySmileIdSignature(configuration, responseTimestamp, responseSignature) ||
+        !isRecord(partnerParams) || partnerParams.job_id !== jobId ||
+        partnerParams.user_id !== userId || typeof parsed.ResultCode !== 'string' ||
+        !/^\d{4}$/.test(parsed.ResultCode) || !isRecord(actions)) {
+      throw new SmileIdRequestError();
+    }
+
+    const verifyAction = actions.Verify_ID_Number;
+    const outcome = parsed.ResultCode === '1012' && verifyAction === 'Verified'
+      ? 'verified'
+      : parsed.ResultCode === '1013' || parsed.ResultCode === '1014'
+        ? 'not_verified'
+        : 'inconclusive';
+
+    return {
+      provider: 'smile-id',
+      jobId,
+      userId,
+      resultCode: parsed.ResultCode,
+      outcome,
+      checkedAt: new Date(responseTimestamp).toISOString(),
+    };
+  } catch (error) {
+    if (error instanceof SmileIdRequestError) throw error;
+    throw new SmileIdRequestError();
+  } finally {
+    clearStrings(requestBody);
+    if (providerResponse) clearStrings(providerResponse);
+  }
+}
