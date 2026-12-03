@@ -8,7 +8,7 @@
 
 ## A. Policy and data inventory
 - [ ] 1. Define the legal entity acting as data controller for first-party DII accounts
-- [ ] 2. Inventory every identity-linked table across all identity-core migrations
+- [x] 2. Inventory every identity-linked table across all identity-core migrations (17 migrations inspected; identity-linked table inventory recorded below)
 - [ ] 3. Inventory identity references in verification, audit, federation and service domains
 - [ ] 4. Classify each field as profile, credential, security, operational, financial, legal or audit data
 - [ ] 5. Map each data class to its lawful purpose and retention basis
@@ -24,13 +24,13 @@
 - [ ] 15. Obtain documented privacy/legal approval before enabling finalization
 
 ## B. Dependency graph and ownership
-- [ ] 16. Enumerate all direct foreign keys referencing identities
-- [ ] 17. Enumerate indirect references through organisations and memberships
-- [ ] 18. Enumerate OAuth applications and their issued credentials
+- [x] 16. Enumerate all direct foreign keys referencing identities (including audit actor reference)
+- [x] 17. Enumerate indirect references through organisations and memberships
+- [x] 18. Enumerate OAuth applications and their issued credentials
 - [ ] 19. Enumerate service identities and organisation-scoped secrets
-- [ ] 20. Enumerate federation resources, clients, grants and issued tokens
+- [x] 20. Enumerate federation resources, clients, grants and issued tokens
 - [ ] 21. Enumerate verification-provider references without copying customer payloads
-- [ ] 22. Enumerate audit events and their actor/subject foreign-key behavior
+- [x] 22. Enumerate audit events and their actor/subject foreign-key behavior
 - [ ] 23. Enumerate billing, support and incident records if introduced by later services
 - [ ] 24. Define dependency ownership and accountable service for each table
 - [ ] 25. Define transfer workflow for organisation ownership
@@ -153,6 +153,50 @@
 - [ ] 128. Add operator approval and break-glass audit tests
 - [ ] 129. Require independent security/privacy sign-off and release evidence
 - [ ] 130. Keep production destructive execution disabled until explicit user approval
+
+
+
+## Schema-grounded dependency inventory (migrations 0001–0017)
+
+The following inventory is based on the complete `apps/identity-core/migrations` directory on the implementation branch, not assumptions about future services.
+
+### Direct identity foreign-key references
+
+| Table | FK action / relationship | Dry-run count | Finalization implication |
+|---|---|---|---|
+| `identity_sessions` | `identity_id → identities.id ON DELETE CASCADE` | `sessions` | Revoked at request; cascade is not a retention decision |
+| `applications` | `owner_identity_id → identities.id ON DELETE RESTRICT` | `owned_applications` | Hard ownership blocker; transfer/approved retirement required |
+| `organisations` | `owner_identity_id → identities.id ON DELETE RESTRICT` | `owned_organisations` | Hard ownership blocker; organisation has owner-membership invariant |
+| `organisation_memberships` | `identity_id → identities.id ON DELETE RESTRICT` | `memberships` | Includes non-owner memberships; current request path does not clear them |
+| `oauth_authorization_codes` | identity and client FKs cascade | `authorization_codes` | Pending codes are consumed/deleted during request; redeemed records may remain |
+| `oauth_consents` | identity and client FKs cascade | `oauth_consents` | Revoked at request; retention treatment still requires policy |
+| `federation_resources` | `owner_identity_id → identities.id ON DELETE RESTRICT` | `owned_federation_resources` | Hard ownership blocker |
+| `identity_audit_events` | `actor_identity_id → identities.id ON DELETE SET NULL` | `audit_actor_references` | **Critical conflict:** migration 0003 installs a BEFORE UPDATE OR DELETE trigger that rejects all audit-row mutation. FK SET NULL during identity deletion therefore conflicts with audit immutability and must be resolved by an approved design before any hard delete |
+| `oauth_pending_consents` | identity and client FKs cascade | `pending_consents` | Pending rows are deleted at request; payload retention policy still needs approval |
+| `oauth_issued_tokens` | identity and client FKs cascade | `issued_tokens` | Access-token issuance/correlation rows; revocation tombstones are separate |
+| `identity_account_tokens` | identity FK cascade | `account_tokens` | Reset/verification tokens are consumed at request |
+| `identity_mfa_credentials` | identity FK cascade | `mfa_credentials` | Encrypted MFA secret and replay counter; retention/deletion action needs policy |
+| `identity_mfa_enrollments` | identity FK cascade | `mfa_enrollments` | Pending enrollments are deleted at request |
+| `identity_recovery_codes` | identity FK cascade | `recovery_codes` | Used and unused recovery-code digests remain until finalization |
+| `identity_mfa_login_challenges` | identity FK cascade | `mfa_login_challenges` | Challenges are deleted at request |
+| `oauth_refresh_tokens` | identity and client FKs cascade | `refresh_tokens` | Revoked at request; token-family retention still needs policy |
+
+### Indirect and global records
+
+- `service_identities` have no direct identity FK; they belong to `organisations` with ON DELETE CASCADE. Their token versions and secret hashes are sensitive organisation credentials. The dry run counts service identities beneath organisations owned by the due identity. Membership in an organisation owned by someone else does not transfer that organisation's service identities to the member.
+- `oauth_token_revocations` and `federation_token_revocations` are global revocation records without an identity FK. They cannot be treated as ordinary cascade children; expiry/retention and backup replay policy must be specified.
+- `oauth_signing_keys` are global key metadata, not identity-owned rows.
+- `identity_account_security_rate_limits` are keyed by a hash bucket and have no identity FK. Expiry cleanup is separate from identity finalization.
+- No billing, support or incident tables appear in these 17 identity-core migrations. This does not prove such data is absent from other services or future migrations.
+
+### Dry-run implementation and evidence
+
+- Added `src/account-deletion-dry-run.mjs`: due accounts are selected using database transaction time in a REPEATABLE READ, READ ONLY transaction. It reports opaque identity references, schedule timestamps and bounded per-table counts; it does not select email, password, token, document or provider payload fields.
+- The evaluator reports ownership, membership and append-only audit actor references as blockers. A zero-blocker result is explicitly labelled `requires_retention_policy_review`, never “safe to delete”.
+- Added `test/account-deletion-dry-run.test.mjs` for read-only transaction mode, absence of DML/DDL, empty result, blocker classification and rollback on read failure. CI must still confirm these tests on the current branch.
+- The current request path blocks owned organisations, applications and federation resources, but does not remove non-owner organisation memberships. Since memberships reference identities with ON DELETE RESTRICT, they remain a hard finalization dependency.
+- Audit actor references are an additional hard blocker: the existing SET NULL FK action is incompatible with the append-only audit trigger. Do not disable or weaken audit immutability to make deletion pass.
+- No legal-hold table, retention-policy engine, finalization ledger, worker, tombstone replay or destructive execution path was added.
 
 ## Current findings to resolve before implementation advances
 
