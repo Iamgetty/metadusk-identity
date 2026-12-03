@@ -147,7 +147,7 @@ test('Smile ID signatures normalize numeric timestamps to ISO 8601', () => {
 });
 
 
-import { submitSmileIdBasicKyc } from './smile-id-client.js';
+import { submitSmileIdBasicKyc, SmileIdRequestError } from './smile-id-client.js';
 import { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
 
 test('Smile ID Basic KYC clears nested provider response strings, including arrays', async () => {
