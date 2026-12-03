@@ -292,3 +292,17 @@ test('Smile ID Basic KYC rejects non-JSON and oversized declared response bodies
     );
   }
 });
+
+
+test('Smile ID Basic KYC rejects impossible, future and out-of-policy birth dates before network calls', async () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
+  const idTypeRegistry = new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]);
+  let calls = 0;
+  const fetcher = async () => { calls += 1; return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); };
+  for (const dateOfBirth of ['2026-02-30', '2027-01-01', '1899-12-31', '2026-13-01']) {
+    await assert.rejects(submitSmileIdBasicKyc(configuration, {
+      countryCode: 'NG', idType: 'NIN', idNumber: '12345678901', dateOfBirth,
+    }, { idTypeRegistry, now: () => new Date('2026-12-03T12:00:00.000Z'), fetcher }), SmileIdRequestError);
+  }
+  assert.equal(calls, 0);
+});
