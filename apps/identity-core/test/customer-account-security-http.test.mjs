@@ -204,3 +204,30 @@ test('email-verification completion rate limiting receives a hash, never the ver
   assert.equal(observed.subject.includes(verificationToken), false);
   assert.equal(providerCalls, 0);
 });
+
+test('successful first-party registration automatically requests email verification', async (t) => {
+  let verificationRequests = 0;
+  const base = await withServer(t, {
+    identityService: {
+      async register(input) {
+        assert.equal(input.email, 'person@example.com');
+        return { id: 'mdi_registered_identity', email: input.email, emailVerified: false };
+      },
+    },
+    accountSecurityService: {
+      async requestEmailVerification(identityId) {
+        assert.equal(identityId, 'mdi_registered_identity');
+        verificationRequests += 1;
+        return { accepted: true };
+      },
+    },
+  });
+  const response = await fetch(base + '/v1/identities', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'person@example.com', displayName: 'Person', password: 'a sufficiently long password' }),
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).identity.emailVerified, false);
+  assert.equal(verificationRequests, 1);
+});
