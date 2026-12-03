@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startEvidenceParserSupervisor } from './evidence-parser-supervisor.js';
+import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
+
+const launcherSource = fileURLToPath(new URL('../scripts/evidence-parser-launcher.c', import.meta.url));
+
+test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot parser process', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-sidecar-'));
+  chmodSync(directory, 0o700);
+  const socketPath = join(directory, 'parser.sock');
+  const launcherPath = join(directory, 'evidence-parser-launcher');
+  const childPath = join(directory, 'synthetic-parser-child.mjs');
+  writeFileSync(childPath, [
+    "const chunks = [];",
+    "for await (const chunk of process.stdin) { chunks.push(Buffer.from(chunk)); }",
+    "for (const chunk of chunks) chunk.fill(0);",
+    "process.stdout.write('1');",
+  ].join('\n'), { mode: 0o600 });
+
+  try {
+    execFileSync('cc', ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', launcherSource, '-o', launcherPath]);
+    const supervisor = await startEvidenceParserSupervisor({ socketPath, launcherPath, childPath });
+    const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+    const previousNodeEnv = process.env.NODE_ENV;
+    try {
+      const socketStat = lstatSync(socketPath);
+      assert.equal(socketStat.isSocket(), true);
+      assert.equal(socketStat.uid, process.getuid());
+      assert.equal(socketStat.mode & 0o777, 0o600);
+      process.env.METADUSK_PARSER_SOCKET = socketPath;
+      process.env.NODE_ENV = 'production';
+      const accepted = await validateEvidenceInIsolatedProcess([
+        { mediaType: 'image/png', data: 'AAAA' },
+      ]);
+      assert.equal(accepted, true);
+    } finally {
+      if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+      else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+      await supervisor.close();
+    }
+    assert.throws(() => lstatSync(socketPath), { code: 'ENOENT' });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
