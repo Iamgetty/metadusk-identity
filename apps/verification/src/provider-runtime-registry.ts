@@ -1,6 +1,6 @@
-import { VERIFICATION_KINDS, type VerificationKind } from './contracts.js';
+import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationCheckResult, type VerificationKind } from './contracts.js';
 import { isAfricanCountryCode, type ApprovedProviderAdapter } from './country-coverage.js';
-import type { ProviderAdapter } from './provider-adapter.js';
+import type { ProviderAdapter, ProviderVerificationContext } from './provider-adapter.js';
 
 export type RuntimeProviderAdapter = ApprovedProviderAdapter & ProviderAdapter;
 
@@ -79,8 +79,8 @@ export function normalizeProviderAdapterRegistry(
         countryCodes: Object.freeze(capabilityCountries),
         verificationKinds: Object.freeze(kinds),
       }),
-      validateEvidence: (request, signal) => adapter.validateEvidence(request, signal),
-      verify: (request, context, signal) => adapter.verify(request, context, signal),
+      validateEvidence: (request: CreateVerificationRequest, signal?: AbortSignal) => adapter.validateEvidence(request, signal),
+      verify: (request: CreateVerificationRequest, context: ProviderVerificationContext, signal?: AbortSignal): Promise<VerificationCheckResult> => adapter.verify(request, context, signal),
     }));
   }
 
