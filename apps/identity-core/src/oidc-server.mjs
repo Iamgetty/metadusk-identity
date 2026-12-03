@@ -114,7 +114,7 @@ export class OpenIdConnectServer {
       refreshToken=randomBytes(32).toString('base64url');
       familyId=randomBytes(24).toString('base64url');
       const refreshExpiresAt=now+this.refreshTtl;
-      if(this.stateStore)await this.stateStore.createRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),familyId,identityId:record.identityId,clientId,scopes:record.scopes,authTime:record.authTime,expiresAt:refreshExpiresAt,jti,accessExpiresAt:access.exp});
+      if(this.stateStore)await this.stateStore.createRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),familyId,identityId:record.identityId,clientId,scopes:record.scopes,authTime:record.authTime,expiresAt:refreshExpiresAt,jti,accessExpiresAt:access.exp,clientVersion:app.tokenVersion??1});
       else this.#refreshTokens.set(digest(refreshToken),{familyId,identityId:record.identityId,clientId,scopes:[...record.scopes],authTime:record.authTime,clientVersion:app.tokenVersion??1,expiresAt:refreshExpiresAt,consumed:false,revoked:false});
     }
     if(this.stateStore&&!offlineAccess)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);
