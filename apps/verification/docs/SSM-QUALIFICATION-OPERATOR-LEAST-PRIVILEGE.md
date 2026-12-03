@@ -103,3 +103,24 @@ MTS-HQ-038 and MTS-HQ-040 remain open until:
 MTS-HQ-039 remains open until the 30-day Run Command history and 90-day CloudTrail Event History boundary is formally accepted and the command-output access/retention policy is approved.
 
 **No changes described in this proposal have been applied.**
+
+
+## Read-only IAM policy simulation — 2026-12-03
+
+The proposed policy statements were tested with IAM `SimulateCustomPolicy`; no role or policy was created or attached.
+
+| Test | Simulator result |
+|---|---|
+| `ssm:SendCommand` on the exact custom document ARN | Allowed |
+| `ssm:SendCommand` on the exact MTS EC2 instance with all three expected tags | Allowed |
+| `ssm:SendCommand` using `AWS-RunShellScript` | Implicit deny |
+| `ssm:SendCommand` to the same instance with `Environment=production` | Implicit deny |
+| `ssm:GetCommandInvocation` | Allowed |
+| `ssm:StartSession` | Explicit deny |
+| `secretsmanager:GetSecretValue` on the Smile ID sandbox secret | Explicit deny |
+| `s3:GetObject` | Explicit deny |
+| `rds:DescribeDBInstances` | Explicit deny |
+| `iam:CreateRole` | Explicit deny |
+| `ec2:RunInstances` | Explicit deny |
+
+This validates the core resource/tag allow conditions and sensitive-action denies in the policy skeleton. It does **not** validate a deployed role, trust policy, permissions boundary, organization SCP, actual SSM document content or the effective permissions of the current `AccountFullAccessRole`. MTS-HQ-038 and MTS-HQ-040 remain open until the dedicated role is created under explicit approval, the connector is switched to it, and live negative-access tests pass.
