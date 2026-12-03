@@ -115,6 +115,8 @@ jobs:
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
+            --ulimit core=0:0 \
+            --log-driver none \
             --pids-limit 32 \
             --memory 512m \
             --cpus 1 \
@@ -135,6 +137,11 @@ jobs:
               assert.equal(h.Memory, 512 * 1024 * 1024);
               assert.equal(h.NanoCpus, 1_000_000_000);
               assert.equal(h.PidsLimit, 32);
+              assert.equal(h.LogConfig.Type, "none");
+              const coreLimit = h.Ulimits?.find(limit => limit.Name === "core");
+              assert.ok(coreLimit);
+              assert.equal(coreLimit.Soft, 0);
+              assert.equal(coreLimit.Hard, 0);
               assert.deepEqual(c.Mounts, []);
               assert.ok(h.Tmpfs["/tmp"]);
               assert.match(h.Tmpfs["/tmp"], /(?:^|,)rw(?:,|$)/);
