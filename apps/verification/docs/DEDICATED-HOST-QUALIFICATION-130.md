@@ -196,12 +196,13 @@
 
 Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47124838804](https://github.com/Iamgetty/metadusk-identity/actions/runs/47124838804) completed successfully on commit `c38bac6863d8aa44af7e16201ae925d723c54721`; all 8 jobs passed.
-- CI MTS qualification completed 256 synthetic requests at concurrency 16, p95 36 ms, maximum 68 ms; verification POST returned HTTP 503; outbound network was unavailable; no container-layer filesystem changes were observed.
+- [Verification Platform CI run 47126329978](https://github.com/Iamgetty/metadusk-identity/actions/runs/47126329978) completed successfully on documentation-updated PR head `d85a15435507e3b16180d9a1c049aeb28c86e40f`; all 8 jobs passed. Runtime code under test is from source commit `c38bac6863d8aa44af7e16201ae925d723c54721`.
+- CI MTS qualification completed 256 synthetic requests at concurrency 16, p95 28 ms, maximum 61 ms; verification POST returned HTTP 503; outbound network was unavailable; no container-layer filesystem changes were observed.
 - The exact source commit was also built and run on dedicated EC2 host `i-0ecdbd413082e2c08`. The host workload completed 256 requests at concurrency 16, p95 72 ms, maximum 111 ms; liveness/readiness returned HTTP 200; verification POST returned HTTP 503; outbound Internet and IMDS were unreachable from the container; no container-layer writes were observed.
 - The host container was verified with UID/GID `65532:65532`, read-only root filesystem, all capabilities dropped, `no-new-privileges`, no host mounts, internal-only network, bounded 16 MiB tmpfs, 512 MiB memory and memory+swap limits (zero swap), 1 CPU, 32 PIDs, core limit zero and Docker log driver `none`.
 - The host's effective journald storage is disabled and coredump handling is disabled. The parser systemd socket/service is not installed.
 - CI and host image builds came from the same source commit, but their resulting image config digests differed. The host's qualified image ID is recorded in the evidence document; byte-for-byte reproducibility between builders is not claimed.
+- A temporary 16 MiB tmpfs-backed Docker volume carried a synthetic AF_UNIX message between two network-none containers without a host bind mount; the volume and test sidecar were removed. This is only IPC feasibility evidence, not a qualified parser service.
 - An exact-image SBOM, image vulnerability scan, parser socket/systemd tests, syscall-denial tests, full telemetry review, independent security review and privacy/legal review remain open.
 
 **Qualification boundary:** these results establish partial host and container evidence only. They do not qualify the parser socket/service, prove physical zeroization, authorize provider activation, or replace independent review and release approval.
