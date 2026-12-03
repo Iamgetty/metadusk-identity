@@ -28,10 +28,10 @@ The Compose deployment defines a dedicated parser socket healthcheck and a separ
 
 ## Smile ID sandbox credential injection
 
-The dedicated non-production API container reads credentials from `/run/metadusk-secrets/smile-id.json`. The file is mounted read-only into the API only; the parser sidecar never receives the secret volume or credentials. The volume is a 64 KiB Docker local-driver tmpfs, owned by UID/GID 65532 and mode 0700. The credential file is owned by UID 65532 and mode 0400.
+The dedicated non-production API container reads credentials from `/run/metadusk-secrets/smile-id.json`. This path is a read-only bind mount from `/run/metadusk-mts-secrets` on the host. Amazon Linux keeps `/run` on tmpfs; the directory is owned by UID/GID 65532 with mode 0700 and the credential file is owned by UID 65532 with mode 0400. Only the API container receives this mount. The parser sidecar never receives provider credentials or the secret mount.
 
-Before Compose starts the API, run `deploy/prepare-smileid-secret-volume.sh` with `METADUSK_VERIFICATION_IMAGE` set to the reviewed image. The script retrieves only `metadusk/identity/providers/smileid/sandbox` from Secrets Manager and pipes the response directly to a non-networked, non-root helper container. The helper validates the exact `partner_id` / `api_key` schema and writes the file into tmpfs. Secret values are not written to host disk, Docker environment metadata, command arguments, CI variables or logs.
+Before starting the API, `deploy/prepare-smileid-secret-runtime.sh` retrieves only `metadusk/identity/providers/smileid/sandbox` from Secrets Manager and pipes the response directly to a Python process on the host. It writes the validated `partner_id` / `api_key` JSON into `/run` tmpfs. Secret values are not written to persistent host storage, Docker environment metadata, command arguments, CI variables or logs.
 
-The API loads the file at startup, validates owner-only permissions and schema, and rejects non-sandbox configuration on this dedicated host. The host systemd unit prepares the tmpfs before recreating the API and parser containers after boot. The file is transient and disappears when the host stops; the unit retrieves it again on the next start.
+The API loads the file at startup, validates owner-only permissions and schema, and rejects non-sandbox configuration on this dedicated host. The host systemd unit retrieves the secret again before starting containers after reboot. The file disappears when the host stops because `/run` is volatile memory-backed storage.
 
 This configures sandbox credentials only. It does not enable verification routes, activate countries or submit provider jobs. Production remains blocked by the strict no-persistence release policy.
