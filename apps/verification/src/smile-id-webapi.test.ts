@@ -117,7 +117,7 @@ test('submits a Smile ID job and clears the in-memory archive after upload', asy
           upload_url: 'https://smile-uploads-test.s3.us-west-2.amazonaws.com/path/archive.zip?signature=temporary',
           smile_job_id: '0000000456',
           code: '2202',
-        }), { status: 200 });
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       uploadedArchive = init?.body as Uint8Array;
       assert.equal(init?.method, 'PUT');
@@ -181,4 +181,26 @@ test('rejects PNG palette chunks forbidden for grayscale images', () => {
   assert.throws(() => buildSmileIdEvidenceArchive([
     { imageTypeId: 2, imageBase64: malformed.toString('base64') },
   ]), SmileIdWebApiError);
+});
+
+test('bounds Smile ID JSON responses and rejects missing JSON content type', async () => {
+  const input = {
+    jobType: 4 as const,
+    callbackUrl: 'https://customer.example.com/callback',
+    allowedCallbackHosts: ['customer.example.com'],
+    correlationId: 'opaque-correlation-bounded',
+  };
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, input, {
+    fetcher: async () => new Response('{"upload_url":"https://smile-uploads-test.s3.us-west-2.amazonaws.com/a","smile_job_id":"123"}', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    }),
+  }), SmileIdWebApiError);
+
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, input, {
+    fetcher: async () => new Response('x'.repeat(64 * 1024 + 1), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  }), SmileIdWebApiError);
 });
