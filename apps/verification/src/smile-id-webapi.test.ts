@@ -214,3 +214,27 @@ test('bounds Smile ID JSON responses and rejects missing JSON content type', asy
     }), { status: 200, headers: { 'content-type': 'application/json' } }),
   }), SmileIdWebApiError);
 });
+
+test('cancels Smile ID response bodies when headers or HTTP status are rejected', async () => {
+  const input = {
+    jobType: 4 as const,
+    callbackUrl: 'https://customer.example.com/callback',
+    allowedCallbackHosts: ['customer.example.com'],
+    correlationId: 'opaque-correlation-cancel',
+  };
+  let invalidTypeCancelled = false;
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, input, {
+    fetcher: async () => new Response(new ReadableStream({
+      cancel() { invalidTypeCancelled = true; },
+    }), { status: 200, headers: { 'content-type': 'text/plain' } }),
+  }), SmileIdWebApiError);
+  assert.equal(invalidTypeCancelled, true);
+
+  let errorBodyCancelled = false;
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, input, {
+    fetcher: async () => new Response(new ReadableStream({
+      cancel() { errorBodyCancelled = true; },
+    }), { status: 503, headers: { 'content-type': 'application/json' } }),
+  }), SmileIdWebApiError);
+  assert.equal(errorBodyCancelled, true);
+});
