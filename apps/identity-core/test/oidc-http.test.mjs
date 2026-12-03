@@ -49,3 +49,18 @@ test('OIDC authorization and consent ignore caller-supplied identity IDs',async 
  assert.equal(keys.verifyToken(tokens.id_token).sub,attacker.id);
  assert.notEqual(keys.verifyToken(tokens.id_token).sub,victim.id);
 });
+
+test('OIDC-only deployment serves JWKS and revokes public-client tokens without an OAuth server',async t=>{
+ const apps=new InMemoryApplicationRegistry();
+ const app=await apps.create({ownerIdentityId:'mdi_owner',name:'OIDC-only browser',type:'public',redirectUris:['https://client.example.test/callback'],scopes:['openid']});
+ const keys=new Ed25519SigningKeyStore();
+ const oidc=new OpenIdConnectServer({applicationRegistry:apps,identityService:{},signingKeys:keys,issuer:'http://localhost'});
+ const server=createIdentityHttpServer({identityService:{},authenticationService:{},applicationRegistry:apps,oidcServer:oidc});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const jwks=await fetch(base+'/oauth2/jwks');assert.equal(jwks.status,200);assert.equal((await jwks.json()).keys[0].alg,'EdDSA');
+ const now=Math.floor(Date.now()/1000),token=await keys.signClaims({iss:'http://localhost',sub:'mdi_identity',aud:app.application.clientId,iat:now,exp:now+300,jti:'oidc-only-revocation-test',client_id:app.application.clientId,scope:'openid',token_use:'oidc_access'});
+ const revoked=await fetch(base+'/oauth2/revoke',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token,client_id:app.application.clientId})});
+ assert.equal(revoked.status,200);
+ assert.equal(await oidc.validateAccessToken(token),null);
+});
