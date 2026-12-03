@@ -227,3 +227,14 @@ MTS-HQ-038 and MTS-HQ-039 remain **OPEN**. Named-operator restrictions and the a
 ## Host package inventory and cached security-update check — 2026-12-03
 
 Read-only SSM inspection counted 515 installed RPM packages. `dnf check-update --cacheonly --security` returned exit code 0 and listed no security updates using the host's cached repository metadata. DNF reported that metadata was 6 hours 24 minutes old at inspection time. No package updates or metadata refresh were applied. Because the cached metadata was not refreshed during this read-only qualification, MTS-HQ-030 remains **OPEN** pending a fresh package inventory/security-update check in an approved maintenance window.
+
+
+## HTTP boundary and synthetic provider-response qualification — 2026-12-03
+
+The exact PR #80 head `3fcc4291c8ca987f23bbb5e9247478db6750b47b` passed Verification platform CI run [47195274483](https://github.com/Iamgetty/metadusk-identity/actions/runs/47195274483) and staging smoke run [47195274406](https://github.com/Iamgetty/metadusk-identity/actions/runs/47195274406).
+
+- MTS-HQ-115: synthetic requests with `text/plain` and malformed JSON both return 400, with `connection: close`; no provider adapter is invoked.
+- MTS-HQ-116: both declared-length and chunked-stream overflow are rejected at the 26 MiB boundary. The stream test sends 26 MiB + 1 byte and receives 413. Request parsing uses bounded in-memory buffers, clears chunk/body buffers in `finally`, and does not write request bodies to disk.
+- MTS-HQ-117: mocked V3 token endpoint responses exceeding the 16 KiB cap are rejected for both declared and streamed size. No real provider endpoint is contacted.
+
+These checks do not close the independent reviewer, telemetry inventory, legal/privacy review, architecture-coverage or release-approval items.
