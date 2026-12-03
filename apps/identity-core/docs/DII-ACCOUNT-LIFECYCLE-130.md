@@ -186,6 +186,10 @@ Implemented on the current implementation branch (not deployed):
 - The HTTP `POST /v1/account-deletion/requests` endpoint is first-party DII-only, rate-limited, requires a session authenticated within the preceding 10 minutes, the exact `DELETE MY ACCOUNT` confirmation phrase, and a current unused TOTP proof when MFA is enabled. It returns a 202 schedule and clears the current session cookie.
 - `PostgresAccountDeletionService.cancel()` locks the identity row, uses PostgreSQL time to enforce the grace-period boundary, restores active status, records an audit event, and does not restore revoked credentials. The unauthenticated recovery route requires the account email and current password, plus a current unused TOTP proof when MFA is enabled, and creates a fresh session only after successful cancellation.
 - Automated service tests cover the fixed grace period, scheduling, ownership blockers, transactional rollback, cancellation, and expiry.
+- Added a real-PostgreSQL integration test against the migrated disposable test schema. It exercises scheduling, the 30-day timestamps, session revocation, duplicate-request rejection, cancellation with a fresh session, and cancellation after the grace period has expired.
+- Added HTTP route tests for recent authentication, exact confirmation, unknown-field rejection, MFA failure, ownership-conflict status mapping, rate limiting, session-cookie clearing, fresh-session creation, and customer-installed mode remaining unavailable.
+- Added authentication-service tests using real password hashing and verification. They verify password and MFA gates, generic unknown/non-pending recovery errors, cancellation-race handling, and that a new session is created only after successful cancellation.
+- CI for commit `46384f7b07d548ce04878985ee98eee4056882b0` passed: identity-core tests (321 passed, 0 failed, 2 skipped), CLI, SDK, service typecheck/tests, container/Compose, secret/dependency/SBOM, release gate, and staging HTTP smoke.
 
 Not yet complete and therefore not launch-ready:
 
