@@ -31,7 +31,7 @@ function basicClient(req){
  }catch{return null}finally{bytes?.fill(0)}
 }
 const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
-export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
+export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
  if(typeof logger!=='function')throw new TypeError('HTTP request logger must be a function.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
@@ -136,6 +136,16 @@ export function createIdentityHttpServer({identityService,authenticationService,
   }
   const auth=await authenticationService.authenticate(token,providerRequestContext(req));if(!auth)return send(res,401,{error:{code:'unauthorized',message:'The session is invalid or expired.'}});
   const actor=auth.identity.id;
+  if(method==='POST'&&path==='/v1/account-deletion/requests'){
+    if(!await limitAccountSecurity('account_deletion_request',actor))return;
+    if(!accountDeletionService)return send(res,501,{error:{code:'capability_not_configured',message:'Account deletion is not configured by this identity provider.'}});
+    const authenticatedAt=Date.parse(auth.authTime);
+    if(!Number.isFinite(authenticatedAt)||Date.now()-authenticatedAt>10*60*1000||authenticatedAt>Date.now()+60*1000)
+      return send(res, reauthenticateStatusCode(), {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
+    const result=await accountDeletionService.request(actor,{requestId});
+    res.setHeader('set-cookie','__Host-mdi_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
+    return send(res,202,{deletion:result});
+  }
   if(method==='POST'&&path==='/v1/email-verification/requests'){if(!await limitAccountSecurity('email_verification_request',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Email verification is not configured.'}});return send(res,202,await accountSecurityService.requestEmailVerification(actor));}
   if(method==='GET'&&path==='/v1/sessions'){if(!await limitAccountSecurity('session_list',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});return send(res,200,{sessions:await accountSecurityService.listSessions(actor)})}
   let sm=/^\/v1\/sessions\/([^/]+)$/.exec(path);if(sm&&method==='DELETE'){if(!await limitAccountSecurity('session_revoke',actor))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Session management is not configured.'}});return send(res,200,await accountSecurityService.revokeSession(actor,sm[1]))}
