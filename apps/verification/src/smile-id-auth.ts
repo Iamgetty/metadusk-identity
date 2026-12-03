@@ -1,4 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { constants as fsConstants, fstatSync, openSync, closeSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 
 export type SmileIdEnvironment = 'sandbox' | 'production';
 
@@ -26,19 +28,69 @@ function requiredSecret(value: string | undefined, name: string, maxLength: numb
  * requires an explicit environment selection. Never expose this object in API
  * responses, logs, traces, SDK payloads or public capability metadata.
  */
+const MAX_CREDENTIAL_FILE_BYTES = 4096;
+
+function readCredentialFile(path: string): { partnerId: string; apiKey: string } {
+  if (!isAbsolute(path) || path.length > 4096 || path.includes('\\0')) {
+    throw new Error('SMILE_ID_CREDENTIALS_FILE must be an absolute path.');
+  }
+  let descriptor: number | undefined;
+  let bytes: Buffer | undefined;
+  try {
+    descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    const metadata = fstatSync(descriptor);
+    const processUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+    if (!metadata.isFile() || metadata.size < 2 || metadata.size > MAX_CREDENTIAL_FILE_BYTES ||
+        (metadata.mode & 0o077) !== 0 ||
+        (processUid !== undefined && metadata.uid !== processUid)) {
+      throw new Error('Smile ID credential file permissions or metadata are invalid.');
+    }
+    bytes = readFileSync(descriptor);
+    if (bytes.length < 2 || bytes.length > MAX_CREDENTIAL_FILE_BYTES) {
+      throw new Error('Smile ID credential file size is invalid.');
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(bytes.toString('utf8')) as unknown; }
+    catch { throw new Error('Smile ID credential file is not valid JSON.'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Smile ID credential file schema is invalid.');
+    }
+    const record = parsed as Record<string, unknown>;
+    if (Object.keys(record).length !== 2 ||
+        Object.keys(record).some(key => key !== 'partner_id' && key !== 'api_key') ||
+        typeof record.partner_id !== 'string' || typeof record.api_key !== 'string') {
+      throw new Error('Smile ID credential file schema is invalid.');
+    }
+    return { partnerId: record.partner_id, apiKey: record.api_key };
+  } finally {
+    bytes?.fill(0);
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
 export function loadSmileIdConfiguration(
   env: NodeJS.ProcessEnv = process.env,
 ): SmileIdConfiguration | undefined {
-  const partnerId = env.SMILE_ID_PARTNER_ID;
-  const apiKey = env.SMILE_ID_API_KEY;
+  const filePath = env.SMILE_ID_CREDENTIALS_FILE;
   const environment = env.SMILE_ID_ENVIRONMENT ?? 'sandbox';
+  if (environment !== 'sandbox' && environment !== 'production') {
+    throw new Error('SMILE_ID_ENVIRONMENT must be sandbox or production.');
+  }
+
+  let partnerId = env.SMILE_ID_PARTNER_ID;
+  let apiKey = env.SMILE_ID_API_KEY;
+  if (filePath !== undefined) {
+    if (partnerId !== undefined || apiKey !== undefined) {
+      throw new Error('Use either SMILE_ID_CREDENTIALS_FILE or credential environment variables, not both.');
+    }
+    const fileCredentials = readCredentialFile(filePath);
+    partnerId = fileCredentials.partnerId;
+    apiKey = fileCredentials.apiKey;
+  }
 
   if (partnerId === undefined && apiKey === undefined) return undefined;
   if (partnerId === undefined || apiKey === undefined) {
     throw new Error('SMILE_ID_PARTNER_ID and SMILE_ID_API_KEY must be configured together.');
-  }
-  if (environment !== 'sandbox' && environment !== 'production') {
-    throw new Error('SMILE_ID_ENVIRONMENT must be sandbox or production.');
   }
 
   return Object.freeze({
