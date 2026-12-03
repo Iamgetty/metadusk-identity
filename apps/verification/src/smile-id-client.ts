@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdSignature, smileIdApiOrigin, verifySmileIdSignature } from './smile-id-auth.js';
+import type { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
 
 export interface SmileIdBasicKycInput {
   countryCode: string;
@@ -68,10 +69,11 @@ function clearStrings(value: unknown): void {
 export async function submitSmileIdBasicKyc(
   configuration: SmileIdConfiguration,
   input: SmileIdBasicKycInput,
-  options: { signal?: AbortSignal; fetcher?: SmileIdFetch; now?: () => Date } = {},
+  options: { idTypeRegistry: SmileIdIdTypeRegistry; signal?: AbortSignal; fetcher?: SmileIdFetch; now?: () => Date },
 ): Promise<SmileIdBasicKycResult> {
   const { countryCode, idType, idNumber } = input;
-  if (!/^[A-Z]{2}$/.test(countryCode) || !validText(idType, 64) ||
+  if (!options.idTypeRegistry.isEnabled(countryCode, idType) ||
+      !/^[A-Z]{2}$/.test(countryCode) || !validText(idType, 64) ||
       !/^[A-Z0-9_-]+$/.test(idType) || !validText(idNumber, 128) ||
       (input.firstName !== undefined && !validText(input.firstName, 128)) ||
       (input.lastName !== undefined && !validText(input.lastName, 128)) ||
