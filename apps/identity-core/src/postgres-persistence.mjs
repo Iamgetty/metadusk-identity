@@ -136,7 +136,6 @@ export class PostgresOAuthStateStore {
    const found=await client.query('SELECT family_id,identity_id,client_id,scopes,auth_time,expires_at,consumed_at,revoked_at FROM oauth_refresh_tokens WHERE token_hash=$1 FOR UPDATE',[tokenHash]);
    const row=found.rows[0];
    if(!row||row.client_id!==expectedClientId){await client.query('COMMIT');return {status:'invalid'};}
-   if(requestedScopes&&requestedScopes.some(scope=>!row.scopes.includes(scope))){await client.query('COMMIT');return {status:'invalid_scope'};}
    if(row.consumed_at||row.revoked_at) {
     await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=$1',[row.family_id]);
     await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
@@ -145,6 +144,7 @@ export class PostgresOAuthStateStore {
     await client.query('COMMIT');
     return {status:'replay'};
    }
+   if(requestedScopes&&requestedScopes.some(scope=>!row.scopes.includes(scope))){await client.query('COMMIT');return {status:'invalid_scope'};}
    if(new Date(row.expires_at).getTime()<=now*1000){await client.query('COMMIT');return {status:'expired'};}
    await lockActiveOAuthParties(client,row.identity_id,row.client_id);
    const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[row.identity_id,row.client_id]);
@@ -162,7 +162,7 @@ export class PostgresOAuthStateStore {
     await client.query('COMMIT');
     return {status:'replay'};
    }
-   await client.query('INSERT INTO oauth_refresh_tokens(token_hash,family_id,identity_id,client_id,scopes,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[newTokenHash,row.family_id,row.identity_id,row.client_id,row.scopes,row.auth_time,new Date(expiresAt*1000)]);
+   await client.query('INSERT INTO oauth_refresh_tokens(token_hash,family_id,identity_id,client_id,scopes,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[newTokenHash,row.family_id,row.identity_id,row.client_id,row.scopes,row.auth_time,row.expires_at]);
    await client.query('COMMIT');
    return {status:'rotated',familyId:row.family_id,identityId:row.identity_id,clientId:row.client_id,scopes:row.scopes,authTime:Math.floor(new Date(row.auth_time).getTime()/1000)};
   } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
