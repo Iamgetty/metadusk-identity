@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export type SmileIdEnvironment = 'sandbox' | 'production';
 
@@ -84,11 +84,5 @@ export function verifySmileIdSignature(
   const right = Buffer.from(receivedSignature, 'utf8');
   // timingSafeEqual throws for unequal lengths; reject those before comparing.
   if (left.length !== right.length) return false;
-  return (awaitlessTimingSafeEqual(left, right));
-}
-
-function awaitlessTimingSafeEqual(left: Buffer, right: Buffer): boolean {
-  // Imported lazily is unnecessary; node:crypto is already the trusted primitive.
-  const { timingSafeEqual } = require('node:crypto') as typeof import('node:crypto');
   return timingSafeEqual(left, right);
 }
