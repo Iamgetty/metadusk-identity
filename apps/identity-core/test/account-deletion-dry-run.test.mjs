@@ -6,7 +6,7 @@ function fakePool(rows = [], failOnSelect = null) {
   const statements = [];
   const client = {
     async query(sql) {
-      const statement = String(sql).replace(/\\s+/g, ' ').trim();
+      const statement = String(sql).replace(/\s+/g, ' ').trim();
       statements.push(statement);
       if (statement.startsWith('SELECT') || statement.startsWith('WITH')) {
         if (failOnSelect) throw failOnSelect;
@@ -42,10 +42,10 @@ test('dry run is report-only, privacy-minimised and uses a read-only snapshot', 
   assert.ok(pool.statements.some(statement => statement.startsWith('WITH')));
   assert.equal(pool.statements.at(-1), 'COMMIT');
   assert.ok(pool.statements.every(statement =>
-    statement.startsWith('BEGIN') || statement.startsWith('SELECT') ||
+    statement.startsWith('BEGIN') || statement.startsWith('WITH') ||
     statement === 'COMMIT' || statement === 'ROLLBACK'
   ));
-  assert.ok(!pool.statements.some(statement => /\\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\\b/i.test(statement)));
+  assert.ok(!pool.statements.some(statement => /\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\b/i.test(statement)));
 });
 
 test('dry run reports an empty due set without manufacturing an account', async () => {
