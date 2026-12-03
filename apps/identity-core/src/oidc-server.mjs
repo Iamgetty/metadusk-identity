@@ -146,14 +146,21 @@ export class OpenIdConnectServer {
       } else if(requested&&requested.some(value=>!prior.scopes.includes(value)))rotated={status:'invalid_scope'};
       else if(prior.expiresAt<=now)rotated={status:'expired'};
       else {
-        const consent=this.#consents.get(prior.identityId+':'+prior.clientId);
-        if(!consent||prior.scopes.some(value=>!consent.has(value))) {
+        const identity=await this.identities.getById(prior.identityId);
+        if(!identity||identity.status!=='active') {
           for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
-          rotated={status:'consent_revoked'};
+          for(const[jti,value]of this.#issued)if(value.familyId===prior.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);
+          rotated={status:'identity_inactive'};
         } else {
-          prior.consumed=true;
-          rotated={status:'rotated',familyId:prior.familyId,identityId:prior.identityId,clientId:prior.clientId,scopes:[...prior.scopes],authTime:prior.authTime};
-          this.#refreshTokens.set(digest(replacement),{...rotated,expiresAt:prior.expiresAt,consumed:false,revoked:false});
+          const consent=this.#consents.get(prior.identityId+':'+prior.clientId);
+          if(!consent||prior.scopes.some(value=>!consent.has(value))) {
+            for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
+            rotated={status:'consent_revoked'};
+          } else {
+            prior.consumed=true;
+            rotated={status:'rotated',familyId:prior.familyId,identityId:prior.identityId,clientId:prior.clientId,scopes:[...prior.scopes],authTime:prior.authTime};
+            this.#refreshTokens.set(digest(replacement),{...rotated,expiresAt:prior.expiresAt,consumed:false,revoked:false});
+          }
         }
       }
     }
