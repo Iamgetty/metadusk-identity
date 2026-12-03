@@ -242,6 +242,20 @@ export class OpenIdConnectServer {
     return true;
   }
 
+  async listConsents(identityId) {
+    const identity=await this.identities.getById(identityId);
+    if(!identity||identity.status!=='active')throw fail('An active identity is required.','INVALID_IDENTITY');
+    if(this.stateStore)return this.stateStore.listConsents(identityId);
+    const output=[];
+    for(const[key,consent]of this.#consents) {
+      if(!key.startsWith(identityId+':'))continue;
+      const clientId=key.slice(identityId.length+1),app=await this.apps.find(clientId);
+      if(!app||app.status!=='active'||(consent.clientVersion??1)!==(app.tokenVersion??1))continue;
+      output.push({clientId,clientName:app.name,scopes:[...consent.scopes],grantedAt:null});
+    }
+    return output;
+  }
+
   async revokeConsent(identityId,clientId) {
     if(this.stateStore)return this.stateStore.revokeConsent(identityId,clientId);
     const removed=this.#consents.delete(identityId+':'+clientId);
