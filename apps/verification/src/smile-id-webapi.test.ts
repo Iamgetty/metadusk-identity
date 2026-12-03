@@ -203,4 +203,14 @@ test('bounds Smile ID JSON responses and rejects missing JSON content type', asy
       headers: { 'content-type': 'application/json' },
     }),
   }), SmileIdWebApiError);
+
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, input, {
+    fetcher: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(40 * 1024));
+        controller.enqueue(new Uint8Array(40 * 1024));
+        controller.close();
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  }), SmileIdWebApiError);
 });
