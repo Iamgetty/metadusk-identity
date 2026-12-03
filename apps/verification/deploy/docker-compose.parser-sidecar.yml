@@ -1,0 +1,85 @@
+# MTS API + isolated parser sidecar.
+# Supply a reviewed image tag through METADUSK_VERIFICATION_IMAGE.
+services:
+  api:
+    image: ${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the reviewed MTS image}
+    environment:
+      NODE_ENV: production
+      METADUSK_PARSER_SOCKET: /run/metadusk-evidence-parser/parser.sock
+    volumes:
+      - parser-ipc:/run/metadusk-evidence-parser
+    networks:
+      - api-internal
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    ulimits:
+      core: 0
+    logging:
+      driver: none
+    depends_on:
+      parser:
+        condition: service_healthy
+    restart: unless-stopped
+
+  parser:
+    image: ${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the reviewed MTS image}
+    entrypoint:
+      - /nodejs/bin/node
+    command:
+      - dist/evidence-parser-supervisor.js
+    environment:
+      METADUSK_PARSER_SOCKET: /run/metadusk-evidence-parser/parser.sock
+      METADUSK_PARSER_LAUNCHER: /app/evidence-parser-launcher
+    volumes:
+      - parser-ipc:/run/metadusk-evidence-parser
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    ulimits:
+      nofile:
+        soft: 64
+        hard: 64
+      core: 0
+    logging:
+      driver: none
+    healthcheck:
+      test:
+        - CMD
+        - /nodejs/bin/node
+        - -e
+        - "const fs=require('node:fs');const p='/run/metadusk-evidence-parser/parser.sock';try{const s=fs.lstatSync(p);process.exit(s.isSocket()&&s.uid===65532&&(s.mode&511)===384?0:1)}catch{process.exit(1)}"
+      interval: 5s
+      timeout: 2s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+networks:
+  api-internal:
+    internal: true
+
+volumes:
+  parser-ipc:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=16m,uid=65532,gid=65532,mode=0700
