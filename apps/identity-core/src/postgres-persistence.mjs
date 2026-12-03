@@ -30,11 +30,12 @@ function validateAppScopes(scopes){if(!Array.isArray(scopes)||scopes.length>ALL_
 
 const fail=(message,code)=>Object.assign(new Error(message),{code});
 async function lockActiveOAuthParties(client,identityId,clientId){
- const application=await client.query("SELECT owner_identity_id FROM applications WHERE client_id=$1 AND status='active' FOR SHARE",[clientId]);
+ const application=await client.query("SELECT owner_identity_id,scopes FROM applications WHERE client_id=$1 AND status='active' FOR SHARE",[clientId]);
  if(!application.rows[0])throw fail('An active OAuth client is required.','INVALID_CLIENT');
  const identityIds=[...new Set([identityId,application.rows[0].owner_identity_id])].sort();
  const active=await client.query("SELECT id FROM identities WHERE id=ANY($1::text[]) AND status='active' ORDER BY id FOR SHARE",[identityIds]);
  if(active.rows.length!==identityIds.length)throw fail('An active identity is required for OAuth state.','IDENTITY_NOT_ACTIVE');
+ return application.rows[0];
 }
 const applicationFromRow=row=>row?({
  id:row.client_id,clientId:row.client_id,ownerIdentityId:row.owner_identity_id,name:row.name,
@@ -137,7 +138,8 @@ export class PostgresOAuthStateStore {
    await client.query('BEGIN');
    const candidate=await client.query('SELECT identity_id,client_id FROM oauth_refresh_tokens WHERE token_hash=$1',[tokenHash]);
    if(!candidate.rows[0]||candidate.rows[0].client_id!==expectedClientId){await client.query('COMMIT');return {status:'invalid'};}
-   try { await lockActiveOAuthParties(client,candidate.rows[0].identity_id,candidate.rows[0].client_id); }
+   let activeApplication;
+   try { activeApplication=await lockActiveOAuthParties(client,candidate.rows[0].identity_id,candidate.rows[0].client_id); }
    catch(error) { if(error?.code==='INVALID_CLIENT'||error?.code==='IDENTITY_NOT_ACTIVE'){await client.query('COMMIT');return {status:'invalid'};} throw error; }
    const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[candidate.rows[0].identity_id,candidate.rows[0].client_id]);
    const found=await client.query('SELECT family_id,identity_id,client_id,scopes,auth_time,expires_at,consumed_at,revoked_at FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 FOR UPDATE',[tokenHash,expectedClientId]);
@@ -152,6 +154,7 @@ export class PostgresOAuthStateStore {
     return {status:'replay'};
    }
    if(requestedScopes&&requestedScopes.some(scope=>!row.scopes.includes(scope))){await client.query('COMMIT');return {status:'invalid_scope'};}
+   if(row.scopes.some(scope=>!activeApplication.scopes.includes(scope))){await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);await client.query('COMMIT');return {status:'invalid_scope'};}
    if(new Date(row.expires_at).getTime()<=now*1000){await client.query('COMMIT');return {status:'expired'};}
    if(!consent.rows[0]||row.scopes.some(scope=>!consent.rows[0].scopes.includes(scope))) {
     await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);
