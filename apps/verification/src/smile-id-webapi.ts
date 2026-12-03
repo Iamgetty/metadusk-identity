@@ -13,6 +13,8 @@ export interface SmileIdWebApiJobInput {
   jobType: number;
   /** Customer-owned HTTPS callback endpoint. MTS does not retain callback results. */
   callbackUrl: string;
+  /** Exact hostnames approved by the customer during integration configuration. */
+  allowedCallbackHosts: readonly string[];
   /** Stable opaque customer correlation key; never place identity data here. */
   correlationId: string;
   /** Optional opaque user reference. */
@@ -64,6 +66,10 @@ export async function prepareSmileIdWebApiJob(
   if ((input.jobType !== 2 && input.jobType !== 4) ||
       (input.jobType === 2 && input.userReference === undefined) ||
       !boundedText(input.callbackUrl, 2048) ||
+      !Array.isArray(input.allowedCallbackHosts) || input.allowedCallbackHosts.length < 1 ||
+      input.allowedCallbackHosts.length > 20 ||
+      input.allowedCallbackHosts.some(host => typeof host !== 'string' ||
+        !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/i.test(host)) ||
       !boundedText(input.correlationId, 128) ||
       (input.userReference !== undefined && !boundedText(input.userReference, 128))) {
     throw new SmileIdWebApiError();
@@ -71,10 +77,10 @@ export async function prepareSmileIdWebApiJob(
 
   let callback: URL;
   try { callback = new URL(input.callbackUrl); } catch { throw new SmileIdWebApiError(); }
-  if (callback.protocol !== 'https:' || callback.username || callback.password ||
-      callback.hash || callback.hostname === 'localhost' ||
-      callback.hostname.endsWith('.localhost') || callback.hostname === '127.0.0.1' ||
-      callback.hostname === '::1') throw new SmileIdWebApiError();
+  if (callback.protocol !== 'https:' || callback.port !== '' || callback.username || callback.password ||
+      callback.search || callback.hash || !input.allowedCallbackHosts.includes(callback.hostname.toLowerCase())) {
+    throw new SmileIdWebApiError();
+  }
 
   const now = options.now ?? (() => new Date());
   const timestamp = now().toISOString();
