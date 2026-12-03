@@ -10,7 +10,7 @@ Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/metadusk-identity-host
 Environment=METADUSK_VERIFICATION_IMAGE=metadusk-verification:debian13
-ExecStart=/opt/metadusk-identity-host/apps/verification/deploy/start-mts-runtime.sh
+ExecStart=/usr/bin/bash /opt/metadusk-identity-host/apps/verification/deploy/start-mts-runtime.sh
 ExecStop=/usr/bin/docker compose --file /opt/metadusk-identity-host/apps/verification/deploy/docker-compose.parser-sidecar.yml down
 TimeoutStartSec=180
 TimeoutStopSec=60
