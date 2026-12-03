@@ -42,7 +42,7 @@ test('OAuth federation endpoint maps unsupported token type and untrusted target
 test('service identities obtain scoped OAuth tokens and authorize organisation-bound API decisions',async t=>{
  const ids=new IdentityService(new InMemoryIdentityRepository()),owner=await ids.register({email:'service-owner@example.test',displayName:'Service Owner',password:'correct horse battery'});
  const orgs=new InMemoryOrganisationRegistry(),orgService=new OrganisationService(orgs,ids),organisation=await orgService.create({name:'Service Token Org',ownerIdentityId:owner.id});
- const services=new InMemoryServiceIdentityRegistry(),service=await services.create({organisationId:organisation.id,name:'Contract worker',scopes:['contracts:read']});
+ const services=new InMemoryServiceIdentityRegistry(),service=await services.create({organisationId:organisation.id,name:'Contract worker',scopes:['applications:manage']});
  const apps=new InMemoryApplicationRegistry(),keys=new Ed25519SigningKeyStore();
  const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'http://localhost',audiences:['metadusk-platform']});
  const authentication=new AuthenticationService({identityRepository:ids.repository,identityService:ids,sessions:new InMemorySessionService()});
@@ -50,12 +50,12 @@ test('service identities obtain scoped OAuth tokens and authorize organisation-b
  const server=createIdentityHttpServer({identityService:ids,authenticationService:authentication,applicationRegistry:apps,organisationRegistry:orgs,organisationService:orgService,serviceIdentityRegistry:services,authorizationService:authz,oauthServer:oauth});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port,authorization='Basic '+Buffer.from(service.serviceIdentity.id+':'+service.clientSecret).toString('base64');
- const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'contracts:read'})});
+ const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'applications:manage'})});
  assert.equal(tokenResponse.status,200);const token=(await tokenResponse.json()).access_token;
  const decision=async permission=>fetch(base+'/v1/authorization/decisions',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({organisationId:organisation.id,permission})});
- assert.equal((await(await decision('contracts:read')).json()).decision.allowed,true);
- assert.equal((await(await decision('contracts:create')).json()).decision.allowed,false);
- const wrongOrg=await fetch(base+'/v1/authorization/decisions',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({organisationId:'mdi_org_'+'f'.repeat(32),permission:'contracts:read'})});
+ assert.equal((await(await decision('applications:manage')).json()).decision.allowed,true);
+ assert.equal((await(await decision('members:manage')).json()).decision.allowed,false);
+ const wrongOrg=await fetch(base+'/v1/authorization/decisions',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({organisationId:'mdi_org_'+'f'.repeat(32),permission:'applications:manage'})});
  assert.equal(wrongOrg.status,403);
  const introspect=async()=>fetch(base+'/oauth2/introspect',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
  assert.equal((await(await introspect()).json()).active,true);
