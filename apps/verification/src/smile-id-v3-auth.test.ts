@@ -111,3 +111,21 @@ test('does not expose provider, credential, or transport error details', async (
       !error.message.includes('transport detail'),
   );
 });
+
+
+test('builds V3 resource headers with the short-lived token and partner identity', () => {
+  const headers = buildSmileIdV3RequestHeaders(configuration, jwt);
+  assert.deepEqual(headers, {
+    'SmileID-Partner-ID': '9691',
+    'SmileID-Token': jwt,
+    accept: 'application/json',
+  });
+  assert.throws(
+    () => buildSmileIdV3RequestHeaders({ ...configuration, environment: 'production' }, jwt),
+    SmileIdV3AuthenticationError,
+  );
+  assert.throws(
+    () => buildSmileIdV3RequestHeaders(configuration, 'not-a-jwt'),
+    SmileIdV3AuthenticationError,
+  );
+});
