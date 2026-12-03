@@ -37,7 +37,7 @@ export class SmileIdWebApiError extends Error {
 
 function boundedText(value: string, max: number): boolean {
   return typeof value === 'string' && value.length > 0 && value.length <= max &&
-    value.trim() === value && !/[\\u0000-\\u001f\\u007f]/.test(value);
+    value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 function trustedUploadUrl(value: unknown): value is string {
