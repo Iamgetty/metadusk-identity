@@ -170,3 +170,6 @@ These controls reduce exposure but do not guarantee physical erasure of immutabl
 
 
 The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). Third-party decoder licensing is recorded in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md). The implementation now exercises real baseline and progressive JPEG decoding, but the overall gate remains open pending adversarial qualification and independent review.
+
+
+The customer-owned Smile ID callback receiver, durable correlation, replay and idempotency contract is documented in [customer-callback-receiver-contract.md](./docs/customer-callback-receiver-contract.md). MTS deliberately does not host or persist callback state.
