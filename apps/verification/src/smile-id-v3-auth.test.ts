@@ -261,10 +261,8 @@ test('verifies Smile ID V3 response signatures with the exact raw timestamp', ()
     verifySmileIdV3ResponseSignature(configuration, new Date(rawTimestamp).toISOString(), signature),
     false,
   );
-  assert.equal(
-    verifySmileIdV3ResponseSignature(configuration, rawTimestamp, `${signature.slice(0, -2)}AA`),
-    false,
-  );
+  const tamperedSignature = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+  assert.equal(verifySmileIdV3ResponseSignature(configuration, rawTimestamp, tamperedSignature), false);
 });
 
 test('rejects malformed or production-environment V3 response signature inputs', () => {
