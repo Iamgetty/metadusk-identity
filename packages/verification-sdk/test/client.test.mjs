@@ -423,3 +423,38 @@ test('submits transaction monitoring and travel-rule context through the SDK', a
     assert.equal(result.checks[0].check, kind);
   }
 });
+
+
+test('retrieves truthful product implementation and provider capability status', async () => {
+  let requestedPath;
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url) => {
+      requestedPath = url.pathname;
+      return Response.json({
+        apiVersion: 'v1',
+        product: 'email-verification',
+        name: 'Email Verification',
+        capability: {
+          id: 'email-verification',
+          implementationStatus: 'contract_only',
+          providerIntegrationStatus: 'not_configured',
+          operationalStatus: 'disabled',
+          supportedOperations: ['verification:email'],
+          supportedVerificationKinds: ['email_verification'],
+          notes: 'Provider integration is not configured.',
+        },
+        requestId: 'capability-request-1',
+      });
+    },
+  });
+  const capability = await client.getProductCapabilities('email-verification');
+  assert.equal(requestedPath, '/v1/products/email-verification/capabilities');
+  assert.equal(capability.id, 'email-verification');
+  assert.equal(capability.implementationStatus, 'contract_only');
+  assert.equal(capability.providerIntegrationStatus, 'not_configured');
+  assert.equal(capability.operationalStatus, 'disabled');
+  assert.deepEqual(capability.supportedOperations, ['verification:email']);
+  await assert.rejects(() => client.getProductCapabilities('../invalid'), TypeError);
+});
