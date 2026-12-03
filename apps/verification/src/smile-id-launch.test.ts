@@ -215,3 +215,13 @@ test('Smile ID progressive callbacks retain opaque correlation but are not marke
   assert.deepEqual(normalized.actions, { Selfie_Check: 'Under Review' });
   assert.equal(JSON.stringify(normalized).includes('Sensitive name'), false);
 });
+
+
+test('launch gate rejects duplicate country entries even when all eight codes are present', () => {
+  const countries = MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => readyCountry(code));
+  assert.throws(() => assertMivcLaunchCohortReady({
+    cohortId: MIVC_LAUNCH_COHORT_ID,
+    provider: MIVC_PRIMARY_KYC_PROVIDER,
+    countries: [...countries, readyCountry('NG')],
+  }), MivcLaunchCohortNotReadyError);
+});
