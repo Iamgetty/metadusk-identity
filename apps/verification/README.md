@@ -89,3 +89,10 @@ The transaction context contains asset code/type, a positive decimal amount, ori
 
 
 For cross-border transaction products, `countryCode` must match the transaction origin country. The origin and destination countries must each have a current live coverage record for the same product and transaction subject type, and both records must approve the same provider adapter. The response policy version combines both jurisdiction policy versions. An approved origin route alone cannot authorize a cross-border transaction.
+
+
+### Smile ID asynchronous callback handoff
+
+For Smile ID Web API jobs, the customer supplies an HTTPS callback URL whose exact hostname is allowlisted in the server-side integration configuration. The MTS helper signs and submits the job, uploads the in-memory evidence archive, and returns opaque provider/job references only. It does not host a callback receiver or retain job state.
+
+The callback normalizer verifies the provider signature and returns the provider job reference, user reference, job type, result code, finality flag, timestamp and allowlisted action values. When the provider echoes `PartnerParams.customer_correlation_id`, the normalized result exposes it as `correlationId`; this value must be an opaque customer-generated key, never personal data. Customers must correlate the callback against their own job record and implement durable idempotency, replay handling, progressive-result updates and final decision policy in their own systems. A valid signature alone does not establish that a callback is fresh, expected or final. Do not treat intermediate callbacks as a completed decision, and do not assume that provider job creation means verification passed.
