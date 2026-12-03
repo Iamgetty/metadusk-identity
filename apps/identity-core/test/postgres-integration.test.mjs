@@ -159,6 +159,8 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcB.completeConsent({identityId:member.id,consentRequestId:request.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});
     const approved=await oidcB.completeConsent({identityId:owner.id,consentRequestId:request.consent_request_id,decision:'approve'});
+    const consentInventory=await stateStore.listConsents(owner.id);
+    assert.equal(consentInventory.some(item=>item.clientId===created.application.clientId&&item.clientName==='Admin API'),true);
     const code=new URL(approved.redirect_url).searchParams.get('code');
     const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:'https://wrong.example.test/callback',codeVerifier:verifier}),{code:'INVALID_GRANT'});
