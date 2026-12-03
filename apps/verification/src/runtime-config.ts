@@ -1,5 +1,6 @@
 import { OidcTokenValidator, type OidcIssuerConfiguration } from './oidc-token-validation.js';
 import { validateCoverageRegistry, type CountryCoverageRegistry } from './country-coverage.js';
+import { normalizeProviderAdapterRegistry, type RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import type { VerificationServerRuntime } from './server.js';
 
 function parseJson(value: string, label: string): unknown {
@@ -38,13 +39,22 @@ function readCoverageRegistry(value: unknown): CountryCoverageRegistry {
   return registry;
 }
 
+export interface VerificationRuntimeDependencies {
+  /**
+   * Provider implementations must be constructed in reviewed source code.
+   * Environment configuration cannot import modules or synthesize adapters.
+   */
+  providerAdapters?: readonly RuntimeProviderAdapter[];
+}
+
 /**
- * Compose only metadata-backed runtime dependencies from explicit environment
- * configuration. No provider adapter is synthesized: a route cannot become live
- * until an independently approved adapter is registered in reviewed source.
+ * Compose metadata-backed runtime dependencies from explicit environment
+ * configuration plus separately reviewed, statically constructed adapters.
+ * No provider adapter is synthesized or loaded by name from the environment.
  */
 export function loadVerificationRuntimeFromEnv(
   env: NodeJS.ProcessEnv = process.env,
+  dependencies: VerificationRuntimeDependencies = {},
 ): VerificationServerRuntime | undefined {
   const issuerJson = env.METADUSK_OIDC_ISSUERS_JSON;
   const coverageJson = env.METADUSK_COVERAGE_REGISTRY_JSON;
@@ -59,10 +69,11 @@ export function loadVerificationRuntimeFromEnv(
 
   const issuers = readIssuerConfigurations(parseJson(issuerJson, 'METADUSK_OIDC_ISSUERS_JSON'));
   const coverageRegistry = readCoverageRegistry(parseJson(coverageJson, 'METADUSK_COVERAGE_REGISTRY_JSON'));
+  const providerAdapters = normalizeProviderAdapterRegistry(dependencies.providerAdapters ?? []);
   return {
     oidcValidator: new OidcTokenValidator({ issuers }),
     coverageRegistry,
-    providerAdapters: [],
+    providerAdapters,
     abuseControlMode: mode,
   };
 }
