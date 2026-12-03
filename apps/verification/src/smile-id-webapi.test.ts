@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
+import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, submitSmileIdWebApiJob, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
 
 const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
 
@@ -95,4 +95,37 @@ test('builds a bounded root-level Smile ID info.json ZIP package', () => {
     { imageTypeId: 2, imageBase64: Buffer.from('not an image').toString('base64') },
   ]), SmileIdWebApiError);
   assert.throws(() => buildSmileIdEvidenceArchive([]), SmileIdWebApiError);
+});
+
+
+test('submits a Smile ID job and clears the in-memory archive after upload', async () => {
+  let calls = 0;
+  let uploadedArchive: Uint8Array | undefined;
+  const result = await submitSmileIdWebApiJob(configuration, {
+    jobType: 4,
+    callbackUrl: 'https://customer.example.com/callback',
+    allowedCallbackHosts: ['customer.example.com'],
+    correlationId: 'opaque-correlation-456',
+  }, [{
+    imageTypeId: 2,
+    imageBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64'),
+  }], {
+    fetcher: async (input, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({
+          upload_url: 'https://smile-uploads-test.s3.us-west-2.amazonaws.com/path/archive.zip?signature=temporary',
+          smile_job_id: '0000000456',
+          code: '2202',
+        }), { status: 200 });
+      }
+      uploadedArchive = init?.body as Uint8Array;
+      assert.equal(init?.method, 'PUT');
+      return new Response(null, { status: 200 });
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.smileJobId, '0000000456');
+  assert.ok(uploadedArchive);
+  assert.ok(uploadedArchive.every(byte => byte === 0));
 });
