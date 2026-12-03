@@ -114,11 +114,11 @@ export class OpenIdConnectServer {
       refreshToken=randomBytes(32).toString('base64url');
       familyId=randomBytes(24).toString('base64url');
       const refreshExpiresAt=now+this.refreshTtl;
-      if(this.stateStore)await this.stateStore.createRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),familyId,identityId:record.identityId,clientId,scopes:record.scopes,authTime:record.authTime,expiresAt:refreshExpiresAt});
+      if(this.stateStore)await this.stateStore.createRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),familyId,identityId:record.identityId,clientId,scopes:record.scopes,authTime:record.authTime,expiresAt:refreshExpiresAt,jti,accessExpiresAt:access.exp});
       else this.#refreshTokens.set(digest(refreshToken),{familyId,identityId:record.identityId,clientId,scopes:[...record.scopes],authTime:record.authTime,expiresAt:refreshExpiresAt,consumed:false,revoked:false});
     }
-    if(this.stateStore)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp,familyId);
-    else this.#issued.set(jti,{identityId:record.identityId,clientId,exp:access.exp,familyId});
+    if(this.stateStore&&!offlineAccess)await this.stateStore.recordIssuedToken(jti,record.identityId,clientId,access.exp);
+    else if(!this.stateStore)this.#issued.set(jti,{identityId:record.identityId,clientId,exp:access.exp,familyId});
     const idToken=await this.keys.signClaims({iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,nonce:record.nonce,auth_time:record.authTime});
     return{access_token:accessToken,token_type:'Bearer',expires_in:this.accessTtl,scope:access.scope,id_token:idToken,...(refreshToken?{refresh_token:refreshToken}: {})};
   }
