@@ -109,6 +109,7 @@ The API process called the production `validateEvidenceInIsolatedProcess` functi
 | Malformed synthetic PDF | Rejected |
 | Sidecar stopped while API remained running | API rejected with `EvidenceParserUnavailableError` |
 | Sidecar restarted | Socket recreated; API/parser recovered |
+| Sidecar killed with SIGKILL | API failed closed; restart removed stale socket and recovered |
 | API outbound Internet | Unavailable |
 | Parser outbound Internet | No network namespace |
 | Socket ownership/mode | UID 65532, mode 0600 |
@@ -117,7 +118,7 @@ The API process called the production `validateEvidenceInIsolatedProcess` functi
 
 A bounded load test ran 8 synthetic PDF requests in four batches at concurrency 2. Batch durations were 788, 872, 814 and 815 ms; p95 batch duration 872 ms, maximum 872 ms. A separate 3-request simultaneous overload test accepted two requests and rejected the third with `EvidenceParserUnavailableError`, matching the configured concurrency cap. No request payloads were persisted.
 
-The sidecar's supervisor creates a fresh native-launcher child per accepted socket connection and only returns a one-byte result after that child exits with code zero. The sidecar keeps the socket's response half open after the API half-closes its request stream. Invalid response bytes, child errors and nonzero exits fail closed. After completed requests, no parser child process remained. DNS lookup and the EC2 metadata endpoint were unreachable from the parser container. The full timeout/cancellation and process-crash matrix remains open.
+The sidecar's supervisor creates a fresh native-launcher child per accepted socket connection and only returns a one-byte result after that child exits with code zero. The sidecar keeps the socket's response half open after the API half-closes its request stream. Invalid response bytes, child errors and nonzero exits fail closed. After completed requests, no parser child process remained. DNS lookup and the EC2 metadata endpoint were unreachable from the parser container. The service suite also verified API timeout and abort paths, oversized input rejection, socket-permission mismatch rejection, nonzero child exit rejection, and parser child reaping within the sidecar's three-second wall-clock bound. A full independent reviewer sign-off remains open.
 
 ## Host persistence and crash controls
 
@@ -134,8 +135,8 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 ## CI evidence
 
-- [Verification Platform CI run 47134178037](https://github.com/Iamgetty/metadusk-identity/actions/runs/47134178037) completed successfully on commit `e6161522616d739d8b53ba994286d30a9b828824`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
-- The service test suite passed all 62 tests. The new parser-sidecar test verifies private AF_UNIX socket ownership/mode, a bounded one-shot parser child, successful response handling and fail-closed behavior when a child exits nonzero.
+- [Verification Platform CI run 47136278181](https://github.com/Iamgetty/metadusk-identity/actions/runs/47136278181) completed successfully on commit `94e7966e5c29ada422a58915fec1be6fadbac7e3`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
+- The service suite passed all 62 tests. The parser-sidecar test covers private AF_UNIX socket ownership/mode, successful one-shot child response, nonzero child exit, socket permission mismatch, oversized input, API timeout, API cancellation and child-process reaping.
 - The native x86_64 seccomp probe passed: IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls return `EPERM`; AF_UNIX socketpair remains available for internal IPC.
 - CI sidecar integration verified real synthetic PDF parsing, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
 - Identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
@@ -145,11 +146,10 @@ PR #80 remains open, draft and unmerged. No production deployment, provider acti
 
 ## Open blockers and next actions
 
-1. Complete parser crash, timeout, cancellation, oversized payload, client-disconnect, socket-permission mismatch and process-lifetime tests.
-2. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
-3. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
-4. Obtain independent security review and privacy/legal acceptance.
-5. Keep the production release gate closed until all required checks and explicit release approval are complete.
+1. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
+2. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
+3. Obtain independent security review and privacy/legal acceptance.
+4. Keep the production release gate closed until all required checks and explicit release approval are complete.
 
 ## Acceptance decision
 
