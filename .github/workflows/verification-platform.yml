@@ -119,6 +119,7 @@ jobs:
             --log-driver none \
             --pids-limit 32 \
             --memory 512m \
+            --memory-swap 512m \
             --cpus 1 \
             metadusk-verification:ci
           docker inspect "$container" | node --input-type=commonjs -e '
@@ -135,6 +136,7 @@ jobs:
               assert.ok(h.SecurityOpt.includes("no-new-privileges:true"));
               assert.equal(h.NetworkMode, "metadusk-verification-isolated");
               assert.equal(h.Memory, 512 * 1024 * 1024);
+              assert.equal(h.MemorySwap, 512 * 1024 * 1024);
               assert.equal(h.NanoCpus, 1_000_000_000);
               assert.equal(h.PidsLimit, 32);
               assert.equal(h.LogConfig.Type, "none");
