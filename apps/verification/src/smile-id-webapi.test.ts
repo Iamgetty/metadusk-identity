@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareSmileIdWebApiJob, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
+import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
 
 const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
 
@@ -68,4 +68,21 @@ test('uploads only bounded ZIP archives to trusted Smile ID upload hosts', async
     'https://smile-uploads-test.s3.us-west-2.amazonaws.com/path/archive.zip',
     new Uint8Array([1, 2, 3]),
   ), SmileIdWebApiError);
+});
+
+
+test('builds a bounded root-level Smile ID info.json ZIP package', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  const archive = buildSmileIdEvidenceArchive([{ imageTypeId: 2, imageBase64: png.toString('base64') }]);
+  assert.equal(archive[0], 0x50);
+  assert.equal(archive[1], 0x4b);
+  const bytes = Buffer.from(archive);
+  assert.ok(bytes.includes(Buffer.from('info.json')));
+  assert.ok(bytes.includes(Buffer.from('image-0.png')));
+  assert.ok(bytes.includes(Buffer.from('"image_type_id":2')));
+  assert.ok(bytes.includes(Buffer.from('"file_name":"image-0.png"')));
+  assert.throws(() => buildSmileIdEvidenceArchive([
+    { imageTypeId: 2, imageBase64: Buffer.from('not an image').toString('base64') },
+  ]), SmileIdWebApiError);
+  assert.throws(() => buildSmileIdEvidenceArchive([]), SmileIdWebApiError);
 });
