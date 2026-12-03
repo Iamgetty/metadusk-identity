@@ -70,23 +70,23 @@ test('shutdown validates its bounded drain timeout', () => {
 });
 
 
-test('shutdown closes in-memory security resources after draining HTTP and before the database pool', async () => {
+test('shutdown closes in-memory security resources after draining HTTP and releases the database pool', async () => {
   const calls = [];
   const server = { listening: true, close(callback) { calls.push('server'); this.listening = false; callback(); } };
-  const security = { close() { calls.push('security'); } };
+  const closeSecurity = () => { calls.push('security'); };
   const pool = { async end() { calls.push('pool'); } };
-  await createGracefulShutdown({ server, pool, closeables: [security] })();
-  assert.deepEqual(calls, ['server', 'security', 'pool']);
+  await createGracefulShutdown({ server, pool, closeDependencies: [closeSecurity] })();
+  assert.deepEqual(calls, ['server', 'pool', 'security']);
 });
 
 test('shutdown validates closeable resources and still closes the database pool on cleanup failure', async () => {
   let poolEnded = false;
   const server = { listening: false, close() {} };
-  assert.throws(() => createGracefulShutdown({ server, closeables: [{}] }), /close/);
+  assert.throws(() => createGracefulShutdown({ server, closeDependencies: [null] }), /close/);
   await assert.rejects(createGracefulShutdown({
     server,
     pool: { async end() { poolEnded = true; } },
-    closeables: [{ close() { throw new Error('key cleanup failed'); } }],
+    closeDependencies: [() => { throw new Error('key cleanup failed'); }],
   })(), /key cleanup failed/);
   assert.equal(poolEnded, true);
 });
