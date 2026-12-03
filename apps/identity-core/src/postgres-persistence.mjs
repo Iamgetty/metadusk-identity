@@ -167,6 +167,21 @@ export class PostgresOAuthStateStore {
    return {status:'rotated',familyId:row.family_id,identityId:row.identity_id,clientId:row.client_id,scopes:row.scopes,authTime:Math.floor(new Date(row.auth_time).getTime()/1000)};
   } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
  }
+ async revokeRefreshToken(tokenHash,clientId) {
+  const client=await this.pool.connect();
+  try {
+   await client.query('BEGIN');
+   const found=await client.query('SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 FOR UPDATE',[tokenHash,clientId]);
+   const row=found.rows[0];
+   if(!row){await client.query('COMMIT');return false;}
+   await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=$1',[row.family_id]);
+   await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
+    SELECT jti,client_id,'oidc_access',expires_at FROM oauth_issued_tokens
+    WHERE refresh_family_id=$1 AND expires_at>now() ON CONFLICT(jti) DO NOTHING`,[row.family_id]);
+   await client.query('COMMIT');
+   return true;
+  } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+ }
  async isTokenRevoked(jti){const{rows}=await this.pool.query('SELECT 1 FROM oauth_token_revocations WHERE jti=$1 AND expires_at>now() LIMIT 1',[jti]);return rows.length>0}
  async revokeToken(jti,clientId,tokenUse,expiresAt){await this.pool.query('INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) VALUES($1,$2,$3,$4) ON CONFLICT(jti) DO NOTHING',[jti,clientId,tokenUse,new Date(expiresAt*1000)])}
  async revokeConsent(identityId,clientId){const client=await this.pool.connect();try{await client.query('BEGIN');const deleted=await client.query('DELETE FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 RETURNING identity_id',[identityId,clientId]);await client.query('DELETE FROM oauth_pending_consents WHERE identity_id=$1 AND client_id=$2',[identityId,clientId]);await client.query('DELETE FROM oauth_authorization_codes WHERE identity_id=$1 AND client_id=$2 AND redeemed_at IS NULL',[identityId,clientId]);await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL',[identityId,clientId]);await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
