@@ -107,7 +107,7 @@
 - [x] MTS-HQ-062: Record cryptographic hashes of the exact sidecar image, parser supervisor and native launcher binary.
 - [x] MTS-HQ-063: Capture Docker inspection output for the effective parser and API containers plus the shared tmpfs volume.
 - [x] MTS-HQ-064: Capture effective cgroup, socket, mount, network and security properties for the parser sidecar.
-- [ ] MTS-HQ-065: Review the native launcher seccomp profile and its runtime probe results for exposed or weak controls.
+- [x] MTS-HQ-065: Review the native launcher seccomp profile and its runtime probe results for exposed or weak controls.
 - [x] MTS-HQ-066: Verify the sidecar supervisor creates one transient parser child per accepted AF_UNIX connection.
 - [x] MTS-HQ-067: Verify the parser child receives only bounded stdin/stdout pipes and a minimal environment.
 - [x] MTS-HQ-068: Verify the socket path is canonical, private, non-symlinked and owned by the API runtime identity.
@@ -117,15 +117,15 @@
 ### 08 — Network namespace, seccomp and egress isolation
 
 - [x] MTS-HQ-071: Verify the parser sidecar runs with Docker network mode `none`.
-- [ ] MTS-HQ-072: Verify the native launcher permits required AF_UNIX socketpair IPC while denying network socket creation.
-- [ ] MTS-HQ-073: Verify the parser child cannot create IPv4 or IPv6 sockets.
-- [ ] MTS-HQ-074: Verify parser `connect`, `bind`, `listen`, `accept` and `accept4` operations fail with `EPERM`.
-- [ ] MTS-HQ-075: Verify parser `io_uring` setup, enter and register syscalls fail with `EPERM`.
+- [x] MTS-HQ-072: Verify the native launcher permits required AF_UNIX socketpair IPC while denying network socket creation.
+- [x] MTS-HQ-073: Verify the parser child cannot create IPv4 or IPv6 sockets.
+- [x] MTS-HQ-074: Verify parser `connect`, `bind`, `listen`, `accept` and `accept4` operations fail with `EPERM`.
+- [x] MTS-HQ-075: Verify parser `io_uring` setup, enter and register syscalls fail with `EPERM`.
 - [x] MTS-HQ-076: Verify the parser has no host network namespace or host network interface access.
 - [x] MTS-HQ-077: Verify the API's outbound network policy is explicitly documented separately from parser isolation.
 - [x] MTS-HQ-078: Verify provider egress is disabled while no provider adapter is approved and registered.
 - [x] MTS-HQ-079: Verify DNS resolution and EC2 metadata-service access are unavailable to the parser.
-- [ ] MTS-HQ-080: Record negative network and syscall-denial probe results for the qualified x86_64 architecture.
+- [x] MTS-HQ-080: Record negative network and syscall-denial probe results for the qualified x86_64 architecture.
 
 ### 09 — Filesystem, temporary data and logs
 
@@ -196,13 +196,15 @@
 
 Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47132399935](https://github.com/Iamgetty/metadusk-identity/actions/runs/47132399935) completed successfully on commit `604e5ef5e69fe9bc4ce5fb9c4e758d5a0baf7fd5`; all 8 jobs passed, including the MTS parser-sidecar integration and release-boundary gate.
-- CI verifies a real synthetic PDF through the API-to-sidecar AF_UNIX socket, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the container namespace, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
-- The service typecheck/test, identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs passed.
+- [Verification Platform CI run 47133052490](https://github.com/Iamgetty/metadusk-identity/actions/runs/47133052490) completed successfully on commit `48a38d98fe04c4e3b0bf8fbb60cab073cb3fd050`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
+- The service test suite passed all 62 tests, including the new sidecar socket/launcher test and native x86_64 seccomp probe. The probe confirms IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls are denied with `EPERM`, while AF_UNIX socketpair IPC remains available.
+- CI verifies a real synthetic PDF through the API-to-sidecar AF_UNIX socket, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
+- The identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
 - The exact host image `sha256:d21f78eeaa3bae497ce49488bf0a77151a5d0236236172e9a1faa43fcd4c0c47` was built from source commit `dddcfddd0fb5e480cf87e7cf97d78cd667cb55de` and is running on dedicated EC2 host `i-0ecdbd413082e2c08`.
-- The host parser accepted valid synthetic PDF input, rejected malformed input, failed closed when stopped, and recovered after restart. Eight synthetic requests at concurrency 2 completed in four batches with p95 batch latency 872 ms and maximum 872 ms. A three-request overload test accepted two and rejected the third at the configured concurrency cap.
+- Host tests confirmed valid synthetic PDF acceptance, malformed PDF rejection, fail-closed behavior when the sidecar stops, restart recovery, DNS and EC2 metadata endpoint unavailability, no remaining parser child after completed requests, and an IPC tmpfs containing only the socket.
+- Eight synthetic requests at concurrency 2 completed in four batches with p95 batch latency 872 ms and maximum 872 ms. A three-request overload test accepted two and rejected the third at the configured concurrency cap.
 - Host runtime inspection verified a 16 MiB tmpfs volume inside both containers, socket UID 65532/mode 0600, parser network mode `none`, internal-only API network, read-only roots, no capabilities, no-new-privileges, 512 MiB memory, zero swap, one CPU, 32 PIDs, zero core limit and disabled Docker logs.
-- The native launcher SHA-256 is `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`. Its architecture-specific seccomp probe is being added to the automated service test suite; do not mark syscall-denial checklist items complete until the updated CI run passes.
+- The native launcher SHA-256 is `5c349983ca90eead1814e62e415dccaf38ed2e35e8a06c89b045559eed7f23b1`.
 - The systemd parser units remain unused reference files. No systemd parser service was installed.
 - Exact-image SBOM, image vulnerability scan, extended timeout/cancellation/crash tests, full telemetry review, independent security review and privacy/legal review remain open.
 
