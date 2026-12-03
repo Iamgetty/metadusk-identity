@@ -49,6 +49,13 @@ test("rejects non-HTTPS, non-Lambda, and cross-region destinations", async () =>
   }
 });
 
+test("rejects malformed AWS Region identifiers before signing", async () => {
+  await assert.rejects(
+    signLambdaFunctionUrlRequest({ ...credentials, region: "eu.north.1", url: "https://abc.lambda-url.eu.north.1.on.aws/v1/check", method: "GET" }),
+    /Lambda Function URL/,
+  );
+});
+
 test("rejects missing credentials and invalid signing time", async () => {
   await assert.rejects(
     signLambdaFunctionUrlRequest({ ...credentials, secretAccessKey: "", url, method: "GET" }),
