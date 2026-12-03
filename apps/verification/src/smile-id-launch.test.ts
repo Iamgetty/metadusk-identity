@@ -189,3 +189,29 @@ test('Smile ID Basic KYC clears nested provider response strings, including arra
   assert.equal(providerPayload.timestamp, '');
   assert.equal(providerPayload.signature, '');
 });
+
+
+test('Smile ID progressive callbacks retain opaque correlation but are not marked final', () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key' };
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const normalized = normalizeSmileIdCallback(configuration, {
+    PartnerParams: {
+      job_id: 'job-progressive',
+      user_id: 'user-opaque',
+      job_type: '4',
+      customer_correlation_id: 'customer-correlation-01',
+    },
+    SmileJobID: 'smile-job-01',
+    ResultCode: '1020',
+    IsFinalResult: 'false',
+    timestamp,
+    signature: createSmileIdSignature(configuration, timestamp).signature,
+    Actions: { Selfie_Check: 'Under Review' },
+    FullName: 'Sensitive name must not survive normalization',
+  });
+  assert.equal(normalized.final, false);
+  assert.equal(normalized.correlationId, 'customer-correlation-01');
+  assert.equal(normalized.smileJobId, 'smile-job-01');
+  assert.deepEqual(normalized.actions, { Selfie_Check: 'Under Review' });
+  assert.equal(JSON.stringify(normalized).includes('Sensitive name'), false);
+});
