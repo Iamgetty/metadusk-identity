@@ -96,3 +96,27 @@ test('isolated parser rejects structurally framed JPEG with invalid Huffman tabl
     jpeg.fill(0);
   }
 });
+
+test('JPEG decoder boundary remains total under deterministic bounded mutations', async () => {
+  const jpeg = renderJpeg(true);
+  let state = 0x6d747331;
+  const next = (limit: number): number => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state % limit;
+  };
+  try {
+    for (let iteration = 0; iteration < 32; iteration += 1) {
+      const candidate = Buffer.from(jpeg);
+      try {
+        const offset = 2 + next(candidate.length - 4);
+        candidate[offset] ^= 1 << next(8);
+        const result = await decodeJpegPixels(candidate);
+        assert.equal(typeof result, 'boolean');
+      } finally {
+        candidate.fill(0);
+      }
+    }
+  } finally {
+    jpeg.fill(0);
+  }
+});
