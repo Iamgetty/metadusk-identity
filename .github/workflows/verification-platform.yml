@@ -204,8 +204,6 @@ jobs:
           docker volume create --driver local \
             --opt type=tmpfs --opt device=tmpfs \
             --opt o=size=16m,uid=65532,gid=65532,mode=0700 "$volume" >/dev/null
-          volume_mount=$(docker volume inspect "$volume" --format '{{.Mountpoint}}')
-          test "$(findmnt -T "$volume_mount" -no FSTYPE)" = tmpfs
           docker run --detach --name "$parser" \
             --network none \
             --read-only \
@@ -224,6 +222,7 @@ jobs:
             sleep 1
           done
           docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(!s.isSocket()||s.uid!==65532||(s.mode&511)!==384)process.exit(1);console.log('PASS: sidecar socket owner UID 65532 and mode 0600')"
+          docker exec "$parser" /nodejs/bin/node -e "const fs=require('node:fs');const p='/run/metadusk-evidence-parser';const s=fs.statfsSync(p);const m=fs.readFileSync('/proc/self/mountinfo','utf8').split('\\n').find(x=>x.includes(p));if(s.type!==0x01021994||s.blocks*s.bsize>16*1024*1024||!m?.includes('- tmpfs tmpfs'))process.exit(1);console.log('PASS: shared IPC volume is an actual 16 MiB tmpfs mount inside parser container')"
           docker run --detach --name "$api" \
             --network "$network" --network-alias mts \
             --read-only \
