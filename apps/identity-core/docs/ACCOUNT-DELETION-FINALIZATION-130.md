@@ -1,0 +1,165 @@
+# Account deletion finalization and retention — 130-item implementation workstream
+
+**Scope:** qualify the safeguards required before any first-party DII account can be permanently deleted. This workstream begins with inventory, policy, schema and dry-run evidence. It does not authorize production deletion, provider activation, or irreversible infrastructure changes.
+
+**Hard safety boundary:** no hard-delete worker may execute destructive statements in production until legal/privacy approval, dependency handling, backup/restore replay, independent review, and explicit release approval are recorded. The first worker milestone is report-only dry run.
+
+**Current baseline:** deletion requests and 30-day cancellation are implemented on the implementation branch. CI for commit `796c002665bd005ceae80a2acfe23024f0e12f76` passed both verification platform CI and GitHub-hosted staging runtime smoke. The existing service tests use a fake pool; CI success is not evidence that every deletion SQL statement has been exercised against the complete production schema.
+
+## A. Policy and data inventory
+- [ ] 1. Define the legal entity acting as data controller for first-party DII accounts
+- [ ] 2. Inventory every identity-linked table across all identity-core migrations
+- [ ] 3. Inventory identity references in verification, audit, federation and service domains
+- [ ] 4. Classify each field as profile, credential, security, operational, financial, legal or audit data
+- [ ] 5. Map each data class to its lawful purpose and retention basis
+- [ ] 6. Define jurisdiction-specific retention overrides for the initial launch cohort
+- [ ] 7. Define the minimum account data retained after a deletion request
+- [ ] 8. Define the minimum account data retained after finalization
+- [ ] 9. Define whether pseudonymisation is permitted for each retained record class
+- [ ] 10. Define how conflicting deletion and statutory-retention duties are resolved
+- [ ] 11. Define legal-hold authority and the evidence required to create a hold
+- [ ] 12. Define who may release a legal hold and require dual approval
+- [ ] 13. Define retention-policy versioning and effective dates
+- [ ] 14. Define customer-facing deletion disclosures and confirmation content
+- [ ] 15. Obtain documented privacy/legal approval before enabling finalization
+
+## B. Dependency graph and ownership
+- [ ] 16. Enumerate all direct foreign keys referencing identities
+- [ ] 17. Enumerate indirect references through organisations and memberships
+- [ ] 18. Enumerate OAuth applications and their issued credentials
+- [ ] 19. Enumerate service identities and organisation-scoped secrets
+- [ ] 20. Enumerate federation resources, clients, grants and issued tokens
+- [ ] 21. Enumerate verification-provider references without copying customer payloads
+- [ ] 22. Enumerate audit events and their actor/subject foreign-key behavior
+- [ ] 23. Enumerate billing, support and incident records if introduced by later services
+- [ ] 24. Define dependency ownership and accountable service for each table
+- [ ] 25. Define transfer workflow for organisation ownership
+- [ ] 26. Define transfer workflow for OAuth application ownership
+- [ ] 27. Define transfer workflow for federation resource ownership
+- [ ] 28. Define service-identity retirement when an organisation is closed
+- [ ] 29. Define behavior for memberships where the deleting identity is not the owner
+- [ ] 30. Block finalization when any unresolved dependency remains
+
+## C. Legal holds and retention enforcement
+- [ ] 31. Design a legal-hold record with opaque identity reference and policy reason code
+- [ ] 32. Store hold evidence references rather than raw legal documents in identity-core
+- [ ] 33. Require an authorized actor for hold creation
+- [ ] 34. Require a second authorized actor for hold release
+- [ ] 35. Record hold creation, extension, review and release as append-only audit events
+- [ ] 36. Define hold expiry and mandatory review dates
+- [ ] 37. Prevent due-account selection while a valid hold exists
+- [ ] 38. Prevent a hold from being bypassed by changing account status
+- [ ] 39. Define partial-retention behavior when only some data is legally retained
+- [ ] 40. Define retention expiry processing independently of account finalization
+- [ ] 41. Prevent retention rules from being shortened by ordinary application configuration
+- [ ] 42. Validate retention-policy changes through migration and policy review
+- [ ] 43. Test hold creation racing with finalization claim
+- [ ] 44. Test hold release racing with a dry-run evaluation
+- [ ] 45. Obtain sign-off for every retention category and jurisdiction
+
+## D. Lifecycle state and finalization ledger
+- [ ] 46. Define a distinct finalization-eligible state separate from pending deletion
+- [ ] 47. Define a finalization-claimed state with bounded lease semantics
+- [ ] 48. Define a finalization-completed tombstone state
+- [ ] 49. Define a finalization-blocked state with safe reason codes
+- [ ] 50. Define a finalization-failed state and retry classification
+- [ ] 51. Add database constraints for every permitted lifecycle transition
+- [ ] 52. Add an append-only finalization ledger keyed by opaque operation ID
+- [ ] 53. Store policy version and dependency-inventory version in each ledger entry
+- [ ] 54. Store timestamps for eligibility, claim, completion and last retry
+- [ ] 55. Store bounded attempt count and next retry time
+- [ ] 56. Store no raw passwords, tokens, identity documents or provider payloads in the ledger
+- [ ] 57. Make operation IDs unique and idempotent
+- [ ] 58. Enforce compare-and-set transitions from pending deletion
+- [ ] 59. Prevent cancellation after a finalization claim has begun
+- [ ] 60. Define a safe administrative release from a stale claim
+
+## E. Worker architecture and scheduling
+- [ ] 61. Keep the worker in first-party DII infrastructure, never in customer-installed MTS
+- [ ] 62. Use a separately permissioned database role for finalization
+- [ ] 63. Give the worker read-only access during the dry-run milestone
+- [ ] 64. Select due accounts in bounded batches
+- [ ] 65. Use database time as the sole eligibility clock
+- [ ] 66. Use row locks and SKIP LOCKED for concurrent workers
+- [ ] 67. Bound transaction duration and rows processed per batch
+- [ ] 68. Bound total runtime and memory per worker invocation
+- [ ] 69. Use a lease to recover claims after worker termination
+- [ ] 70. Make retries safe after process crash and database failover
+- [ ] 71. Separate evaluation from execution so policy checks can be reviewed
+- [ ] 72. Require a dry-run report before any destructive execution mode exists
+- [ ] 73. Require explicit feature gating that defaults permanently off
+- [ ] 74. Reject destructive mode when required policy evidence is missing
+- [ ] 75. Publish a runbook for pausing and resuming the worker
+
+## F. Dry-run evaluation
+- [ ] 76. Implement a report-only evaluator that performs no data mutation
+- [ ] 77. Report due-account counts without exposing email addresses
+- [ ] 78. Report legal-hold blockers by opaque reason code
+- [ ] 79. Report unresolved dependency classes and aggregate counts
+- [ ] 80. Report retention exceptions without disclosing retained content
+- [ ] 81. Report rows that would be anonymized, deleted or retained by policy
+- [ ] 82. Include the policy and code version in every dry-run report
+- [ ] 83. Make report generation deterministic for a fixed database snapshot
+- [ ] 84. Sign or integrity-protect exported dry-run evidence
+- [ ] 85. Prevent report output from containing tokens, email addresses or document data
+- [ ] 86. Compare successive dry runs and explain count deltas
+- [ ] 87. Alert on unexpected spikes in eligible or blocked identities
+- [ ] 88. Test that dry-run mode cannot issue INSERT, UPDATE, DELETE or DDL statements
+- [ ] 89. Run dry-run against synthetic fixtures for every blocker class
+- [ ] 90. Obtain human review of dry-run evidence before advancing
+
+## G. Data handling and deletion execution design
+- [ ] 91. Define per-table action: delete, anonymize, retain or transfer
+- [ ] 92. Define deterministic execution order from the dependency graph
+- [ ] 93. Define transaction boundaries and bounded sub-batches
+- [ ] 94. Define how large dependency sets are resumed safely
+- [ ] 95. Define how audit history is retained without retaining unnecessary personal data
+- [ ] 96. Define whether actor identifiers are pseudonymised after retention expiry
+- [ ] 97. Define treatment of MFA credentials and recovery-code digests
+- [ ] 98. Define treatment of email verification and password-reset token records
+- [ ] 99. Define treatment of OAuth consents, codes, refresh tokens and access-token revocations
+- [ ] 100. Define treatment of application and service-identity secrets
+- [ ] 101. Define treatment of organisation membership and invitation records
+- [ ] 102. Define treatment of federation resources and trust metadata
+- [ ] 103. Define treatment of provider correlation identifiers and callback references
+- [ ] 104. Define secure handling of database snapshots and temporary export files
+- [ ] 105. Prove that execution never copies customer verification payloads into DII
+
+## H. Backup, replicas and disaster recovery
+- [ ] 106. Define backup retention periods and deletion limitations transparently
+- [ ] 107. Define deletion tombstone format for backup replay
+- [ ] 108. Ensure tombstones contain only opaque identifiers and required policy metadata
+- [ ] 109. Replay tombstones after point-in-time restore before serving traffic
+- [ ] 110. Prevent restored identities from authenticating before replay completes
+- [ ] 111. Define replica lag and deletion completion semantics
+- [ ] 112. Define treatment of read replicas and analytics copies
+- [ ] 113. Define encrypted backup expiry and key-destruction implications
+- [ ] 114. Test restore with pending-deletion identities
+- [ ] 115. Test restore with finalized identities and tombstone replay
+- [ ] 116. Test replay idempotency across repeated restore attempts
+- [ ] 117. Test worker recovery after primary database failover
+- [ ] 118. Record restore evidence without copying personal data into test reports
+- [ ] 119. Block finalization release until restore tests pass
+- [ ] 120. Obtain independent disaster-recovery review
+
+## I. Verification, operations and release gates
+- [ ] 121. Add real-PostgreSQL integration tests for every finalization SQL statement
+- [ ] 122. Add concurrency tests for request, cancellation, hold and claim races
+- [ ] 123. Add property tests for allowed and forbidden state transitions
+- [ ] 124. Add fault-injection tests for every transaction boundary
+- [ ] 125. Add least-privilege tests for worker database permissions
+- [ ] 126. Add privacy tests for logs, metrics, traces and exported reports
+- [ ] 127. Add migration clean-install, upgrade and drift tests
+- [ ] 128. Add operator approval and break-glass audit tests
+- [ ] 129. Require independent security/privacy sign-off and release evidence
+- [ ] 130. Keep production destructive execution disabled until explicit user approval
+
+## Current findings to resolve before implementation advances
+
+1. The latest two CI workflows passed, including the identity-core unit/PostgreSQL integration job and staging HTTP smoke. However, the new account-deletion service tests currently use a fake pool; a dedicated real-PostgreSQL test of the new service SQL is still required.
+2. The service increments `applications.token_version` after it has already blocked deletion whenever any owned application exists. Under the current ownership guard, that update is unreachable for owned applications and should be removed or redesigned as part of the dependency policy.
+3. The current deletion transaction does not explicitly increment `service_identities.token_version`. The service-identity dependency policy must establish whether all such identities are covered by organisation ownership blockers; if not, revoke them explicitly before allowing deletion.
+4. HTTP integration coverage is still needed for recent-authentication enforcement, explicit phrase, MFA replay, ownership blocking, cancellation password/MFA checks, enumeration resistance, rate limiting, cookies and customer-installed mode.
+5. No finalization worker, legal-hold schema, retention policy engine, tombstone replay or destructive execution path is implemented.
+
+**Release status:** scheduling and cancellation only. No finalization execution is implemented or authorized.
