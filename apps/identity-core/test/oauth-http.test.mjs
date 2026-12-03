@@ -96,6 +96,8 @@ test('organisation owners can narrow service identity scopes and invalidate prio
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const token=await oauth.issueClientCredentials({clientId:service.serviceIdentity.id,clientSecret:service.clientSecret,scope:'applications:manage'});
  assert.ok(await oauth.validateAsync(token.access_token));
+ const listed=await fetch('http://127.0.0.1:'+server.address().port+'/v1/organisations/'+organisation.id+'/service-identities',{headers:{authorization:'Bearer '+session.token}});
+ assert.equal(listed.status,200);const listedBody=await listed.json();assert.equal(listedBody.serviceIdentities.length,1);assert.equal('clientSecret' in listedBody.serviceIdentities[0],false);
  const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/organisations/'+organisation.id+'/service-identities/'+service.serviceIdentity.id+'/scopes',{method:'PATCH',headers:{authorization:'Bearer '+session.token,'content-type':'application/json'},body:JSON.stringify({scopes:['organisation:read']})});
  assert.equal(response.status,200);assert.deepEqual((await response.json()).serviceIdentity.scopes,['organisation:read']);
  assert.equal(await oauth.validateAsync(token.access_token),null);
