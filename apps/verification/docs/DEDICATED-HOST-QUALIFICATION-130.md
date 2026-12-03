@@ -203,6 +203,7 @@ Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-0
 - The host's effective journald storage is disabled and coredump handling is disabled. The parser systemd socket/service is not installed.
 - CI and host image builds came from the same source commit, but their resulting image config digests differed. The host's qualified image ID is recorded in the evidence document; byte-for-byte reproducibility between builders is not claimed.
 - A temporary 16 MiB tmpfs-backed Docker volume carried a synthetic AF_UNIX message between two network-none containers without a host bind mount; the volume and test sidecar were removed. This is only IPC feasibility evidence, not a qualified parser service.
+- A separate temporary host-systemd socket activation attempt on that volume did not start because systemd reported the matching `Accept=yes` service template was not loaded. Temporary units, test accounts, container and volume were removed; host systemd IPC remains unqualified.
 - An exact-image SBOM, image vulnerability scan, parser socket/systemd tests, syscall-denial tests, full telemetry review, independent security review and privacy/legal review remain open.
 
 **Qualification boundary:** these results establish partial host and container evidence only. They do not qualify the parser socket/service, prove physical zeroization, authorize provider activation, or replace independent review and release approval.
