@@ -173,3 +173,6 @@ The isolated document decoder qualification gate and its acceptance criteria are
 
 
 The customer-owned Smile ID callback receiver, durable correlation, replay and idempotency contract is documented in [customer-callback-receiver-contract.md](./docs/customer-callback-receiver-contract.md). MTS deliberately does not host or persist callback state.
+
+
+The current Smile ID public document catalogue and the separate partner-account activation evidence required for the eight-country cohort are recorded in [SMILE-ID-PARTNER-COVERAGE-QUALIFICATION.md](./SMILE-ID-PARTNER-COVERAGE-QUALIFICATION.md). The deterministic 256-case JPEG mutation regression is in `src/jpeg-adversarial-corpus.test.ts`; it is not a substitute for coverage-guided fuzzing or independent parser review.
