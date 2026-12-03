@@ -222,3 +222,8 @@ Read-only SSM and AWS API inspection recorded:
 Read-only SSM control-plane inspection did not find an account-level `SSM-SessionManagerRunShell` preferences document. The queried Session Manager service-setting IDs for CloudWatch/S3 logging, encryption, idle timeout, maximum duration and Run As returned `ServiceSettingNotFound`. This does not establish that all SSM activity is unlogged: Run Command API activity remains subject to AWS control-plane auditing, and the command output used for this qualification was retrieved through `GetCommandInvocation`.
 
 MTS-HQ-038 and MTS-HQ-039 remain **OPEN**. Named-operator restrictions and the approved session/command output retention policy must be verified separately. Do not enable interactive Session Manager access or broaden operator permissions as a workaround.
+
+
+## Host package inventory and cached security-update check — 2026-12-03
+
+Read-only SSM inspection counted 515 installed RPM packages. `dnf check-update --cacheonly --security` returned exit code 0 and listed no security updates using the host's cached repository metadata. DNF reported that metadata was 6 hours 24 minutes old at inspection time. No package updates or metadata refresh were applied. Because the cached metadata was not refreshed during this read-only qualification, MTS-HQ-030 remains **OPEN** pending a fresh package inventory/security-update check in an approved maintenance window.
