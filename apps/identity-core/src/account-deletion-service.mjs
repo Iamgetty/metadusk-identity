@@ -66,10 +66,8 @@ export class PostgresAccountDeletionService {
         "UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL",
         [identityId],
       );
-      await client.query(
-        "UPDATE applications SET token_version=token_version+1,updated_at=now() WHERE owner_identity_id=$1",
-        [identityId],
-      );
+      // Owned applications are a hard blocker above. There are therefore no
+      // application credentials owned by this identity to version here.
       await client.query(`
         INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
         SELECT jti,client_id,'oidc_access',expires_at
