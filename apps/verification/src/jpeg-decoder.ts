@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import decodeJpeg, { init as initializeJpegDecoder } from '@jsquash/jpeg/decode.js';
+import { hasValidImageContainer } from './evidence-format-validation.js';
 
 const decoderWasmPath = fileURLToPath(
   new URL('../node_modules/@jsquash/jpeg/codec/dec/mozjpeg_dec.wasm', import.meta.url),
@@ -32,7 +33,8 @@ async function initializeDecoder(): Promise<void> {
  * it does not establish document authenticity or biometric liveness.
  */
 export async function decodeJpegPixels(bytes: Buffer): Promise<boolean> {
-  if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > 5 * 1024 * 1024) return false;
+  if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > 5 * 1024 * 1024 ||
+      !hasValidImageContainer(bytes, 'image/jpeg')) return false;
   let input: Uint8Array | undefined;
   let decoded: ImageData | undefined;
   try {
