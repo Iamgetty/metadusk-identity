@@ -33,6 +33,7 @@ docker run --rm --interactive \
   --mount "type=volume,source=$volume,target=/run/metadusk-secrets,volume-nocopy" \
   --entrypoint /nodejs/bin/node \
   "$METADUSK_VERIFICATION_IMAGE" \
+  --input-type=module \
   -e '
     import fs from "node:fs";
     import { randomUUID } from "node:crypto";
