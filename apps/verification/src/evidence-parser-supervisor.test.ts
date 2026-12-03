@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,9 +47,19 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
       assert.equal(socketStat.mode & 0o777, 0o600);
       process.env.METADUSK_PARSER_SOCKET = socketPath;
       process.env.NODE_ENV = 'production';
-      const accepted = await validateEvidenceInIsolatedProcess([
-        { type: 'selfie', mediaType: 'image/png', data: 'AAAA' },
+      const evidence = [{ type: 'selfie' as const, mediaType: 'image/png', data: 'AAAA' }];
+      const oversized = await validateEvidenceInIsolatedProcess([
+        { ...evidence[0], data: 'A'.repeat(14 * 1024 * 1024 + 1) },
       ]);
+      assert.equal(oversized, false);
+
+      chmodSync(socketPath, 0o644);
+      await assert.rejects(validateEvidenceInIsolatedProcess(evidence), {
+        name: 'EvidenceParserUnavailableError',
+      });
+      chmodSync(socketPath, 0o600);
+
+      const accepted = await validateEvidenceInIsolatedProcess(evidence);
       assert.equal(accepted, true);
       await supervisor.close();
       assert.throws(() => lstatSync(socketPath), { code: 'ENOENT' });
@@ -71,6 +81,56 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
         );
       } finally {
         await failingSupervisor.close();
+      }
+      const slowChildPath = join(directory, 'slow-parser-child.mjs');
+      writeFileSync(slowChildPath, [
+        "process.stdin.resume();",
+        "process.stdin.on('end', () => setTimeout(() => process.stdout.write('1'), 5000));",
+      ].join('\\n'), { mode: 0o600 });
+      const timeoutSupervisor = await startEvidenceParserSupervisor({
+        socketPath,
+        launcherPath,
+        childPath: slowChildPath,
+      });
+      try {
+        await assert.rejects(validateEvidenceInIsolatedProcess(evidence, undefined, 100), {
+          name: 'EvidenceParserUnavailableError',
+        });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const remaining = readdirSync('/proc').filter((pid) => {
+          if (Number(pid) === process.pid) return false;
+          try { return readFileSync(join('/proc', pid, 'cmdline'), 'utf8').includes('slow-parser-child.mjs'); }
+          catch { return false; }
+        });
+        assert.equal(remaining.length, 0, 'timed-out parser child must be killed');
+      } finally {
+        await timeoutSupervisor.close();
+      }
+
+      const abortChildPath = join(directory, 'abort-parser-child.mjs');
+      writeFileSync(abortChildPath, [
+        "process.stdin.resume();",
+        "process.stdin.on('end', () => setTimeout(() => process.stdout.write('1'), 5000));",
+      ].join('\\n'), { mode: 0o600 });
+      const abortSupervisor = await startEvidenceParserSupervisor({
+        socketPath,
+        launcherPath,
+        childPath: abortChildPath,
+      });
+      try {
+        const controller = new AbortController();
+        const pending = validateEvidenceInIsolatedProcess(evidence, controller.signal);
+        setTimeout(() => controller.abort(), 100);
+        await assert.rejects(pending, { name: 'OperationAbortedError' });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const remaining = readdirSync('/proc').filter((pid) => {
+          if (Number(pid) === process.pid) return false;
+          try { return readFileSync(join('/proc', pid, 'cmdline'), 'utf8').includes('abort-parser-child.mjs'); }
+          catch { return false; }
+        });
+        assert.equal(remaining.length, 0, 'aborted parser child must be killed');
+      } finally {
+        await abortSupervisor.close();
       }
     } finally {
       if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
