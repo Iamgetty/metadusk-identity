@@ -174,7 +174,7 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
          Array.isArray(candidate.capabilities.countryCodes) &&
          candidate.capabilities.countryCodes.includes(coverage.countryCode) &&
          Array.isArray(candidate.capabilities.verificationKinds) &&
-         candidate.capabilities.verificationKinds.includes(request.verificationKind)));
+         candidate.capabilities.verificationKinds.includes(request.verificationKind))));
   if (!adapter) throw new CoverageUnavailableError();
   return { coverage, adapter };
 }
