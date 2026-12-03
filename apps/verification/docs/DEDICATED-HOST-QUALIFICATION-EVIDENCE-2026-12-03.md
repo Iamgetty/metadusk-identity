@@ -264,3 +264,10 @@ Read-only inventory confirms the following telemetry and ingress boundaries for 
 - The application server emits only safe startup messages; it does not log request headers, bodies or provider payloads.
 
 The Cloudflare tunnel and RDS log group are TradeMate staging resources, not MTS resources. They are intentionally not treated as evidence of MTS ingress or MTS telemetry. This inventory supports closing MTS-HQ-089 and MTS-HQ-100–106 only. It does not close SSM operator access/session logging, external retention terms, independent review, privacy/legal approval or release approval.
+
+
+## HTTP disconnect cancellation qualification — 2026-12-03
+
+The exact PR #80 head `41de526b10a41e6e68b6c3c6b4f9a2e777ff3b84` passed Verification platform CI [47196524246](https://github.com/Iamgetty/metadusk-identity/actions/runs/47196524246) and staging smoke [47196524243](https://github.com/Iamgetty/metadusk-identity/actions/runs/47196524243).
+
+MTS-HQ-118 is closed by a synthetic HTTP integration test: a valid synthetic government-ID PDF request reaches a mock private Unix parser socket; the client disconnects while the parser is waiting; the HTTP response-close cancellation signal propagates to the parser client; and the mock parser observes the socket close within five seconds. No real identity data or provider job is used.
