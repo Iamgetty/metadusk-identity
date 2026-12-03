@@ -12,6 +12,7 @@ import { Ed25519SigningKeyStore } from '../src/oauth-signing-keys.mjs';
 import { OAuthAuthorizationServer } from '../src/oauth-server.mjs';
 import { ProductFederationService } from '../src/product-federation.mjs';
 import { IdentityService } from '../src/identity-service.mjs';
+import { PostgresAccountDeletionService } from '../src/account-deletion-service.mjs';
 
 const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
 
@@ -264,6 +265,66 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await pool.query('INSERT INTO federation_token_revocations(jti,client_id,expires_at) VALUES($1,$2,$3)',['expired-federation-revocation',created.application.clientId,expiredAt]);
     const pruned=await new PostgresMaintenanceService(pool).pruneExpiredState({batchSize:10});
     assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,refreshTokens:1,oauthRevocations:1,federationRevocations:1,accountSecurityRateLimits:0});
+  } finally {
+    await pool.end();
+  }
+});
+
+
+test('account deletion scheduling and cancellation execute against the migrated PostgreSQL schema', {
+  skip: !connectionString ? 'Set IDENTITY_TEST_DATABASE_URL to a dedicated disposable PostgreSQL database.' : false,
+}, async () => {
+  const parsed = new URL(connectionString);
+  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
+  assert.match(databaseName, /(^|[_-])(test|testing)([_-]|$)/i,
+    'Refusing to run account deletion integration tests outside a clearly named test database.');
+
+  const pool = await createPostgresPool({ connectionString, max: 3 });
+  let identity;
+  try {
+    await migrate(pool);
+    const identities = new PostgresIdentityRepository(pool);
+    const sessions = new PostgresSessionService(pool, { ttlSeconds: 600 });
+    const deletion = new PostgresAccountDeletionService(pool);
+    identity = await identities.create({
+      email: 'deletion-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
+      displayName: 'Deletion Integration',
+      passwordHash: 'scrypt$integration-test',
+    });
+
+    const originalSession = await sessions.create(identity.id);
+    const scheduled = await deletion.request(identity.id, { requestId: 'integration-delete-request' });
+    assert.equal(scheduled.status, 'pending_deletion');
+    assert.equal(scheduled.gracePeriodDays, 30);
+    assert.ok(Date.parse(scheduled.scheduledFor) - Date.parse(scheduled.requestedAt) >= 30 * 24 * 60 * 60 * 1000);
+
+    const stored = await pool.query(
+      'SELECT status,deletion_requested_at,deletion_scheduled_for FROM identities WHERE id=$1',
+      [identity.id],
+    );
+    assert.equal(stored.rows[0].status, 'pending_deletion');
+    assert.ok(stored.rows[0].deletion_requested_at);
+    assert.ok(stored.rows[0].deletion_scheduled_for);
+    assert.equal(await sessions.get(originalSession.token), null);
+
+    await assert.rejects(deletion.request(identity.id), { code: 'IDENTITY_NOT_ACTIVE' });
+
+    const cancelled = await deletion.cancel(identity.id, { requestId: 'integration-delete-cancel' });
+    assert.deepEqual(cancelled, { cancelled: true, status: 'active', requiresNewSession: true });
+    assert.equal(await sessions.get(originalSession.token), null,
+      'cancellation must not restore sessions revoked by the deletion request');
+    const freshSession = await sessions.create(identity.id);
+    assert.equal((await sessions.get(freshSession.token)).identityId, identity.id);
+
+    const secondSchedule = await deletion.request(identity.id, { requestId: 'integration-delete-request-2' });
+    assert.equal(secondSchedule.status, 'pending_deletion');
+    await pool.query(
+      "UPDATE identities SET deletion_requested_at=now()-interval '31 days', deletion_scheduled_for=now()-interval '1 day' WHERE id=$1",
+      [identity.id],
+    );
+    await assert.rejects(deletion.cancel(identity.id), { code: 'ACCOUNT_DELETION_GRACE_EXPIRED' });
+    assert.equal((await pool.query('SELECT status FROM identities WHERE id=$1', [identity.id])).rows[0].status,
+      'pending_deletion');
   } finally {
     await pool.end();
   }
