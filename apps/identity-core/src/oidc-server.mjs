@@ -211,9 +211,17 @@ export class OpenIdConnectServer {
 
   async revoke(token,clientId) {
     const claims=await this.#validateAccess(token);
-    if(!claims||claims.client_id!==clientId)return false;
-    if(this.stateStore)await this.stateStore.revokeToken(claims.jti,clientId,'oidc_access',claims.exp);
-    else this.#revoked.set(claims.jti,claims.exp);
+    if(claims&&claims.client_id===clientId) {
+      if(this.stateStore)await this.stateStore.revokeToken(claims.jti,clientId,'oidc_access',claims.exp);
+      else this.#revoked.set(claims.jti,claims.exp);
+      return true;
+    }
+    if(typeof token!=='string'||token.length<32||token.length>128)return false;
+    if(this.stateStore)return this.stateStore.revokeRefreshToken(Buffer.from(digest(token),'hex'),clientId);
+    const record=this.#refreshTokens.get(digest(token));
+    if(!record||record.clientId!==clientId)return false;
+    for(const value of this.#refreshTokens.values())if(value.familyId===record.familyId)value.revoked=true;
+    for(const[jti,value]of this.#issued)if(value.familyId===record.familyId&&value.exp>this.now())this.#revoked.set(jti,value.exp);
     return true;
   }
 
