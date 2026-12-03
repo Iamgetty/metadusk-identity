@@ -10,6 +10,18 @@ import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
 process.env.NODE_ENV = 'test';
 
+async function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function withServer(fn) {
   const server = createVerificationServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -506,7 +518,9 @@ test('HTTP client disconnect aborts an in-flight parser socket request', async (
   let parserClosedResolve;
   const parserAccepted = new Promise(resolve => { parserAcceptedResolve = resolve; });
   const parserClosed = new Promise(resolve => { parserClosedResolve = resolve; });
+  let parserClient;
   const parserServer = createNetServer(socket => {
+    parserClient = socket;
     socket.once('data', () => parserAcceptedResolve());
     socket.once('close', () => parserClosedResolve());
   });
@@ -552,8 +566,9 @@ test('HTTP client disconnect aborts an in-flight parser socket request', async (
     evidence: [{ type: 'government_id_front', mediaType: 'application/pdf', data: pdf }],
   });
 
+  let client;
   try {
-    const client = connect(address.port, '127.0.0.1');
+    client = connect(address.port, '127.0.0.1');
     client.setTimeout(5_000, () => client.destroy(new Error('HTTP disconnect test timed out.')));
     await new Promise((resolve, reject) => {
       client.once('connect', resolve);
@@ -568,23 +583,18 @@ test('HTTP client disconnect aborts an in-flight parser socket request', async (
       'Connection: keep-alive',
       '',
       '',
-    ].join('\\r\\n'));
+    ].join('\r\n'));
     client.write(body);
 
-    await Promise.race([
-      parserAccepted,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Parser did not receive the synthetic request.')), 5_000)),
-    ]);
+    await withTimeout(parserAccepted, 5_000, 'Parser did not receive the synthetic request.');
     client.destroy();
 
-    const closed = await Promise.race([
-      parserClosed.then(() => true),
-      new Promise(resolve => setTimeout(() => resolve(false), 5_000)),
-    ]);
-    assert.equal(closed, true, 'HTTP client disconnect must close the in-flight parser socket');
+    await withTimeout(parserClosed, 5_000, 'HTTP client disconnect did not close the in-flight parser socket.');
   } finally {
-    await new Promise(resolve => server.close(error => error ? reject(error) : resolve()));
-    await new Promise(resolve => parserServer.close(error => error ? reject(error) : resolve()));
+    client?.destroy();
+    parserClient?.destroy();
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await new Promise((resolve, reject) => parserServer.close(error => error ? reject(error) : resolve()));
     if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous.nodeEnv;
     if (previous.parserSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
