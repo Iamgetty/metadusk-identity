@@ -129,7 +129,7 @@ export class OpenIdConnectServer {
     if(!app||app.status!=='active')throw fail('Client is invalid.','INVALID_CLIENT');
     if(app.type==='confidential'&&!await this.apps.authenticate(clientId,clientSecret))throw fail('Client authentication failed.','INVALID_CLIENT');
     if(app.type==='public'&&clientSecret)throw fail('Public clients must not authenticate with a secret.','INVALID_CLIENT');
-    const requested=typeof scope==='string'&&scope.trim()?scope.trim().split(/\\s+/):null;
+    const requested=typeof scope==='string'&&scope.trim()?scope.trim().split(/\s+/):null;
     if(requested&&(!requested.length||new Set(requested).size!==requested.length||requested.some(value=>!scopePattern.test(value))))throw fail('Requested refresh scopes are invalid.','INVALID_SCOPE');
     const replacement=randomBytes(32).toString('base64url'),now=this.now();
     let rotated;
