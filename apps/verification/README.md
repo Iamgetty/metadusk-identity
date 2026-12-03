@@ -167,3 +167,6 @@ This routing behavior is part of Batch 7 implementation. It does not activate an
 - **Batch 10 — personal identity:** age, address, phone and email checks accept only evidence-free individual-subject requests with explicit consent and opaque customer-owned references. Provider reason codes are allowlisted; arbitrary provider text is never copied into the result.
 
 These controls reduce exposure but do not guarantee physical erasure of immutable JavaScript strings or managed-runtime copies. They also do not establish provider qualification, country approval, legal basis, operational readiness or production approval. MTS remains disabled for production verification under the current no-persistence release policy.
+
+
+The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). Current structural preflight does not satisfy that gate.
