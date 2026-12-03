@@ -1,0 +1,105 @@
+# MTS Qualification Operator — Least-Privilege Design (Proposal)
+
+**Status:** proposal only; not deployed  
+**Scope:** dedicated non-production MTS host in `eu-north-1`  
+**Related qualification items:** MTS-HQ-038, MTS-HQ-039, MTS-HQ-040
+
+## Current finding
+
+The AWS connector principal used during the 2026-12-03 qualification was the assumed role `AccountFullAccessRole`, with the AWS-managed `AdministratorAccess` policy and no permissions boundary. That principal is broader than the MTS qualification scope.
+
+The EC2 instance role is separately constrained to `AmazonSSMManagedInstanceCore` and an inline policy that grants `secretsmanager:GetSecretValue` only on the Smile ID sandbox secret. This does not constrain the human/tool operator role.
+
+No IAM policy, role, trust relationship or SSM document was changed as part of this proposal.
+
+## Required target state
+
+1. Create a dedicated operator role assumed only by explicitly named human operator principals.
+2. Attach a narrowly scoped identity policy and a permissions boundary. Do not attach `AdministratorAccess`.
+3. Permit Run Command only against the dedicated MTS non-production EC2 instance and a custom SSM document named `MetaduskMTSReadOnlyQualification`.
+4. The custom document must contain a fixed, reviewed, read-only command set with no arbitrary shell command parameter, no user-supplied script parameter and no ability to read `/run/metadusk-mts-secrets/smile-id.json`.
+5. Do not grant `ssm:StartSession`, `ssm:ResumeSession`, `ssm:StartAutomationExecution`, `secretsmanager:GetSecretValue`, S3 object access, RDS data access, IAM administration, EC2 creation or CloudFormation deployment to the operator.
+6. Keep the EC2 instance role as the only principal that reads the sandbox secret. Keep the secret out of operator command parameters and command output.
+7. Use CI/CD for image build and deployment after separate approval. The qualification operator role is not a deployment role.
+8. Require the AWS connector to use the new restricted role before further host inspection. Merely attaching a narrow policy to the existing AdministratorAccess role does not reduce its effective permissions.
+
+## Proposed operator identity policy skeleton
+
+The following is a design skeleton, not an apply-ready policy. Replace the account placeholder only after the approved account and operator principals are confirmed. The custom SSM document must be created, reviewed and protected before this policy can be attached.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SendOnlyApprovedQualificationDocument",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": "arn:aws:ssm:eu-north-1:${AWS_ACCOUNT_ID}:document/MetaduskMTSReadOnlyQualification"
+    },
+    {
+      "Sid": "SendOnlyToTaggedMTSNonProductionHost",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": "arn:aws:ec2:eu-north-1:${AWS_ACCOUNT_ID}:instance/i-0ecdbd413082e2c08",
+      "Condition": {
+        "StringEquals": {
+          "ssm:resourceTag/Project": "Metadusk Identity",
+          "ssm:resourceTag/Workload": "MTS",
+          "ssm:resourceTag/Environment": "non-production"
+        }
+      }
+    },
+    {
+      "Sid": "ReadQualificationCommandResults",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetCommandInvocation",
+        "ssm:ListCommands",
+        "ssm:ListCommandInvocations",
+        "ssm:DescribeInstanceInformation",
+        "ssm:GetDocument",
+        "ec2:DescribeInstances"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyInteractiveSessionsAndSensitiveDataAccess",
+      "Effect": "Deny",
+      "Action": [
+        "ssm:StartSession",
+        "ssm:ResumeSession",
+        "ssm:StartAutomationExecution",
+        "secretsmanager:GetSecretValue",
+        "s3:GetObject",
+        "rds:*",
+        "iam:*",
+        "ec2:RunInstances",
+        "cloudformation:*"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+This skeleton must be validated with IAM policy simulation and a negative-access test before use. The operator trust policy must name the approved principal ARNs; no wildcard principal or account-wide trust is acceptable. A permissions boundary should preserve the explicit denies even if additional identity policies are attached later.
+
+## Command-output and retention boundary
+
+AWS Systems Manager Run Command history is available for up to 30 days. CloudTrail Event History provides 90 days of management events by default. The operator policy must therefore avoid sending credentials, identity data, document content or provider payloads in command parameters or output. Command output must contain only operational status and sanitized metadata.
+
+No SSM Session Manager interactive-session preference document is currently configured. Do not enable interactive sessions as a workaround. If interactive sessions are later required, they need an approved logging, encryption, retention and access policy first.
+
+## Approval and closure criteria
+
+MTS-HQ-038 and MTS-HQ-040 remain open until:
+- named operator principals and role trust are explicitly approved;
+- the custom fixed-command SSM document and least-privilege role are reviewed;
+- IAM simulation confirms the role can send only the approved document to the tagged MTS host;
+- negative tests prove the operator cannot start an interactive session, read Secrets Manager values, access S3 evidence, access RDS data or administer IAM/EC2/CloudFormation;
+- the AWS connector is switched away from `AccountFullAccessRole` to the restricted role.
+
+MTS-HQ-039 remains open until the 30-day Run Command history and 90-day CloudTrail Event History boundary is formally accepted and the command-output access/retention policy is approved.
+
+**No changes described in this proposal have been applied.**
