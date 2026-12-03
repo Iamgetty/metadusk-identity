@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connect } from 'node:net';
+import { connect, createServer as createNetServer } from 'node:net';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSyntheticPdf } from './synthetic-pdf.mjs';
 import { createVerificationServer } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
@@ -491,5 +495,102 @@ test('rejects oversized chunked bodies while streaming without accepting the rem
     assert.match(response, /connection: close/i);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+
+test('HTTP client disconnect aborts an in-flight parser socket request', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-http-parser-abort-'));
+  const parserSocketPath = join(directory, 'parser.sock');
+  let parserAcceptedResolve;
+  let parserClosedResolve;
+  const parserAccepted = new Promise(resolve => { parserAcceptedResolve = resolve; });
+  const parserClosed = new Promise(resolve => { parserClosedResolve = resolve; });
+  const parserServer = createNetServer(socket => {
+    socket.once('data', () => parserAcceptedResolve());
+    socket.once('close', () => parserClosedResolve());
+  });
+  await new Promise((resolve, reject) => {
+    parserServer.once('error', reject);
+    parserServer.listen(parserSocketPath, () => {
+      chmodSync(parserSocketPath, 0o600);
+      resolve();
+    });
+  });
+
+  const previous = {
+    nodeEnv: process.env.NODE_ENV,
+    parserSocket: process.env.METADUSK_PARSER_SOCKET,
+    inline: process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD,
+  };
+  process.env.NODE_ENV = 'test';
+  process.env.METADUSK_PARSER_SOCKET = parserSocketPath;
+  delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const server = createVerificationServer(approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+  }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+
+  const pdf = createSyntheticPdf().toString('base64');
+  const body = JSON.stringify({
+    kind: 'government_id',
+    countryCode: 'NG',
+    subject: { reference: 'synthetic-customer-reference', type: 'individual' },
+    consent: {
+      captured: true,
+      capturedAt: new Date(Date.now() - 1000).toISOString(),
+      noticeVersion: 'notice-v1',
+    },
+    evidence: [{ type: 'government_id_front', mediaType: 'application/pdf', data: pdf }],
+  });
+
+  try {
+    const client = connect(address.port, '127.0.0.1');
+    client.setTimeout(5_000, () => client.destroy(new Error('HTTP disconnect test timed out.')));
+    await new Promise((resolve, reject) => {
+      client.once('connect', resolve);
+      client.once('error', reject);
+    });
+    client.write([
+      'POST /v1/products/kyc/verifications HTTP/1.1',
+      'Host: localhost',
+      `Authorization: Bearer ${'a'.repeat(40)}`,
+      'Content-Type: application/json',
+      `Content-Length: ${Buffer.byteLength(body)}`,
+      'Connection: keep-alive',
+      '',
+      '',
+    ].join('\\r\\n'));
+    client.write(body);
+
+    await Promise.race([
+      parserAccepted,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Parser did not receive the synthetic request.')), 5_000)),
+    ]);
+    client.destroy();
+
+    const closed = await Promise.race([
+      parserClosed.then(() => true),
+      new Promise(resolve => setTimeout(() => resolve(false), 5_000)),
+    ]);
+    assert.equal(closed, true, 'HTTP client disconnect must close the in-flight parser socket');
+  } finally {
+    await new Promise(resolve => server.close(error => error ? reject(error) : resolve()));
+    await new Promise(resolve => parserServer.close(error => error ? reject(error) : resolve()));
+    if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous.nodeEnv;
+    if (previous.parserSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previous.parserSocket;
+    if (previous.inline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previous.inline;
+    rmSync(directory, { recursive: true, force: true });
   }
 });
