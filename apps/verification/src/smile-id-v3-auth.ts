@@ -124,7 +124,7 @@ export function buildSmileIdV3RequestHeaders(
   if (configuration.environment !== 'sandbox' ||
       !validPartnerId(configuration.partnerId) ||
       typeof token !== 'string' || token.length < 20 || token.length > MAX_TOKEN_LENGTH ||
-      !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(token)) {
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
     throw new SmileIdV3AuthenticationError();
   }
   return Object.freeze({
