@@ -317,3 +317,18 @@ MTS-HQ-039 also remains **OPEN**: no `SSM-SessionManagerRunShell` preference doc
 **Cloudflare**
 - MTS-specific Worker Logpush is disabled, Worker observability is unset and no tail consumers are configured. The TradeMate staging tunnel is not an MTS ingress path.
 - These external provider terms are not MTS-owned persistence guarantees. MTS-HQ-128 legal/privacy review remains open; the signed Smile ID retention terms and AWS command-output access/retention approval must be reviewed before production.
+
+
+## Smile ID V3 token and response-authentication qualification — 2026-12-03
+
+The exact PR #80 head `35105b41c25b57ebf6ca4f91cbb5257670bcf614` passed Verification platform CI [47199911103](https://github.com/Iamgetty/metadusk-identity/actions/runs/47199911103) and staging smoke [47199911051](https://github.com/Iamgetty/metadusk-identity/actions/runs/47199911051). The service suite passed **77/77 tests**.
+
+The V3 sandbox-only authentication module now:
+- mints a fresh token for each call and supports the allowlisted product claim plus optional opaque user reference;
+- rejects production configuration and malformed claims before network access;
+- bounds response size, rejects redirects and malformed/non-JSON/non-JWT responses, and never logs or caches tokens;
+- clears temporary multipart claim fields in a `finally` block;
+- builds endpoint-specific resource headers only when the caller explicitly supplies the partner-ID-header requirement;
+- verifies V3 `Response-Signature` using the exact raw `Response-Timestamp`, the existing Smile ID HMAC-SHA256 verifier and constant-time comparison.
+
+All V3 tests use mock fetchers and synthetic signatures. No V3 verification endpoint, real provider job or customer identity data was submitted. The V1 Basic KYC and Web API paths remain unchanged. The production-release gate passed and remains enforced.
