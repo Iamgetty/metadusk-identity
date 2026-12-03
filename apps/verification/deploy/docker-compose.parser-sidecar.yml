@@ -2,6 +2,7 @@
 # Supply a reviewed image tag through METADUSK_VERIFICATION_IMAGE.
 services:
   api:
+    container_name: mts-production-qualification
     image: ${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the reviewed MTS image}
     environment:
       NODE_ENV: production
@@ -34,6 +35,7 @@ services:
     restart: unless-stopped
 
   parser:
+    container_name: mts-parser-sidecar
     image: ${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the reviewed MTS image}
     entrypoint:
       - /nodejs/bin/node
@@ -77,15 +79,13 @@ services:
 
 networks:
   api-internal:
-    internal: true
+    external: true
+    name: mts-parser-api-debian13-test
 
 volumes:
   smileid-credentials:
     external: true
     name: mts-smileid-credentials
   parser-ipc:
-    driver: local
-    driver_opts:
-      type: tmpfs
-      device: tmpfs
-      o: size=16m,uid=65532,gid=65532,mode=0700
+    external: true
+    name: mts-parser-ipc-debian13-test
