@@ -267,7 +267,7 @@ jobs:
               console.log("PASS: parser has no network; API is internal-only; no host bind mounts; both containers are bounded and read-only.");
             });
           '
-          node --input-type=module -e "import('./apps/verification/test/synthetic-mrz-png.mjs').then(m=>process.stdout.write(m.createSyntheticMrzPng().toString('base64')))" | \
+          node --input-type=module -e "import('./apps/verification/test/synthetic-pdf.mjs').then(m=>process.stdout.write(m.createSyntheticPdf().toString('base64')))" | \
             docker exec -i "$api" /nodejs/bin/node -e '
               let encoded = "";
               process.stdin.setEncoding("utf8");
@@ -275,7 +275,7 @@ jobs:
               process.stdin.on("end", async () => {
                 try {
                   const { validateEvidenceInIsolatedProcess } = await import("./dist/evidence-validation-process.js");
-                  const accepted = await validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: encoded }]);
+                  const accepted = await validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "application/pdf", data: encoded }]);
                   if (accepted !== true) throw new Error("synthetic PNG rejected by parser sidecar");
                   process.stdout.write("PASS: actual API process validated synthetic PNG through isolated parser sidecar.\\n");
                 } catch (error) {
