@@ -28,6 +28,8 @@ export interface NormalizedSmileIdCallback {
   jobId: string;
   userId: string;
   jobType: 2 | 4;
+  /** Opaque customer-supplied correlation key echoed through PartnerParams when preserved by the provider. */
+  correlationId?: string;
   smileJobId?: string;
   resultCode: string;
   final: boolean;
@@ -89,6 +91,10 @@ export function normalizeSmileIdCallback(
     jobId: payload.PartnerParams.job_id,
     userId: payload.PartnerParams.user_id,
     jobType: Number(payload.PartnerParams.job_type) as 2 | 4,
+    ...(payload.PartnerParams.customer_correlation_id === undefined ? {} :
+      boundedIdentifier(payload.PartnerParams.customer_correlation_id)
+        ? { correlationId: payload.PartnerParams.customer_correlation_id }
+        : (() => { throw new SmileIdCallbackValidationError(); })()),
     ...(typeof payload.SmileJobID === 'string' ? { smileJobId: payload.SmileJobID } : {}),
     resultCode: payload.ResultCode,
     final: payload.IsFinalResult === 'true' || payload.IsFinalResult === true,
