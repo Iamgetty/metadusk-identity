@@ -87,8 +87,6 @@ jobs:
       - name: Build the standalone MTS image
         run: docker build --pull --file apps/verification/Dockerfile --tag metadusk-verification:ci .
       - name: Run MTS with a read-only root filesystem and isolated networking
-        env:
-          METADUSK_QUALIFICATION_BASE_URL: http://127.0.0.1:18080
         run: |
           set -euo pipefail
           network=metadusk-verification-isolated
