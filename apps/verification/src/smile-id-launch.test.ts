@@ -136,3 +136,11 @@ test('Smile ID callback rejects invalid signatures and malformed identifiers', (
     ...payload, PartnerParams: { job_id: 'bad\\njob', user_id: 'user-456' },
   }), SmileIdCallbackValidationError);
 });
+
+test('Smile ID signatures normalize numeric timestamps to ISO 8601', () => {
+  const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key' };
+  const milliseconds = Date.parse('2026-12-03T12:00:00.000Z');
+  const generated = createSmileIdSignature(configuration, milliseconds);
+  assert.equal(generated.timestamp, new Date(milliseconds).toISOString());
+  assert.equal(verifySmileIdSignature(configuration, milliseconds, generated.signature), true);
+});
