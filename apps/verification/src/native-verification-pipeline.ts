@@ -77,6 +77,16 @@ function clearStageOutput(
       new Uint8Array(value).fill(0);
       return;
     }
+    if (value instanceof Map) {
+      for (const [key, item] of value) { clearStageOutput(key, seen, depth + 1, budget); clearStageOutput(item, seen, depth + 1, budget); }
+      value.clear();
+      return;
+    }
+    if (value instanceof Set) {
+      for (const item of value) clearStageOutput(item, seen, depth + 1, budget);
+      value.clear();
+      return;
+    }
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length && budget.visited < 10_000; index += 1) {
         budget.visited += 1;
