@@ -31,7 +31,7 @@ The production verification POST route intentionally returns HTTP 503 with `veri
 
 The production parser requires a separately approved isolated parser socket. Reference systemd units are templates only, not an approved or deployed configuration. No host, provider, country route, issuer, production key or infrastructure change is authorized by this repository.
 
-The service's structural file checks are not a substitute for full decoder isolation, document authenticity, face-match or liveness engines. Production use requires independent engine qualification and security review.
+The service's bounded JPEG decode, PNG scanline reconstruction and PDF structural parsing are not substitutes for document authenticity, face-match or liveness engines. Production use requires independent decoder qualification and security review.
 
 
 ## Personal identity verification products
@@ -126,8 +126,8 @@ remain separate launch qualifications.
 
 Smile ID evidence image preflight validates bounded dimensions and file structure before
 ZIP packaging. PNG chunks and CRCs are checked and the compressed scanline stream is
-inflated within a strict output bound; JPEG marker/segment and scan framing are checked.
-This is input hardening, not a qualified full JPEG decoder, document-authenticity
+inflated within a strict output bound and PNG scanlines are reconstructed; JPEG marker/segment and scan framing are checked before a pinned MozJPEG WebAssembly decoder fully decodes baseline and progressive JPEG pixels in the disposable parser process.
+JPEG pixel decoding is now implemented in the disposable parser worker, but the implementation is not yet a qualified decoder release. This remains input hardening, not document-authenticity
 engine, malware scanner or biometric/liveness engine. Those remain separate
 isolated-engine qualification gates.
 
@@ -162,11 +162,11 @@ This routing behavior is part of Batch 7 implementation. It does not activate an
 
 - **Batch 6 — architecture/capabilities:** the capability registry is validated at module initialization. Each product publishes a least-privilege scope, subject types, evidence policy and explicit consent/provider/country approval gates. Provider activation and operational availability remain hard-coded off until a separately reviewed release mechanism exists.
 - **Batch 7 — API/orchestration:** country policy controls deterministic provider priority. The service does not silently retry a second provider after a failed submission. Transaction amounts remain decimal strings and are validated without floating-point conversion.
-- **Batch 8 — documents/evidence:** PDF, JPEG and PNG preflight runs in a disposable bounded process. PDF active content, attachments, interactive fields and trailing payloads are rejected. Image checks are structural preflight only; they are not a qualified full decoder, malware scanner or authenticity determination.
+- **Batch 8 — documents/evidence:** PDF parsing, PNG scanline reconstruction and full baseline/progressive JPEG pixel decoding run in a disposable bounded process. The JPEG decoder is pinned to `@jsquash/jpeg@1.6.0` (MozJPEG WebAssembly); decoded pixels are discarded immediately. This is not malware scanning, document-authenticity verification or liveness determination. Independent fuzzing, reproducible build/provenance review and security sign-off remain outstanding.
 - **Batch 9 — privacy/statelessness:** response caching is disabled; source-level architecture tests prohibit database, cache, object-storage and durable filesystem dependencies. Best-effort cleanup traverses ordinary objects, arrays, typed arrays, ArrayBuffers, Maps and Sets for request, provider and native-stage output graphs.
 - **Batch 10 — personal identity:** age, address, phone and email checks accept only evidence-free individual-subject requests with explicit consent and opaque customer-owned references. Provider reason codes are allowlisted; arbitrary provider text is never copied into the result.
 
 These controls reduce exposure but do not guarantee physical erasure of immutable JavaScript strings or managed-runtime copies. They also do not establish provider qualification, country approval, legal basis, operational readiness or production approval. MTS remains disabled for production verification under the current no-persistence release policy.
 
 
-The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). Current structural preflight does not satisfy that gate.
+The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). The implementation now exercises real baseline and progressive JPEG decoding, but the overall gate remains open pending adversarial qualification and independent review.
