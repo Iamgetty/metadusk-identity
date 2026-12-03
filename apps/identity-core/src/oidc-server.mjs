@@ -37,11 +37,11 @@ export class OpenIdConnectServer {
     const identity=await this.identities.getById(identityId);
     if(!identity||identity.status!=='active')throw fail('An active identity is required.','INVALID_IDENTITY');
     const consentKey=identityId+':'+clientId;
-    const priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):[...(this.#consents.get(consentKey)??[])];
+    const priorConsent=this.#consents.get(consentKey),priorScopes=this.stateStore?await this.stateStore.getConsent(identityId,clientId):(priorConsent&&(priorConsent.clientVersion??1)===(app.tokenVersion??1)?[...priorConsent.scopes]:[]);
     const prior=new Set(priorScopes);
     const authTimeMs=typeof authTime==='string'&&isoTimestampPattern.test(authTime)?Date.parse(authTime):NaN;
     const clockValue=this.now();const serverNowSeconds=clockValue>1e12?Math.floor(clockValue/1000):clockValue;if(!Number.isFinite(authTimeMs)||!Number.isFinite(serverNowSeconds)||Math.floor(authTimeMs/1000)>serverNowSeconds)throw fail('A valid original authentication time is required.','INVALID_AUTH_TIME');
-    const request={identityId,clientId,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:Math.floor(authTimeMs/1000)};
+    const request={identityId,clientId,clientVersion:app.tokenVersion??1,redirectUri,scopes,state,nonce,codeChallenge,createdAt:this.now(),authTime:Math.floor(authTimeMs/1000)};
     if(scopes.every(s=>prior.has(s)))return this.#issueCode(request);
     const id=randomBytes(24).toString('base64url'),key=Buffer.from(digest(id),'hex');
     if(this.stateStore)await this.stateStore.createPending(key,request,request.createdAt+300);
@@ -60,10 +60,10 @@ export class OpenIdConnectServer {
     if(request.identityId!==identityId)throw fail('Consent request is not assigned to this identity.','INVALID_CONSENT');
     if(decision==='deny')return{approved:false,redirect_url:this.#redirect(request.redirectUri,{error:'access_denied',state:request.state})};
     const identity=await this.identities.getById(identityId),app=await this.apps.find(request.clientId);
-    if(!identity||identity.status!=='active'||!app||app.status!=='active')throw fail('Identity or client is unavailable.','INVALID_CONSENT');
+    if(!identity||identity.status!=='active'||!app||app.status!=='active'||(request.clientVersion??1)!==(app.tokenVersion??1))throw fail('Identity, client or requested permissions changed before consent completed.','INVALID_CONSENT');
     const consentKey=identityId+':'+request.clientId;
     if(this.stateStore)await this.stateStore.saveConsent(identityId,request.clientId,request.scopes);
-    else {const granted=this.#consents.get(consentKey)??new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,granted);}
+    else {const existing=this.#consents.get(consentKey),granted=existing&&(existing.clientVersion??1)===(app.tokenVersion??1)?new Set(existing.scopes):new Set();for(const scope of request.scopes)granted.add(scope);this.#consents.set(consentKey,{clientVersion:app.tokenVersion??1,scopes:granted});}
     return{approved:true,...await this.#issueCode(request)};
   }
 
@@ -97,6 +97,7 @@ export class OpenIdConnectServer {
     }else{
       record=this.#codes.get(key);
       if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+    if((record.clientVersion??1)!==(app.tokenVersion??1))throw fail('Authorization code was invalidated by a client permission change.','INVALID_GRANT');
       if(typeof codeVerifier!=='string'||!verifierPattern.test(codeVerifier))throw fail('PKCE verifier is invalid.','INVALID_GRANT');
       const challenge=createHash('sha256').update(codeVerifier).digest('base64url'),actual=Buffer.from(challenge),expected=Buffer.from(record.codeChallenge);
       if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw fail('PKCE verification failed.','INVALID_GRANT');
@@ -157,7 +158,7 @@ export class OpenIdConnectServer {
           rotated={status:'identity_inactive'};
         } else {
           const consent=this.#consents.get(prior.identityId+':'+prior.clientId);
-          if(!consent||prior.scopes.some(value=>!consent.has(value))) {
+          if(!consent||(consent.clientVersion??1)!==(app.tokenVersion??1)||prior.scopes.some(value=>!consent.scopes.has(value))) {
             for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
             rotated={status:'consent_revoked'};
           } else {
