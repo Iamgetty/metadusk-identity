@@ -21,6 +21,7 @@ export class InMemoryApplicationRegistry{
  findSync(id){const a=this.#apps.get(id);return a?this.#safe(a):null}
  async find(id){return this.findSync(id)}
  async authenticate(id,secret){const a=this.#apps.get(id);if(!a||a.status!=='active'||a.type!=='confidential'||typeof secret!=='string')return null;const x=hash(secret),y=Buffer.from(a.secretHash,'hex');return x.length===y.length&&timingSafeEqual(x,y)?this.#safe(a):null}
+ async updateScopes(id,owner,scopes){const a=this.#apps.get(id);if(!a||a.ownerIdentityId!==owner||a.status!=='active')return null;a.scopes=validateScopes(scopes);a.tokenVersion=(a.tokenVersion??1)+1;a.updatedAt=new Date().toISOString();return this.#safe(a)}
  async rotate(id,owner){const a=this.#apps.get(id);if(!a||a.ownerIdentityId!==owner||a.type!=='confidential'||a.status!=='active')return null;const secret=randomBytes(32).toString('base64url');a.secretHash=hash(secret).toString('hex');a.tokenVersion=(a.tokenVersion??1)+1;a.updatedAt=new Date().toISOString();return{application:this.#safe(a),clientSecret:secret}}
  async revoke(id,owner){const a=this.#apps.get(id);if(!a||a.ownerIdentityId!==owner)return false;a.status='revoked';a.secretHash=null;a.tokenVersion=(a.tokenVersion??1)+1;a.updatedAt=new Date().toISOString();return true}
 }
