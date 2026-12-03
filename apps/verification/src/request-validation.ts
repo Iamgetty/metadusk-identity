@@ -1,6 +1,7 @@
 import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
+import { getProductCapability } from './product-capabilities.js';
 
 export class VerificationRequestValidationError extends Error {
   constructor() {
@@ -19,28 +20,13 @@ const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
 const KINDS: ReadonlySet<string> = new Set(VERIFICATION_KINDS);
 const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
 const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
-const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  kyc: ['individual_identity', 'government_id', 'face_match', 'liveness'],
-  kyb: ['business_registry', 'business_ownership'],
-  biometric: ['face_match', 'liveness'],
-  'age-verification': ['age_verification'],
-  'address-verification': ['address_verification'],
-  'phone-verification': ['phone_verification'],
-  'email-verification': ['email_verification'],
-  aml: ['aml_screening'],
-  sanctions: ['sanctions_screening'],
-  pep: ['pep_screening'],
-  fraud: ['fraud_risk_assessment'],
-  'transaction-monitoring': ['transaction_monitoring'],
-  'travel-rule': ['travel_rule'],
-});
 const TRANSACTION_KINDS = new Set(['transaction_monitoring', 'travel_rule']);
 const PERSONAL_IDENTITY_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification']);
 const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
 
 /** Whether a verification kind is part of a product's implemented request contract. */
 export function isVerificationKindSupportedByProduct(productId: string, kind: string): boolean {
-  return PRODUCT_KINDS[productId]?.includes(kind) ?? false;
+  return getProductCapability(productId)?.supportedVerificationKinds.includes(kind) ?? false;
 }
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
@@ -119,7 +105,7 @@ export async function validateCreateVerificationRequest(
   if (!plainRecord(value) ||
       !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
-      (productId !== undefined && (!PRODUCT_KINDS[productId] || !PRODUCT_KINDS[productId]!.includes(value.kind))) ||
+      (productId !== undefined && !isVerificationKindSupportedByProduct(productId, value.kind)) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
       !plainRecord(value.subject) ||
       !hasOnlyKeys(value.subject, ['reference', 'type']) ||
