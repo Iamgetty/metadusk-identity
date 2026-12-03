@@ -61,7 +61,7 @@ export async function prepareSmileIdWebApiJob(
   input: SmileIdWebApiJobInput,
   options: { fetcher?: typeof fetch; signal?: AbortSignal; now?: () => Date } = {},
 ): Promise<SmileIdPreparedJob> {
-  if (!Number.isSafeInteger(input.jobType) || input.jobType < 1 || input.jobType > 99 ||
+  if ((input.jobType !== 2 && input.jobType !== 4) ||
       (input.jobType === 2 && input.userReference === undefined) ||
       !boundedText(input.callbackUrl, 2048) ||
       !boundedText(input.correlationId, 128) ||
