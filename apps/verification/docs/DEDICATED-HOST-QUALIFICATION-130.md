@@ -56,7 +56,7 @@
 - [x] MTS-HQ-023: Record the operating-system distribution, release and kernel version from the host.
 - [x] MTS-HQ-024: Record systemd version and effective manager configuration.
 - [x] MTS-HQ-025: Record CPU architecture and verify it matches the built parser launcher architecture.
-- [ ] MTS-HQ-026: Record installed Node.js version and compare it with the pinned MTS runtime requirement.
+- [x] MTS-HQ-026: Record installed Node.js version and compare it with the pinned MTS runtime requirement.
 - [x] MTS-HQ-027: Record the container engine version and configured storage driver.
 - [ ] MTS-HQ-028: Record host filesystem layout, mount points and filesystem types.
 - [x] MTS-HQ-029: Record host boot mode, virtualization type and instance metadata configuration.
@@ -85,7 +85,7 @@
 - [x] MTS-HQ-046: Record the resulting image digest and archive the non-sensitive build metadata.
 - [ ] MTS-HQ-047: Generate an SBOM for the exact image digest.
 - [ ] MTS-HQ-048: Scan the image for known vulnerabilities and record findings without suppressing unresolved critical issues.
-- [ ] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents.
+- [x] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents.
 - [x] MTS-HQ-050: Verify the deployed image digest equals the reviewed and qualified image digest.
 
 ### 06 — Container privilege and resource boundaries
