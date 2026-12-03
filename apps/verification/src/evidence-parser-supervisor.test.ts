@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startEvidenceParserSupervisor } from './evidence-parser-supervisor.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
@@ -40,12 +40,32 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
         { type: 'selfie', mediaType: 'image/png', data: 'AAAA' },
       ]);
       assert.equal(accepted, true);
+      await supervisor.close();
+      assert.throws(() => lstatSync(socketPath), { code: 'ENOENT' });
+
+      const failingChildPath = join(directory, 'failing-parser-child.mjs');
+      writeFileSync(failingChildPath, [
+        "process.stdin.resume();",
+        "process.stdin.on('end', () => process.stdout.write('1', () => process.exit(1)));",
+      ].join('\\n'), { mode: 0o600 });
+      const failingSupervisor = await startEvidenceParserSupervisor({
+        socketPath,
+        launcherPath,
+        childPath: failingChildPath,
+      });
+      try {
+        await assert.rejects(
+          validateEvidenceInIsolatedProcess([{ type: 'selfie', mediaType: 'image/png', data: 'AAAA' }]),
+          { name: 'EvidenceParserUnavailableError' },
+        );
+      } finally {
+        await failingSupervisor.close();
+      }
     } finally {
       if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
       else process.env.METADUSK_PARSER_SOCKET = previousSocket;
       if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = previousNodeEnv;
-      await supervisor.close();
     }
     assert.throws(() => lstatSync(socketPath), { code: 'ENOENT' });
   } finally {
