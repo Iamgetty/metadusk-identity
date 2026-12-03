@@ -110,7 +110,7 @@ The Smile ID V3 token exchange is implemented as a separate sandbox-only primiti
 
 - `mintSmileIdV3SandboxToken` calls only the documented sandbox `POST /v3/token` endpoint using the partner-ID and API-key headers. It has bounded time and response size, rejects redirects, validates the returned JWT shape, and maps all failures to a generic error.
 - `buildSmileIdV3RequestHeaders` constructs the documented `SmileID-Partner-ID` and `SmileID-Token` headers for a future V3 resource request. It rejects production configuration and malformed tokens.
-- Tokens are returned to the immediate caller only. The module has no token cache, persistence, logging, or job-submission behavior. JavaScript strings cannot be guaranteed to be physically zeroized; callers must keep token lifetimes short and must not retain or log them.
+- Tokens are returned to the immediate caller only. The module has no token cache, persistence, logging, or job-submission behavior. JavaScript strings cannot be guaranteed to be physically zeroized; callers must keep token lifetimes short and must not retain or log them. The temporary multipart claim fields are deleted in a `finally` block after the exchange completes; this is best-effort memory hygiene, not a physical zeroization guarantee.
 - Automated tests use synthetic fixtures and mock fetchers only. They do not contact Smile ID or submit verification jobs.
 
 - Token minting accepts an allowlisted V3 `product` claim and an optional opaque `user_id` claim, encoded as multipart form fields. A user claim without a product claim is rejected. Mint a fresh token for each verification request; do not share or cache tokens between jobs.
