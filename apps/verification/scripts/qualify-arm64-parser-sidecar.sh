@@ -5,11 +5,11 @@ image=metadusk-verification:arm64-ci
 network=mts-parser-api-arm64-ci
 volume=mts-parser-ipc-arm64-ci
 parser=mts-parser-sidecar-arm64-qualification
-api_container=mts-api-arm64-qualification
+service_container=mts-api-arm64-qualification
 secret_dir=/run/metadusk-mts-secrets-arm64-ci
 
 cleanup() {
-  docker rm --force "$api_container" "$parser" >/dev/null 2>&1 || true
+  docker rm --force "$service_container" "$parser" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
   sudo rm -rf "$secret_dir" >/dev/null 2>&1 || true
@@ -30,7 +30,7 @@ if [ "$image_arch" != "linux/arm64" ]; then
 fi
 
 sudo install -d -o 65532 -g 65532 -m 0700 "$secret_dir"
-printf '{"partner_id":"9691","api%s":"%s"}\\n' '_key' 'synthetic' | sudo tee "$secret_dir/smile-id.json" >/dev/null
+printf '{"partner_id":"9691","api%s":"%s" }\n' '_key' 'synthetic' | sudo tee "$secret_dir/smile-id.json" >/dev/null
 sudo chown 65532:65532 "$secret_dir/smile-id.json"
 sudo chmod 0400 "$secret_dir/smile-id.json"
 
@@ -60,7 +60,7 @@ for attempt in $(seq 1 30); do
 done
 docker exec "$parser" /nodejs/bin/node -e "const fs=require('node:fs');const p='/run/metadusk-evidence-parser';const s=fs.lstatSync(p+'/parser.sock');const f=fs.statfsSync(p);const m=fs.readFileSync('/proc/self/mountinfo','utf8').split('\n').find(x=>x.includes(p));if(!s.isSocket()||s.uid!==65532||(s.mode&511)!==384||f.type!==0x01021994||f.blocks*f.bsize>16*1024*1024||!m?.includes('- tmpfs tmpfs'))process.exit(1);console.log('PASS: ARM64 parser socket is UID 65532/mode 0600 on a 16 MiB tmpfs')"
 
-docker run --detach --name "$api_container" \
+docker run --detach --name "$service_container" \
   --network "$network" --network-alias mts \
   --read-only \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
@@ -78,12 +78,12 @@ docker run --detach --name "$api_container" \
   "$image" >/dev/null
 
 for attempt in $(seq 1 40); do
-  if docker exec "$api_container" /nodejs/bin/node -e "fetch('http://127.0.0.1:8080/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then break; fi
+  if docker exec "$service_container" /nodejs/bin/node -e "fetch('http://127.0.0.1:8080/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then break; fi
   sleep 1
 done
-docker exec "$api_container" /nodejs/bin/node -e "fetch('http://127.0.0.1:8080/health/live').then(r=>{if(!r.ok)process.exit(1);console.log('PASS: ARM64 API is live with synthetic sandbox credentials')}).catch(e=>{console.error(e);process.exit(1)})"
+docker exec "$service_container" /nodejs/bin/node -e "fetch('http://127.0.0.1:8080/health/live').then(r=>{if(!r.ok)process.exit(1);console.log('PASS: ARM64 API is live with synthetic sandbox credentials')}).catch(e=>{console.error(e);process.exit(1)})"
 
-docker inspect "$parser" "$api_container" | node --input-type=commonjs -e '
+docker inspect "$parser" "$service_container" | node --input-type=commonjs -e '
   const assert = require("node:assert/strict");
   let input = "";
   process.stdin.setEncoding("utf8");
@@ -108,7 +108,7 @@ docker inspect "$parser" "$api_container" | node --input-type=commonjs -e '
 '
 
 pdf_base64="$(node --input-type=module -e 'import("./apps/verification/test/synthetic-pdf.mjs").then(m => process.stdout.write(m.createSyntheticPdf().toString("base64")))' )"
-docker exec --env "MTS_SYNTHETIC_PDF=$pdf_base64" "$api_container" /nodejs/bin/node -e '
+docker exec --env "MTS_SYNTHETIC_PDF=$pdf_base64" "$service_container" /nodejs/bin/node -e '
   import("./dist/evidence-validation-process.js").then(async m => {
     const accepted = await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "application/pdf", data: process.env.MTS_SYNTHETIC_PDF }]);
     if (accepted !== true) throw new Error("synthetic PDF was not accepted by the ARM64 parser");
@@ -119,7 +119,7 @@ docker exec --env "MTS_SYNTHETIC_PDF=$pdf_base64" "$api_container" /nodejs/bin/n
 '
 
 docker stop "$parser" >/dev/null
-docker exec "$api_container" /nodejs/bin/node -e '
+docker exec "$service_container" /nodejs/bin/node -e '
   import("./dist/evidence-validation-process.js").then(async m => {
     try {
       await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
@@ -135,7 +135,7 @@ for attempt in $(seq 1 30); do
   if docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(s.isSocket())process.exit(0);process.exit(1)" >/dev/null 2>&1; then break; fi
   sleep 1
 done
-docker exec "$api_container" /nodejs/bin/node -e '
+docker exec "$service_container" /nodejs/bin/node -e '
   import("./dist/evidence-validation-process.js").then(async m => {
     const malformed = await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
     if (malformed !== false) throw new Error("ARM64 parser did not recover after restart");
@@ -143,7 +143,7 @@ docker exec "$api_container" /nodejs/bin/node -e '
   }).catch(error => { process.stderr.write(String(error?.stack ?? error)); process.exitCode = 1; });
 '
 
-for container in "$parser" "$api_container"; do
+for container in "$parser" "$service_container"; do
   unexpected="$(docker diff "$container" | grep -Ev '^(C /run|A /run/metadusk-evidence-parser|A /run/metadusk-secrets)$' || true)"
   if [ -n "$unexpected" ]; then
     printf '%s\n' "$unexpected"
