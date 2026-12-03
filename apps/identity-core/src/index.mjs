@@ -214,7 +214,7 @@ async function main() {
   const shutdown = createGracefulShutdown({
     server,
     pool,
-    closeables: firstPartyAccountSecurity ? [firstPartyAccountSecurity] : [],
+    closeDependencies: firstPartyAccountSecurity ? [() => firstPartyAccountSecurity.close()] : [],
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
