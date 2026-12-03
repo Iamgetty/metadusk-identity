@@ -21,11 +21,11 @@ function syntheticAdapter(): RuntimeProviderAdapter {
     countryCodes: ['NG'],
     productIds: ['identity'],
     assuranceLevels: ['standard'],
-    capabilities: { countryCodes: ['NG'], verificationKinds: ['document'] },
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id'] },
     async validateEvidence() {},
     async verify() {
       return {
-        check: 'document',
+        check: 'government_id',
         outcome: 'inconclusive',
         reasonCodes: ['SOURCE_UNAVAILABLE'],
         checkedAt: '2026-01-01T00:00:00.000Z',
