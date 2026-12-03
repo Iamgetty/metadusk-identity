@@ -9,7 +9,7 @@ test('verifies and reduces Smile ID callback to safe normalized fields', () => {
   const timestamp = '2026-12-03T12:00:00.000Z';
   const signature = createSmileIdSignature(configuration, timestamp).signature;
   const normalized = normalizeSmileIdCallback(configuration, {
-    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1' },
+    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1', customer_correlation_id: 'customer-ref-2026-001' },
     ResultCode: '0840',
     ResultText: 'Enroll User',
     SmileJobID: '0000000027',
@@ -28,6 +28,7 @@ test('verifies and reduces Smile ID callback to safe normalized fields', () => {
     jobId: 'opaque-job-1',
     userId: 'opaque-user-1',
     jobType: 4,
+    correlationId: 'customer-ref-2026-001',
     smileJobId: '0000000027',
     resultCode: '0840',
     final: true,
