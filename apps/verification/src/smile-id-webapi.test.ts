@@ -46,6 +46,9 @@ test('rejects non-HTTPS callbacks and untrusted upload hosts', async () => {
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
     jobType: 4, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['other.example.com'], correlationId: 'opaque-1',
+  }), SmileIdWebApiError);
+  await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
+    jobType: 4, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }, {
     fetcher: async () => new Response(JSON.stringify({
       upload_url: 'https://attacker.example/steal', smile_job_id: '123', code: '2202',
