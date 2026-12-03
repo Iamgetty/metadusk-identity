@@ -43,7 +43,12 @@ export function createIdentityHttpServer({identityService,authenticationService,
  const limitAccountSecurity=async(action,subject=null)=>{if(typeof accountSecurityRateLimiter!=='function')return true;try{const allowed=await accountSecurityRateLimiter({action,subject,requestContext:providerRequestContext(req)});if(allowed===true)return true;send(res,429,{error:{code:'rate_limited',message:'Too many account-security requests. Please try again later.'}});return false}catch{send(res,503,{error:{code:'security_control_unavailable',message:'Account-security protection is temporarily unavailable.'}});return false}};
  try{
   if(method==='GET'&&path==='/oauth2/jwks')return send(res,200,oauthServer.keys.jwks());
-  if(method==='GET'&&path==='/.well-known/oauth-authorization-server')return send(res,200,oidcServer?{...oauthServer.metadata(),...oidcServer.metadata(),...(federationService?.metadata()??{}),grant_types_supported:['authorization_code','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange'],response_types_supported:['code'],code_challenge_methods_supported:['S256']}:oauthServer.metadata());
+  if(method==='GET'&&path==='/.well-known/oauth-authorization-server'){
+   const grants=[...(oidcServer?['authorization_code']:[]),...(oauthServer?['client_credentials']:[]),...(federationService?['urn:ietf:params:oauth:grant-type:token-exchange']:[])];
+   const metadata={...(oauthServer?.metadata()??{}),...(oidcServer?.metadata()??{}),...(federationService?.metadata()??{}),grant_types_supported:grants};
+   if(oidcServer){metadata.response_types_supported=['code'];metadata.code_challenge_methods_supported=['S256']}
+   return send(res,200,metadata);
+  }
   if(method==='GET'&&path==='/.well-known/openid-configuration')return send(res,200,oidcServer.metadata());
   if((method==='GET'||method==='POST')&&path==='/oauth2/userinfo'){const access=oauthBearer(req);if(!access)return send(res,401,{error:{error:'invalid_token'}});return send(res,200,await oidcServer.userInfo(access))}
   if(method==='POST'&&['/oauth2/token','/oauth2/revoke','/oauth2/introspect'].includes(path)){
