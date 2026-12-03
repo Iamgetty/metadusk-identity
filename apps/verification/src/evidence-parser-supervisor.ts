@@ -79,7 +79,7 @@ export async function startEvidenceParserSupervisor(
   const children = new Set<ChildProcess>();
   const sockets = new Set<Socket>();
 
-  const server: Server = createServer({ pauseOnConnect: false }, (socket) => {
+  const server: Server = createServer({ allowHalfOpen: true, pauseOnConnect: false }, (socket) => {
     if (closing || active >= MAX_ACTIVE_PARSERS) {
       socket.destroy();
       return;
