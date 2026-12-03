@@ -201,3 +201,21 @@ test('database sessions are not created if the customer record changes before se
   await assert.rejects(services.authenticationService.login({ email: 'person@example.com', password }), { code: 'INVALID_CREDENTIALS' });
   assert.equal(sessions.size, 0);
 });
+
+
+test('customer database session metadata rejects normalized but impossible calendar dates', async () => {
+  const { provider, password, sessions } = fixture();
+  let revoked = false;
+  provider.createSession = async input => ({
+    authTime: '2026-02-31T12:00:00.000Z',
+    expiresAt: input.expiresAt,
+  });
+  provider.revokeSession = async () => { revoked = true; return true; };
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(
+    services.authenticationService.login({ email: 'person@example.com', password }),
+    { code: 'INVALID_CUSTOMER_SESSION' },
+  );
+  assert.equal(sessions.size, 0);
+  assert.equal(revoked, true);
+});
