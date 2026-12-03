@@ -1,0 +1,122 @@
+# Metadusk Identity — Independent Review and Release Approval Packet
+
+**Status:** review packet prepared; approvals not obtained  
+**PR:** [#80 — Complete five-batch launch](https://github.com/Iamgetty/metadusk-identity/pull/80)  
+**Current qualification result:** 122/130 checks evidenced; 8 remain open  
+**Release state:** sandbox/non-production only; no production deployment or live provider activation authorized
+
+## 1. Review scope
+
+This packet is for independent security review, privacy/legal review and operational approval of the Metadusk Identity launch candidate. It does not represent a certification, legal opinion, production acceptance or independent audit.
+
+The candidate includes:
+- DII identity authority and first-party account security.
+- MTS verification engine and isolated document parsing.
+- Smile ID V1 integrations retained as-is, plus a separate sandbox-only V3 token/authentication primitive.
+- Customer-owned result/callback authority and stateless MTS runtime constraints.
+- Dedicated non-production MTS host and deployment qualification.
+
+## 2. Architecture and privacy boundaries
+
+### MTS customer-installed runtime
+- Headless, stateless and database-free.
+- No PostgreSQL, SQLite, Redis, cache, queue, object storage, persistent volumes or MTS-owned durable transaction/result ledger.
+- No MTS-owned identity, credentials, sessions, MFA, evidence, verification results, idempotency or audit records.
+- Evidence parsing is isolated in a separate parser process over private AF_UNIX IPC and tmpfs.
+- Parser process has no network, no DNS and no IMDS access; the API process uses an internal-only container network.
+- API and parser containers run non-root, read-only root filesystems, dropped capabilities, no-new-privileges, bounded memory/CPU/PIDs and tmpfs-only scratch/IPC.
+- Best-effort buffer cleanup is not a physical zeroization guarantee.
+- Customer-owned authority remains responsible for durable identity state, consent records, job correlation, idempotency and audit.
+
+### DII
+DII may use approved PostgreSQL persistence, tenant isolation/RLS and least privilege. DII persistence is separate from the MTS customer-installed runtime.
+
+### Third-party identity provider
+Smile ID credentials remain sandbox-only. No V3 product endpoint was called and no real provider job or identity document was submitted during this work. Identity documents used in tests are synthetic fixtures only.
+
+## 3. Evidence index
+
+| Evidence | Location |
+|---|---|
+| 130-item host qualification checklist | `apps/verification/docs/DEDICATED-HOST-QUALIFICATION-130.md` |
+| Host qualification evidence and AWS/Cloudflare telemetry inventory | `apps/verification/docs/DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md` |
+| Parser sidecar design and operational controls | `apps/verification/docs/PARSER-SIDECAR.md` |
+| SSM least-privilege operator proposal | `apps/verification/docs/SSM-QUALIFICATION-OPERATOR-LEAST-PRIVILEGE.md` |
+| Fixed read-only SSM document template (not deployed) | `apps/verification/deploy/ssm/MTS-ReadOnly-Qualification-Document.json` |
+| Smile ID V1/V3 adapter boundary and V3 product route inventory | `apps/verification/docs/provider-adapter-integration.md` |
+| Synthetic SSM document safety test | `apps/verification/test/ssm-qualification-document.test.mjs` |
+
+The latest completed exact-head CI run and staging smoke evidence are recorded in the host qualification evidence document. CI passing does not close independent review or legal approval.
+
+## 4. Independent security review — required
+
+The reviewer should independently assess:
+- Parser process isolation, seccomp architecture handling, AF_UNIX socket ownership/path validation, child process lifecycle, timeout/abort behavior and failure recovery.
+- Memory lifecycle for evidence buffers, temporary IPC payloads and provider responses.
+- Docker/host hardening, IMDSv2, network egress, SSM access and secret delivery.
+- PostgreSQL RLS and DII account-security boundaries.
+- Dependency/SBOM findings, including unresolved Debian 13 OpenSSL, glibc and libstdc++ advisories.
+- Secret scanning, CI gates, release gate integrity and rollback/recovery evidence.
+
+The reviewer must run or independently reproduce relevant negative tests and issue a written report with findings, severity, remediation and explicit residual-risk acceptance. The internal CI suite is not a substitute for this review.
+
+## 5. Architecture qualification — required
+
+The parser launcher contains syscall-denial handling for x86_64 and AArch64. The current dedicated host and completed runtime qualification are x86_64. AArch64 has not been independently qualified on native ARM64 hardware/runner.
+
+Until native ARM64 syscall-denial, parser isolation and failure-recovery tests pass, ARM64 must remain unqualified and must not be represented as launch-ready. Do not create paid AWS Graviton infrastructure for this test without separate approval.
+
+## 6. Privacy and legal review — required
+
+Counsel/privacy reviewers should obtain and assess:
+- Smile ID's signed Data Processing Agreement, separate Data Retention Policy, subprocessors, data-transfer terms, country-specific processing terms, deletion/exception procedures and breach notification obligations.
+- Controller/processor roles, lawful basis, consent language and notice versioning for each product and country.
+- DPIA/impact assessment requirements for identity documents, biometrics, liveness, NFC/passport data and automated decisions.
+- Cross-border transfer mechanisms and data residency obligations for all eight launch markets.
+- Data subject access, correction, deletion, objection and appeal workflows.
+- Retention of provider-side evidence, signed URLs, job metadata and callback payloads.
+- AWS SSM Run Command history (up to 30 days) and CloudTrail Event History (90 days of management events by default). These are external AWS retention surfaces, not MTS-owned persistence.
+- Cloudflare Worker Logpush/observability state and any future changes to telemetry configuration.
+
+Smile ID's public Privacy Policy does not establish a universal fixed retention period; the separate contractual Data Retention Policy must be obtained. No 30-day provider deletion guarantee is assumed.
+
+## 7. Operator access and SSM controls — required
+
+The AWS connector principal used for qualification is currently `AccountFullAccessRole` with `AdministratorAccess` and no permissions boundary. This is broader than the intended operator scope.
+
+A least-privilege operator proposal and fixed read-only SSM document template are present in the repository. IAM policy simulation validated core allow/deny statements, but no role, trust policy, permission boundary or SSM document was deployed.
+
+Before additional host operations:
+- Approve named operator principals.
+- Deploy and review the fixed read-only SSM document.
+- Create a dedicated role with a restrictive trust policy and permission boundary.
+- Restrict Run Command to the fixed document and tagged MTS non-production instance.
+- Deny interactive sessions, secret reads, S3 evidence access, RDS access and IAM/infrastructure administration.
+- Switch the AWS connector away from `AccountFullAccessRole`.
+- Approve SSM command-output access and retention.
+
+## 8. Remaining approval gates
+
+| Gate | Required evidence or approval |
+|---|---|
+| MTS-HQ-038 | Named operator role, restricted trust, fixed SSM document and effective-access verification |
+| MTS-HQ-039 | Approved SSM/Run Command output logging, access and retention policy |
+| MTS-HQ-040 | Negative proof that operators cannot read production provider secrets or customer evidence |
+| MTS-HQ-070 | Independent reviewer-approved tests for parser isolation and lifecycle |
+| MTS-HQ-124 | Native syscall-denial qualification for every supported CPU architecture |
+| MTS-HQ-127 | Independent external security reviewer report and remediation closure |
+| MTS-HQ-128 | Privacy/legal approval, signed provider terms and country/product data-flow approval |
+| MTS-HQ-130 | Explicit project-owner go/no-go approval for production deployment and provider/country activation |
+
+## 9. Release restrictions
+
+Until all gates are closed:
+- Keep PR #80 draft, open and unmerged.
+- Do not deploy to production.
+- Do not activate production Smile ID credentials, verification routes or country coverage.
+- Do not submit real verification jobs.
+- Do not create paid AWS resources.
+- Do not weaken parser isolation, PostgreSQL RLS, append-only audit controls or release gates.
+- Do not claim SOC 2, ISO 27001, independent security certification or legal compliance based on internal tests.
+
+**This packet is ready for reviewers; it is not a sign-off.**
