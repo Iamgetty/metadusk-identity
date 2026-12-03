@@ -201,3 +201,17 @@ This records the user's explicit approval for sandbox-secret injection only. It 
 PR #80 exact-head run [47192186442](https://github.com/Iamgetty/metadusk-identity/actions/runs/47192186442) completed successfully on `87a2c7e8885c2cdffd359fd32b6c43873e07d8ce`. All eight jobs passed: service typecheck/tests, SDK, CLI, identity core, final MTS image/isolated parser qualification, self-hosted Compose, secret/dependency/SBOM checks, and the production-release-boundary gate. The paired staging run [47192186320](https://github.com/Iamgetty/metadusk-identity/actions/runs/47192186320) also passed both synthetic provider/HTTP smoke and first-party PostgreSQL account-security integration.
 
 The final image secret scan and parser process-lifecycle tests support closing MTS-HQ-049, MTS-HQ-096 and MTS-HQ-109 only. They do not close the independent-review, telemetry, privacy/legal, architecture-coverage or production-approval items.
+
+
+## Host DNS and filesystem inventory — 2026-12-03
+
+Read-only SSM and AWS API inspection recorded:
+
+- Host VPC: `vpc-07d8cf9f4f9a6ea1f`; VPC DNS support and DNS hostnames are enabled.
+- Host resolver: `10.80.0.2`; search domain: `eu-north-1.compute.internal`.
+- Route 53 returned no private hosted zones associated with the host VPC. This is the current association result, not a guarantee that no external/private DNS forwarding exists elsewhere.
+- Root filesystem: `/dev/nvme0n1p1`, XFS, 16 GiB.
+- `/run`: tmpfs, approximately 382 MiB, used for transient runtime credentials.
+- `/tmp`: tmpfs, 16 MiB, mounted `nosuid,nodev,noexec`.
+- `/var/lib/docker` resides on the root XFS filesystem; it is not a separate ephemeral volume.
+- The read-only inventory counted 515 installed RPM packages. This did not run package updates or establish whether security updates are pending; MTS-HQ-030 remains open.
