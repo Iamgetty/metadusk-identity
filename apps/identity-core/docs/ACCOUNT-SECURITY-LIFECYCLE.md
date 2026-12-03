@@ -17,6 +17,10 @@ The operation:
 
 The endpoint is rate-limited independently by identity and source IP. A customer-installed identity provider must explicitly implement its own password-change capability; MTS does not persist customer credentials or perform customer account mutations.
 
+## Session management
+
+Authenticated users may revoke every active first-party session through the rate-limited all-session endpoint. It includes the current session, so the caller must sign in again. Customer-installed deployments delegate this operation to their identity provider and return not-configured when the provider does not implement it.
+
 ## MFA removal
 
 Disabling first-party TOTP requires a fresh, unused authenticator code. On successful removal, the service clears authenticator and recovery-code material, revokes active sessions and OAuth grants, removes outstanding consent requests and authorization codes, and clears pending MFA login challenges. The user must authenticate again.
