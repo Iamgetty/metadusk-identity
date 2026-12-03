@@ -1,6 +1,6 @@
 
-/** Public contract for customer-owned identity provider adapters (contract v1.0.0). */
-export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0' as const;
+/** Public contract for customer-owned identity provider adapters (contract v2.0.0). */
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '2.0.0' as const;
 export interface CustomerIdentityProviderTenantContext {
   tenantId: string;
 }
@@ -11,7 +11,7 @@ export interface CustomerIdentityProviderSession {
   subject: string;
   sessionToken: string;
   expiresAt: string;
-  authTime?: string;
+  authTime: string;
 }
 export interface CustomerIdentityProviderVerifiedSession {
   subject: string;
