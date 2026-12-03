@@ -349,6 +349,41 @@ jobs:
           METADUSK_VERIFICATION_IMAGE="$METADUSK_VERIFICATION_IMAGE" docker compose -f apps/verification/deploy/docker-compose.parser-sidecar.yml config --quiet
           echo "PASS: parser sidecar Compose configuration validates."
 
+  parser-seccomp-architectures:
+    name: Parser seccomp syscall denial (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Verify native runner architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          actual="$(uname -m)"
+          if [ "$actual" != "$EXPECTED_ARCH" ]; then
+            echo "Expected $EXPECTED_ARCH runner, received $actual"
+            exit 1
+          fi
+          echo "PASS: native runner architecture is $actual"
+      - name: Compile the production launcher and syscall probe
+        run: |
+          set -euo pipefail
+          cc -O2 -Wall -Wextra -Werror -o /tmp/evidence-parser-launcher apps/verification/scripts/evidence-parser-launcher.c
+          cc -O2 -Wall -Wextra -Werror -o /tmp/evidence-parser-seccomp-probe apps/verification/scripts/evidence-parser-seccomp-probe.c
+      - name: Verify network syscalls are denied while local IPC remains available
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          /tmp/evidence-parser-launcher /tmp/evidence-parser-seccomp-probe
   sdk:
     name: SDK build and tests
     runs-on: ubuntu-latest
@@ -388,7 +423,7 @@ jobs:
 
   release-boundary:
     name: Verify production release remains gated
-    needs: [service, identity-core, sdk, cli, self-hosted-container, verification-container, security]
+    needs: [service, identity-core, sdk, cli, self-hosted-container, verification-container, parser-seccomp-architectures, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -401,10 +436,11 @@ jobs:
           CLI_RESULT: ${{ needs.cli.result }}
           CONTAINER_RESULT: ${{ needs.self-hosted-container.result }}
           VERIFICATION_CONTAINER_RESULT: ${{ needs.verification-container.result }}
+          PARSER_SECCOMP_RESULT: ${{ needs.parser-seccomp-architectures.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
         run: |
           set -euo pipefail
-          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$VERIFICATION_CONTAINER_RESULT" "$SECURITY_RESULT"; do
+          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$VERIFICATION_CONTAINER_RESULT" "$PARSER_SECCOMP_RESULT" "$SECURITY_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "Required verification dependency did not succeed: $result"
               exit 1
