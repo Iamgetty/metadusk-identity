@@ -116,18 +116,29 @@ A direct synthetic parser call without a configured parser socket returned `Evid
 
 ## CI evidence
 
-- Latest CI run: [47124838804](https://github.com/Iamgetty/metadusk-identity/actions/runs/47124838804)
-- Commit: `c38bac6863d8aa44af7e16201ae925d723c54721`
+- Latest CI run: [47126329978](https://github.com/Iamgetty/metadusk-identity/actions/runs/47126329978)
+- CI was run on the documentation-updated PR head `d85a15435507e3b16180d9a1c049aeb28c86e40f`; the MTS runtime implementation is from source commit `c38bac6863d8aa44af7e16201ae925d723c54721`.
 - All 8 jobs completed successfully, including MTS isolated runtime qualification and production release-boundary verification.
-- CI MTS synthetic workload: 256 requests, concurrency 16, p95 36 ms, maximum 68 ms, verification POST HTTP 503, external egress blocked, no container-layer writes.
+- CI MTS synthetic workload: 256 requests, concurrency 16, p95 28 ms, maximum 61 ms, verification POST HTTP 503, external egress blocked, no container-layer writes.
 - CI asserts no host mounts, no capabilities, read-only rootfs, no-new-privileges, 512 MiB memory, 512 MiB memory+swap (zero swap), 1 CPU, 32 PIDs, core limit zero and Docker log driver none.
 - CI also generates a repository/dependency SBOM. An SBOM for the exact built image digest and an image vulnerability scan remain outstanding.
 
 PR #80 remains open, draft and unmerged. No production deployment, provider activation, country activation or real identity verification has occurred.
 
+## AF_UNIX IPC feasibility experiment
+
+A temporary, synthetic-only feasibility test was performed after the main host qualification:
+
+- Created a Docker local volume backed by tmpfs with a 16 MiB limit, UID/GID `65532:65532` and mode `0700`.
+- Mounted that named volume into two separate non-root containers. Both containers used `--network none`, read-only root filesystems, no capabilities, `no-new-privileges`, core limit zero and Docker log driver `none`.
+- The containers exchanged a synthetic AF_UNIX message through the shared socket path. The volume mount was verified as tmpfs, not disk-backed storage or a host bind mount.
+- The temporary sidecar and volume were removed after the test; no qualification volume remains.
+
+This proves only that a bounded tmpfs-backed Docker volume can carry AF_UNIX IPC between isolated containers without a host path bind mount. It does **not** qualify the real parser supervisor, parser child, socket permissions under load, process lifecycle or systemd sandbox. A shared tmpfs volume plus a network-none parser sidecar is a candidate design to preserve the no-host-bind and no-persistent-state requirements; it has not been approved or implemented.
+
 ## Open blockers and next actions
 
-1. **Parser IPC architecture:** the reference parser uses an AF_UNIX socket, while the API container is required to have zero host filesystem mounts. No socket is configured in the image, and the parser service units are not installed. Resolve a compatible ephemeral IPC design that preserves the no-host-mount and no-persistent-state constraints before installing any parser unit.
+1. **Parser IPC architecture:** the reference parser uses an AF_UNIX socket, while the API container is required to have zero host filesystem bind mounts. No socket is configured in the image, and the parser service units are not installed. A temporary tmpfs-volume IPC experiment passed between two network-none containers; a real parser sidecar/supervisor still needs design, review and explicit approval.
 2. Install and qualify the parser socket/service only after the IPC design and separate approval are settled. Then run the full systemd sandbox, socket ownership, peer identity, namespace, syscall-denial, crash, timeout and overload tests.
 3. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
 4. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
