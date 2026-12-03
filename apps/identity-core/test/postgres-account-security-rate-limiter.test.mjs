@@ -62,3 +62,12 @@ test('rate-limit keys are SHA-256 digests and do not expose subjects in SQL para
   assert.equal(observed.toString().includes('sensitive-subject'), false);
   assert.equal(observed.equals(createHash('sha256').update(['mfa_login', 'ip', '203.0.113.8'].join('\0')).digest()), true);
 });
+
+
+test('authenticated password changes have independent subject and IP rate-limit buckets',async()=>{
+ const limiter=createPostgresAccountSecurityRateLimiter({pool:mockPool(),now:()=>Date.UTC(2026,0,1)});
+ const request={action:'password_change',subject:'identity:mdi_test',requestContext:{ipAddress:'192.0.2.44'}};
+ for(let attempt=0;attempt<5;attempt++)assert.equal(await limiter(request),true);
+ assert.equal(await limiter(request),false);
+ assert.equal(await limiter({action:'password_reset_request',subject:'identity:mdi_test',requestContext:{ipAddress:'192.0.2.44'}}),true,'password-change attempts must not consume password-reset buckets');
+});
