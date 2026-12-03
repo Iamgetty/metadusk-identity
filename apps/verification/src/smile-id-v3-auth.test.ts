@@ -129,3 +129,87 @@ test('builds V3 resource headers with the short-lived token and partner identity
     SmileIdV3AuthenticationError,
   );
 });
+
+
+test('mints a product- and user-scoped token with multipart claims', async () => {
+  let request: RequestInit | undefined;
+  const token = await mintSmileIdV3SandboxToken(configuration, {
+    claims: { product: 'document_verification', userId: 'customer_user_01' },
+    fetcher: async (_input, init) => {
+      request = init;
+      return new Response(JSON.stringify({ token: jwt }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  assert.equal(token, jwt);
+  assert.ok(request?.body instanceof FormData);
+  const form = request?.body as FormData;
+  assert.equal(form.get('user_id'), 'customer_user_01');
+  assert.equal(form.get('product'), 'document_verification');
+  const headers = request?.headers as Record<string, string>;
+  assert.equal(headers['content-type'], undefined);
+});
+
+test('allows product-only token claims and rejects malformed or unbound user claims before network access', async () => {
+  let calls = 0;
+  let body: BodyInit | null | undefined;
+  const fetcher = async (_input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    body = init?.body;
+    return new Response(JSON.stringify({ token: jwt }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  await mintSmileIdV3SandboxToken(configuration, {
+    claims: { product: 'enhanced_kyc' },
+    fetcher,
+  });
+  assert.ok(body instanceof FormData);
+  assert.equal((body as FormData).get('product'), 'enhanced_kyc');
+  assert.equal((body as FormData).get('user_id'), null);
+
+  const callsBeforeInvalid = calls;
+  await assert.rejects(
+    mintSmileIdV3SandboxToken(configuration, {
+      claims: { userId: 'user-without-product' },
+      fetcher,
+    }),
+    SmileIdV3AuthenticationError,
+  );
+  await assert.rejects(
+    mintSmileIdV3SandboxToken(configuration, {
+      claims: { product: 'unapproved_product' as never },
+      fetcher,
+    }),
+    SmileIdV3AuthenticationError,
+  );
+  await assert.rejects(
+    mintSmileIdV3SandboxToken(configuration, {
+      claims: { product: 'document_verification', userId: ' padded ' },
+      fetcher,
+    }),
+    SmileIdV3AuthenticationError,
+  );
+  assert.equal(calls, callsBeforeInvalid);
+});
+
+test('mints a fresh V3 token for each request instead of reusing a previous token', async () => {
+  let calls = 0;
+  const tokens = ['eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyIn0.c2lnbmF0dXJl'];
+  const fetcher = async () => {
+    const token = tokens[calls++];
+    return new Response(JSON.stringify({ token }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const first = await mintSmileIdV3SandboxToken(configuration, { fetcher });
+  const second = await mintSmileIdV3SandboxToken(configuration, { fetcher });
+  assert.notEqual(first, second);
+  assert.equal(calls, 2);
+});
