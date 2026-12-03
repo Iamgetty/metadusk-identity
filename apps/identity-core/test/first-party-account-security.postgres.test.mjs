@@ -125,6 +125,10 @@ test('first-party account security persists MFA, recovery, password reset and em
       assert.equal(await verifyPassword('Changed integration password 2026!', changedIdentity.passwordHash), true);
       assert.equal(await verifyPassword('Initial integration password 2026!', changedIdentity.passwordHash), false);
 
+      const sessionsForGlobalRevocation = [await sessions.create(identity.id), await sessions.create(identity.id)];
+      assert.deepEqual(await security.revokeAllSessions(identity.id), { revoked: 2 });
+      for (const active of sessionsForGlobalRevocation) assert.equal(await sessions.get(active.token), null);
+
       // Email verification uses an opaque one-time token; its digest, not the token, is stored.
       await security.requestEmailVerification(identity.id);
       assert.ok(sent.emailVerification?.token);
