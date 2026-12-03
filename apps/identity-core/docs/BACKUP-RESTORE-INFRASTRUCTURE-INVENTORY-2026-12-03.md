@@ -82,3 +82,18 @@ The repository's historical `docs/verification-platform/persistence-model.md` is
 
 A successful DII PostgreSQL backup/restore exercise therefore cannot be used as evidence that MTS is stateless, and MTS statelessness cannot be used as evidence that DII's PostgreSQL backups are adequate.
 
+## MTS stateless installation source review — separate from DII backups
+
+A focused source review was also performed to ensure the DII backup work does not create an MTS persistence requirement:
+
+- `apps/verification/package.json` runtime dependencies are OCR/PDF/ASN.1/JPEG processing libraries; no database, cache, queue, object-storage or telemetry client dependency is declared.
+- `apps/verification/Dockerfile` builds a non-root distroless runtime and declares no database service, persistent volume or writable application-data mount.
+- `apps/verification/src/stateless-verification.ts` describes request-lifecycle execution, returns a normalized result to the caller and best-effort clears sensitive request references in `finally`. This is not a guarantee of physical memory zeroization.
+- `apps/verification/test/stateless-architecture.test.mjs` statically rejects common database/cache/object-storage/telemetry imports, browser persistence APIs, filesystem write primitives and sensitive-data logging patterns. These are regression checks, not proof against every dynamic/runtime persistence path.
+- The no-persistence qualification records explicitly leave host, proxy, Cloudflare, AWS, provider, telemetry, crash-dump, swap and backup inspection open. Source-level checks alone do not certify a deployed host.
+- The evidence-parser systemd units are reference deployment assets, not evidence that the isolated parser is installed on a qualified host. The example journald `Storage=none` setting is host-wide and must not be installed on a shared host; no effective host journald configuration was inspected.
+
+The verification service uses bounded process-local controls in some runtime paths. These are ephemeral process memory, not a durable store or database. Any capability that requires durable cross-process state must remain unavailable in the MTS stateless profile unless an explicitly customer-controlled external authority is part of the integration contract; it must not be implemented by silently adding an MTS-owned database, cache or queue.
+
+**Qualification status:** source and package-level no-persistence regression controls exist; independent deployment/runtime inspection remains open. This section does not change the scope of DII backup/restore qualification.
+
