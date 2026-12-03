@@ -8,7 +8,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-static int expect_eprem(const char *name, long result) {
+static int expect_eperm(const char *name, long result) {
   if (result != -1 || errno != EPERM) {
     fprintf(stderr, "FAIL: %s expected EPERM, result=%ld errno=%d (%s)\n",
             name, result, errno, strerror(errno));
@@ -43,38 +43,38 @@ int main(void) {
   };
 
   errno = 0;
-  if (expect_eprem("socket(AF_INET)", socket(AF_INET, SOCK_STREAM, 0))) return 12;
+  if (expect_eperm("socket(AF_INET)", socket(AF_INET, SOCK_STREAM, 0))) return 12;
 
   errno = 0;
-  if (expect_eprem("connect", connect(pair[0], (const struct sockaddr *)&address, sizeof(address)))) return 13;
+  if (expect_eperm("connect", connect(pair[0], (const struct sockaddr *)&address, sizeof(address)))) return 13;
 
   errno = 0;
-  if (expect_eprem("bind", bind(pair[0], (const struct sockaddr *)&address, sizeof(address)))) return 14;
+  if (expect_eperm("bind", bind(pair[0], (const struct sockaddr *)&address, sizeof(address)))) return 14;
 
   errno = 0;
-  if (expect_eprem("listen", listen(pair[0], 1))) return 15;
+  if (expect_eperm("listen", listen(pair[0], 1))) return 15;
 
   errno = 0;
-  if (expect_eprem("accept", accept(pair[0], NULL, NULL))) return 16;
+  if (expect_eperm("accept", accept(pair[0], NULL, NULL))) return 16;
 
   errno = 0;
-  if (expect_eprem("accept4", accept4(pair[0], NULL, NULL, 0))) return 17;
+  if (expect_eperm("accept4", accept4(pair[0], NULL, NULL, 0))) return 17;
 
 #ifdef SYS_io_uring_setup
   struct io_uring_params params;
   memset(&params, 0, sizeof(params));
   errno = 0;
-  if (expect_eprem("io_uring_setup", syscall(SYS_io_uring_setup, 1U, &params))) return 18;
+  if (expect_eperm("io_uring_setup", syscall(SYS_io_uring_setup, 1U, &params))) return 18;
 #endif
 
 #ifdef SYS_io_uring_enter
   errno = 0;
-  if (expect_eprem("io_uring_enter", syscall(SYS_io_uring_enter, -1, 0U, 0U, 0U, NULL, 0U))) return 19;
+  if (expect_eperm("io_uring_enter", syscall(SYS_io_uring_enter, -1, 0U, 0U, 0U, NULL, 0U))) return 19;
 #endif
 
 #ifdef SYS_io_uring_register
   errno = 0;
-  if (expect_eprem("io_uring_register", syscall(SYS_io_uring_register, -1, 0U, NULL, 0U))) return 20;
+  if (expect_eperm("io_uring_register", syscall(SYS_io_uring_register, -1, 0U, NULL, 0U))) return 20;
 #endif
 
   close(pair[0]);
