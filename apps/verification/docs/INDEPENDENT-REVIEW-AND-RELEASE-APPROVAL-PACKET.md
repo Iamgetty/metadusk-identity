@@ -2,7 +2,7 @@
 
 **Status:** review packet prepared; approvals not obtained  
 **PR:** [#80 — Complete five-batch launch](https://github.com/Iamgetty/metadusk-identity/pull/80)  
-**Current qualification result:** 122/130 checks evidenced; 8 remain open  
+**Current qualification result:** 123/130 checks evidenced; 7 remain open  
 **Release state:** sandbox/non-production only; no production deployment or live provider activation authorized
 
 ## 1. Review scope
@@ -103,7 +103,7 @@ Before additional host operations:
 | MTS-HQ-039 | Approved SSM/Run Command output logging, access and retention policy |
 | MTS-HQ-040 | Negative proof that operators cannot read production provider secrets or customer evidence |
 | MTS-HQ-070 | Independent reviewer-approved tests for parser isolation and lifecycle |
-| MTS-HQ-124 | Native syscall-denial qualification for every supported CPU architecture |
+| MTS-HQ-124 | Closed: native x86_64 and AArch64 syscall-denial tests pass; full ARM64 container runtime qualification remains separate |
 | MTS-HQ-127 | Independent external security reviewer report and remediation closure |
 | MTS-HQ-128 | Privacy/legal approval, signed provider terms and country/product data-flow approval |
 | MTS-HQ-130 | Explicit project-owner go/no-go approval for production deployment and provider/country activation |
@@ -120,3 +120,8 @@ Until all gates are closed:
 - Do not claim SOC 2, ISO 27001, independent security certification or legal compliance based on internal tests.
 
 **This packet is ready for reviewers; it is not a sign-off.**
+
+
+## Native ARM64 syscall-denial gate closure — 2026-12-03
+
+MTS-HQ-124 is closed. Native x86_64 and AArch64 runners compiled the production C launcher and ran the same syscall probe successfully. The full Docker runtime/container qualification remains x86_64-only; no full ARM64 deployment claim is made.
