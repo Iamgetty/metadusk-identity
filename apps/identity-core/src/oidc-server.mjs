@@ -139,12 +139,12 @@ export class OpenIdConnectServer {
       const key=digest(refreshToken),prior=this.#refreshTokens.get(key);
       if(!prior)rotated={status:'invalid'};
       else if(prior.clientId!==clientId)rotated={status:'invalid'};
-      else if(requested&&requested.some(value=>!prior.scopes.includes(value)))rotated={status:'invalid_scope'};
       else if(prior.consumed||prior.revoked) {
         for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
         for(const[jti,value]of this.#issued)if(value.familyId===prior.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);
         rotated={status:'replay'};
-      } else if(prior.expiresAt<=now)rotated={status:'expired'};
+      } else if(requested&&requested.some(value=>!prior.scopes.includes(value)))rotated={status:'invalid_scope'};
+      else if(prior.expiresAt<=now)rotated={status:'expired'};
       else {
         const consent=this.#consents.get(prior.identityId+':'+prior.clientId);
         if(!consent||prior.scopes.some(value=>!consent.has(value))) {
@@ -153,7 +153,7 @@ export class OpenIdConnectServer {
         } else {
           prior.consumed=true;
           rotated={status:'rotated',familyId:prior.familyId,identityId:prior.identityId,clientId:prior.clientId,scopes:[...prior.scopes],authTime:prior.authTime};
-          this.#refreshTokens.set(digest(replacement),{...rotated,expiresAt:now+this.refreshTtl,consumed:false,revoked:false});
+          this.#refreshTokens.set(digest(replacement),{...rotated,expiresAt:prior.expiresAt,consumed:false,revoked:false});
         }
       }
     }
