@@ -412,3 +412,84 @@ test('production verification remains disabled under strict no-persistence polic
     else process.env.METADUSK_ABUSE_CONTROL_MODE = previous.mode;
   }
 });
+
+
+test('rejects invalid content types and malformed JSON before provider execution', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const server = createVerificationServer(approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+  }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    const cases = [
+      { name: 'unsupported content type', contentType: 'text/plain', body: '{}' },
+      { name: 'malformed JSON', contentType: 'application/json', body: '{"broken":' },
+    ];
+    for (const item of cases) {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/products/kyc/verifications`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${'a'.repeat(40)}`,
+          'content-type': item.contentType,
+        },
+        body: item.body,
+      });
+      assert.equal(response.status, 400, item.name);
+      assert.equal((await response.json()).error.code, 'invalid_request', item.name);
+      assert.equal(response.headers.get('connection'), 'close', item.name);
+    }
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('rejects oversized chunked bodies while streaming without accepting the remainder', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const server = createVerificationServer(approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+  }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    let received = '';
+    const response = await new Promise((resolve, reject) => {
+      const socket = connect(address.port, '127.0.0.1');
+      socket.setTimeout(15_000, () => socket.destroy(new Error('Chunked oversized-body rejection timed out.')));
+      socket.on('data', chunk => { received += chunk.toString('latin1'); });
+      socket.once('end', () => resolve(received));
+      socket.once('close', () => resolve(received));
+      socket.once('error', error => received ? resolve(received) : reject(error));
+      socket.once('connect', () => {
+        const body = Buffer.alloc(26 * 1024 * 1024 + 1, 0x20);
+        socket.write([
+          'POST /v1/products/kyc/verifications HTTP/1.1',
+          'Host: localhost',
+          `Authorization: Bearer ${'a'.repeat(40)}`,
+          'Content-Type: application/json',
+          'Transfer-Encoding: chunked',
+          'Connection: keep-alive',
+          '',
+          (body.length).toString(16),
+          '',
+        ].join('\\r\\n'));
+        socket.write(body);
+        socket.write('\\r\\n0\\r\\n\\r\\n');
+      });
+    });
+    assert.match(response, /^HTTP\\/1\\.1 413/m);
+    assert.match(response, /connection: close/i);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
