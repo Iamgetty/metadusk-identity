@@ -85,7 +85,7 @@
 - [x] MTS-HQ-046: Record the resulting image digest and archive the non-sensitive build metadata.
 - [x] MTS-HQ-047: Generate an SBOM for the exact image digest.
 - [x] MTS-HQ-048: Scan the image for known vulnerabilities and record findings without suppressing unresolved critical issues.
-- [ ] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents.
+- [ ] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents. A digest-pinned Trivy image-archive secret scan is now wired into PR CI; keep this item open until the workflow result is reviewed.
 - [x] MTS-HQ-050: Verify the deployed image digest equals the reviewed and qualified image digest.
 
 ### 06 — Container privilege and resource boundaries
