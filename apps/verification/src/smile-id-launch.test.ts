@@ -225,3 +225,23 @@ test('launch gate rejects duplicate country entries even when all eight codes ar
     countries: [...countries, readyCountry('NG')],
   }), MivcLaunchCohortNotReadyError);
 });
+
+
+test('launch gate rejects malformed readiness records instead of throwing runtime errors', () => {
+  const countries = MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => readyCountry(code));
+  const readiness = {
+    cohortId: MIVC_LAUNCH_COHORT_ID,
+    provider: MIVC_PRIMARY_KYC_PROVIDER,
+    countries,
+  };
+  assert.throws(() => assertMivcLaunchCohortReady({
+    ...readiness,
+    countries: [...countries.slice(0, -1), null as unknown as CountryProviderReadiness],
+  }), MivcLaunchCohortNotReadyError);
+  assert.throws(() => assertMivcLaunchCohortReady({
+    ...readiness,
+    countries: countries.map((country, index) => index === 0
+      ? { ...country, governmentDatabaseVerification: 'maybe' as CountryProviderReadiness['governmentDatabaseVerification'] }
+      : country),
+  }), MivcLaunchCohortNotReadyError);
+});
