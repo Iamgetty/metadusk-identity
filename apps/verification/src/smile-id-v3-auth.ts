@@ -176,15 +176,17 @@ export async function mintSmileIdV3SandboxToken(
 export function buildSmileIdV3RequestHeaders(
   configuration: SmileIdConfiguration,
   token: string,
+  options: { includePartnerIdHeader: boolean },
 ): Readonly<Record<string, string>> {
   if (configuration.environment !== 'sandbox' ||
       !validPartnerId(configuration.partnerId) ||
       typeof token !== 'string' || token.length < 20 || token.length > MAX_TOKEN_LENGTH ||
-      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) ||
+      !options || typeof options.includePartnerIdHeader !== 'boolean') {
     throw new SmileIdV3AuthenticationError();
   }
   return Object.freeze({
-    'SmileID-Partner-ID': configuration.partnerId,
+    ...(options.includePartnerIdHeader ? { 'SmileID-Partner-ID': configuration.partnerId } : {}),
     'SmileID-Token': token,
     accept: 'application/json',
   });
