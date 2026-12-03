@@ -63,7 +63,7 @@ export function normalizeSmileIdCallback(
   payload: unknown,
 ): NormalizedSmileIdCallback {
   if (!isRecord(payload) || !isRecord(payload.PartnerParams) ||
-      !isRecord(payload.Actions) ||
+      !isRecord(payload.Actions) || Object.keys(payload.Actions).length > 64 ||
       !boundedIdentifier(payload.PartnerParams.job_id) ||
       !boundedIdentifier(payload.PartnerParams.user_id) ||
       (payload.PartnerParams.job_type !== 2 && payload.PartnerParams.job_type !== '2' &&
@@ -86,7 +86,7 @@ export function normalizeSmileIdCallback(
 
   const actions: Record<string, string> = {};
   for (const [key, value] of Object.entries(payload.Actions)) {
-    if (SAFE_ACTIONS.has(key) && typeof value === 'string' && SAFE_ACTION_VALUES.has(value)) {
+    if (key.length <= 64 && SAFE_ACTIONS.has(key) && typeof value === 'string' && value.length <= 64 && SAFE_ACTION_VALUES.has(value)) {
       actions[key] = value;
     }
   }
