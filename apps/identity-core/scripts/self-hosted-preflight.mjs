@@ -27,12 +27,21 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   const port = Number(env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
   const networkMode = env.IDENTITY_SELF_HOSTED_NETWORK_MODE ?? 'systemd';
-  if (!['systemd', 'container'].includes(networkMode)) errors.push('IDENTITY_SELF_HOSTED_NETWORK_MODE must be systemd or container.');
-  const allowedHosts = networkMode === 'container' ? ['0.0.0.0', '::'] : ['127.0.0.1', '::1'];
+  if (!['systemd', 'container', 'lambda'].includes(networkMode)) errors.push('IDENTITY_SELF_HOSTED_NETWORK_MODE must be systemd, container, or lambda.');
+  const wildcardNetworkMode = networkMode === 'container' || networkMode === 'lambda';
+  const allowedHosts = wildcardNetworkMode ? ['0.0.0.0', '::'] : ['127.0.0.1', '::1'];
   if (!allowedHosts.includes(env.HOST ?? '127.0.0.1')) {
-    errors.push(networkMode === 'container'
-      ? 'Container profile HOST must bind to 0.0.0.0 or ::.'
+    errors.push(wildcardNetworkMode
+      ? 'Container and Lambda profiles must bind to 0.0.0.0 or ::.'
       : 'Systemd profile HOST must be loopback (127.0.0.1 or ::1).');
+  }
+  if (networkMode === 'lambda') {
+    if (env.AWS_LAMBDA_EXEC_WRAPPER !== '/opt/bootstrap') errors.push('Lambda profile requires AWS_LAMBDA_EXEC_WRAPPER=/opt/bootstrap.');
+    if (String(env.AWS_LWA_PORT ?? '') !== String(port)) errors.push('AWS_LWA_PORT must match PORT for the Lambda Web Adapter.');
+    if (env.AWS_LWA_READINESS_CHECK_PATH !== '/health/ready') errors.push('Lambda profile requires AWS_LWA_READINESS_CHECK_PATH=/health/ready.');
+    if (env.AWS_LWA_READINESS_CHECK_HEALTHY_STATUS !== '200-299') errors.push('Lambda readiness must accept only HTTP 200-299.');
+    if (env.AWS_LWA_AUTHORIZATION_SOURCE !== 'x-mdi-client-authorization') errors.push('Lambda profile must restore client Authorization only from x-mdi-client-authorization.');
+    if (env.IDENTITY_AUTO_MIGRATE === 'true') errors.push('Lambda profile must never run database migrations at startup.');
   }
   try {
     const issuer = new URL(env.IDENTITY_ISSUER ?? '');

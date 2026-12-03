@@ -126,6 +126,34 @@ test('container profile allows wildcard bind only with explicit container networ
 });
 
 
+test('Lambda profile requires the exact Web Adapter and trusted Authorization restoration settings', () => {
+  const lambda = {
+    HOST: '0.0.0.0',
+    IDENTITY_SELF_HOSTED_NETWORK_MODE: 'lambda',
+    AWS_LAMBDA_EXEC_WRAPPER: '/opt/bootstrap',
+    AWS_LWA_PORT: '8788',
+    AWS_LWA_READINESS_CHECK_PATH: '/health/ready',
+    AWS_LWA_READINESS_CHECK_HEALTHY_STATUS: '200-299',
+    AWS_LWA_AUTHORIZATION_SOURCE: 'x-mdi-client-authorization',
+  };
+  assert.deepEqual(validate(validEnvironment(lambda), '24.0.0'), { ok: true, errors: [] });
+
+  const invalid = validate(validEnvironment({
+    ...lambda,
+    AWS_LWA_AUTHORIZATION_SOURCE: 'authorization',
+    AWS_LWA_PORT: '9000',
+    AWS_LWA_READINESS_CHECK_PATH: '/health/live',
+    AWS_LAMBDA_EXEC_WRAPPER: '',
+  }), '24.0.0');
+  assert.ok(invalid.errors.some(error => error.includes('AWS_LAMBDA_EXEC_WRAPPER')));
+  assert.ok(invalid.errors.some(error => error.includes('AWS_LWA_PORT')));
+  assert.ok(invalid.errors.some(error => error.includes('AWS_LWA_READINESS_CHECK_PATH')));
+  assert.ok(invalid.errors.some(error => error.includes('x-mdi-client-authorization')));
+
+  const oldNode = validate(validEnvironment(lambda), '20.0.0');
+  assert.ok(oldNode.errors.some(error => error.includes('Node.js 24')));
+});
+
 test('self-hosted preflight rejects provider modules not owned by root or trusted deployment account', () => {
   const result = validateSelfHostedEnvironment(validEnvironment(), '24.0.0', trustedOwnerUid + 1);
   assert.ok(result.errors.some(error => error.includes('owned by root or the trusted deployment account')));

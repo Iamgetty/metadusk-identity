@@ -114,6 +114,7 @@ export async function runCustomerMetadataStoreConformance({
     expiresAt,
   });
 
+  let stage = 'consent-roundtrip';
   try {
     cleanupRequired = true;
     await state.saveConsent(testIdentityId, testClientId, scopes);
@@ -129,6 +130,7 @@ export async function runCustomerMetadataStoreConformance({
     'After consent revocation, renewed consent contains only newly approved scopes and does not restore previously revoked scopes.');
     await state.saveConsent(testIdentityId, testClientId, scopes);
 
+    stage = 'pending-consent';
     const pendingHash = hash();
     const pending = pendingPayload();
     await state.createPending(pendingHash, pending, expiresAt);
@@ -161,13 +163,23 @@ export async function runCustomerMetadataStoreConformance({
     record('pending-consent-expiry', expiredPending === null,
       'Expired pending consent cannot be consumed.');
 
+    stage = 'authorization-code';
     const codeHash = hash();
     const recordForCode = codeRecord();
+    stage = 'authorization-code-create';
     await state.createAuthorizationCode(codeHash, recordForCode);
-    const wrongClientCode = await state.redeemAuthorizationCode(codeHash, testClientId + '-wrong', recordForCode.redirectUri);
-    const wrongRedirectCode = await state.redeemAuthorizationCode(codeHash, testClientId, 'https://wrong-redirect.example.test/callback');
-    const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
-    const replayedCode = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri);
+    stage = 'authorization-code-pkce-lookup';
+    const expectedChallenge = await state.getAuthorizationCodeChallenge(codeHash, testClientId, recordForCode.redirectUri);
+    record('authorization-code-pkce-challenge-lookup', expectedChallenge === recordForCode.codeChallenge,
+      'The store exposes the expected PKCE challenge only for the matching unredeemed code, client and redirect URI.');
+    stage = 'authorization-code-wrong-client';
+    const wrongClientCode = await state.redeemAuthorizationCode(codeHash, testClientId + '-wrong', recordForCode.redirectUri, expectedChallenge);
+    stage = 'authorization-code-wrong-redirect';
+    const wrongRedirectCode = await state.redeemAuthorizationCode(codeHash, testClientId, 'https://wrong-redirect.example.test/callback', expectedChallenge);
+    stage = 'authorization-code-redeem';
+    const redeemed = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri, expectedChallenge);
+    stage = 'authorization-code-replay';
+    const replayedCode = await state.redeemAuthorizationCode(codeHash, testClientId, recordForCode.redirectUri, expectedChallenge);
     record('authorization-code-client-redirect-binding', wrongClientCode === null && wrongRedirectCode === null && redeemed?.identityId === testIdentityId,
       'Wrong client IDs and redirect URIs cannot consume a valid authorization code.');
     record('authorization-code-single-use', redeemed?.identityId === testIdentityId &&
@@ -178,22 +190,26 @@ export async function runCustomerMetadataStoreConformance({
       Array.isArray(redeemed?.scopes) && redeemed.scopes.length === recordForCode.scopes.length,
     'Authorization-code redemption preserves PKCE challenge, OIDC nonce, redirect URI and scopes.');
 
+    stage = 'authorization-code-concurrency';
     const concurrentCodeHash = hash();
     const concurrentCodeRecord = codeRecord();
     await state.createAuthorizationCode(concurrentCodeHash, concurrentCodeRecord);
+    const concurrentChallenge = await state.getAuthorizationCodeChallenge(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri);
     const concurrentCodes = await Promise.all([
-      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri),
-      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri),
+      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri, concurrentChallenge),
+      state.redeemAuthorizationCode(concurrentCodeHash, testClientId, concurrentCodeRecord.redirectUri, concurrentChallenge),
     ]);
     record('authorization-code-concurrency', concurrentCodes.filter(Boolean).length === 1,
       'Concurrent authorization-code redemption produces exactly one successful result.');
 
+    stage = 'authorization-code-expiry';
     const expiredCodeHash = hash();
     await state.createAuthorizationCode(expiredCodeHash, { ...codeRecord(), expiresAt: nowSeconds() - 1 });
-    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
+    const expiredCode = await state.redeemAuthorizationCode(expiredCodeHash, testClientId, 'https://identity-conformance.example.test/callback', null);
     record('authorization-code-expiry', expiredCode === null,
       'Expired authorization codes cannot be redeemed.');
 
+    stage = 'token-revocation';
     const tokenJti = 'mdi-conformance-' + runId;
     await state.recordIssuedToken(tokenJti, testIdentityId, testClientId, expiresAt);
     const beforeRevoke = await state.isTokenRevoked(tokenJti);
@@ -204,6 +220,7 @@ export async function runCustomerMetadataStoreConformance({
     record('token-revocation-persistence', beforeRevoke === false && afterRevoke === true && afterReinitialize === true,
       'Issued-token state and revocation remain observable after adapter reinitialization.');
 
+    stage = 'consent-revocation-cascade';
     const cascadePendingHash = hash();
     const cascadeCodeHash = hash();
     const cascadeJti = 'mdi-conformance-cascade-' + runId;
@@ -213,7 +230,7 @@ export async function runCustomerMetadataStoreConformance({
     const consentRevoked = await state.revokeConsent(testIdentityId, testClientId);
     const consentAfterRevoke = await state.getConsent(testIdentityId, testClientId);
     const pendingAfterRevoke = await state.consumePending(cascadePendingHash, testIdentityId);
-    const codeAfterRevoke = await state.redeemAuthorizationCode(cascadeCodeHash, testClientId, 'https://identity-conformance.example.test/callback');
+    const codeAfterRevoke = await state.redeemAuthorizationCode(cascadeCodeHash, testClientId, 'https://identity-conformance.example.test/callback', null);
     const tokenAfterRevoke = await state.isTokenRevoked(cascadeJti);
     record('consent-revocation-cascade', consentRevoked === true &&
       Array.isArray(consentAfterRevoke) && consentAfterRevoke.length === 0 &&
@@ -227,6 +244,7 @@ export async function runCustomerMetadataStoreConformance({
     record('issued-token-after-consent-revocation', postRevokeTokenAccepted === false,
       'The store refuses to record new OIDC tokens after consent has been revoked.');
 
+    stage = 'revocation-recording-race';
     await state.saveConsent(testIdentityId, testClientId, scopes);
     const raceJti = 'mdi-conformance-race-' + runId;
     const [recordResult, revokeResult] = await Promise.allSettled([
@@ -239,6 +257,7 @@ export async function runCustomerMetadataStoreConformance({
     record('revocation-recording-race', raceSafe,
       'Concurrent token recording and consent revocation cannot leave a successfully recorded token active.');
 
+    stage = 'tenant-isolation';
     await state.saveConsent(testIdentityId, testClientId, scopes);
     const foreignTenantId = tenantId === 'mdi-conformance-foreign' ? 'mdi-conformance-foreign-2' : 'mdi-conformance-foreign';
     const foreign = createCustomerMetadataRegistries({ provider, tenantId: foreignTenantId });
@@ -248,7 +267,7 @@ export async function runCustomerMetadataStoreConformance({
     await state.revokeConsent(testIdentityId, testClientId);
   } catch {
     record('provider-state-conformance', false,
-      'One or more state, transaction, expiry, replay or revocation operations failed.');
+      'One or more state, transaction, expiry, replay or revocation operations failed during ' + stage + '.');
   } finally {
     if (cleanupRequired) {
       try {

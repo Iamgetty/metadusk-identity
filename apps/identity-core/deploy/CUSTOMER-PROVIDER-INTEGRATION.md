@@ -86,9 +86,9 @@ The module must export `createCustomerMetadataStore({ tenantId, env })`. The ret
 - `organisations`: `create`, `find`, `listForIdentity`, `membership`, `members`, `addMember`, `updateRole`, `removeMember`
 - `serviceIdentities`: `create`, `find`, `authenticate`, `rotate`, `revoke`
 - `federation`: `create`, `list`, `find`, `findByAudience`, `revoke`
-- `oauthState`: `getConsent`, `saveConsent`, `createPending`, `consumePending`, `createAuthorizationCode`, `redeemAuthorizationCode`, `recordIssuedToken`, `isTokenRevoked`, `revokeToken`, `revokeConsent`
+- `oauthState` contract **1.2.0**: `getConsent`, `saveConsent`, `createPending`, `consumePending`, `createAuthorizationCode`, `getAuthorizationCodeChallenge`, `redeemAuthorizationCode`, `recordIssuedToken`, `isTokenRevoked`, `revokeToken`, `revokeConsent`
 
-The store is responsible for durable writes, transactionality, tenant isolation, uniqueness, expiry, and atomic single-use/revocation semantics. In particular, authorization-code redemption, pending authorization consumption, and one-time protocol state must be atomic under concurrency. `oauthState.isTokenRevoked` must return a boolean. The adapter does not fall back to process-local state.
+The metadata store contract remains **1.1.0**; its OAuth/OIDC state sub-contract is **1.2.0** because PKCE challenge lookup is now a required operation. The store is responsible for durable writes, transactionality, tenant isolation, uniqueness, expiry, and atomic single-use/revocation semantics. `getAuthorizationCodeChallenge` must return the PKCE challenge only for a matching, unexpired, unredeemed code, client and redirect URI. Redemption must atomically re-check that challenge and consume the code under concurrency. Pending authorization consumption and token revocation must also be atomic. `oauthState.isTokenRevoked` must return a boolean. The adapter does not fall back to process-local state.
 
 ## 4. Managed signing-key provider
 
