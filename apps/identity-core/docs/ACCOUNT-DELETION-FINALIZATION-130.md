@@ -191,14 +191,16 @@ The following inventory is based on the complete `apps/identity-core/migrations`
 
 ### Dry-run implementation and evidence
 
-- Added `src/account-deletion-dry-run.mjs`: due accounts are selected using database transaction time in a REPEATABLE READ, READ ONLY transaction. It reports opaque identity references, schedule timestamps and bounded per-table counts; it does not select email, password, token, document or provider payload fields.
+- Added `src/account-deletion-dry-run.mjs`: due accounts are selected using database transaction time in a REPEATABLE READ, READ ONLY transaction. The due CTE itself is capped at 501 rows (500 report rows plus one overflow sentinel), so the database does not aggregate an unbounded due-account set. It reports opaque identity references, schedule timestamps and bounded per-table counts; it does not select email, password, token, document or provider payload fields.
 - The evaluator reports ownership, membership and append-only audit actor references as blockers. A zero-blocker result is explicitly labelled `requires_retention_policy_review`, never “safe to delete”.
-- Added `test/account-deletion-dry-run.test.mjs` for read-only transaction mode, absence of DML/DDL, empty result, blocker classification and rollback on read failure. CI must still confirm these tests on the current branch.
+- Added `test/account-deletion-dry-run.test.mjs` for read-only transaction mode, absence of DML/DDL, empty result, blocker classification, SQL-level LIMIT 501, overflow signaling and rollback on read failure. The preceding CI run passed the test suite and real PostgreSQL scheduling/cancellation integration; the current branch commit's full CI and staging PostgreSQL verification remain in progress.
 - The current request path blocks owned organisations, applications and federation resources, but does not remove non-owner organisation memberships. Since memberships reference identities with ON DELETE RESTRICT, they remain a hard finalization dependency.
 - Audit actor references are an additional hard blocker: the existing SET NULL FK action is incompatible with the append-only audit trigger. Do not disable or weaken audit immutability to make deletion pass.
 - No legal-hold table, retention-policy engine, finalization ledger, worker, tombstone replay or destructive execution path was added.
 
 ## Current findings to resolve before implementation advances
+
+- Added `docs/ACCOUNT-DELETION-RETENTION-DECISIONS.md` as an engineering assessment of audit actor retention, non-owner memberships, organisation service identities, global revocations and backup replay. It records candidate approaches and required approvals; it does not represent legal approval or authorize implementation.
 
 1. A real-PostgreSQL integration test now exercises account-deletion scheduling and cancellation against the migrated test schema, including grace-period timestamps, session revocation, duplicate requests, cancellation, and expired cancellation. Finalization SQL does not exist and will require its own real-PostgreSQL qualification.
 2. The unreachable `applications.token_version` update was removed. The hard ownership blocker remains in place for organisations, applications, and federation resources.
