@@ -172,7 +172,7 @@ async function main() {
     })
     : null;
   const authenticationService = customerServices?.authenticationService ??
-    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity });
+    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity, accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
   const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
