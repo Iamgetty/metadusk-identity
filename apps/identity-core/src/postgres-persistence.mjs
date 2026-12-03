@@ -129,13 +129,14 @@ export class PostgresOAuthStateStore {
    return true;
   } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
  }
- async rotateRefreshToken({tokenHash,newTokenHash,expiresAt,now}) {
+ async rotateRefreshToken({tokenHash,newTokenHash,expiresAt,now,expectedClientId,requestedScopes}) {
   const client=await this.pool.connect();
   try {
    await client.query('BEGIN');
    const found=await client.query('SELECT family_id,identity_id,client_id,scopes,auth_time,expires_at,consumed_at,revoked_at FROM oauth_refresh_tokens WHERE token_hash=$1 FOR UPDATE',[tokenHash]);
    const row=found.rows[0];
-   if(!row){await client.query('COMMIT');return {status:'invalid'};}
+   if(!row||row.client_id!==expectedClientId){await client.query('COMMIT');return {status:'invalid'};}
+   if(requestedScopes&&requestedScopes.some(scope=>!row.scopes.includes(scope))){await client.query('COMMIT');return {status:'invalid_scope'};}
    if(row.consumed_at||row.revoked_at) {
     await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=$1',[row.family_id]);
     await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at)
