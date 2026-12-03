@@ -332,3 +332,8 @@ The V3 sandbox-only authentication module now:
 - verifies V3 `Response-Signature` using the exact raw `Response-Timestamp`, the existing Smile ID HMAC-SHA256 verifier and constant-time comparison.
 
 All V3 tests use mock fetchers and synthetic signatures. No V3 verification endpoint, real provider job or customer identity data was submitted. The V1 Basic KYC and Web API paths remain unchanged. The production-release gate passed and remains enforced.
+
+
+## Latest consolidated review-packet head — 2026-12-03
+
+The current PR #80 head `38fb77ab96aecdaa5c938583a11d2a0c2e1b9b85` passed the full Verification platform CI run [47200448859](https://github.com/Iamgetty/metadusk-identity/actions/runs/47200448859), including the release-gate check, and staging smoke [47200447575](https://github.com/Iamgetty/metadusk-identity/actions/runs/47200447575). All code changes were already tested on the preceding exact code head; this latest head adds only review-packet documentation. PR #80 remains draft and unmerged.
