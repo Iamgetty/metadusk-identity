@@ -115,6 +115,16 @@ test('first-party account security persists MFA, recovery, password reset and em
       assert.equal(await security.isMfaEnabled(identity.id), false);
       assert.equal((await pool.query('SELECT 1 FROM identity_recovery_codes WHERE identity_id=$1', [identity.id])).rowCount, 0);
 
+      // Authenticated password changes require the current password and revoke all active sessions.
+      const sessionBeforePasswordChange = await sessions.create(identity.id);
+      await assert.rejects(security.changePassword(identity.id, 'Incorrect current password 2026!', 'Changed integration password 2026!'), { code: 'INVALID_CREDENTIALS' });
+      await assert.rejects(security.changePassword(identity.id, 'Initial integration password 2026!', 'Initial integration password 2026!'), { code: 'PASSWORD_REUSE' });
+      assert.deepEqual(await security.changePassword(identity.id, 'Initial integration password 2026!', 'Changed integration password 2026!'), { changed: true });
+      assert.equal(await sessions.get(sessionBeforePasswordChange.token), null);
+      const changedIdentity = await identities.findById(identity.id);
+      assert.equal(await verifyPassword('Changed integration password 2026!', changedIdentity.passwordHash), true);
+      assert.equal(await verifyPassword('Initial integration password 2026!', changedIdentity.passwordHash), false);
+
       // Email verification uses an opaque one-time token; its digest, not the token, is stored.
       await security.requestEmailVerification(identity.id);
       assert.ok(sent.emailVerification?.token);
