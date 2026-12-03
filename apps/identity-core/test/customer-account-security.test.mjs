@@ -26,7 +26,7 @@ test('account security capabilities delegate to customer provider and sanitize s
  assert.equal((await s.beginMfaEnrollment(identity,'totp')).challengeId,'challenge-1');
  assert.deepEqual(await s.confirmMfaEnrollment(identity,'challenge-1','123456'),{enabled:true});
  assert.deepEqual(await s.disableMfa(identity,'totp','123456'),{disabled:true});
- assert.equal(calls.length,7);
+ assert.equal(calls.length,8);
 });
 test('account security validates input and does not silently create local fallback capabilities',async()=>{
  const s=createCustomerAccountSecurityServices({provider:{},tenantId:'tenant-a'});
