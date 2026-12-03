@@ -63,6 +63,7 @@ async function readBoundedJson(response: Response): Promise<unknown> {
       (declaredLength !== null &&
         (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_PROVIDER_RESPONSE_BYTES)) ||
       !response.body) {
+    await response.body?.cancel().catch(() => undefined);
     throw new SmileIdWebApiError();
   }
 
