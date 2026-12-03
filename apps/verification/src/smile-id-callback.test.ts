@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSmileIdSignature } from './smile-id-auth.js';
+import { normalizeSmileIdCallback, SmileIdCallbackValidationError } from './smile-id-callback.js';
+
+const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key' };
+
+test('verifies and reduces Smile ID callback to safe normalized fields', () => {
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const normalized = normalizeSmileIdCallback(configuration, {
+    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1' },
+    ResultCode: '0840',
+    ResultText: 'Enroll User',
+    SmileJobID: '0000000027',
+    IsFinalResult: 'true',
+    timestamp,
+    signature,
+    Actions: {
+      Register_Selfie: 'Approved',
+      Liveness_Check: 'Passed',
+      Unrecognized_Action: 'sensitive provider text',
+    },
+    PersonalInfo: { fullName: 'Must not be returned' },
+  });
+  assert.deepEqual(normalized, {
+    provider: 'smile-id',
+    jobId: 'opaque-job-1',
+    userId: 'opaque-user-1',
+    jobType: 4,
+    smileJobId: '0000000027',
+    resultCode: '0840',
+    final: true,
+    timestamp,
+    actions: { Register_Selfie: 'Approved', Liveness_Check: 'Passed' },
+  });
+  assert.equal('PersonalInfo' in normalized, false);
+});
+
+test('rejects invalid signatures, unsupported job types and malformed timestamps', () => {
+  const timestamp = '2026-12-03T12:00:00.000Z';
+  const signature = createSmileIdSignature(configuration, timestamp).signature;
+  const base = {
+    PartnerParams: { job_id: 'opaque-job-1', job_type: 4, user_id: 'opaque-user-1' },
+    ResultCode: '0840',
+    IsFinalResult: true,
+    timestamp,
+    signature,
+    Actions: {},
+  };
+  assert.throws(() => normalizeSmileIdCallback(configuration, { ...base, signature: 'invalid' }), SmileIdCallbackValidationError);
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    ...base, PartnerParams: { ...base.PartnerParams, job_type: 9 },
+  }), SmileIdCallbackValidationError);
+  assert.throws(() => normalizeSmileIdCallback(configuration, {
+    ...base, timestamp: 'not-a-date',
+  }), SmileIdCallbackValidationError);
+});
