@@ -68,6 +68,7 @@ export function createSmileIdSignature(
   const signature = createHmac('sha256', configuration.apiKey)
     .update(timestamp, 'utf8')
     .update(configuration.partnerId, 'utf8')
+    .update('sid_request', 'utf8')
     .digest('base64');
   return { signature, timestamp };
 }
@@ -78,11 +79,17 @@ export function verifySmileIdSignature(
   timestamp: string,
   receivedSignature: string,
 ): boolean {
-  if (typeof receivedSignature !== 'string' || receivedSignature.length > 256) return false;
-  const expected = createSmileIdSignature(configuration, timestamp).signature;
-  const left = Buffer.from(expected, 'utf8');
-  const right = Buffer.from(receivedSignature, 'utf8');
+  if (typeof receivedSignature !== 'string' || receivedSignature.length > 256 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(receivedSignature)) return false;
+  let expected: string;
+  try {
+    expected = createSmileIdSignature(configuration, timestamp).signature;
+  } catch {
+    return false;
+  }
+  const left = Buffer.from(expected, 'base64');
+  const right = Buffer.from(receivedSignature, 'base64');
   // timingSafeEqual throws for unequal lengths; reject those before comparing.
-  if (left.length !== right.length) return false;
+  if (left.length !== right.length || right.toString('base64') !== receivedSignature) return false;
   return timingSafeEqual(left, right);
 }
