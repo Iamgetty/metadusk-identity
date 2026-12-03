@@ -148,3 +148,37 @@ test('rejects truncated, corrupt and oversized PNG structures before packaging',
     { imageTypeId: 2, imageBase64: fakeJpeg.toString('base64') },
   ]), SmileIdWebApiError);
 });
+
+
+test('rejects PNG palette chunks forbidden for grayscale images', () => {
+  const valid = Buffer.from(validPngBase64, 'base64');
+  const crc32ForTest = (bytes: Uint8Array): number => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const makeChunk = (name: string, data: Buffer): Buffer => {
+    const chunk = Buffer.alloc(12 + data.length);
+    chunk.writeUInt32BE(data.length, 0);
+    chunk.write(name, 4, 'ascii');
+    data.copy(chunk, 8);
+    chunk.writeUInt32BE(crc32ForTest(chunk.subarray(4, 8 + data.length)), 8 + data.length);
+    return chunk;
+  };
+  const ihdrData = Buffer.from(valid.subarray(16, 29));
+  ihdrData[9] = 0; // Grayscale PNGs must not contain PLTE.
+  const ihdr = makeChunk('IHDR', ihdrData);
+  const palette = makeChunk('PLTE', Buffer.from([0, 0, 0]));
+  const malformed = Buffer.concat([
+    valid.subarray(0, 8),
+    ihdr,
+    palette,
+    valid.subarray(33),
+  ]);
+  assert.throws(() => buildSmileIdEvidenceArchive([
+    { imageTypeId: 2, imageBase64: malformed.toString('base64') },
+  ]), SmileIdWebApiError);
+});
