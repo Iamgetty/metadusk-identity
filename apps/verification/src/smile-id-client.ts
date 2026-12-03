@@ -37,6 +37,19 @@ function validText(value: string, max: number): boolean {
     value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
+function validDateOnly(value: string, now: Date): boolean {
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(value);
+  if (!match || !Number.isFinite(now.getTime())) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  if (year < 1900 || month < 1 || month > 12) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day < 1 || day > days[month - 1]!) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return date.getTime() <= today.getTime();
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -120,6 +133,9 @@ export async function submitSmileIdBasicKyc(
   options: { idTypeRegistry: SmileIdIdTypeRegistry; signal?: AbortSignal; fetcher?: SmileIdFetch; now?: () => Date },
 ): Promise<SmileIdBasicKycResult> {
   const { countryCode, idType, idNumber } = input;
+  const now = options.now ?? (() => new Date());
+  const currentTime = now();
+  if (!(currentTime instanceof Date) || !Number.isFinite(currentTime.getTime())) throw new SmileIdRequestError();
   if (!options.idTypeRegistry.isEnabled(countryCode, idType) ||
       !/^[A-Z]{2}$/.test(countryCode) || !validText(idType, 64) ||
       !/^[A-Z0-9_-]+$/.test(idType) || !validText(idNumber, 128) ||
@@ -130,8 +146,7 @@ export async function submitSmileIdBasicKyc(
     throw new SmileIdRequestError();
   }
 
-  const now = options.now ?? (() => new Date());
-  const timestamp = now().toISOString();
+  const timestamp = currentTime.toISOString();
   const signature = createSmileIdSignature(configuration, timestamp);
   const jobId = randomUUID();
   const userId = randomUUID();
