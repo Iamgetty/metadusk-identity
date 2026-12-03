@@ -102,3 +102,17 @@ Cancellation is cooperative. A callback that ignores its signal may continue int
 The executable service currently calls the runtime loader without injected adapters. Therefore its provider registry remains empty. A future provider implementation must be statically imported and constructed in reviewed source, then passed through the same validation boundary only after its provider-specific approval record and activation authorization exist. The presence of an adapter instance is not, by itself, permission to transmit identity evidence: the independent country/product coverage registry and route approvals remain mandatory.
 
 The registry snapshots country, product, assurance and verification-kind metadata, rejects duplicate or inconsistent declarations, and preserves disabled status. It does not store credentials, evidence, customer attempts, provider responses or any end-user identity data. Do not add dynamic module loading or provider endpoint/secret values to the coverage registry as a shortcut.
+
+
+## Smile ID V3 authentication boundary (sandbox qualification only)
+
+The Smile ID V3 token exchange is implemented as a separate sandbox-only primitive in `src/smile-id-v3-auth.ts`:
+
+- `mintSmileIdV3SandboxToken` calls only the documented sandbox `POST /v3/token` endpoint using the partner-ID and API-key headers. It has bounded time and response size, rejects redirects, validates the returned JWT shape, and maps all failures to a generic error.
+- `buildSmileIdV3RequestHeaders` constructs the documented `SmileID-Partner-ID` and `SmileID-Token` headers for a future V3 resource request. It rejects production configuration and malformed tokens.
+- Tokens are returned to the immediate caller only. The module has no token cache, persistence, logging, or job-submission behavior. JavaScript strings cannot be guaranteed to be physically zeroized; callers must keep token lifetimes short and must not retain or log them.
+- Automated tests use synthetic fixtures and mock fetchers only. They do not contact Smile ID or submit verification jobs.
+
+This V3 primitive is intentionally **not wired into** the existing V1 Basic KYC (`/v1/id_verification`) or Web API job (`/v1/upload`) paths. Do not replace V1 signing or request formats with V3 headers based on endpoint-version assumptions. Before a V3 verification product is enabled, confirm the partner account's V3 entitlement, the exact product endpoint/schema, callback semantics, supported countries/document types, and data-processing approvals with Smile ID. Implement and qualify a separate V3 product adapter and callback contract, then require the same independent country/product activation gate described above.
+
+Sandbox token minting is not proof of a successful identity check, provider product qualification, country coverage, or production authorization.
