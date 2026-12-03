@@ -30,13 +30,14 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
     const previousNodeEnv = process.env.NODE_ENV;
     try {
       const socketStat = lstatSync(socketPath);
+      const currentUid = typeof process.getuid === 'function' ? process.getuid() : -1;
       assert.equal(socketStat.isSocket(), true);
-      assert.equal(socketStat.uid, process.getuid());
+      assert.equal(socketStat.uid, currentUid);
       assert.equal(socketStat.mode & 0o777, 0o600);
       process.env.METADUSK_PARSER_SOCKET = socketPath;
       process.env.NODE_ENV = 'production';
       const accepted = await validateEvidenceInIsolatedProcess([
-        { mediaType: 'image/png', data: 'AAAA' },
+        { type: 'selfie', mediaType: 'image/png', data: 'AAAA' },
       ]);
       assert.equal(accepted, true);
     } finally {
