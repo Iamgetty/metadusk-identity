@@ -106,3 +106,14 @@ test('application scope updates invalidate prior tokens and prevent refresh of r
  assert.equal(await oauth.validateAsync(issued.access_token),null);
  await assert.rejects(oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:created.clientSecret,scope:'applications:manage'}),{code:'INVALID_SCOPE'});
 });
+
+
+test('service identity permission updates invalidate previously issued service tokens',async()=>{
+ const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore(),organisationId='mdi_org_'+'d'.repeat(32);
+ const created=await services.create({organisationId,name:'Permission worker',scopes:['applications:manage','organisation:read']});
+ const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test'});
+ const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'applications:manage'});
+ assert.ok(await oauth.validateAsync(issued.access_token));
+ await services.updateScopes(created.serviceIdentity.id,organisationId,['organisation:read']);
+ assert.equal(await oauth.validateAsync(issued.access_token),null);
+});
