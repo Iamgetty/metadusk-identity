@@ -19,9 +19,9 @@ test('MTS qualification SSM document has no arbitrary parameters', () => {
 
 test('MTS qualification SSM document is fixed, read-only and avoids secret contents', () => {
   const commands = document.mainSteps[0]?.inputs.runCommand ?? [];
-  const source = commands.join('\\n').toLowerCase();
+  const source = commands.join('\n').toLowerCase();
   assert.ok(commands.length >= 10);
-  assert.match(source, /systemctl is-active mts-runtime\\.service/);
+  assert.match(source, /systemctl is-active mts-runtime\.service/);
   assert.match(source, /docker inspect/);
   assert.match(source, /findmnt/);
   assert.match(source, /stat -c/);
