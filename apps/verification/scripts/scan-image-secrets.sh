@@ -32,7 +32,7 @@ echo "Scanning image filesystem layers with Trivy secret rules (no Docker socket
 docker run --rm \
   --network none \
   --read-only \
-  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
   --mount "type=bind,src=$image_archive,dst=/input/image.tar,readonly" \
