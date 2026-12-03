@@ -79,6 +79,11 @@ export function normalizeSmileIdCallback(
     throw new SmileIdCallbackValidationError();
   }
 
+  const correlationId = payload.PartnerParams.customer_correlation_id;
+  if (correlationId !== undefined && !boundedIdentifier(correlationId)) {
+    throw new SmileIdCallbackValidationError();
+  }
+
   const actions: Record<string, string> = {};
   for (const [key, value] of Object.entries(payload.Actions)) {
     if (SAFE_ACTIONS.has(key) && typeof value === 'string' && SAFE_ACTION_VALUES.has(value)) {
@@ -91,10 +96,7 @@ export function normalizeSmileIdCallback(
     jobId: payload.PartnerParams.job_id,
     userId: payload.PartnerParams.user_id,
     jobType: Number(payload.PartnerParams.job_type) as 2 | 4,
-    ...(payload.PartnerParams.customer_correlation_id === undefined ? {} :
-      boundedIdentifier(payload.PartnerParams.customer_correlation_id)
-        ? { correlationId: payload.PartnerParams.customer_correlation_id }
-        : (() => { throw new SmileIdCallbackValidationError(); })()),
+    ...(typeof correlationId === 'string' ? { correlationId } : {}),
     ...(typeof payload.SmileJobID === 'string' ? { smileJobId: payload.SmileJobID } : {}),
     resultCode: payload.ResultCode,
     final: payload.IsFinalResult === 'true' || payload.IsFinalResult === true,
