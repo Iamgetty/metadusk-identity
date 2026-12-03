@@ -131,12 +131,17 @@ test('builds V3 resource headers with the short-lived token and partner identity
 });
 
 
-test('mints a product- and user-scoped token with multipart claims', async () => {
+test('mints a product- and user-scoped token with multipart claims and clears the form', async () => {
   let request: RequestInit | undefined;
+  let sentUserId: FormDataEntryValue | null = null;
+  let sentProduct: FormDataEntryValue | null = null;
   const token = await mintSmileIdV3SandboxToken(configuration, {
     claims: { product: 'document_verification', userId: 'customer_user_01' },
     fetcher: async (_input, init) => {
       request = init;
+      const form = init?.body as FormData;
+      sentUserId = form.get('user_id');
+      sentProduct = form.get('product');
       return new Response(JSON.stringify({ token: jwt }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -144,10 +149,12 @@ test('mints a product- and user-scoped token with multipart claims', async () =>
     },
   });
   assert.equal(token, jwt);
+  assert.equal(sentUserId, 'customer_user_01');
+  assert.equal(sentProduct, 'document_verification');
   assert.ok(request?.body instanceof FormData);
   const form = request?.body as FormData;
-  assert.equal(form.get('user_id'), 'customer_user_01');
-  assert.equal(form.get('product'), 'document_verification');
+  assert.equal(form.get('user_id'), null);
+  assert.equal(form.get('product'), null);
   const headers = request?.headers as Record<string, string>;
   assert.equal(headers['content-type'], undefined);
 });
@@ -155,9 +162,11 @@ test('mints a product- and user-scoped token with multipart claims', async () =>
 test('allows product-only token claims and rejects malformed or unbound user claims before network access', async () => {
   let calls = 0;
   let body: BodyInit | null | undefined;
+  let sentProduct: FormDataEntryValue | null = null;
   const fetcher = async (_input: RequestInfo | URL, init?: RequestInit) => {
     calls += 1;
     body = init?.body;
+    sentProduct = (init?.body as FormData).get('product');
     return new Response(JSON.stringify({ token: jwt }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -169,7 +178,8 @@ test('allows product-only token claims and rejects malformed or unbound user cla
     fetcher,
   });
   assert.ok(body instanceof FormData);
-  assert.equal((body as FormData).get('product'), 'enhanced_kyc');
+  assert.equal(sentProduct, 'enhanced_kyc');
+  assert.equal((body as FormData).get('product'), null);
   assert.equal((body as FormData).get('user_id'), null);
 
   const callsBeforeInvalid = calls;
