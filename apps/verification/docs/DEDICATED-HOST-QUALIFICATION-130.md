@@ -184,7 +184,7 @@
 - [x] MTS-HQ-121: Store the qualification record in the repository with exact commit and image digests.
 - [x] MTS-HQ-122: Attach sanitized host inventory, parser-sidecar, tmpfs, cgroup and effective host persistence evidence to the qualification record.
 - [x] MTS-HQ-123: Attach container inspection, mount, capability and network-isolation evidence.
-- [ ] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture.
+- [x] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture. Native x86_64 and AArch64 GitHub Actions runners compiled and executed the production launcher with a probe; both verified AF_UNIX socketpair/send/receive remains available while socket(AF_INET), connect, bind, listen, accept, accept4 and io_uring_setup/enter/register return EPERM. The full Docker runtime qualification remains separately evidenced on x86_64.
 - [x] MTS-HQ-125: Attach synthetic test results and confirm no real customer or provider data was used.
 - [x] MTS-HQ-126: Record all exceptions, failed tests, missing permissions and unverified assumptions.
 - [ ] MTS-HQ-127: Require an independent security reviewer to inspect the host and parser evidence.
