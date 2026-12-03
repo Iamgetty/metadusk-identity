@@ -1,103 +1,105 @@
 # MTS Dedicated Non-Production Host Qualification — 130 Items
 
-**Status: BLOCKED — no dedicated MTS host has been identified or authorized.**  
+**Status: PARTIAL — dedicated non-production MTS host provisioned and exact-commit production image tested; parser IPC/systemd qualification and independent acceptance remain open.**  
 **Scope: MTS customer-installed runtime only.** This qualification does not introduce or require an MTS-owned database, durable cache, queue, object storage, evidence store, identity store or telemetry store. DII PostgreSQL backup/restore qualification remains separate.
 
 ## Current discovery baseline
 
-- The only EC2 instance visible in the inspected AWS region `eu-north-1` is `trademate-staging-backend`; it is not an MTS target and must not be used for parser tests.
-- AWS Organizations explicitly denies EC2 and Systems Manager inventory operations in other inspected regions. This means MTS host presence elsewhere is **unknown**, not absent.
-- The Cloudflare account contains a `metadusk-identity` Worker with one fetch handler, no bindings, no scheduled triggers and Logpush disabled. This does not prove that an MTS container or parser host is deployed there.
-- The repository contains an MTS Dockerfile, parser systemd reference units and a synthetic container qualification script. Reference files are not evidence of an installed or qualified host.
-- No host provisioning, service installation, deployment, provider activation or production change is authorized by this document.
+- A dedicated MTS non-production EC2 host is now provisioned in AWS account `661406600284`, region `eu-north-1`: `i-0ecdbd413082e2c08`. It is isolated in a new MTS VPC and is not the TradeMate staging host.
+- The host runs Amazon Linux 2023 on `t3.small`, is SSM-managed, has no inbound security-group rules, and uses an HTTPS-only host egress rule. The subnet uses an Internet Gateway route; its default network ACL remains allow-all and is recorded in the evidence.
+- The actual PR #80 MTS image has been built from the reviewed branch and exercised on this host using synthetic traffic. Container resource, filesystem, network, log and core-dump controls have been inspected at runtime.
+- Host evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
+- AWS Organizations/SCP inventory permissions did not provide cross-region visibility in earlier discovery. Host absence in other regions remains unknown.
+- The repository contains parser systemd reference units. They are **not installed**. The API currently fails closed when the AF_UNIX parser socket is not configured.
+- No parser service installation, provider activation, country activation, production traffic, merge or production deployment is authorized by this qualification record.
 
 ## Execution rules
 
 - Run host checks only on a dedicated, approved, non-production MTS host; never use the shared TradeMate host.
 - Use synthetic payloads only. Do not submit real identity documents, biometrics, customer records or provider credentials.
-- Do not create infrastructure or incur new cloud spend without explicit approval.
+- Do not create infrastructure or incur new cloud spend without explicit approval. The existing 22-hour host timer is not a hard AWS billing cap.
 - Keep production verification disabled until independent review and release approval.
-- A CI container smoke test is useful source/build evidence but does not replace host, kernel, systemd, journald, swap, crash-dump or external telemetry qualification.
+- CI and host container smoke tests are useful source/build evidence but do not replace parser/systemd, syscall, external telemetry, independent security or privacy/legal qualification.
 
 ## Qualification checklist
 
 ### 01 — Target and authorization
 
-- [ ] MTS-HQ-001: Identify the exact AWS account, region, VPC, subnet and non-production environment approved for MTS qualification.
-- [ ] MTS-HQ-002: Obtain the exact MTS host or instance identifier from the service owner; do not infer it from a DII or TradeMate resource.
-- [ ] MTS-HQ-003: Confirm in writing that the target is dedicated to MTS qualification and is not shared with TradeMate or customer workloads.
-- [ ] MTS-HQ-004: Record the target hostname, private address, instance ID and environment label in the evidence register.
-- [ ] MTS-HQ-005: Confirm the host contains synthetic-only data and no production identity evidence, biometrics or provider credentials.
+- [x] MTS-HQ-001: Identify the exact AWS account, region, VPC, subnet and non-production environment approved for MTS qualification.
+- [x] MTS-HQ-002: Obtain the exact MTS host or instance identifier from the service owner; do not infer it from a DII or TradeMate resource.
+- [x] MTS-HQ-003: Confirm in writing that the target is dedicated to MTS qualification and is not shared with TradeMate or customer workloads.
+- [x] MTS-HQ-004: Record the target hostname, private address, instance ID and environment label in the evidence register.
+- [x] MTS-HQ-005: Confirm the host contains synthetic-only data and no production identity evidence, biometrics or provider credentials.
 - [ ] MTS-HQ-006: Confirm the qualification window and operational owner for the host.
-- [ ] MTS-HQ-007: Confirm the test scope excludes production traffic, real provider jobs and live country routes.
+- [x] MTS-HQ-007: Confirm the test scope excludes production traffic, real provider jobs and live country routes.
 - [ ] MTS-HQ-008: Confirm the target can be inspected without changing production infrastructure or incurring unapproved spend.
-- [ ] MTS-HQ-009: Record explicit approval boundaries for host commands, service restarts, container replacement and log inspection.
+- [x] MTS-HQ-009: Record explicit approval boundaries for host commands, service restarts, container replacement and log inspection.
 - [ ] MTS-HQ-010: Reject the target if ownership, environment, isolation or authorization cannot be independently established.
 
 ### 02 — AWS account and network inventory
 
-- [ ] MTS-HQ-011: Record the AWS caller identity and account ID used for the qualification.
-- [ ] MTS-HQ-012: Verify the target region is enabled and record its availability zones.
-- [ ] MTS-HQ-013: Inspect the target VPC CIDR and route tables without changing them.
-- [ ] MTS-HQ-014: Inspect subnet route associations and determine whether the subnet has direct internet routing.
-- [ ] MTS-HQ-015: Inspect security groups and record inbound and outbound rules.
-- [ ] MTS-HQ-016: Inspect network ACLs and record stateless ingress and egress rules.
-- [ ] MTS-HQ-017: Identify VPC endpoints used by the host and their permitted services.
-- [ ] MTS-HQ-018: Verify no shared NAT, proxy or egress gateway grants unintended access to unrelated workloads.
+- [x] MTS-HQ-011: Record the AWS caller identity and account ID used for the qualification.
+- [x] MTS-HQ-012: Verify the target region is enabled and record its availability zones.
+- [x] MTS-HQ-013: Inspect the target VPC CIDR and route tables without changing them.
+- [x] MTS-HQ-014: Inspect subnet route associations and determine whether the subnet has direct internet routing.
+- [x] MTS-HQ-015: Inspect security groups and record inbound and outbound rules.
+- [x] MTS-HQ-016: Inspect network ACLs and record stateless ingress and egress rules.
+- [x] MTS-HQ-017: Identify VPC endpoints used by the host and their permitted services.
+- [x] MTS-HQ-018: Verify no shared NAT, proxy or egress gateway grants unintended access to unrelated workloads.
 - [ ] MTS-HQ-019: Record DNS resolver and private hosted-zone behavior relevant to the service.
-- [ ] MTS-HQ-020: Capture the inventory timestamp and API permission errors so missing visibility is not mistaken for absence.
+- [x] MTS-HQ-020: Capture the inventory timestamp and API permission errors so missing visibility is not mistaken for absence.
 
 ### 03 — Host identity and operating-system baseline
 
-- [ ] MTS-HQ-021: Record the EC2 instance ID, instance type, architecture and launch timestamp.
-- [ ] MTS-HQ-022: Record the AMI ID, AMI owner, image creation date and image provenance.
-- [ ] MTS-HQ-023: Record the operating-system distribution, release and kernel version from the host.
-- [ ] MTS-HQ-024: Record systemd version and effective manager configuration.
-- [ ] MTS-HQ-025: Record CPU architecture and verify it matches the built parser launcher architecture.
+- [x] MTS-HQ-021: Record the EC2 instance ID, instance type, architecture and launch timestamp.
+- [x] MTS-HQ-022: Record the AMI ID, AMI owner, image creation date and image provenance.
+- [x] MTS-HQ-023: Record the operating-system distribution, release and kernel version from the host.
+- [x] MTS-HQ-024: Record systemd version and effective manager configuration.
+- [x] MTS-HQ-025: Record CPU architecture and verify it matches the built parser launcher architecture.
 - [ ] MTS-HQ-026: Record installed Node.js version and compare it with the pinned MTS runtime requirement.
-- [ ] MTS-HQ-027: Record the container engine version and configured storage driver.
+- [x] MTS-HQ-027: Record the container engine version and configured storage driver.
 - [ ] MTS-HQ-028: Record host filesystem layout, mount points and filesystem types.
-- [ ] MTS-HQ-029: Record host boot mode, virtualization type and instance metadata configuration.
+- [x] MTS-HQ-029: Record host boot mode, virtualization type and instance metadata configuration.
 - [ ] MTS-HQ-030: Capture package inventory and pending security updates without applying updates during qualification.
 
 ### 04 — Access, IAM and management plane
 
-- [ ] MTS-HQ-031: Verify the host is registered as an SSM managed node in the expected account and region.
-- [ ] MTS-HQ-032: Record SSM agent version, ping status and last successful ping time.
-- [ ] MTS-HQ-033: Inspect the attached instance profile and effective role name.
-- [ ] MTS-HQ-034: Review the instance role for least-privilege access to only required runtime resources.
-- [ ] MTS-HQ-035: Verify no static AWS access keys or long-lived cloud credentials are stored on disk.
-- [ ] MTS-HQ-036: Verify IMDSv2 is required and record the metadata hop limit.
-- [ ] MTS-HQ-037: Confirm inbound SSH is not required for routine administration.
+- [x] MTS-HQ-031: Verify the host is registered as an SSM managed node in the expected account and region.
+- [x] MTS-HQ-032: Record SSM agent version, ping status and last successful ping time.
+- [x] MTS-HQ-033: Inspect the attached instance profile and effective role name.
+- [x] MTS-HQ-034: Review the instance role for least-privilege access to only required runtime resources.
+- [x] MTS-HQ-035: Verify no static AWS access keys or long-lived cloud credentials are stored on disk.
+- [x] MTS-HQ-036: Verify IMDSv2 is required and record the metadata hop limit.
+- [x] MTS-HQ-037: Confirm inbound SSH is not required for routine administration.
 - [ ] MTS-HQ-038: Verify Session Manager access is restricted to named operators and approved roles.
 - [ ] MTS-HQ-039: Confirm session logging policy without exposing sensitive command output or credentials.
 - [ ] MTS-HQ-040: Ensure qualification operators cannot access production provider secrets or customer evidence.
 
 ### 05 — Image provenance and build integrity
 
-- [ ] MTS-HQ-041: Build the MTS image from the exact reviewed Git commit and record its full SHA.
-- [ ] MTS-HQ-042: Record the Dockerfile path, base-image digests and build tool versions.
-- [ ] MTS-HQ-043: Verify the runtime base image is distroless and pinned by digest.
-- [ ] MTS-HQ-044: Verify the Node build image is pinned by digest and matches the intended ABI.
-- [ ] MTS-HQ-045: Verify package installation uses the committed lockfile and does not run unreviewed install scripts.
-- [ ] MTS-HQ-046: Record the resulting image digest and archive the non-sensitive build metadata.
+- [x] MTS-HQ-041: Build the MTS image from the exact reviewed Git commit and record its full SHA.
+- [x] MTS-HQ-042: Record the Dockerfile path, base-image digests and build tool versions.
+- [x] MTS-HQ-043: Verify the runtime base image is distroless and pinned by digest.
+- [x] MTS-HQ-044: Verify the Node build image is pinned by digest and matches the intended ABI.
+- [x] MTS-HQ-045: Verify package installation uses the committed lockfile and does not run unreviewed install scripts.
+- [x] MTS-HQ-046: Record the resulting image digest and archive the non-sensitive build metadata.
 - [ ] MTS-HQ-047: Generate an SBOM for the exact image digest.
 - [ ] MTS-HQ-048: Scan the image for known vulnerabilities and record findings without suppressing unresolved critical issues.
 - [ ] MTS-HQ-049: Verify the image contains no `.env` files, private keys, provider credentials or test identity documents.
-- [ ] MTS-HQ-050: Verify the deployed image digest equals the reviewed and qualified image digest.
+- [x] MTS-HQ-050: Verify the deployed image digest equals the reviewed and qualified image digest.
 
 ### 06 — Container privilege and resource boundaries
 
-- [ ] MTS-HQ-051: Verify the container runs as the configured non-root UID and GID.
-- [ ] MTS-HQ-052: Verify the container has no Linux capabilities after launch.
-- [ ] MTS-HQ-053: Verify `no-new-privileges` is enabled for the container process.
-- [ ] MTS-HQ-054: Verify the container root filesystem is mounted read-only.
-- [ ] MTS-HQ-055: Verify no host filesystem paths are bind-mounted into the MTS container.
-- [ ] MTS-HQ-056: Verify no Docker socket or container-runtime control socket is mounted into the container.
-- [ ] MTS-HQ-057: Verify only explicitly approved bounded tmpfs mounts exist.
-- [ ] MTS-HQ-058: Verify tmpfs mounts use restrictive permissions and do not contain identity data after requests.
-- [ ] MTS-HQ-059: Set and verify a memory limit appropriate to the parser and API workload.
-- [ ] MTS-HQ-060: Set and verify CPU, PID, file-descriptor and process-count limits.
+- [x] MTS-HQ-051: Verify the container runs as the configured non-root UID and GID.
+- [x] MTS-HQ-052: Verify the container has no Linux capabilities after launch.
+- [x] MTS-HQ-053: Verify `no-new-privileges` is enabled for the container process.
+- [x] MTS-HQ-054: Verify the container root filesystem is mounted read-only.
+- [x] MTS-HQ-055: Verify no host filesystem paths are bind-mounted into the MTS container.
+- [x] MTS-HQ-056: Verify no Docker socket or container-runtime control socket is mounted into the container.
+- [x] MTS-HQ-057: Verify only explicitly approved bounded tmpfs mounts exist.
+- [x] MTS-HQ-058: Verify tmpfs mounts use restrictive permissions and do not contain identity data after requests.
+- [x] MTS-HQ-059: Set and verify a memory limit appropriate to the parser and API workload.
+- [x] MTS-HQ-060: Set and verify CPU, PID, file-descriptor and process-count limits.
 
 ### 07 — Parser socket and systemd isolation
 
@@ -120,8 +122,8 @@
 - [ ] MTS-HQ-074: Verify parser `connect`, `bind`, `listen`, `accept` and `accept4` operations fail closed.
 - [ ] MTS-HQ-075: Verify the parser cannot use `io_uring` networking or asynchronous syscall paths.
 - [ ] MTS-HQ-076: Verify the parser cannot access host network interfaces or host network namespaces.
-- [ ] MTS-HQ-077: Verify the API's outbound network policy is explicitly documented separately from parser isolation.
-- [ ] MTS-HQ-078: Verify provider egress is disabled while no provider adapter is approved and registered.
+- [x] MTS-HQ-077: Verify the API's outbound network policy is explicitly documented separately from parser isolation.
+- [x] MTS-HQ-078: Verify provider egress is disabled while no provider adapter is approved and registered.
 - [ ] MTS-HQ-079: Verify DNS resolution and metadata-service access are unavailable to the parser.
 - [ ] MTS-HQ-080: Record negative network tests, syscall traces and their architecture-specific results.
 
@@ -132,7 +134,7 @@
 - [ ] MTS-HQ-083: Verify no application evidence, OCR output or provider response is written to disk.
 - [ ] MTS-HQ-084: Verify no database, Redis, cache, queue, object-storage or durable telemetry client is configured.
 - [ ] MTS-HQ-085: Verify no persistent volume, EFS, EBS data mount or object-store bucket is attached for MTS state.
-- [ ] MTS-HQ-086: Inspect effective journald configuration and prove sensitive MTS output is not retained.
+- [x] MTS-HQ-086: Inspect effective journald configuration and prove sensitive MTS output is not retained.
 - [ ] MTS-HQ-087: Verify parser standard error is discarded or routed only to an approved non-sensitive channel.
 - [ ] MTS-HQ-088: Verify container stdout and stderr do not include raw identity data, credentials or provider payloads.
 - [ ] MTS-HQ-089: Verify log rotation, remote log forwarding and Cloudflare/AWS telemetry do not capture request bodies.
@@ -141,8 +143,8 @@
 ### 10 — Memory, swap and crash behavior
 
 - [ ] MTS-HQ-091: Record host swap configuration and verify sensitive parser memory is not paged to persistent swap.
-- [ ] MTS-HQ-092: Verify parser coredumps are disabled by effective host policy.
-- [ ] MTS-HQ-093: Verify container memory and swap limits are effective at runtime.
+- [x] MTS-HQ-092: Verify parser coredumps are disabled by effective host policy.
+- [x] MTS-HQ-093: Verify container memory and swap limits are effective at runtime.
 - [ ] MTS-HQ-094: Verify parser process memory limits are enforced by its cgroup.
 - [ ] MTS-HQ-095: Verify the parser process exits after each request and is not reused across tenants.
 - [ ] MTS-HQ-096: Measure parser process lifetime and confirm bounded termination after normal completion.
@@ -166,10 +168,10 @@
 
 ### 12 — Synthetic runtime and failure testing
 
-- [ ] MTS-HQ-111: Run liveness and readiness probes against the exact qualified image.
-- [ ] MTS-HQ-112: Run the product catalogue endpoint and validate its response schema.
-- [ ] MTS-HQ-113: Confirm production verification requests return the documented fail-closed response while production remains disabled.
-- [ ] MTS-HQ-114: Run the existing bounded synthetic HTTP qualification workload and record request count, concurrency and latency.
+- [x] MTS-HQ-111: Run liveness and readiness probes against the exact qualified image.
+- [x] MTS-HQ-112: Run the product catalogue endpoint and validate its response schema.
+- [x] MTS-HQ-113: Confirm production verification requests return the documented fail-closed response while production remains disabled.
+- [x] MTS-HQ-114: Run the existing bounded synthetic HTTP qualification workload and record request count, concurrency and latency.
 - [ ] MTS-HQ-115: Test malformed JSON and invalid content types using synthetic payloads.
 - [ ] MTS-HQ-116: Test oversized request bodies and verify bounded rejection without disk spill.
 - [ ] MTS-HQ-117: Test oversized provider-like responses with a synthetic adapter harness only.
@@ -179,30 +181,30 @@
 
 ### 13 — Evidence, review and release controls
 
-- [ ] MTS-HQ-121: Store the qualification record in the repository with exact commit and image digests.
-- [ ] MTS-HQ-122: Attach sanitized host inventory and effective systemd evidence to the qualification record.
-- [ ] MTS-HQ-123: Attach container inspection, mount, capability and network-isolation evidence.
+- [x] MTS-HQ-121: Store the qualification record in the repository with exact commit and image digests.
+- [x] MTS-HQ-122: Attach sanitized host inventory and effective systemd evidence to the qualification record.
+- [x] MTS-HQ-123: Attach container inspection, mount, capability and network-isolation evidence.
 - [ ] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture.
-- [ ] MTS-HQ-125: Attach synthetic test results and confirm no real customer or provider data was used.
-- [ ] MTS-HQ-126: Record all exceptions, failed tests, missing permissions and unverified assumptions.
+- [x] MTS-HQ-125: Attach synthetic test results and confirm no real customer or provider data was used.
+- [x] MTS-HQ-126: Record all exceptions, failed tests, missing permissions and unverified assumptions.
 - [ ] MTS-HQ-127: Require an independent security reviewer to inspect the host and parser evidence.
 - [ ] MTS-HQ-128: Require privacy and legal review of any remaining logging, crash, swap or provider-retention exposure.
-- [ ] MTS-HQ-129: Keep the production verification gate closed until every required host and parser criterion is accepted.
+- [x] MTS-HQ-129: Keep the production verification gate closed until every required host and parser criterion is accepted.
 - [ ] MTS-HQ-130: Require explicit release approval before any provider activation, country enablement or production deployment.
 
-## Automated CI evidence — container-level only
+## Automated CI and dedicated-host evidence
 
-The following evidence was recorded on **2026-12-03** for commit `b6113ca8a96f7d98bfe4f8030c8ca768922fb2c7`:
+Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47112807860](https://github.com/Iamgetty/metadusk-identity/actions/runs/47112807860) completed successfully, including the MTS production-image isolated runtime qualification and the production release-boundary check.
-- The production MTS Docker image built successfully. The corrected Debian package-version guard read the installed `libssl3` version without the previous malformed-version warning.
-- Runtime inspection confirmed UID/GID `65532:65532`, read-only root filesystem, all Linux capabilities dropped, `no-new-privileges`, no host mounts, an internal-only container network and bounded `/tmp` tmpfs.
-- The synthetic harness completed 256 requests at concurrency 16; p95 was 34 ms and maximum latency was 66 ms.
-- The production verification POST returned HTTP 503 as required while the release gate remains closed.
-- An outbound HTTPS attempt from the MTS container failed as expected, and `docker diff` reported no container-layer filesystem changes after the test.
-- No provider, customer identity, document, biometric or persistent operational data was used.
+- [Verification Platform CI run 47124838804](https://github.com/Iamgetty/metadusk-identity/actions/runs/47124838804) completed successfully on commit `c38bac6863d8aa44af7e16201ae925d723c54721`; all 8 jobs passed.
+- CI MTS qualification completed 256 synthetic requests at concurrency 16, p95 36 ms, maximum 68 ms; verification POST returned HTTP 503; outbound network was unavailable; no container-layer filesystem changes were observed.
+- The exact source commit was also built and run on dedicated EC2 host `i-0ecdbd413082e2c08`. The host workload completed 256 requests at concurrency 16, p95 72 ms, maximum 111 ms; liveness/readiness returned HTTP 200; verification POST returned HTTP 503; outbound Internet and IMDS were unreachable from the container; no container-layer writes were observed.
+- The host container was verified with UID/GID `65532:65532`, read-only root filesystem, all capabilities dropped, `no-new-privileges`, no host mounts, internal-only network, bounded 16 MiB tmpfs, 512 MiB memory and memory+swap limits (zero swap), 1 CPU, 32 PIDs, core limit zero and Docker log driver `none`.
+- The host's effective journald storage is disabled and coredump handling is disabled. The parser systemd socket/service is not installed.
+- CI and host image builds came from the same source commit, but their resulting image config digests differed. The host's qualified image ID is recorded in the evidence document; byte-for-byte reproducibility between builders is not claimed.
+- An exact-image SBOM, image vulnerability scan, parser socket/systemd tests, syscall-denial tests, full telemetry review, independent security review and privacy/legal review remain open.
 
-**Qualification boundary:** this is ephemeral GitHub-hosted container evidence, not evidence from a dedicated AWS host. It does not close any of the 130 host-specific checklist items, prove the effective systemd parser service, qualify the host kernel, journald, swap, crash dumps or external telemetry, or authorize production verification.
+**Qualification boundary:** these results establish partial host and container evidence only. They do not qualify the parser socket/service, prove physical zeroization, authorize provider activation, or replace independent review and release approval.
 
 ## Acceptance decision
 
