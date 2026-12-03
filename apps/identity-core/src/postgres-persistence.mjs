@@ -139,6 +139,7 @@ export class PostgresOAuthStateStore {
    if(!candidate.rows[0]||candidate.rows[0].client_id!==expectedClientId){await client.query('COMMIT');return {status:'invalid'};}
    try { await lockActiveOAuthParties(client,candidate.rows[0].identity_id,candidate.rows[0].client_id); }
    catch(error) { if(error?.code==='INVALID_CLIENT'||error?.code==='IDENTITY_NOT_ACTIVE'){await client.query('COMMIT');return {status:'invalid'};} throw error; }
+   const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[candidate.rows[0].identity_id,candidate.rows[0].client_id]);
    const found=await client.query('SELECT family_id,identity_id,client_id,scopes,auth_time,expires_at,consumed_at,revoked_at FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 FOR UPDATE',[tokenHash,expectedClientId]);
    const row=found.rows[0];
    if(!row){await client.query('COMMIT');return {status:'invalid'};}
@@ -152,7 +153,6 @@ export class PostgresOAuthStateStore {
    }
    if(requestedScopes&&requestedScopes.some(scope=>!row.scopes.includes(scope))){await client.query('COMMIT');return {status:'invalid_scope'};}
    if(new Date(row.expires_at).getTime()<=now*1000){await client.query('COMMIT');return {status:'expired'};}
-   const consent=await client.query('SELECT scopes FROM oauth_consents WHERE identity_id=$1 AND client_id=$2 AND revoked_at IS NULL FOR SHARE',[row.identity_id,row.client_id]);
    if(!consent.rows[0]||row.scopes.some(scope=>!consent.rows[0].scopes.includes(scope))) {
     await client.query('UPDATE oauth_refresh_tokens SET revoked_at=now() WHERE family_id=$1',[row.family_id]);
     await client.query('COMMIT');
