@@ -59,24 +59,27 @@ export function smileIdApiOrigin(environment: SmileIdEnvironment): string {
  */
 export function createSmileIdSignature(
   configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>,
-  timestamp = new Date().toISOString(),
+  timestamp: string | number = new Date().toISOString(),
 ): { signature: string; timestamp: string } {
-  if (typeof timestamp !== 'string' || timestamp.length < 1 || timestamp.length > 64 ||
-      !Number.isFinite(Date.parse(timestamp))) {
+  const isoTimestamp = typeof timestamp === 'number'
+    ? new Date(timestamp).toISOString()
+    : timestamp;
+  if (typeof isoTimestamp !== 'string' || isoTimestamp.length < 1 || isoTimestamp.length > 64 ||
+      !Number.isFinite(Date.parse(isoTimestamp))) {
     throw new Error('A valid Smile ID signature timestamp is required.');
   }
   const signature = createHmac('sha256', configuration.apiKey)
-    .update(timestamp, 'utf8')
+    .update(isoTimestamp, 'utf8')
     .update(configuration.partnerId, 'utf8')
     .update('sid_request', 'utf8')
     .digest('base64');
-  return { signature, timestamp };
+  return { signature, timestamp: isoTimestamp };
 }
 
 /** Constant-time comparison for a provider callback/response signature. */
 export function verifySmileIdSignature(
   configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>,
-  timestamp: string,
+  timestamp: string | number,
   receivedSignature: string,
 ): boolean {
   if (typeof receivedSignature !== 'string' || receivedSignature.length > 256 ||
