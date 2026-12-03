@@ -38,6 +38,8 @@ test("rejects non-HTTPS, non-Lambda, and cross-region destinations", async () =>
     "http://abc.lambda-url.eu-north-1.on.aws/",
     "https://example.com/",
     "https://abc.lambda-url.us-east-1.on.aws/",
+    "https://nested.attacker.lambda-url.eu-north-1.on.aws/",
+    "https://abc.lambda-url.eu.north.1.on.aws/",
     "https://user:pass@abc.lambda-url.eu-north-1.on.aws/",
   ]) {
     await assert.rejects(
