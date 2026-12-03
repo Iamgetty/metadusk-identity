@@ -78,8 +78,8 @@ export async function prepareSmileIdWebApiJob(
   const now = options.now ?? (() => new Date());
   const timestamp = now().toISOString();
   const signature = createSmileIdSignature(configuration, timestamp);
-  const jobId = randomUUID();
-  const userId = input.userReference ?? randomUUID();
+  const jobId: string = randomUUID();
+  const userId: string = input.userReference ?? randomUUID();
   const payload = {
     source_sdk: 'rest_api',
     source_sdk_version: '1.0.0',
