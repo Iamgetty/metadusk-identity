@@ -141,7 +141,7 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
       !isAfricanCountryCode(request.countryCode) ||
       typeof request.productId !== 'string' || !PRODUCT_ID.test(request.productId)) throw new CoverageUnavailableError();
   if (request.verificationKind !== undefined &&
-      !['government_id', 'business_registry', 'proof_of_address', 'age_estimation', 'face_match', 'liveness', 'phone', 'email', 'bank_account', 'sanctions_screening', 'pep_screening', 'adverse_media', 'travel_rule'].includes(request.verificationKind)) {
+      !['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule'].includes(request.verificationKind)) {
     throw new CoverageUnavailableError();
   }
 
