@@ -267,12 +267,18 @@ export function buildSmileIdEvidenceArchive(images: readonly SmileIdEvidenceImag
     throw new SmileIdWebApiError();
   }
   const decoded: Buffer[] = [];
+  let totalImageBytes = 0;
   try {
     const metadataImages = images.map((item, index) => {
       if (!item || (item.imageTypeId !== 0 && item.imageTypeId !== 2)) {
         throw new SmileIdWebApiError();
       }
       const data = decodeEvidenceImage(item.imageBase64);
+      totalImageBytes += data.length;
+      if (totalImageBytes > MAX_ARCHIVE_BYTES - 1024) {
+        data.fill(0);
+        throw new SmileIdWebApiError();
+      }
       decoded.push(data);
       const extension = data[0] === 0xff ? 'jpg' : 'png';
       return {
