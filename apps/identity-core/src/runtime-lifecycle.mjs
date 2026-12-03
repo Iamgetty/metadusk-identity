@@ -41,10 +41,18 @@ export function createGracefulShutdown({ server, pool = null, closeDependencies 
         }
       } finally {
         if (drainTimer) clearTimeout(drainTimer);
-        if (pool) await pool.end();
-        for (const close of closeDependencies) await close();
+        const cleanupErrors = [];
+        if (pool) {
+          try { await pool.end(); } catch (error) { cleanupErrors.push(error); }
+        }
+        for (const close of closeDependencies) {
+          try { await close(); } catch (error) { cleanupErrors.push(error); }
+        }
+        if (closeError || cleanupErrors.length) {
+          const errors = [...(closeError ? [closeError] : []), ...cleanupErrors];
+          throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'Graceful shutdown cleanup failed.');
+        }
       }
-      if (closeError) throw closeError;
     })();
     return shutdownPromise;
   };

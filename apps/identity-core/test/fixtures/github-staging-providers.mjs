@@ -43,7 +43,7 @@ const groups = {
   organisations: ['create', 'find', 'listForIdentity', 'membership', 'members', 'addMember', 'updateRole', 'removeMember'],
   serviceIdentities: ['create', 'find', 'authenticate', 'rotate', 'revoke'],
   federation: ['create', 'list', 'find', 'findByAudience', 'revoke'],
-  oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
+  oauthState: ['getConsent', 'saveConsent', 'createPending', 'consumePending', 'createAuthorizationCode', 'getAuthorizationCodeChallenge', 'redeemAuthorizationCode', 'recordIssuedToken', 'isTokenRevoked', 'revokeToken', 'revokeConsent'],
 };
 
 export function createCustomerMetadataStore({ tenantId }) {
@@ -61,7 +61,7 @@ export function createCustomerMetadataStore({ tenantId }) {
       };
     }
   }
-  provider.oauthState.contractVersion = '1.1.0';
+  provider.oauthState.contractVersion = '1.2.0';
   provider.healthCheck = async context => context.tenantId === tenantId;
   return provider;
 }
