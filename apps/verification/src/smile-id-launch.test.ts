@@ -148,6 +148,7 @@ test('Smile ID signatures normalize numeric timestamps to ISO 8601', () => {
 
 
 import { submitSmileIdBasicKyc } from './smile-id-client.js';
+import { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
 
 test('Smile ID Basic KYC clears nested provider response strings, including arrays', async () => {
   const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
@@ -173,6 +174,7 @@ test('Smile ID Basic KYC clears nested provider response strings, including arra
   const result = await submitSmileIdBasicKyc(configuration, {
     countryCode: 'NG', idType: 'NIN', idNumber: '12345678901',
   }, {
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
     now: () => new Date(timestamp),
     fetcher: async (input, init) => {
       const body = JSON.parse(String(init?.body)) as { partner_params: { job_id: string; user_id: string } };
