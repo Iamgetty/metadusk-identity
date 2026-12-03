@@ -116,7 +116,7 @@ The API process called the production `validateEvidenceInIsolatedProcess` functi
 
 A bounded load test ran 8 synthetic PDF requests in four batches at concurrency 2. Batch durations were 788, 872, 814 and 815 ms; p95 batch duration 872 ms, maximum 872 ms. A separate 3-request simultaneous overload test accepted two requests and rejected the third with `EvidenceParserUnavailableError`, matching the configured concurrency cap. No request payloads were persisted.
 
-The sidecar's supervisor creates a fresh native-launcher child per accepted socket connection and only returns a one-byte result after that child exits with code zero. The sidecar keeps the socket's response half open after the API half-closes its request stream. Invalid response bytes, child errors, nonzero exits and timeout paths fail closed. The full timeout/cancellation and process-crash matrix remains open.
+The sidecar's supervisor creates a fresh native-launcher child per accepted socket connection and only returns a one-byte result after that child exits with code zero. The sidecar keeps the socket's response half open after the API half-closes its request stream. Invalid response bytes, child errors and nonzero exits fail closed. After completed requests, no parser child process remained. DNS lookup and the EC2 metadata endpoint were unreachable from the parser container. The full timeout/cancellation and process-crash matrix remains open.
 
 ## Host persistence and crash controls
 
@@ -133,22 +133,22 @@ No static AWS credentials, `.env` files, private-key files or provider credentia
 
 ## CI evidence
 
-- Latest completed full Verification Platform CI: [run 47132399935](https://github.com/Iamgetty/metadusk-identity/actions/runs/47132399935), commit `604e5ef5e69fe9bc4ce5fb9c4e758d5a0baf7fd5`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
-- The MTS integration job verified the 16 MiB tmpfs from inside the parser container, socket UID/mode, no-network parser, internal-only API, no host bind mounts, real synthetic PDF parsing, malformed PDF rejection, fail-closed behavior when the sidecar is stopped, socket recovery after restart, and no unexpected container-layer writes.
-- The service typecheck and test job passed. The SDK, CLI, identity-core, self-hosted Compose and security/SBOM jobs also passed.
-- A further CI run on the subsequent branch head is in progress; its result is not represented as passed here.
+- [Verification Platform CI run 47133052490](https://github.com/Iamgetty/metadusk-identity/actions/runs/47133052490) completed successfully on commit `48a38d98fe04c4e3b0bf8fbb60cab073cb3fd050`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary verification.
+- The service test suite passed all 62 tests. The new parser-sidecar test verifies private AF_UNIX socket ownership/mode, a bounded one-shot parser child, successful response handling and fail-closed behavior when a child exits nonzero.
+- The native x86_64 seccomp probe passed: IPv4 socket creation, connect, bind, listen, accept, accept4 and io_uring syscalls return `EPERM`; AF_UNIX socketpair remains available for internal IPC.
+- CI sidecar integration verified real synthetic PDF parsing, malformed PDF rejection, API fail-closed behavior when the sidecar stops, sidecar restart recovery, 16 MiB tmpfs inside the parser container, socket ownership/mode, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
+- Identity-core, SDK, CLI, security/SBOM, self-hosted Compose and release-boundary jobs also passed.
 - CI generates a repository/dependency SBOM. An SBOM for the exact host image digest and an image vulnerability scan remain outstanding.
 
 PR #80 remains open, draft and unmerged. No production deployment, provider activation, country activation or real identity verification has occurred.
 
 ## Open blockers and next actions
 
-1. Run the native launcher seccomp probe on the supported x86_64 host and in CI, confirming network socket creation and connect/bind/listen/accept plus io_uring syscalls fail with EPERM while AF_UNIX socketpair remains available.
-2. Complete parser crash, timeout, cancellation, oversized payload, client-disconnect, socket-permission mismatch and process-lifetime tests.
-3. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
-4. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
-5. Obtain independent security review and privacy/legal acceptance.
-6. Keep the production release gate closed until all required checks and explicit release approval are complete.
+1. Complete parser crash, timeout, cancellation, oversized payload, client-disconnect, socket-permission mismatch and process-lifetime tests.
+2. Generate an SBOM for the exact host image digest and scan that image for known vulnerabilities.
+3. Complete Cloudflare/AWS/host telemetry, request-body, trace and retention review.
+4. Obtain independent security review and privacy/legal acceptance.
+5. Keep the production release gate closed until all required checks and explicit release approval are complete.
 
 ## Acceptance decision
 
