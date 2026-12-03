@@ -238,3 +238,29 @@ The exact PR #80 head `3fcc4291c8ca987f23bbb5e9247478db6750b47b` passed Verifica
 - MTS-HQ-117: mocked V3 token endpoint responses exceeding the 16 KiB cap are rejected for both declared and streamed size. No real provider endpoint is contacted.
 
 These checks do not close the independent reviewer, telemetry inventory, legal/privacy review, architecture-coverage or release-approval items.
+
+
+## Cloudflare, AWS and host telemetry inventory — 2026-12-03
+
+Read-only inventory confirms the following telemetry and ingress boundaries for the dedicated MTS host:
+
+**Cloudflare**
+- One account-level Worker named `metadusk-identity` is deployed on the account's workers.dev subdomain. Its Worker metadata has `logpush=false`, no observability configuration, no tail consumers and no bindings. A read-only source scan found no MTS API, Smile ID, verification, TradeMate, console logging or tracing/analytics references in its 1,064-character script.
+- No Cloudflare zone matching Metadusk Identity/MTS is present.
+- The only Cloudflare Tunnel is `trademate-aws-staging`, with TradeMate staging hostnames; it is not an MTS ingress path.
+- Cloudflare account load balancer count is zero.
+
+**AWS**
+- EC2 detailed monitoring is disabled (basic infrastructure metrics only).
+- No CloudTrail trails are configured in `eu-north-1`.
+- The only CloudWatch Logs group is `/aws/rds/instance/trademate-db/postgresql`, with no MTS log group.
+- No ALB/NLB, Classic Load Balancer, API Gateway REST API or API Gateway v2 API exists in `eu-north-1`.
+- The SSM Agent is present for approved management/qualification. Session Manager preferences were not found; MTS-HQ-038/039 remain open.
+
+**Host and containers**
+- No CloudWatch Agent, Fluent Bit/Fluentd, Filebeat, Datadog, New Relic, OpenTelemetry, Sentry, Vector, Promtail, Telegraf, Collectd or X-Ray package/service was found in the read-only inventory.
+- Both MTS containers use Docker log driver `none`.
+- `systemd-journald` is active with `Storage=none`, `ForwardToSyslog=no` and `ForwardToWall=no`. `rsyslog`, `syslog-ng` and `amazon-cloudwatch-agent` are inactive. No syslog forwarding configuration was found.
+- The application server emits only safe startup messages; it does not log request headers, bodies or provider payloads.
+
+The Cloudflare tunnel and RDS log group are TradeMate staging resources, not MTS resources. They are intentionally not treated as evidence of MTS ingress or MTS telemetry. This inventory supports closing MTS-HQ-089 and MTS-HQ-100–106 only. It does not close SSM operator access/session logging, external retention terms, independent review, privacy/legal approval or release approval.
