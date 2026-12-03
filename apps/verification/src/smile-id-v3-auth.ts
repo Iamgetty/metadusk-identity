@@ -3,6 +3,41 @@ import type { SmileIdConfiguration } from './smile-id-auth.js';
 const SANDBOX_ORIGIN = 'https://testapi.smileidentity.com';
 const MAX_RESPONSE_BYTES = 16 * 1024;
 const MAX_TOKEN_LENGTH = 12 * 1024;
+const ALLOWED_V3_PRODUCTS = new Set([
+  'aml',
+  'basic_kyc',
+  'one_time_aml',
+  'biometric_kyc',
+  'address_verification',
+  'document_verification',
+  'enhanced_document_verification',
+  'enhanced_kyc',
+  'phone_number_verification',
+  'smart_selfie_authentication',
+  'smart_selfie_registration',
+  'smart_selfie_compare',
+] as const);
+
+export type SmileIdV3Product =
+  | 'aml'
+  | 'basic_kyc'
+  | 'one_time_aml'
+  | 'biometric_kyc'
+  | 'address_verification'
+  | 'document_verification'
+  | 'enhanced_document_verification'
+  | 'enhanced_kyc'
+  | 'phone_number_verification'
+  | 'smart_selfie_authentication'
+  | 'smart_selfie_registration'
+  | 'smart_selfie_compare';
+
+export interface SmileIdV3TokenClaims {
+  /** Product scope for one subsequent verification request. */
+  product?: SmileIdV3Product;
+  /** Opaque customer-generated user reference; never a national identifier. */
+  userId?: string;
+}
 
 export class SmileIdV3AuthenticationError extends Error {
   constructor() {
@@ -24,7 +59,7 @@ function validPartnerId(value: string): boolean {
  */
 export async function mintSmileIdV3SandboxToken(
   configuration: SmileIdConfiguration,
-  options: { fetcher?: typeof fetch; signal?: AbortSignal } = {},
+  options: { fetcher?: typeof fetch; signal?: AbortSignal; claims?: SmileIdV3TokenClaims } = {},
 ): Promise<string> {
   if (configuration.environment !== 'sandbox' ||
       !validPartnerId(configuration.partnerId) ||
@@ -36,11 +71,31 @@ export async function mintSmileIdV3SandboxToken(
     throw new SmileIdV3AuthenticationError();
   }
 
+  const claims = options.claims;
+  if (claims !== undefined) {
+    if (!claims || typeof claims !== 'object' || Array.isArray(claims) ||
+        Object.keys(claims).some(key => key !== 'product' && key !== 'userId') ||
+        (claims.product !== undefined && !ALLOWED_V3_PRODUCTS.has(claims.product)) ||
+        (claims.userId !== undefined &&
+          (claims.product === undefined || typeof claims.userId !== 'string' ||
+            claims.userId.length < 1 || claims.userId.length > 128 ||
+            claims.userId.trim() !== claims.userId ||
+            /[\\u0000-\\u001f\\u007f]/.test(claims.userId)))) {
+      throw new SmileIdV3AuthenticationError();
+    }
+  }
+
   const signal = options.signal
     ? AbortSignal.any([options.signal, AbortSignal.timeout(10_000)])
     : AbortSignal.timeout(10_000);
 
   try {
+    let body: FormData | undefined;
+    if (claims?.product !== undefined) {
+      body = new FormData();
+      if (claims.userId !== undefined) body.append('user_id', claims.userId);
+      body.append('product', claims.product);
+    }
     const response = await (options.fetcher ?? fetch)(`${SANDBOX_ORIGIN}/v3/token`, {
       method: 'POST',
       headers: {
