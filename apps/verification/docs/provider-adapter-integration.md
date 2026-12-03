@@ -121,3 +121,27 @@ The Smile ID V3 token exchange is implemented as a separate sandbox-only primiti
 This V3 primitive is intentionally **not wired into** the existing V1 Basic KYC (`/v1/id_verification`) or Web API job (`/v1/upload`) paths. Do not replace V1 signing or request formats with V3 headers based on endpoint-version assumptions. Before a V3 verification product is enabled, confirm the partner account's V3 entitlement, the exact product endpoint/schema, callback semantics, supported countries/document types, and data-processing approvals with Smile ID. Implement and qualify a separate V3 product adapter and callback contract, then require the same independent country/product activation gate described above.
 
 Sandbox token minting is not proof of a successful identity check, provider product qualification, country coverage, or production authorization.
+
+
+## V3 product endpoint inventory — not yet wired
+
+The current official Smile ID Go server SDK exposes these V3 product routes and product scopes. This is an API inventory only; the Metadusk runtime does not yet submit these requests.
+
+| Product | V3 route(s) | Partner-ID header in the SDK operation |
+|---|---|---|
+| Basic KYC | `POST /v3/basic_kyc`, `POST /v3/basic_kyc/sync` | Not set by the generated operation |
+| Enhanced KYC | `POST /v3/enhanced_kyc`, `POST /v3/enhanced_kyc/sync` | Not set by the generated operation |
+| Document verification | `POST /v3/document_verification` | Required |
+| Enhanced document verification | `POST /v3/enhanced_document_verification` | Required |
+| Residency document verification | `POST /v3/residency_document_verification` | Required |
+| Biometric KYC | `POST /v3/biometric_kyc` | Required |
+| Smart Selfie | `POST /v3/registration`, `POST /v3/authentication`, `POST /v3/compare` | Not set by the generated operation |
+| AML | `POST /v3/aml`, `POST /v3/aml/sync`, `POST /v3/aml/monitoring` | Not set by the generated operation |
+| Phone verification | `POST /v3/phone` | Not set by the generated operation |
+| Address verification | `POST /v3/address` | Not set by the generated operation |
+
+The generated SDK also exposes status, replay, fraud-reporting and service-catalogue operations. The exact endpoint contract must determine which token product claim, partner-ID header, user-ID header, multipart fields and response-signature validation are required.
+
+Source: https://github.com/smileidentity/smileid-sdk-go/blob/main/generated/operations/operations.go
+
+The existing V1 Basic KYC and V1 Web API job routes remain unchanged. Do not switch them to V3 merely by changing the host or adding a token header. A separate product-specific V3 adapter and callback/result-verification implementation must be qualified with synthetic tests before any sandbox verification job is considered. No V3 verification endpoint has been called by this work.
