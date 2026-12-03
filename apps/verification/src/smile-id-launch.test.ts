@@ -251,7 +251,7 @@ test('Smile ID Basic KYC rejects oversized streamed provider responses', async (
   const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
   const timestamp = '2026-12-03T12:00:00.000Z';
   const serviceOptions = {
-    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true, partnerEvidenceRef: 'partner-ticket:SMILE-12345', partnerConfirmedAt: timestamp, partnerConfirmedBy: 'partner_admin' }], new Date(timestamp)),
     now: () => new Date(timestamp),
   };
   const input = { countryCode: 'NG', idType: 'NIN', idNumber: '12345678901' };
@@ -275,7 +275,7 @@ test('Smile ID Basic KYC rejects non-JSON and oversized declared response bodies
   const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
   const timestamp = '2026-12-03T12:00:00.000Z';
   const serviceOptions = {
-    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true, partnerEvidenceRef: 'partner-ticket:SMILE-12345', partnerConfirmedAt: timestamp, partnerConfirmedBy: 'partner_admin' }], new Date(timestamp)),
     now: () => new Date(timestamp),
   };
   const input = { countryCode: 'NG', idType: 'NIN', idNumber: '12345678901' };
@@ -296,7 +296,7 @@ test('Smile ID Basic KYC rejects non-JSON and oversized declared response bodies
 
 test('Smile ID Basic KYC rejects impossible, future and out-of-policy birth dates before network calls', async () => {
   const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
-  const idTypeRegistry = new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]);
+  const idTypeRegistry = new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true, partnerEvidenceRef: 'partner-ticket:SMILE-12345', partnerConfirmedAt: timestamp, partnerConfirmedBy: 'partner_admin' }], new Date(timestamp));
   let calls = 0;
   const fetcher = async () => { calls += 1; return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); };
   for (const dateOfBirth of ['2026-02-30', '2027-01-01', '1899-12-31', '2026-13-01']) {
@@ -324,7 +324,7 @@ test('Smile ID provider response scrubbing handles deeply nested JSON without re
   const result = await submitSmileIdBasicKyc(configuration, {
     countryCode: 'NG', idType: 'NIN', idNumber: '12345678901',
   }, {
-    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true, partnerEvidenceRef: 'partner-ticket:SMILE-12345', partnerConfirmedAt: timestamp, partnerConfirmedBy: 'partner_admin' }], new Date(timestamp)),
     now: () => new Date(timestamp), fetcher,
   });
   assert.equal(result.outcome, 'verified');
