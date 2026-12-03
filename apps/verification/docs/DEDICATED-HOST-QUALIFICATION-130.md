@@ -175,7 +175,7 @@
 - [x] MTS-HQ-115: Test malformed JSON and invalid content types using synthetic payloads. `server.test.mjs` verifies both return structured 400 responses, close the connection and do not reach provider execution.
 - [x] MTS-HQ-116: Test oversized request bodies and verify bounded rejection without disk spill. Tests cover an oversized declared Content-Length and a chunked stream of 26 MiB + 1 byte; both are rejected with 413/connection close. `readJsonBody` uses bounded in-memory buffers, clears them in `finally`, and has no file-write path.
 - [x] MTS-HQ-117: Test oversized provider-like responses with a synthetic adapter harness only. The V3 token adapter's mocked fetch tests reject oversized declared and streamed responses above 16 KiB without contacting Smile ID.
-- [ ] MTS-HQ-118: Test client disconnects and request cancellation during parser processing.
+- [x] MTS-HQ-118: Test client disconnects and request cancellation during parser processing. The HTTP server test sends a synthetic PDF request to a mock private Unix parser socket, disconnects the HTTP client while parsing is pending, and asserts the parser socket closes within the bounded timeout.
 - [x] MTS-HQ-119: Test parser socket missing, inaccessible, replaced and permission-mismatched cases.
 - [x] MTS-HQ-120: Test service restart, parser crash, overload and timeout paths and verify fail-closed behavior.
 
