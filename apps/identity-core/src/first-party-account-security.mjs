@@ -1,5 +1,5 @@
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
-import {hashPassword,validatePassword} from './passwords.mjs';
+import {hashPassword,verifyPassword,validatePassword} from './passwords.mjs';
 import {normalizeEmail} from './identity-service.mjs';
 const fail=(message,code,status=400)=>Object.assign(new Error(message),{code,status});
 const digest=v=>createHash('sha256').update(v,'utf8').digest();
@@ -21,6 +21,32 @@ export function createFirstPartyAccountSecurityService({pool,identityRepository,
  async function issue(identity,purpose,send){const token=randomBytes(32).toString('base64url'),until=expiry(purpose==='password_reset'?30:1440);await pool.query('DELETE FROM identity_account_tokens WHERE identity_id=$1 AND purpose=$2 AND (consumed_at IS NOT NULL OR expires_at<=now())',[identity.id,purpose]);await pool.query('INSERT INTO identity_account_tokens(token_hash,identity_id,purpose,expires_at) VALUES($1,$2,$3,$4)',[digest(token),identity.id,purpose,until]);try{await send({email:identity.email,displayName:identity.displayName,token,expiresAt:until.toISOString()})}catch(e){await pool.query('DELETE FROM identity_account_tokens WHERE token_hash=$1',[digest(token)]);throw fail('Account security email delivery is unavailable.','ACCOUNT_SECURITY_UNAVAILABLE',503)}}
  return Object.freeze({
   async healthCheck(){await pool.query('SELECT 1');return await emailDelivery.healthCheck()===true},
+  async changePassword(id,currentPassword,newPassword){
+   if(!validatePassword(newPassword))throw fail('Password must contain 12 to 128 permitted characters.','INVALID_PASSWORD');
+   if(typeof currentPassword!=='string'||currentPassword.length<12||currentPassword.length>128)throw fail('Current password is incorrect.','INVALID_CREDENTIALS',401);
+   const client=await pool.connect();
+   try{
+    await client.query('BEGIN');
+    const{rows}=await client.query("SELECT password_hash FROM identities WHERE id=$1 AND status='active' FOR UPDATE",[id]);
+    if(!rows[0])throw fail('An active identity is required.','IDENTITY_NOT_FOUND',404);
+    if(!await verifyPassword(currentPassword,rows[0].password_hash))throw fail('Current password is incorrect.','INVALID_CREDENTIALS',401);
+    if(await verifyPassword(newPassword,rows[0].password_hash))throw fail('Choose a password different from the current password.','PASSWORD_REUSE',409);
+    const passwordHash=await hashPassword(newPassword);
+    const updated=await client.query("UPDATE identities SET password_hash=$2,updated_at=now() WHERE id=$1 AND status='active'",[id,passwordHash]);
+    if(updated.rowCount!==1)throw new Error('Identity password update did not affect exactly one active identity.');
+    await client.query("UPDATE identity_account_tokens SET consumed_at=now() WHERE identity_id=$1 AND purpose='password_reset' AND consumed_at IS NULL",[id]);
+    await client.query('UPDATE identity_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL',[id]);
+    await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL',[id]);
+    await client.query('UPDATE applications SET token_version=token_version+1,updated_at=now() WHERE owner_identity_id=$1',[id]);
+    await client.query('UPDATE service_identities s SET token_version=token_version+1,updated_at=now() FROM organisations o WHERE o.id=s.organisation_id AND o.owner_identity_id=$1',[id]);
+    await client.query("DELETE FROM oauth_pending_consents WHERE identity_id=$1",[id]);
+    await client.query("DELETE FROM oauth_authorization_codes WHERE identity_id=$1 AND redeemed_at IS NULL",[id]);
+    await client.query("INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) SELECT jti,client_id,'oidc_access',expires_at FROM oauth_issued_tokens WHERE identity_id=$1 AND expires_at>now() ON CONFLICT(jti) DO NOTHING",[id]);
+    await client.query('DELETE FROM identity_mfa_login_challenges WHERE identity_id=$1',[id]);
+    await client.query('COMMIT');
+    return{changed:true};
+   }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
+  },
   async requestPasswordReset(raw){const email=normalizeEmail(raw);if(!email)throw fail('A valid email address is required.','INVALID_EMAIL');const identity=await identityRepository.findByEmail(email);if(identity?.status==='active')await issue(identity,'password_reset',payload=>emailDelivery.sendPasswordReset(payload));return{accepted:true}},
   async completePasswordReset(token,newPassword){if(typeof token!=='string'||!/^[-_A-Za-z0-9]{40,128}$/.test(token)||!validatePassword(newPassword))throw fail('A valid reset token and password are required.','INVALID_RECOVERY_REQUEST');const client=await pool.connect();try{await client.query('BEGIN');const{rows}=await client.query("SELECT t.identity_id FROM identity_account_tokens t JOIN identities i ON i.id=t.identity_id AND i.status='active' WHERE t.token_hash=$1 AND t.purpose='password_reset' AND t.consumed_at IS NULL AND t.expires_at>now() FOR UPDATE OF t,i",[digest(token)]);if(!rows[0]){await client.query('COMMIT');return{completed:false}}const id=rows[0].identity_id;const hash=await hashPassword(newPassword);const updated=await client.query("UPDATE identities SET password_hash=$2,updated_at=now() WHERE id=$1 AND status='active'",[id,hash]);if(updated.rowCount!==1)throw new Error('Identity password update did not affect exactly one active identity.');await client.query("UPDATE identity_account_tokens SET consumed_at=now() WHERE identity_id=$1 AND purpose='password_reset' AND consumed_at IS NULL",[id]);await client.query('UPDATE identity_sessions SET revoked_at=now() WHERE identity_id=$1 AND revoked_at IS NULL',[id]);await client.query('UPDATE oauth_refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL',[id]);await client.query('UPDATE applications SET token_version=token_version+1,updated_at=now() WHERE owner_identity_id=$1',[id]);await client.query('UPDATE service_identities s SET token_version=token_version+1,updated_at=now() FROM organisations o WHERE o.id=s.organisation_id AND o.owner_identity_id=$1',[id]);await client.query(`INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) SELECT jti,client_id,'oidc_access',expires_at FROM oauth_issued_tokens WHERE identity_id=$1 AND expires_at>now() ON CONFLICT(jti) DO NOTHING`,[id]);await client.query('DELETE FROM identity_mfa_login_challenges WHERE identity_id=$1',[id]);await client.query('COMMIT');return{completed:true}}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}},
   async requestEmailVerification(id){const identity=await identityRepository.findById(id);if(!identity||identity.status!=='active')throw fail('An active identity is required.','IDENTITY_NOT_FOUND',404);await issue(identity,'email_verification',payload=>emailDelivery.sendEmailVerification(payload));return{accepted:true}},
