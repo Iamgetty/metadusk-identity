@@ -38,16 +38,16 @@ test('revoked applications invalidate already-issued synchronous OAuth tokens',a
 test('service identities receive organisation-bound client-credentials tokens limited to their scopes',async()=>{
  const apps=new InMemoryApplicationRegistry(),services=new InMemoryServiceIdentityRegistry(),keys=new Ed25519SigningKeyStore();
  const organisationId='mdi_org_'+'a'.repeat(32);
- const created=await services.create({organisationId,name:'Build worker',scopes:['contracts:read','contracts:create']});
+ const created=await services.create({organisationId,name:'Build worker',scopes:['applications:manage','organisation:read']});
  const oauth=new OAuthAuthorizationServer({applicationRegistry:apps,serviceIdentityRegistry:services,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],accessTokenTtlSeconds:300});
  await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:'wrong'}),{code:'INVALID_CLIENT'});
  await assert.rejects(oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'applications:manage'}),{code:'INVALID_SCOPE'});
- const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'contracts:read'});
+ const issued=await oauth.issueClientCredentials({clientId:created.serviceIdentity.id,clientSecret:created.clientSecret,scope:'applications:manage'});
  const claims=await oauth.validateAsync(issued.access_token);
  assert.equal(claims.token_use,'service_access');
  assert.equal(claims.sub,created.serviceIdentity.id);
  assert.equal(claims.organisation_id,organisationId);
- assert.equal(claims.scope,'contracts:read');
+ assert.equal(claims.scope,'applications:manage');
  assert.equal(oauth.validate(issued.access_token).token_use,'service_access');
  await services.revoke(created.serviceIdentity.id,organisationId);
  assert.equal(await oauth.validateAsync(issued.access_token),null);
