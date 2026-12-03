@@ -208,3 +208,17 @@ test('OIDC email_verified reflects the identity authority verification state',as
  assert.equal((await f.oidc.userInfo(tokens.access_token)).email_verified,true);
  assert.ok(f.oidc.metadata().claims_supported.includes('email_verified'));
 });
+
+
+test('signed-in identities can list only their current OAuth consent grants',async()=>{
+ const f=await fixture(),request=await f.start(),approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:request.consent_request_id,decision:'approve'});
+ assert.equal(approved.approved,true);
+ const grants=await f.oidc.listConsents(f.identity.id);
+ assert.equal(grants.length,1);
+ assert.equal(grants[0].clientId,f.app.application.clientId);
+ assert.equal(grants[0].clientName,'OIDC app');
+ assert.deepEqual(new Set(grants[0].scopes),new Set(['openid','profile','email']));
+ assert.equal(typeof grants[0].grantedAt,'string');
+ await f.oidc.revokeConsent(f.identity.id,f.app.application.clientId);
+ assert.deepEqual(await f.oidc.listConsents(f.identity.id),[]);
+});
