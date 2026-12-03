@@ -161,3 +161,16 @@ test('revoking a refresh token revokes its whole family and associated access to
  assert.equal(await f.oidc.validateAccessToken(rotated.access_token),null);
  await assert.rejects(f.oidc.exchangeRefreshToken({refreshToken:rotated.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_GRANT'});
 });
+
+
+test('concurrent refresh-token reuse fails closed and revokes the family',async()=>{
+ const f=await fixture();
+ const request=await f.oidc.beginAuthorization({identityId:f.identity.id,authTime:new Date().toISOString(),clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],scope:'openid offline_access',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:f.challenge,codeChallengeMethod:'S256'});
+ const approved=await f.oidc.completeConsent({identityId:f.identity.id,consentRequestId:request.consent_request_id,decision:'approve'});
+ const code=new URL(approved.redirect_url).searchParams.get('code');
+ const issued=await f.oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});
+ const outcomes=await Promise.allSettled([1,2].map(()=>f.oidc.exchangeRefreshToken({refreshToken:issued.refresh_token,clientId:f.app.application.clientId})));
+ assert.equal(outcomes.filter(value=>value.status==='fulfilled').length,0);
+ assert.equal(outcomes.filter(value=>value.status==='rejected'&&value.reason.code==='INVALID_GRANT').length,2);
+ assert.equal(await f.oidc.validateAccessToken(issued.access_token),null);
+});
