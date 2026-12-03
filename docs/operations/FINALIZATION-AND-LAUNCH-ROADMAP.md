@@ -7,12 +7,12 @@
 
 Metadusk Identity remains a provider-neutral, headless Digital Identity Infrastructure (DII) service.
 
-- Customer identity systems own customer credentials, password hashes, MFA/recovery factors, sessions and account lifecycle.
+- Customers retain ownership of credentials, password hashes, MFA/recovery factors, sessions and account lifecycle. They may either delegate authentication to their own server or let Metadusk Identity verify credentials through a narrowly scoped adapter to their own database.
 - Customer-owned metadata stores own tenant metadata and durable OAuth/OIDC state.
 - Customer-selected KMS/HSM or remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
 - A shared/distributed rate limiter or approved edge control is required for production.
 - PostgreSQL remains optional for development and is not a production prerequisite.
-- Do not introduce a Metadusk-owned customer credential database, first-party authentication mode, or TradeMate infrastructure to complete this release.
+- Do not introduce a Metadusk-owned customer credential database or repurpose TradeMate hosting/compute as Metadusk Identity infrastructure. A customer's own database (including TradeMate's database when TradeMate is the customer) may be connected only through the reviewed adapter contract and separate customer authorization; MAS remains a separate future managed service with its own database.
 - The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
 - The MCS verification route is a separate activation decision. Launching Identity Core does not automatically authorize document/biometric verification or external evidence processing.
 
@@ -41,7 +41,7 @@ Only the following work should receive roadmap priority until launch.
 
 Use one isolated, synthetic first-customer tenant. Do not use production customer data or credentials for qualification.
 
-- [ ] Customer identity provider: authentication, session verification/expiry/revocation, account-security delegation, tenant isolation, failure behavior and provider-side health.
+- [ ] Customer authentication integration: qualify the selected mode (delegated customer server or Identity-managed authentication against customer-owned database), including credential verification, session verification/expiry/revocation, account-security boundaries, tenant isolation, failure behavior and provider/database health.
 - [ ] Customer metadata store: application/organisation/service-identity/federation registries, OAuth/OIDC state, atomic single-use operations, consent cascade, token revocation, restart durability and cross-instance concurrency.
 - [ ] Signing provider: Ed25519 signing and verification, non-exportable key custody, key rotation/overlap, emergency revocation, least privilege, outage behavior and recovery.
 - [ ] Distributed rate limiter: atomic limits across instances, abuse/recovery coverage, outage behavior and fail-closed semantics.
@@ -111,7 +111,7 @@ Do not add unrelated product features, broaden the architecture, build a Metadus
 
 - The release candidate PR is open and unmerged; its current-head independent approval and integration into main remain outstanding.
 - The independent production assessment is recorded as **NOT STARTED** in the repository evidence pack.
-- The real customer identity provider, customer metadata/OAuth state store, signing provider and distributed rate limiter have not been qualified against actual customer-owned non-production implementations.
+- Neither the delegated customer identity provider nor the customer-database authentication adapter has been qualified against an actual customer-owned non-production implementation. The customer metadata/OAuth state store, signing provider and distributed rate limiter also remain unqualified.
 - The live Cloudflare Identity Worker currently has no service bindings or secrets; it is not connected to a qualified backend.
 - The AWS Stockholm inventory checked for this project showed no dedicated Metadusk Identity backend or signing-key integration. Existing TradeMate resources are not to be reused.
 - Privacy/legal acceptance, operational ownership, recovery exercises and production authorization are not evidenced as complete.

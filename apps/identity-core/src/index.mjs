@@ -19,6 +19,7 @@ import { InMemoryFederationRegistry, ProductFederationService } from './product-
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
 import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
+import { createCustomerDatabaseAuthenticationServices } from './customer-database-authentication.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
@@ -43,10 +44,27 @@ async function loadCustomerIdentityServices() {
   return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
 }
 
+async function loadCustomerDatabaseAuthenticationServices() {
+  const modulePath = process.env.IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE;
+  if (!modulePath) return null;
+  if (process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE) {
+    throw new Error('Configure either IDENTITY_CUSTOMER_PROVIDER_MODULE or IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE, not both.');
+  }
+  const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
+  if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required when a customer database authentication module is configured.');
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createCustomerDatabaseAuthenticationProvider ?? loaded.default;
+  if (typeof factory !== 'function') {
+    throw new Error('Customer database authentication module must export createCustomerDatabaseAuthenticationProvider().');
+  }
+  const provider = await factory({ tenantId, env: process.env });
+  return createCustomerDatabaseAuthenticationServices({ provider, tenantId });
+}
+
 async function loadCustomerMetadataRegistries(customerServices) {
   const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
   if (!modulePath) {
-    if (customerServices) throw new Error('Customer-provider mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    if (customerServices) throw new Error('Customer authentication mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
     return null;
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
@@ -94,15 +112,21 @@ async function main() {
     if (!preflight.ok) throw Object.assign(new Error('Self-hosted runtime preflight failed.'), { code: 'SELF_HOSTED_PREFLIGHT_FAILED' });
   }
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
+    throw new Error('Production startup remains gated until approved customer authentication and metadata providers, signing-key management and production release controls are configured.');
   }
 
-  const customerServices = await loadCustomerIdentityServices();
+  const delegatedCustomerServices = await loadCustomerIdentityServices();
+  const databaseCustomerServices = await loadCustomerDatabaseAuthenticationServices();
+  if (delegatedCustomerServices && databaseCustomerServices) {
+    throw new Error('Configure exactly one customer authentication mode: delegated customer provider or customer database authentication.');
+  }
+  const customerServices = delegatedCustomerServices ?? databaseCustomerServices;
+  const customerAuthMode = delegatedCustomerServices ? 'delegated-provider' : databaseCustomerServices ? 'customer-database' : 'development-local';
   const customerMetadata = await loadCustomerMetadataRegistries(customerServices);
   const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
   if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
   if (customerServices && mode === 'postgres') {
-    throw new Error('Customer-provider mode cannot use the Metadusk PostgreSQL identity repository. Use the customer-owned provider adapter.');
+    throw new Error('Customer authentication mode cannot use the Metadusk PostgreSQL identity repository. Use customer-owned authentication and metadata adapters.');
   }
 
   let pool = null;
@@ -164,7 +188,7 @@ async function main() {
   const host = process.env.HOST ?? '127.0.0.1';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid TCP port.');
   if (typeof host !== 'string' || isIP(host) === 0) throw new Error('HOST must be a valid IPv4 or IPv6 address.');
-  const shutdown = createGracefulShutdown({ server, pool });
+  const shutdown = createGracefulShutdown({ server, pool, closeDependencies: [customerServices?.close].filter(close => typeof close === 'function') });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
       shutdown().catch(() => {
@@ -173,7 +197,7 @@ async function main() {
       });
     });
   }
-  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer provider: ${customerServices ? 'configured' : 'not configured'})\n`));
+  server.listen(port, host, () => process.stdout.write(`Metadusk Identity Core listening on ${port} (persistence: ${mode}, customer auth mode: ${customerAuthMode})\n`));
 }
 
 main().catch(error => { process.stderr.write('Metadusk Identity startup failed (' + safeStartupErrorCode(error) + ').\n'); process.exitCode = 1; });

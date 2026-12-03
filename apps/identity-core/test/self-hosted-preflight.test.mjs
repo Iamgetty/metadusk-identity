@@ -7,6 +7,7 @@ import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const provider = resolve(root, 'src/customer-identity-provider.mjs');
+const databaseAuth = resolve(root, 'src/customer-database-authentication.mjs');
 const metadata = resolve(root, 'src/customer-metadata-store.mjs');
 const signing = resolve(root, 'src/managed-signing-key-store.mjs');
 const limiter = resolve(root, 'src/runtime-readiness.mjs');
@@ -34,6 +35,21 @@ function validEnvironment(overrides = {}) {
 
 test('self-hosted preflight accepts complete delegated systemd staging configuration', () => {
   assert.deepEqual(validate(validEnvironment(), '24.0.0'), { ok: true, errors: [] });
+});
+
+test('self-hosted preflight accepts the customer-database authentication mode', () => {
+  const env = validEnvironment({
+    IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
+    IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: databaseAuth,
+  });
+  assert.deepEqual(validate(env, '24.0.0'), { ok: true, errors: [] });
+});
+
+test('self-hosted preflight rejects configuring both or neither authentication mode', () => {
+  const both = validate(validEnvironment({ IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: databaseAuth }), '24.0.0');
+  assert.ok(both.errors.some(error => error.includes('exactly one customer authentication module')));
+  const neither = validate(validEnvironment({ IDENTITY_CUSTOMER_PROVIDER_MODULE: '' }), '24.0.0');
+  assert.ok(neither.errors.some(error => error.includes('exactly one customer authentication module')));
 });
 
 test('self-hosted preflight rejects production while the release gate is active', () => {

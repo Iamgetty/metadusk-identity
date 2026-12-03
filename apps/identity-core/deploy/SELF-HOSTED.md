@@ -6,14 +6,14 @@ This guide describes a Linux/systemd **staging** installation of the headless id
 
 - Linux with systemd.
 - Node.js 24 or later.
-- A customer-owned identity provider module.
+- Exactly one customer authentication module: either a customer-owned delegated identity provider or a customer-database authentication adapter.
 - A customer-owned durable metadata store implementing contract 1.1.0.
 - A managed Ed25519 signing-key provider (KMS/HSM or approved remote signer).
 - A distributed account-security rate limiter.
 - TLS termination at an approved reverse proxy or load balancer.
 - Customer-owned backups, recovery procedures and monitoring for the identity and metadata systems.
 
-Metadusk Identity does not provision or own customer credential storage. In delegated mode, set `IDENTITY_PERSISTENCE=memory`: customer identity/session and metadata providers remain the durable systems of record. PostgreSQL is an optional development adapter and is not needed for this profile.
+Metadusk Identity does not provision or own customer credential storage. Choose one authentication mode: delegated customer authentication, where the customer's server verifies credentials; or customer-database authentication, where Identity verifies password hashes read through a narrowly scoped adapter. In both modes, customer-owned systems remain the durable source of truth for credentials and sessions. Set `IDENTITY_PERSISTENCE=memory`; Metadusk-owned PostgreSQL persistence is not needed for this profile. The self-hosted image includes the optional PostgreSQL client library for the customer-database adapter, but this is only a driver: it does not provision, require or connect to a Metadusk-owned database. Delegated customer-server mode does not use the driver.
 
 ## Install a staging instance
 
@@ -23,8 +23,8 @@ Metadusk Identity does not provision or own customer credential storage. In dele
 4. Install the reviewed source under `/opt/metadusk-identity`, owned by root and readable but not writable by the service account. Create the directories with `sudo install -d -o root -g metadusk-identity -m 0750 /opt/metadusk-identity` and `sudo install -d -o metadusk-identity -g metadusk-identity -m 0750 /var/lib/metadusk-identity` before copying the artifact.
 5. Create `/etc/metadusk-identity` with `sudo install -d -o root -g metadusk-identity -m 0750 /etc/metadusk-identity`.
 6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
-7. Install the four trusted provider modules at the absolute paths configured in the environment file. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
-8. From `/opt/metadusk-identity/apps/identity-core`, install the delegated-profile runtime set with `npm ci --omit=optional --omit=dev --no-audit --no-fund`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
+7. Install the selected customer authentication module plus the customer metadata, signing-key and distributed rate-limiter modules at the absolute paths configured in the environment file. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
+8. From `/opt/metadusk-identity/apps/identity-core`, install the customer-authentication runtime set with `npm ci --omit=dev --no-audit --no-fund`. This installs the optional PostgreSQL client driver used by the TradeMate customer-database adapter; it does not provision or require a Metadusk database. Do not run Metadusk database migrations for this profile.
 9. Run the self-hosted preflight as the service account with the same environment variables systemd will load:
    `node scripts/self-hosted-preflight.mjs`.
 10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
@@ -44,12 +44,13 @@ The environment template uses these settings:
 - `IDENTITY_TOKEN_AUDIENCES`: comma-separated, explicitly approved token audiences.
 - `IDENTITY_PERSISTENCE=memory`: delegated customer providers own identity/session and metadata persistence.
 - `IDENTITY_CUSTOMER_TENANT_ID`: same tenant identifier for identity and metadata providers.
-- `IDENTITY_CUSTOMER_PROVIDER_MODULE`: absolute path to customer identity/session adapter.
+- `IDENTITY_CUSTOMER_PROVIDER_MODULE`: absolute path to the delegated customer identity/session adapter; configure this or the database adapter below, never both.
+- `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE`: absolute path to a customer-owned database adapter exporting `createCustomerDatabaseAuthenticationProvider()`; configure this or the delegated provider above, never both. See [Customer-database authentication integration](CUSTOMER-DATABASE-AUTHENTICATION.md).
 - `IDENTITY_CUSTOMER_METADATA_STORE_MODULE`: absolute path to customer metadata/OAuth-state adapter.
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
 - `IDENTITY_AUTO_MIGRATE=false`: no database migrations are run in this profile.
-- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: the customer identity, metadata, managed signing-key and distributed rate-limit providers must each implement a live `healthCheck()` method; startup fails if any method is missing.
+- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`: the selected customer authentication adapter, metadata store, managed signing-key provider and distributed rate limiter must each implement a live `healthCheck()` method; startup fails if any method is missing.
 
 Do not put passwords, client secrets, private keys, access tokens, reset tokens, MFA secrets or recovery codes in this file. Use the approved secret manager and least-privilege access. Never commit a populated environment file.
 
@@ -58,7 +59,7 @@ Do not put passwords, client secrets, private keys, access tokens, reset tokens,
 - `GET /health/live` reports that the process and HTTP server are responding. It does not assert dependency health.
 - The HTTP server applies bounded defaults: 10-second header timeout, 30-second request timeout, 5-second keep-alive timeout, 1,000 requests per socket and 64 headers.
 - `GET /health/ready` requires every configured dependency health check to return exactly `true`.
-- The self-hosted profile requires health checks from the customer identity provider, customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
+- The self-hosted profile requires health checks from the selected customer authentication adapter, customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
 - When the optional PostgreSQL development adapter is configured, readiness also runs `SELECT 1`.
 - Any false result, non-true result, or thrown dependency error returns HTTP 503. Do not expose dependency exception details in health responses.
 
@@ -80,7 +81,7 @@ The service handles SIGTERM and SIGINT by stopping the HTTP listener before clos
 
 ## Optional PostgreSQL development-state maintenance
 
-The optional PostgreSQL adapter is for development and integration testing, not the delegated customer-provider production profile. Its expired session, pending-consent, authorization-code, issued-token and token-revocation rows can be pruned in bounded batches with the explicit maintenance command:
+The optional PostgreSQL adapter is for development and integration testing, not either customer-owned authentication production profile. Its expired session, pending-consent, authorization-code, issued-token and token-revocation rows can be pruned in bounded batches with the explicit maintenance command:
 
 `IDENTITY_PERSISTENCE=postgres IDENTITY_ALLOW_EXPIRED_STATE_PRUNE=true npm run maintenance:prune`
 

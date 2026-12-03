@@ -4,15 +4,15 @@ Metadusk Identity is a provider-neutral, headless identity infrastructure and in
 
 ## Core architecture
 
-Metadusk Identity is an identity authority and protocol layer, not a customer database.
+Metadusk Identity is a headless identity and protocol service, not a customer credential database. It supports two customer-owned authentication modes:
 
-- Customer applications remain the system of record for customer identities, password hashes, authenticators, recovery factors and account lifecycle.
-- Metadusk Identity connects to customer-owned identity stores through explicit provider adapters.
-- Customer credentials are verified by the customer's provider. Metadusk Identity does not collect, hash, or persist customer passwords in delegated mode.
-- Customer sessions can remain customer-issued and customer-revocable. The adapter passes session tokens through without persisting them.
+- **Delegated customer authentication:** the customer's application server verifies credentials and issues, verifies and revokes customer-owned sessions through the delegated provider contract.
+- **Customer-database authentication:** Metadusk Identity verifies password hashes read through a narrowly scoped adapter to the customer's existing database, then creates and validates sessions through that same customer-owned database. Only a token digest is persisted there.
+- In both modes, the customer remains the system of record for customer identities, password hashes, authenticators, recovery factors, sessions and account lifecycle.
+- Exactly one authentication mode is configured per installation. Neither mode creates a Metadusk-owned customer credential or session database.
 - Identity identifiers are tenant-scoped to prevent collisions between customer databases.
-- No Metadusk-owned PostgreSQL instance or customer credential database is required.
-- PostgreSQL persistence remains an optional development adapter only; it is not a deployment prerequisite or the required system of record.
+- Metadusk-owned PostgreSQL persistence is not a deployment prerequisite. The optional PostgreSQL client driver is packaged for customer-database adapters to connect to a customer's own database; it does not provision or require a Metadusk database.
+- MAS is a separate future opt-in managed authentication service with its own database; it is not required for either current mode.
 
 ## Customer identity provider contract
 
@@ -28,6 +28,12 @@ Configure `IDENTITY_CUSTOMER_PROVIDER_MODULE` with an absolute or working-direct
 The adapter exposes the identity and authentication service interfaces expected by the protocol layer. It does not expose registration or account-status mutation: those remain customer-owned operations. The provider must never return password hashes, recovery secrets, MFA seeds, or other credential material in identity claims.
 
 In customer-provider mode, the Metadusk PostgreSQL identity repository is explicitly rejected. The provider implementation is customer-specific; this repository does not provision or migrate customer databases.
+
+## Customer-database authentication mode
+
+To let Metadusk Identity perform authentication against a customer's existing database, configure `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE` with a trusted adapter exporting `createCustomerDatabaseAuthenticationProvider({ tenantId, env })`. This mode uses customer-owned storage for credential lookup and session persistence; it does not provision a Metadusk database or move credential records. The adapter contract, supported scrypt formats, session semantics, least-privilege database access requirements and TradeMate reference mapping are documented in [Customer-database authentication integration](apps/identity-core/deploy/CUSTOMER-DATABASE-AUTHENTICATION.md).
+
+Configure exactly one of `IDENTITY_CUSTOMER_PROVIDER_MODULE` or `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE`. Do not set both. The selected adapter must expose a health check and must fail closed when the customer database is unavailable.
 
 ## Signing-key provider integration
 
@@ -62,7 +68,7 @@ npm test
 
 For the current close-out priorities and evidence required to launch, see the [Finalization and launch roadmap](docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md). New work is limited to closing those launch gates or fixing release-blocking defects.
 
-Passing tests does not establish production readiness. Production remains blocked pending approved customer-provider implementations, secure signing-key management, operational controls and independent security testing. No customer database is provisioned or migrated by this repository. No external provider or production deployment is authorized by these changes.
+Passing tests does not establish production readiness. Production remains blocked pending qualification of the selected customer authentication mode and metadata adapters, secure signing-key management, operational controls and independent security testing. No customer database is provisioned or migrated by this repository. No external provider or production deployment is authorized by these changes.
 
 ## License
 
@@ -78,7 +84,7 @@ The provider object must declare `contractVersion: "2.0.0"`; missing or mismatch
 
 A reusable, non-destructive conformance runner is available from `apps/identity-core/src/customer-identity-provider-conformance.mjs`. It requires a dedicated test identity and checks the required provider contract, optional health check, credential authentication, identity lookup, session verification, session revocation and revocation enforcement. Its report excludes credentials, session tokens, identity claims and provider exception messages. Do not run it against real customer accounts or production data.
 
-The TypeScript SDK accepts both signed JWT bearer tokens and customer-issued opaque session tokens in delegated mode. Use `getCurrentIdentity()` to resolve the current customer identity through the configured provider.
+The TypeScript SDK accepts signed JWT bearer tokens and opaque customer-owned session tokens from either authentication mode. Use `getCurrentIdentity()` to resolve the current customer identity through the configured adapter.
 
 
 Customer authentication, session verification and revocation calls receive a limited request context containing the socket peer IP address and a user-agent string capped at 512 characters. Forwarded-IP headers, cookies, authorization headers and raw request objects are not passed to the adapter. The provider must treat the IP and user-agent as untrusted risk signals, not identity proof.
