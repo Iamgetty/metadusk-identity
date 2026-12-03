@@ -63,3 +63,11 @@ Do not enable document verification, submit evidence to a provider, or remove th
 - Customer-owned callback receiver with durable correlation, replay protection, idempotency and final-result policy.
 - Customer adapter conformance against an isolated sandbox after dependent TradeMate changes are ready.
 - Approved asynchronous handoff design that preserves MTS's no-persistence boundary.
+
+
+## Additional upstream and corpus findings (2026-12-03)
+
+- The upstream jSquash repository describes Node.js support as limited/experimental and says Node.js is not its primary target. This is a material qualification risk for a server-side MTS parser even though the current Node 24 CI tests pass. Before acceptance, qualify the exact Node 24/Linux runtime under production-equivalent CPU, memory, cancellation and concurrency conditions, or replace the decoder with a server-oriented implementation that has a support posture appropriate to this service. See the upstream [jSquash README](https://github.com/jamsinclair/jSquash#usage-in-nodejs).
+- The npm package documentation confirms that the package distributes prebuilt WASM and that Node.js use requires additional setup; the repository currently pins the npm tarball integrity but does not yet prove a reproducible source-to-WASM build. See [@jsquash/jpeg 1.6.0](https://www.npmjs.com/package/@jsquash/jpeg).
+- A deterministic 256-case JPEG mutation regression test and isolated-parser malformed-input corpus have been added to PR #79. This is a bounded regression corpus, not coverage-guided fuzzing, long-duration fuzzing, or independent penetration testing. Preserve that distinction in release evidence.
+- Public Smile ID document catalogue presence for the eight planned markets is recorded separately in [SMILE-ID-PARTNER-COVERAGE-QUALIFICATION.md](./SMILE-ID-PARTNER-COVERAGE-QUALIFICATION.md). Public catalogue presence does not prove partner-account activation or exact API ID-type support.
