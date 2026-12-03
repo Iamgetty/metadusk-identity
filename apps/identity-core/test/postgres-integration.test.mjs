@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createPostgresPool, PostgresIdentityRepository, PostgresSessionService, PostgresOrganisationRegistry,
-  PostgresApplicationRegistry, PostgresOrganisationRegistry,
+  PostgresApplicationRegistry,
   PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
   PostgresSigningKeyRepository, PostgresAuditEventRepository, PostgresMaintenanceService,
 } from '../src/postgres-persistence.mjs';
