@@ -296,3 +296,11 @@ test('cross-border Travel Rule fails closed when destination approval is absent 
     registry: { version: 'origin-only', entries: [origin] }, adapters: [adapter], now: () => new Date(fixed),
   }), CoverageUnavailableError);
 });
+
+
+test('provider execution fails closed when the runtime adapter key differs from the approved route key',async()=>{
+ const configured=setup(),registry=structuredClone(coverage);
+ configured.adapter.key='unapproved-provider-alias';
+ await assert.rejects(executeStatelessVerification({tenantId:'tenant-a',request,productId:'kyc',registry,adapters:[configured.adapter],now:()=>fixed}),CoverageUnavailableError);
+ assert.equal(configured.calls(),0);
+});
