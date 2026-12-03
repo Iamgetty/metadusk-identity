@@ -55,3 +55,24 @@ test('first-party account-security readiness fails closed when email delivery is
   assert.equal(await createService(async () => undefined).healthCheck(), false);
   await assert.rejects(createService(async () => { throw new Error('provider unavailable'); }).healthCheck(), /provider unavailable/);
 });
+
+
+test('first-party account security exposes idempotent key cleanup without mutating caller-owned key material', () => {
+  const encryptionKey = randomBytes(32);
+  const original = Buffer.from(encryptionKey);
+  const service = createFirstPartyAccountSecurityService({
+    pool: { async query() { return { rows: [] }; } },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey,
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  assert.equal(typeof service.close, 'function');
+  assert.doesNotThrow(() => service.close());
+  assert.doesNotThrow(() => service.close());
+  assert.deepEqual(encryptionKey, original);
+});
