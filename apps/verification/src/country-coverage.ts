@@ -101,10 +101,10 @@ export function validateCoverageRegistry(registry: CountryCoverageRegistry): voi
         typeof entry.policyVersion !== 'string' || !POLICY_VERSION.test(entry.policyVersion) ||
         !isCanonicalUtcTimestamp(entry.effectiveFrom) ||
         !isCanonicalUtcTimestamp(entry.reviewedAt) ||
-        !Array.isArray(entry.supportedSubjectTypes) || entry.supportedSubjectTypes.length === 0 ||
+        !Array.isArray(entry.supportedSubjectTypes) || entry.supportedSubjectTypes.length === 0 || entry.supportedSubjectTypes.length > 3 ||
         !entry.supportedSubjectTypes.every((type: unknown) => type === 'person' || type === 'business' || type === 'transaction') ||
         new Set(entry.supportedSubjectTypes).size !== entry.supportedSubjectTypes.length ||
-        !Array.isArray(entry.assuranceLevels) || entry.assuranceLevels.length === 0 ||
+        !Array.isArray(entry.assuranceLevels) || entry.assuranceLevels.length === 0 || entry.assuranceLevels.length > 32 ||
         !entry.assuranceLevels.every((level: unknown) => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)) ||
         new Set(entry.assuranceLevels).size !== entry.assuranceLevels.length ||
         !Array.isArray(entry.approvedAdapterKeys) || entry.approvedAdapterKeys.length > 64 ||
@@ -132,9 +132,18 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
   request: CoverageRequest,
 ): { coverage: CountryProductCoverage; adapter: ApprovedProviderAdapter } {
   validateCoverageRegistry(registry);
+  if (!request || typeof request !== 'object' ||
+      !['person', 'business', 'transaction'].includes(request.subjectType) ||
+      typeof request.assuranceLevel !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(request.assuranceLevel) ||
+      !Array.isArray(adapters) || adapters.length > 256) throw new CoverageUnavailableError();
   const now = request.now ?? new Date();
-  if (!Number.isFinite(now.getTime()) || !isAfricanCountryCode(request.countryCode) ||
-      !PRODUCT_ID.test(request.productId)) throw new CoverageUnavailableError();
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime()) ||
+      !isAfricanCountryCode(request.countryCode) ||
+      typeof request.productId !== 'string' || !PRODUCT_ID.test(request.productId)) throw new CoverageUnavailableError();
+  if (request.verificationKind !== undefined &&
+      !['government_id', 'business_registry', 'proof_of_address', 'age_estimation', 'face_match', 'liveness', 'phone', 'email', 'bank_account', 'sanctions_screening', 'pep_screening', 'adverse_media', 'travel_rule'].includes(request.verificationKind)) {
+    throw new CoverageUnavailableError();
+  }
 
   const coverage = registry.entries.find((entry) =>
     entry.countryCode === request.countryCode && entry.productId === request.productId);
@@ -153,12 +162,17 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
   const adapter = coverage.approvedAdapterKeys
     .map((adapterKey) => adapters.find((candidate) => candidate.adapterKey === adapterKey))
     .find((candidate) => candidate !== undefined &&
+      typeof candidate.adapterKey === 'string' &&
       candidate.status === 'enabled' &&
-      candidate.countryCodes.includes(coverage.countryCode) &&
-      candidate.productIds.includes(coverage.productId) &&
-      candidate.assuranceLevels.includes(request.assuranceLevel) &&
+      Array.isArray(candidate.countryCodes) && candidate.countryCodes.includes(coverage.countryCode) &&
+      Array.isArray(candidate.productIds) && candidate.productIds.includes(coverage.productId) &&
+      Array.isArray(candidate.assuranceLevels) && candidate.assuranceLevels.includes(request.assuranceLevel) &&
       (request.verificationKind === undefined ||
-        candidate.capabilities?.verificationKinds.includes(request.verificationKind) === true));
+        (candidate.capabilities !== undefined &&
+         Array.isArray(candidate.capabilities.countryCodes) &&
+         candidate.capabilities.countryCodes.includes(coverage.countryCode) &&
+         Array.isArray(candidate.capabilities.verificationKinds) &&
+         candidate.capabilities.verificationKinds.includes(request.verificationKind)));
   if (!adapter) throw new CoverageUnavailableError();
   return { coverage, adapter };
 }
