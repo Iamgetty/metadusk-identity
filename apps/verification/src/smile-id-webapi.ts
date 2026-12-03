@@ -189,7 +189,7 @@ const MAX_DECODED_IMAGE_BYTES = 64 * 1024 * 1024;
 function validPng(data: Buffer): boolean {
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   if (data.length < 45 || !data.subarray(0, 8).equals(signature)) return false;
-  let offset = 8, width = 0, height = 0, channels = 0;
+  let offset = 8, width = 0, height = 0, channels = 0, colorType = -1;
   let sawHeader = false, sawPalette = false, sawImageData = false, imageDataEnded = false, sawEnd = false;
   const imageParts: Buffer[] = [];
   try {
@@ -197,7 +197,7 @@ function validPng(data: Buffer): boolean {
       const length = data.readUInt32BE(offset);
       if (length > MAX_IMAGE_BYTES || offset + 12 + length > data.length) return false;
       const type = data.toString('ascii', offset + 4, offset + 8);
-      if (!/^[A-Za-z]{4}$/.test(type)) return false;
+      if (!/^[A-Za-z]{4}$/.test(type) || type[2] !== type[2]!.toUpperCase()) return false;
       const chunkData = data.subarray(offset + 8, offset + 8 + length);
       if (data.readUInt32BE(offset + 8 + length) !== crc32(data.subarray(offset + 4, offset + 8 + length))) return false;
       if (!sawHeader && type !== 'IHDR') return false;
@@ -209,9 +209,13 @@ function validPng(data: Buffer): boolean {
             depth !== 8 || ![0, 2, 3, 4, 6].includes(color) ||
             chunkData[10] !== 0 || chunkData[11] !== 0 || chunkData[12] !== 0) return false;
         channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[color]!;
+        colorType = color;
         sawHeader = true;
       } else if (type === 'PLTE') {
-        if (sawImageData || length === 0 || length > 768 || length % 3 !== 0) return false;
+        // PNG forbids palettes for grayscale images; indexed images require one.
+        if (sawPalette || sawImageData || ![2, 3, 6].includes(colorType) ||
+            length === 0 || length > 768 || length % 3 !== 0 ||
+            (colorType === 3 && length / 3 > 256)) return false;
         sawPalette = true;
       } else if (type === 'IDAT') {
         if (imageDataEnded || !length) return false;
@@ -228,7 +232,7 @@ function validPng(data: Buffer): boolean {
       offset += 12 + length;
     }
     if (!sawHeader || !sawImageData || !sawEnd || offset !== data.length) return false;
-    if (data[25] === 3 && !sawPalette) return false;
+    if (colorType === 3 && !sawPalette) return false;
     const rowBytes = width * channels;
     const expectedBytes = (rowBytes + 1) * height;
     if (expectedBytes > MAX_DECODED_IMAGE_BYTES) return false;
