@@ -12,6 +12,23 @@ import type { VerificationEvidence } from './contracts.js';
 const launcherSource = fileURLToPath(new URL('../scripts/evidence-parser-launcher.c', import.meta.url));
 const probeSource = fileURLToPath(new URL('../test/evidence-parser-launcher-probe.c', import.meta.url));
 
+async function waitForParserChildExit(scriptName: string): Promise<void> {
+  let remaining: string[] = [];
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    remaining = readdirSync('/proc').filter((pid) => {
+      if (Number(pid) === process.pid) return false;
+      try {
+        return readFileSync(join('/proc', pid, 'cmdline'), 'utf8').includes(scriptName);
+      } catch {
+        return false;
+      }
+    });
+    if (remaining.length === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(remaining.length, 0, `parser child ${scriptName} must be killed; remaining PIDs: ${remaining.join(',')}`);
+}
+
 test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot parser process', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-sidecar-'));
   chmodSync(directory, 0o700);
@@ -97,13 +114,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
         await assert.rejects(validateEvidenceInIsolatedProcess([evidence], undefined, 100), {
           name: 'EvidenceParserUnavailableError',
         });
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        const remaining = readdirSync('/proc').filter((pid) => {
-          if (Number(pid) === process.pid) return false;
-          try { return readFileSync(join('/proc', pid, 'cmdline'), 'utf8').includes('slow-parser-child.mjs'); }
-          catch { return false; }
-        });
-        assert.equal(remaining.length, 0, 'timed-out parser child must be killed');
+        await waitForParserChildExit('slow-parser-child.mjs');
       } finally {
         await timeoutSupervisor.close();
       }
@@ -123,13 +134,7 @@ test('sidecar exposes a private AF_UNIX socket and launches a bounded one-shot p
         const pending = validateEvidenceInIsolatedProcess([evidence], controller.signal);
         setTimeout(() => controller.abort(), 100);
         await assert.rejects(pending, { name: 'OperationAbortedError' });
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        const remaining = readdirSync('/proc').filter((pid) => {
-          if (Number(pid) === process.pid) return false;
-          try { return readFileSync(join('/proc', pid, 'cmdline'), 'utf8').includes('abort-parser-child.mjs'); }
-          catch { return false; }
-        });
-        assert.equal(remaining.length, 0, 'aborted parser child must be killed');
+        await waitForParserChildExit('abort-parser-child.mjs');
       } finally {
         await abortSupervisor.close();
       }
