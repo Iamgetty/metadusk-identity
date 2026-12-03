@@ -273,3 +273,11 @@ test('authenticated password changes are rate-limited and delegated to the accou
  assert.equal(observed.action,'password_change');assert.equal(observed.subject,'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ');
  assert.deepEqual(change,{identityId:'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ',currentPassword:'Current password 2026!',newPassword:'New password value 2026!'});
 });
+
+
+test('password change fails closed when a customer identity provider has not implemented the capability',async t=>{
+ const base=await withServer(t,{accountSecurityService:{async requestPasswordReset(){return{accepted:true}}}});
+ const response=await fetch(base+'/v1/account/password',{method:'POST',headers:{authorization:'Bearer '+ 's'.repeat(40),'content-type':'application/json'},body:JSON.stringify({currentPassword:'Current password 2026!',newPassword:'New password value 2026!'})});
+ assert.equal(response.status,501);
+ assert.equal((await response.json()).error.code,'capability_not_configured');
+});
