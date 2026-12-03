@@ -16,7 +16,7 @@ test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and re
   const rejected=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials'})});
   assert.equal(rejected.status,401,'malformed Basic credentials must not be accepted');
  }
- const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.ok((await meta.json()).grant_types_supported.includes('client_credentials'));
+ const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.deepEqual((await meta.json()).grant_types_supported,['client_credentials'],'discovery must not advertise OIDC or token-exchange grants when those services are absent');
  const jwks=await fetch(base+'/oauth2/jwks');assert.equal((await jwks.json()).keys[0].alg,'EdDSA');
  const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'organisation:read'})});assert.equal(tokenResponse.status,200);const token=(await tokenResponse.json()).access_token;
  const introspect=async()=>fetch(base+'/oauth2/introspect',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token})});
