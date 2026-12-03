@@ -1,5 +1,5 @@
 const encoder = new TextEncoder();
-const AWS_REGION_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*-\\d+$/;
+const AWS_REGION_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d+$/;
 
 export function isLambdaFunctionUrlHost(hostname, region) {
   if (typeof hostname !== "string" || typeof region !== "string" ||
