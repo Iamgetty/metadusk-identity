@@ -71,9 +71,9 @@
 - [x] MTS-HQ-035: Verify no static AWS access keys or long-lived cloud credentials are stored on disk.
 - [x] MTS-HQ-036: Verify IMDSv2 is required and record the metadata hop limit.
 - [x] MTS-HQ-037: Confirm inbound SSH is not required for routine administration.
-- [ ] MTS-HQ-038: Verify Session Manager access is restricted to named operators and approved roles.
+- [ ] MTS-HQ-038: Verify Session Manager access is restricted to named operators and approved roles. Current connector principal is `AccountFullAccessRole` with `AdministratorAccess`; a fixed read-only SSM document template and restricted operator-role proposal are in the repo, and core allow/deny cases passed IAM simulation, but no restricted role/trust policy has been deployed.
 - [ ] MTS-HQ-039: Confirm session logging policy without exposing sensitive command output or credentials. AWS Run Command history can retain command execution history for up to 30 days; CloudTrail Event History retains 90 days of management events by default. The operator must approve this external retention boundary and a least-privilege output policy; no SSM Session Manager preference document is configured.
-- [ ] MTS-HQ-040: Ensure qualification operators cannot access production provider secrets or customer evidence.
+- [ ] MTS-HQ-040: Ensure qualification operators cannot access production provider secrets or customer evidence. Current connector principal remains account-wide AdministratorAccess. The host instance role is limited to the sandbox secret, and current account inventory found no production provider secret or S3 evidence bucket; however, the administrator principal can access future resources. Restricted operator role deployment and negative-access tests remain required.
 
 ### 05 — Image provenance and build integrity
 
