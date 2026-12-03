@@ -310,6 +310,30 @@ jobs:
             sleep 1
           done
           docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(!s.isSocket())process.exit(1);console.log('PASS: parser socket recovered after sidecar restart')"
+          docker kill "$parser" >/dev/null
+          docker exec "$api" /nodejs/bin/node -e '
+            import("./dist/evidence-validation-process.js").then(async m => {
+              try {
+                await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
+                throw new Error("API accepted evidence after parser SIGKILL");
+              } catch (error) {
+                if (error.name !== "EvidenceParserUnavailableError") throw error;
+                console.log("PASS: API fails closed after parser SIGKILL.");
+              }
+            }).catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
+          '
+          docker start "$parser" >/dev/null
+          for attempt in $(seq 1 30); do
+            if docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(s.isSocket())process.exit(0);process.exit(1)" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$api" /nodejs/bin/node -e '
+            import("./dist/evidence-validation-process.js").then(async m => {
+              const accepted = await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
+              if (accepted !== false) throw new Error("parser did not recover after SIGKILL");
+              console.log("PASS: stale socket replaced and parser recovered after SIGKILL.");
+            }).catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
+          '
           for container in "$parser" "$api"; do
             unexpected=$(docker diff "$container" | grep -Ev '^(C /run|A /run/metadusk-evidence-parser)$' || true)
             if [ -n "$unexpected" ]; then
