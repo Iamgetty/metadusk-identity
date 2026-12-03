@@ -32,7 +32,7 @@
 - [x] MTS-HQ-005: Confirm the host contains synthetic-only data and no production identity evidence, biometrics or provider credentials.
 - [ ] MTS-HQ-006: Confirm the qualification window and operational owner for the host.
 - [x] MTS-HQ-007: Confirm the test scope excludes production traffic, real provider jobs and live country routes.
-- [ ] MTS-HQ-008: Confirm the target can be inspected without changing production infrastructure or incurring unapproved spend.
+- [x] MTS-HQ-008: Confirm the target can be inspected without changing production infrastructure or incurring unapproved spend. The recorded AWS/SSM inspections were read-only; no infrastructure, IAM, network, secret or runtime configuration was changed and no new AWS resource was created.
 - [x] MTS-HQ-009: Record explicit approval boundaries for host commands, service restarts, container replacement and log inspection.
 - [ ] MTS-HQ-010: Reject the target if ownership, environment, isolation or authorization cannot be independently established.
 
@@ -132,7 +132,7 @@
 - [x] MTS-HQ-081: Verify the parser has no writable host filesystem path.
 - [x] MTS-HQ-082: Verify the parser's `/run` and temporary paths are absent or read-only as designed.
 - [x] MTS-HQ-083: Verify no application evidence, OCR output or provider response is written to disk.
-- [ ] MTS-HQ-084: Verify no database, Redis, cache, queue, object-storage or durable telemetry client is configured.
+- [x] MTS-HQ-084: Verify no database, Redis, cache, queue, object-storage or durable telemetry client is configured. The verification service manifest contains only local parsing/ASN.1/image dependencies; the runtime configuration is process-local; the Compose deployment contains only API/parser containers and tmpfs IPC/credential mounts; the service README explicitly prohibits durable stores.
 - [x] MTS-HQ-085: Verify no persistent volume, EFS, EBS data mount or object-store bucket is attached for MTS state.
 - [x] MTS-HQ-086: Inspect effective journald configuration and prove sensitive MTS output is not retained.
 - [x] MTS-HQ-087: Verify parser standard error is discarded or routed only to an approved non-sensitive channel.
@@ -162,7 +162,7 @@
 - [ ] MTS-HQ-105: Verify distributed tracing does not record evidence, authorization tokens or provider payloads.
 - [ ] MTS-HQ-106: Verify crash and exception reporting stores only sanitized error categories.
 - [x] MTS-HQ-107: Verify production provider credentials remain absent; the explicitly approved Smile ID sandbox credential is delivered only to the API through a UID 65532, mode 0400 file on host `/run` tmpfs, with no credential values in container environment or parser sidecar. No verification job is submitted by this delivery.
-- [ ] MTS-HQ-108: Verify no third-party analytics or telemetry SDK is initialized in the MTS runtime.
+- [x] MTS-HQ-108: Verify no third-party analytics or telemetry SDK is initialized in the MTS runtime. The verification service's direct runtime dependencies contain no analytics, APM or telemetry SDK, and the runtime image qualification passed.
 - [x] MTS-HQ-109: Verify secrets are injected only through the approved host `/run` tmpfs secret-delivery mechanism and never baked into images. Exact-head image secret scan passed; SSM metadata inspection confirmed the API receives only the protected credential-file path and the parser sidecar receives no credential variables.
 - [ ] MTS-HQ-110: Record provider, cloud and telemetry retention terms as external dependencies, not as MTS-owned persistence guarantees.
 
