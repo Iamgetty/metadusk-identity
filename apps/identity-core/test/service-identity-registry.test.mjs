@@ -33,3 +33,13 @@ test('PostgreSQL service identities reject unapproved scopes before issuing SQL'
   );
   assert.equal(queries, 0, 'invalid scopes must be rejected before persistence');
 });
+
+
+test('service identity permission updates are owner-organisation bound and advance token version',async()=>{
+ const registry=new InMemoryServiceIdentityRegistry(),created=await registry.create({organisationId,name:'Scoped integration',scopes:['organisation:read','identity:read']});
+ const updated=await registry.updateScopes(created.serviceIdentity.id,organisationId,['organisation:read']);
+ assert.deepEqual(updated.scopes,['organisation:read']);
+ assert.equal(updated.tokenVersion,2);
+ assert.equal(await registry.updateScopes(created.serviceIdentity.id,'mdi_org_'+'b'.repeat(32),['identity:read']),null);
+ await assert.rejects(registry.updateScopes(created.serviceIdentity.id,organisationId,['*']),{code:'INVALID_SERVICE_SCOPES'});
+});
