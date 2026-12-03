@@ -54,6 +54,44 @@ function trustedUploadUrl(value: unknown): value is string {
   }
 }
 
+const MAX_PROVIDER_RESPONSE_BYTES = 64 * 1024;
+
+async function readBoundedJson(response: Response): Promise<unknown> {
+  const contentType = response.headers.get('content-type') ?? '';
+  const declaredLength = response.headers.get('content-length');
+  if (!/^application\\/(?:[a-z0-9.+-]+\\+)?json(?:\\s*;|$)/i.test(contentType) ||
+      (declaredLength !== null &&
+        (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_PROVIDER_RESPONSE_BYTES)) ||
+      !response.body) {
+    throw new SmileIdWebApiError();
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_PROVIDER_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new SmileIdWebApiError();
+      }
+      chunks.push(value);
+    }
+    const payload = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), size);
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload));
+    } finally {
+      payload.fill(0);
+    }
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+    reader.releaseLock();
+  }
+}
+
 /**
  * Starts a Smile ID Web API job and returns its short-lived signed upload URL.
  * Job-type availability is controlled by Smile ID partner activation; callers
@@ -118,7 +156,7 @@ export async function prepareSmileIdWebApiJob(
       },
     );
     if (!response.ok) throw new SmileIdWebApiError();
-    const result: unknown = await response.json();
+    const result: unknown = await readBoundedJson(response);
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new SmileIdWebApiError();
     const data = result as Record<string, unknown>;
     if (!trustedUploadUrl(data.upload_url) ||
