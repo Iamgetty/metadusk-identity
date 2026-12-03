@@ -138,7 +138,8 @@ export class OpenIdConnectServer {
     } else {
       const key=digest(refreshToken),prior=this.#refreshTokens.get(key);
       if(!prior)rotated={status:'invalid'};
-      else if(prior.clientId!==clientId||(prior.clientVersion??1)!==(app.tokenVersion??1)) {for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;rotated={status:'invalid'};}
+      else if(prior.clientId!==clientId)rotated={status:'invalid'};
+      else if((prior.clientVersion??1)!==(app.tokenVersion??1)) {for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;rotated={status:'invalid'};}
       else if(prior.consumed||prior.revoked||prior.processing) {
         for(const value of this.#refreshTokens.values())if(value.familyId===prior.familyId)value.revoked=true;
         for(const[jti,value]of this.#issued)if(value.familyId===prior.familyId&&value.exp>now)this.#revoked.set(jti,value.exp);
