@@ -6,8 +6,11 @@ services:
     environment:
       NODE_ENV: production
       METADUSK_PARSER_SOCKET: /run/metadusk-evidence-parser/parser.sock
+      SMILE_ID_CREDENTIALS_FILE: /run/metadusk-secrets/smile-id.json
+      SMILE_ID_ENVIRONMENT: sandbox
     volumes:
       - parser-ipc:/run/metadusk-evidence-parser
+      - smileid-credentials:/run/metadusk-secrets:ro
     networks:
       - api-internal
     read_only: true
@@ -77,6 +80,9 @@ networks:
     internal: true
 
 volumes:
+  smileid-credentials:
+    external: true
+    name: mts-smileid-credentials
   parser-ipc:
     driver: local
     driver_opts:
