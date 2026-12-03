@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MetaduskIdentityClient, MetaduskIdentityError } from '../dist/index.js';
+import { MetaduskIdentityClient, MetaduskIdentityError, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION } from '../dist/index.js';
+
+test('exports the runtime-compatible customer identity provider contract version', () => {
+  assert.equal(CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION, '2.0.0');
+});
 
 const token = 'test-token-' + '0'.repeat(40);
 const jwtToken = [Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: 'test' })).toString('base64url'), 'signature'].join('.');
