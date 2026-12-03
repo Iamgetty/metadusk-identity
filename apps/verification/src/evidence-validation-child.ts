@@ -1,6 +1,7 @@
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { readFileSync } from 'node:fs';
 import { hasValidImageContainer } from './evidence-format-validation.js';
+import { decodeJpegPixels } from './jpeg-decoder.js';
 
 function hasRequiredProcessLimits(): boolean {
   try {
@@ -138,7 +139,9 @@ async function validateEvidence(parsed: unknown): Promise<boolean> {
     const bytes = Buffer.from(evidence.data, 'base64');
     try {
       if (bytes.length < 1 || bytes.length > MAX_EVIDENCE_BYTES) return false;
-      if (evidence.mediaType === 'image/jpeg' || evidence.mediaType === 'image/png') {
+      if (evidence.mediaType === 'image/jpeg') {
+        if (!hasValidImageContainer(bytes, evidence.mediaType) || !await decodeJpegPixels(bytes)) return false;
+      } else if (evidence.mediaType === 'image/png') {
         if (!hasValidImageContainer(bytes, evidence.mediaType)) return false;
       } else if (evidence.mediaType === 'application/pdf') {
         if (!await validatePdf(bytes)) return false;
