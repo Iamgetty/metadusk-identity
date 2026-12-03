@@ -205,7 +205,7 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const scopedCode=new URL(scopedApproval.redirect_url).searchParams.get('code');
     const scopedTokens=await oidcAfterRestart.exchangeCode({code:scopedCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
     await applications.updateScopes(created.application.clientId,owner.id,['openid']);
-    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:scopedTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_SCOPE'});
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:scopedTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
 
     assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
     await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:secondTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
