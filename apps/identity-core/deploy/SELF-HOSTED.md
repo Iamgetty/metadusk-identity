@@ -132,3 +132,28 @@ The Compose profile also caps memory at 1 GiB, sets memory+swap equal to 1 GiB (
 - If Cloudflare fronts the origin, configure the reverse proxy real-IP module using only the current Cloudflare-published IPv4/IPv6 ranges and the documented `CF-Connecting-IP` header. Do not copy a stale range list into this repository, and do not trust arbitrary client-supplied forwarding headers. Restrict origin ingress to Cloudflare or the approved private network and use authenticated origin pulls/mTLS where the customer plan and topology support it.
 - Configure Cloudflare WAF managed rules, DDoS protections, bot controls and rate limits separately in the customer's zone. These repository examples do not modify a Cloudflare zone or prove that a rule is active.
 - Configure AWS security groups, network ACLs, host firewall and outbound egress controls separately. The API requires outbound HTTPS to its configured issuer and customer providers; use a customer-managed egress proxy or maintained allowlist, not an invented static range. Keep inbound Node access loopback-only.
+
+
+## Metadusk first-party authority profile
+
+Metadusk's own ecosystem uses `IDENTITY_AUTHORITY=metadusk`. In this mode, Metadusk Identity is the system of record for first-party accounts, password hashes, identity lifecycle, sessions, application registrations, organisation records and durable OAuth/OIDC state. The service uses its native PostgreSQL persistence implementation; it must not load customer identity or metadata adapters and must not silently fall back to in-memory persistence.
+
+For isolated staging only, configure:
+
+- `IDENTITY_AUTHORITY=metadusk`
+- `IDENTITY_PERSISTENCE=postgres`
+- `IDENTITY_AUTO_MIGRATE=true` (explicit staging-only migration opt-in)
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` for a managed Ed25519 signer
+- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE` for a distributed limiter
+- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`
+
+The signing and rate-limiter modules remain externally operated dependencies; no AWS, Cloudflare storage, or paid infrastructure is provisioned by this profile. PostgreSQL must be an already approved, dedicated Metadusk identity database with TLS, restricted network access, backups and tested restore. Do not reuse TradeMate databases or credentials.
+
+The existing first-party account service stores password hashes and session token digests in PostgreSQL. Native first-party MFA enrollment, encrypted authenticator-secret storage, recovery-token delivery and account-security workflows are not yet qualified by this profile. Until those capabilities are implemented and tested, do not claim first-party MFA/recovery readiness or expose this profile as a production identity service. The production startup gate remains in force.
+
+
+### First-party account security dependencies
+
+Metadusk authority requires an approved email delivery adapter exporting `createEmailDeliveryProvider()` with `sendPasswordReset`, `sendEmailVerification` and `healthCheck` methods. It also requires `IDENTITY_MFA_ENCRYPTION_KEY`, a base64url-encoded 32-byte secret supplied at runtime from an approved secret manager. Never commit the key or include it in logs.
+
+The first-party account-security implementation stores only token digests, encrypts TOTP seeds with AES-256-GCM, expires enrollment and sign-in challenges, limits challenge attempts, and returns recovery codes only once. Password reset revokes active sessions. Email verification updates the first-party identity record. TOTP is currently supported; WebAuthn/passkeys are not yet implemented. The email adapter is an integration contract and must be connected to an approved Metadusk mail service before reset and verification flows are operational.

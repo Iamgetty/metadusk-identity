@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createPostgresAccountSecurityRateLimiter } from '../src/postgres-account-security-rate-limiter.mjs';
+
+function mockPool() {
+  const buckets = new Map();
+  const pool = {
+    async query() { return { rows: [{ '?column?': 1 }] }; },
+    async connect() {
+      const tx = new Map(buckets);
+      return {
+        async query(sql, params = []) {
+          if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+            if (sql === 'COMMIT') { buckets.clear(); for (const [k,v] of tx) buckets.set(k,v); }
+            return { rows: [] };
+          }
+          assert.match(sql, /identity_account_security_rate_limits/);
+          const key = Buffer.from(params[0]).toString('hex');
+          const started = new Date(params[1]).getTime();
+          const previous = tx.get(key);
+          const attempts = previous?.started === started ? previous.attempts + 1 : 1;
+          tx.set(key, { started, attempts });
+          return { rows: [{ attempts }] };
+        },
+        release() {},
+      };
+    },
+  };
+  return pool;
+}
+
+test('PostgreSQL account-security limiter applies subject and IP windows and fails closed on missing context', async () => {
+  const pool = mockPool();
+  let time = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const limiter = createPostgresAccountSecurityRateLimiter({ pool, now: () => time });
+  const request = { action: 'password_reset_request', subject: 'email:hashed-user', requestContext: { ipAddress: '192.0.2.4' } };
+  for (let i = 0; i < 5; i++) assert.equal(await limiter(request), true);
+  assert.equal(await limiter(request), false);
+  assert.equal(await limiter({ action: 'mfa_login', subject: null, requestContext: {} }), false);
+  time += 16 * 60 * 1000;
+  assert.equal(await limiter(request), true);
+  assert.equal(await limiter.healthCheck(), true);
+});
+
+test('rate-limit keys are SHA-256 digests and do not expose subjects in SQL parameters', async () => {
+  const pool = mockPool();
+  const limiter = createPostgresAccountSecurityRateLimiter({ pool });
+  let observed;
+  const original = pool.connect;
+  pool.connect = async () => {
+    const client = await original();
+    const query = client.query;
+    client.query = async (sql, params) => {
+      if (params?.[0]) observed = Buffer.from(params[0]);
+      return query(sql, params);
+    };
+    return client;
+  };
+  await limiter({ action: 'mfa_login', subject: 'sensitive-subject', requestContext: { ipAddress: '203.0.113.8' } });
+  assert.equal(observed.length, 32);
+  assert.equal(observed.toString().includes('sensitive-subject'), false);
+  assert.equal(observed.equals(createHash('sha256').update(['mfa_login', 'ip', '203.0.113.8'].join('\0')).digest()), true);
+});

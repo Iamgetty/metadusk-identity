@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, randomBytes } from 'node:crypto';
 import { createIdentityId } from './identity-id.mjs';
 const digest=value=>createHash('sha256').update(value,'utf8').digest();
-const identityFromRow=row=>row?({id:row.id,email:row.email_normalized,displayName:row.display_name,passwordHash:row.password_hash,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString()}):null;
+const identityFromRow=row=>row?({id:row.id,email:row.email_normalized,displayName:row.display_name,passwordHash:row.password_hash,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),emailVerifiedAt:row.email_verified_at?new Date(row.email_verified_at).toISOString():null}):null;
 export class PostgresIdentityRepository {
  constructor(pool){if(!pool||typeof pool.query!=='function')throw new TypeError('A PostgreSQL pool is required.');this.pool=pool}
  async create({email,displayName,passwordHash}){try{const{rows}=await this.pool.query('INSERT INTO identities(id,email,email_normalized,display_name,password_hash) VALUES($1,$2,$2,$3,$4) RETURNING *',[createIdentityId(),email,displayName,passwordHash]);return identityFromRow(rows[0])}catch(error){if(error?.code==='23505')throw Object.assign(new Error('An identity already exists for this email address.'),{code:'IDENTITY_EXISTS'});throw error}}
@@ -149,6 +149,7 @@ const EXPIRED_STATE_PRUNE_TARGETS = Object.freeze([
   ['issuedTokens', 'oauth_issued_tokens', 'expires_at <= $1'],
   ['oauthRevocations', 'oauth_token_revocations', 'expires_at <= $1'],
   ['federationRevocations', 'federation_token_revocations', 'expires_at <= $1'],
+  ['accountSecurityRateLimits', 'identity_account_security_rate_limits', 'expires_at <= $1'],
 ]);
 
 export class PostgresMaintenanceService {

@@ -32,3 +32,60 @@ The production verification POST route intentionally returns HTTP 503 with `veri
 The production parser requires a separately approved isolated parser socket. Reference systemd units are templates only, not an approved or deployed configuration. No host, provider, country route, issuer, production key or infrastructure change is authorized by this repository.
 
 The service's structural file checks are not a substitute for full decoder isolation, document authenticity, face-match or liveness engines. Production use requires independent engine qualification and security review.
+
+
+## Personal identity verification products
+
+The personal identity catalogue includes age, address, phone and email verification alongside document-based KYC. These four checks accept an opaque, customer-owned subject reference and an explicit consent record; they do not require identity evidence in the request. The integrator resolves the reference in its own backend and configures an approved provider adapter to perform the check. Do not send raw phone numbers, email addresses, dates of birth, residential addresses or customer database records to this service.
+
+Supported product/kind pairs:
+
+- `age-verification` → `age_verification`
+- `address-verification` → `address_verification`
+- `phone-verification` → `phone_verification`
+- `email-verification` → `email_verification`
+
+The provider adapter receives only the opaque subject reference, country, consent metadata and product kind. Product-specific least-privilege token scopes are required: `verification:age`, `verification:address`, `verification:phone` and `verification:email` respectively. The general `verification:create` scope does not grant access to these four products. It must use a customer-controlled lookup/provider arrangement where additional subject data is required, return a normalized result, honor cancellation, and retain no request or response data. The service does not invent provider coverage: a product remains unavailable until an approved country route and adapter are configured.
+
+
+### Personal identity verification product contracts
+
+The SDK supports the following reference-only personal identity products:
+
+| Product ID | Request kind | Required token scope |
+| --- | --- | --- |
+| `age-verification` | `age_verification` | `verification:age` |
+| `address-verification` | `address_verification` | `verification:address` |
+| `phone-verification` | `phone_verification` | `verification:phone` |
+| `email-verification` | `email_verification` | `verification:email` |
+
+Each request uses an opaque subject reference, country code and captured consent. These products accept an empty evidence array. Integrators resolve the reference and provide any necessary source data directly to their approved provider arrangement. Do not place raw personal data in the request or in logs. A catalogue entry does not imply a live provider route; the country coverage registry and its approval gates remain authoritative.
+
+
+### Screening product contracts
+
+The reference-only screening products are also exposed through the same SDK contract:
+
+| Product ID | Request kind | Required token scope |
+| --- | --- | --- |
+| `aml` | `aml_screening` | `verification:aml` |
+| `sanctions` | `sanctions_screening` | `verification:sanctions` |
+| `pep` | `pep_screening` | `verification:pep` |
+| `fraud` | `fraud_risk_assessment` | `verification:fraud` |
+
+These requests accept an opaque individual or business reference, captured consent and no uploaded evidence. Provider matching and source-data resolution happen within the customer-authorized provider integration. Screening outputs are normalized to allowlisted reason codes. No catalogue entry is a claim that a provider, dataset, country route or production entitlement is active.
+
+
+### Transaction monitoring and Travel Rule contracts
+
+The transaction products use a dedicated bounded transaction context rather than collecting names, account credentials or identity documents in the MTS API request.
+
+| Product ID | Request kind | Required token scope |
+| --- | --- | --- |
+| `transaction-monitoring` | `transaction_monitoring` | `verification:transaction-monitoring` |
+| `travel-rule` | `travel_rule` | `verification:travel-rule` |
+
+The transaction context contains asset code/type, a positive decimal amount, origin and destination country codes, opaque originator and beneficiary references, and optional network/transaction hash metadata. The customer or its approved provider resolves party references. This API does not claim to provide VASP directory coverage, blockchain analytics or live Travel Rule network connectivity; those capabilities require separately approved adapters and country/product routes.
+
+
+For cross-border transaction products, `countryCode` must match the transaction origin country. The origin and destination countries must each have a current live coverage record for the same product and transaction subject type, and both records must approve the same provider adapter. The response policy version combines both jurisdiction policy versions. An approved origin route alone cannot authorize a cross-border transaction.
