@@ -156,3 +156,14 @@ For a live country/product route, `approvedAdapterKeys` is an ordered policy lis
 This ordering is not an automatic fallback after a provider failure. A provider execution failure returns a normalized error; MTS does not retry another provider unless a future explicit policy and idempotency-safe contract authorize that behavior. This avoids duplicate or conflicting verification submissions. Country policy remains the authority for provider priority, and every candidate must still satisfy all approval and capability checks.
 
 This routing behavior is part of Batch 7 implementation. It does not activate any adapter or change the current no-live-routes-by-default posture.
+
+
+## Implementation batches 6–10 — current engineering boundaries
+
+- **Batch 6 — architecture/capabilities:** the capability registry is validated at module initialization. Each product publishes a least-privilege scope, subject types, evidence policy and explicit consent/provider/country approval gates. Provider activation and operational availability remain hard-coded off until a separately reviewed release mechanism exists.
+- **Batch 7 — API/orchestration:** country policy controls deterministic provider priority. The service does not silently retry a second provider after a failed submission. Transaction amounts remain decimal strings and are validated without floating-point conversion.
+- **Batch 8 — documents/evidence:** PDF, JPEG and PNG preflight runs in a disposable bounded process. PDF active content, attachments, interactive fields and trailing payloads are rejected. Image checks are structural preflight only; they are not a qualified full decoder, malware scanner or authenticity determination.
+- **Batch 9 — privacy/statelessness:** response caching is disabled; source-level architecture tests prohibit database, cache, object-storage and durable filesystem dependencies. Best-effort cleanup traverses ordinary objects, arrays, typed arrays, ArrayBuffers, Maps and Sets for request, provider and native-stage output graphs.
+- **Batch 10 — personal identity:** age, address, phone and email checks accept only evidence-free individual-subject requests with explicit consent and opaque customer-owned references. Provider reason codes are allowlisted; arbitrary provider text is never copied into the result.
+
+These controls reduce exposure but do not guarantee physical erasure of immutable JavaScript strings or managed-runtime copies. They also do not establish provider qualification, country approval, legal basis, operational readiness or production approval. MTS remains disabled for production verification under the current no-persistence release policy.
