@@ -166,6 +166,36 @@ test('JWKS fetch and provider HTTP failures are classified as infrastructure err
 });
 
 
+test('cancels unused JWKS error response bodies', async () => {
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start() {},
+    cancel() { cancelled = true; },
+  }), { status: 503 });
+  const instance = new OidcTokenValidator({
+    issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
+    now: () => now,
+    fetcher: async () => response,
+  });
+  await assert.rejects(() => instance.validate(token()), OidcTokenInfrastructureError);
+  assert.equal(cancelled, true, 'unused provider error body must be cancelled');
+});
+
+test('cancels JWKS response bodies rejected by declared size', async () => {
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start() {},
+    cancel() { cancelled = true; },
+  }), { status: 200, headers: { 'content-length': String(256 * 1024 + 1) } });
+  const instance = new OidcTokenValidator({
+    issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
+    now: () => now,
+    fetcher: async () => response,
+  });
+  await assert.rejects(() => instance.validate(token()), OidcTokenInfrastructureError);
+  assert.equal(cancelled, true, 'oversized provider response must be cancelled');
+});
+
 test('classifies unusable JWKS signing-key data as provider infrastructure failure', async () => {
   const instance = new OidcTokenValidator({
     issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
