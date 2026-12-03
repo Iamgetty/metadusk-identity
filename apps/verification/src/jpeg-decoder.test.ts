@@ -71,3 +71,28 @@ test('isolated parser accepts baseline and progressive JPEG evidence', async () 
     }
   }
 });
+
+test('isolated parser rejects structurally framed JPEG with invalid Huffman tables', async () => {
+  const jpeg = renderJpeg(false);
+  try {
+    const dhtMarker = jpeg.indexOf(Buffer.from([0xff, 0xc4]));
+    assert.notEqual(dhtMarker, -1, 'fixture must contain a Huffman table');
+    const segmentLength = jpeg.readUInt16BE(dhtMarker + 2);
+    assert.ok(segmentLength >= 19, 'fixture Huffman segment must contain its 16 code counts');
+    // Preserve marker framing and segment lengths while removing every Huffman
+    // code length. Structural preflight alone cannot identify this corruption.
+    jpeg.fill(0, dhtMarker + 5, dhtMarker + 21);
+    assert.equal(hasValidImageContainer(jpeg, 'image/jpeg'), true);
+    assert.equal(
+      await validateEvidenceInIsolatedProcess([{
+        type: 'selfie',
+        mediaType: 'image/jpeg',
+        data: jpeg.toString('base64'),
+      }]),
+      false,
+      'the real decoder must reject the malformed entropy coding tables',
+    );
+  } finally {
+    jpeg.fill(0);
+  }
+});
