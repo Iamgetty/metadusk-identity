@@ -174,7 +174,7 @@ test('Smile ID Basic KYC never returns nested provider identity fields', async (
   const result = await submitSmileIdBasicKyc(configuration, {
     countryCode: 'NG', idType: 'NIN', idNumber: '12345678901',
   }, {
-    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true }]),
+    idTypeRegistry: new SmileIdIdTypeRegistry([{ countryCode: 'NG', idTypes: ['NIN'], partnerActivationConfirmed: true, partnerEvidenceRef: 'partner-ticket:SMILE-12345', partnerConfirmedAt: timestamp, partnerConfirmedBy: 'partner_admin' }], new Date(timestamp)),
     now: () => new Date(timestamp),
     fetcher: async (input, init) => {
       const body = JSON.parse(String(init?.body)) as { partner_params: { job_id: string; user_id: string } };
