@@ -1,4 +1,5 @@
 const POLICY_VERSION = 'account-deletion-finalization-v1';
+const DRY_RUN_BATCH_LIMIT = 500;
 
 const fail = (message, code) => Object.assign(new Error(message), { code });
 
@@ -86,7 +87,7 @@ export class PostgresAccountDeletionDryRun {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       transactionOpen = true;
       const result = await client.query(DRY_RUN_SQL);
-      const accounts = result.rows.map(toSafeAccount);
+      const hasMoreDueAccounts = result.rows.length > DRY_RUN_BATCH_LIMIT;\n      const accounts = result.rows.slice(0, DRY_RUN_BATCH_LIMIT).map(toSafeAccount);
       const totals = Object.fromEntries(COUNT_FIELDS.map(field => [
         field,
         accounts.reduce((sum, account) => sum + account.counts[field], 0),
@@ -98,7 +99,7 @@ export class PostgresAccountDeletionDryRun {
         policyVersion: POLICY_VERSION,
         codeVersion: this.codeVersion,
         generatedAt: new Date().toISOString(),
-        dueAccountCount: accounts.length,
+        dueAccountCount: accounts.length,\n        batchLimit: DRY_RUN_BATCH_LIMIT,\n        hasMoreDueAccounts,
         blockedAccountCount: accounts.filter(account => account.status === 'blocked').length,
         totals,
         accounts,
@@ -113,4 +114,4 @@ export class PostgresAccountDeletionDryRun {
   }
 }
 
-export { POLICY_VERSION as ACCOUNT_DELETION_DRY_RUN_POLICY_VERSION };
+export { POLICY_VERSION as ACCOUNT_DELETION_DRY_RUN_POLICY_VERSION, DRY_RUN_BATCH_LIMIT as ACCOUNT_DELETION_DRY_RUN_BATCH_LIMIT };
