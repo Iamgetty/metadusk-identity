@@ -72,7 +72,7 @@
 - [x] MTS-HQ-036: Verify IMDSv2 is required and record the metadata hop limit.
 - [x] MTS-HQ-037: Confirm inbound SSH is not required for routine administration.
 - [ ] MTS-HQ-038: Verify Session Manager access is restricted to named operators and approved roles.
-- [ ] MTS-HQ-039: Confirm session logging policy without exposing sensitive command output or credentials.
+- [ ] MTS-HQ-039: Confirm session logging policy without exposing sensitive command output or credentials. AWS Run Command history can retain command execution history for up to 30 days; CloudTrail Event History retains 90 days of management events by default. The operator must approve this external retention boundary and a least-privilege output policy; no SSM Session Manager preference document is configured.
 - [ ] MTS-HQ-040: Ensure qualification operators cannot access production provider secrets or customer evidence.
 
 ### 05 — Image provenance and build integrity
@@ -164,7 +164,7 @@
 - [x] MTS-HQ-107: Verify production provider credentials remain absent; the explicitly approved Smile ID sandbox credential is delivered only to the API through a UID 65532, mode 0400 file on host `/run` tmpfs, with no credential values in container environment or parser sidecar. No verification job is submitted by this delivery.
 - [x] MTS-HQ-108: Verify no third-party analytics or telemetry SDK is initialized in the MTS runtime. The verification service's direct runtime dependencies contain no analytics, APM or telemetry SDK, and the runtime image qualification passed.
 - [x] MTS-HQ-109: Verify secrets are injected only through the approved host `/run` tmpfs secret-delivery mechanism and never baked into images. Exact-head image secret scan passed; SSM metadata inspection confirmed the API receives only the protected credential-file path and the parser sidecar receives no credential variables.
-- [ ] MTS-HQ-110: Record provider, cloud and telemetry retention terms as external dependencies, not as MTS-owned persistence guarantees.
+- [x] MTS-HQ-110: Record provider, cloud and telemetry retention terms as external dependencies, not as MTS-owned persistence guarantees. Public Smile ID policy gives no fixed universal retention period and refers to a separate Data Retention Policy; the contractual policy remains an external dependency. AWS Run Command command history is available up to 30 days and CloudTrail Event History covers 90 days of management events by default. No MTS CloudWatch/CloudTrail trail or Cloudflare Logpush is configured; these are provider-controlled retention boundaries, not MTS persistence.
 
 ### 12 — Synthetic runtime and failure testing
 
