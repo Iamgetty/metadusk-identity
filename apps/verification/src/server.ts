@@ -18,6 +18,7 @@ import { StatelessTenantRateLimiter } from './stateless-rate-limiter.js';
 import { StatelessTenantConcurrencyLimiter } from './stateless-concurrency-limiter.js';
 import type { NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
+import { getPublicProductCapability } from './product-capabilities.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
@@ -367,6 +368,33 @@ async function route(
       }, method === 'HEAD');
     } catch {
       sendJson(response, 503, { error: { code: 'catalogue_unavailable', message: 'Product catalogue is temporarily unavailable.', requestId: id } }, method === 'HEAD');
+    }
+    return;
+  }
+
+  const capabilityMatch = /^\/v1\/products\/([a-z][a-z0-9-]*)\/capabilities$/.exec(url.pathname);
+  if (capabilityMatch) {
+    try {
+      const catalogue = await loadCatalogue();
+      const product = catalogue.products.find((item) => item.id === capabilityMatch[1]);
+      if (!product) {
+        sendJson(response, 404, { error: { code: 'product_not_found', message: 'The requested product does not exist.', requestId: id } }, method === 'HEAD');
+        return;
+      }
+      const capability = getPublicProductCapability(product.id);
+      if (!capability) {
+        sendJson(response, 503, { error: { code: 'capability_registry_incomplete', message: 'Product capability information is temporarily unavailable.', requestId: id } }, method === 'HEAD');
+        return;
+      }
+      sendJson(response, 200, {
+        apiVersion: API_VERSION,
+        product: product.id,
+        name: product.name,
+        capability,
+        requestId: id,
+      }, method === 'HEAD');
+    } catch {
+      sendJson(response, 503, { error: { code: 'catalogue_unavailable', message: 'Product capability information is temporarily unavailable.', requestId: id } }, method === 'HEAD');
     }
     return;
   }
