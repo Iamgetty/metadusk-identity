@@ -40,6 +40,7 @@ test('dry run is report-only, privacy-minimised and uses a read-only snapshot', 
   assert.equal(JSON.stringify(report).includes('email'), false);
   assert.ok(pool.statements[0].includes('READ ONLY'));
   assert.ok(pool.statements.some(statement => statement.startsWith('WITH')));
+  assert.ok(pool.statements.some(statement => statement.includes('LIMIT 501')));
   assert.equal(pool.statements.at(-1), 'COMMIT');
   assert.ok(pool.statements.every(statement =>
     statement.startsWith('BEGIN') || statement.startsWith('WITH') ||
