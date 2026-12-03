@@ -13,7 +13,7 @@ bash /opt/metadusk-identity-host/apps/verification/deploy/prepare-smileid-secret
 docker run --rm --network none --read-only --user 65532:65532 \
   --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 8 \
   --memory 64m --memory-swap 64m --log-driver none \
-  --mount "type=volume,source=$secret_volume,target=/run/metadusk-secrets,readonly,volume-nocopy" \
+  --mount type=bind,source=/run/metadusk-mts-secrets,target=/run/metadusk-secrets,readonly \
   --entrypoint /nodejs/bin/node "$METADUSK_VERIFICATION_IMAGE" \
   --input-type=module -e '
     import { loadSmileIdConfiguration } from "./dist/smile-id-auth.js";
@@ -71,7 +71,7 @@ docker run --detach --name mts-production-qualification \
   --pids-limit 32 --memory 512m --memory-swap 512m --cpus 1 \
   --log-driver none --user 65532:65532 \
   --mount "type=volume,source=$ipc_volume,target=/run/metadusk-evidence-parser,volume-nocopy" \
-  --mount "type=volume,source=$secret_volume,target=/run/metadusk-secrets,readonly,volume-nocopy" \
+  --mount type=bind,source=/run/metadusk-mts-secrets,target=/run/metadusk-secrets,readonly \
   --env METADUSK_PARSER_SOCKET="$socket" \
   --env SMILE_ID_CREDENTIALS_FILE=/run/metadusk-secrets/smile-id.json \
   --env SMILE_ID_ENVIRONMENT=sandbox \
