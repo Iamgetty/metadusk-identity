@@ -360,7 +360,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Verify native runner architecture
@@ -379,11 +379,15 @@ jobs:
           set -euo pipefail
           cc -O2 -Wall -Wextra -Werror -o /tmp/evidence-parser-launcher apps/verification/scripts/evidence-parser-launcher.c
           cc -O2 -Wall -Wextra -Werror -o /tmp/evidence-parser-seccomp-probe apps/verification/scripts/evidence-parser-seccomp-probe.c
+          bash -n apps/verification/scripts/qualify-arm64-parser-sidecar.sh
       - name: Verify network syscalls are denied while local IPC remains available
         run: |
           set -euo pipefail
           ulimit -c 0
           /tmp/evidence-parser-launcher /tmp/evidence-parser-seccomp-probe
+      - name: Qualify the full ARM64 parser sidecar and synthetic evidence path
+        if: matrix.arch == 'aarch64'
+        run: bash apps/verification/scripts/qualify-arm64-parser-sidecar.sh
   sdk:
     name: SDK build and tests
     runs-on: ubuntu-latest
