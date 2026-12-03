@@ -223,10 +223,15 @@ export class OidcTokenValidator {
     } catch {
       throw new OidcTokenInfrastructureError();
     }
-    if (!response.ok) throw new OidcTokenInfrastructureError();
+    if (!response.ok) {
+      // Error bodies are never consumed; cancel them rather than leaving an
+      // untrusted provider stream alive until the runtime eventually reaps it.
+      await response.body?.cancel().catch(() => undefined);
+      throw new OidcTokenInfrastructureError();
+    }
     const declaredLength = response.headers.get('content-length');
     if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > JWKS_MAX_BYTES)) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => undefined);
       throw new OidcTokenInfrastructureError();
     }
 
