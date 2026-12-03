@@ -38,11 +38,9 @@ export async function decodeJpegPixels(bytes: Buffer): Promise<boolean> {
   try {
     await initializeDecoder();
     input = Uint8Array.from(bytes);
-    const inputArrayBuffer = input.buffer.slice(
-      input.byteOffset,
-      input.byteOffset + input.byteLength,
-    ) as ArrayBuffer;
-    decoded = await decodeJpeg(inputArrayBuffer);
+    // Uint8Array.from creates an exact-sized owned ArrayBuffer. Pass that
+    // buffer directly so the finally block below wipes the only JS-side copy.
+    decoded = await decodeJpeg(input.buffer as ArrayBuffer);
     const pixels = decoded.data;
     const pixelCount = decoded.width * decoded.height;
     return Number.isSafeInteger(pixelCount) &&
