@@ -27,12 +27,13 @@ function providerPayload() {
   };
 }
 
-async function withServer<T>(callback: (origin: string) => Promise<T>, env = 'test'): Promise<T> {
+async function withServer<T>(callback: (origin: string) => Promise<T>, env = 'test', fetcher?: typeof fetch): Promise<T> {
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = env;
   const server = createVerificationServer(undefined, {
     configuration: providerConfiguration,
     encryptionKey,
+    ...(fetcher ? { fetcher } : {}),
   });
   try {
     await new Promise<void>((resolve, reject) => {
@@ -60,33 +61,25 @@ function token() {
 }
 
 test('internal callback ingress acknowledges only validated events and hides upstream fields', async () => {
+  let outboundBody = '';
+  const fetcher: typeof fetch = async (_input, init) => {
+    outboundBody = String(init?.body);
+    return new Response(null, { status: 204 });
+  };
   await withServer(async origin => {
-    let outboundBody = '';
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input, init) => {
-      if (String(input).startsWith('https://customer.example.com/')) {
-        outboundBody = String(init?.body);
-        return new Response(null, { status: 204 });
-      }
-      return originalFetch(input, init);
-    };
-    try {
-      const response = await fetch(`${origin}/internal/callbacks/${token()}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(providerPayload()),
-      });
-      assert.equal(response.status, 200);
-      const acknowledgement = await response.json() as { status: string; requestId: string };
-      assert.equal(acknowledgement.status, 'accepted');
-      assert.equal(typeof acknowledgement.requestId, 'string');
-      assert.equal(outboundBody.includes('smile-id'), false);
-      assert.equal(outboundBody.includes('upstream-job-789'), false);
-      assert.equal(outboundBody.includes('Sensitive identity data'), false);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
+    const response = await fetch(`${origin}/internal/callbacks/${token()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(providerPayload()),
+    });
+    assert.equal(response.status, 200);
+    const acknowledgement = await response.json() as { status: string; requestId: string };
+    assert.equal(acknowledgement.status, 'accepted');
+    assert.equal(typeof acknowledgement.requestId, 'string');
+    assert.equal(outboundBody.includes('smile-id'), false);
+    assert.equal(outboundBody.includes('upstream-job-789'), false);
+    assert.equal(outboundBody.includes('Sensitive identity data'), false);
+  }, 'test', fetcher);
 });
 
 test('callback ingress is fail-closed in production', async () => {
