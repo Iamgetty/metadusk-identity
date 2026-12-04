@@ -138,3 +138,21 @@ A Node test at `apps/verification/src/ssm-qualification-document.test.ts` valida
 A read-only IAM inventory found 19 roles, zero IAM users, zero IAM groups and no `AWSReservedSSO_*` Identity Center roles. The only account-wide administrator role in the inventory, `AccountFullAccessRole`, trusts an AWS service principal rather than a named human principal. It is attached to `AdministratorAccess` and is not an acceptable human operator trust target.
 
 Therefore a least-privilege operator role cannot yet be safely created with a human trust policy. First establish or identify the intended named AWS IAM Identity Center permission-set role (preferred) or another dedicated operator role ARN. Do not trust the AWS service principal from `AccountFullAccessRole`, do not trust the account root broadly, and do not reuse TradeMate deployment/diagnostic roles for MTS. Once the named principal ARN is available, the proposed trust policy can be restricted to that exact principal and the role can be tested before the AWS connector is switched.
+
+
+## Exact-document IAM policy re-simulation — 2026-12-04
+
+After deploying `MTS-ReadOnly-Qualification-Document`, the proposed least-privilege identity policy was re-simulated against the exact document ARN and MTS host ARN, including the three required instance-tag context values. All eight expected decisions matched:
+
+| Test | IAM simulator decision |
+|---|---|
+| SendCommand to exact MTS read-only document | Allowed |
+| SendCommand to exact MTS non-production instance with Project/Workload/Environment tags | Allowed |
+| SendCommand using AWS-RunShellScript | Implicit deny |
+| StartSession | Explicit deny |
+| Read Smile ID sandbox secret | Explicit deny |
+| Read S3 evidence object | Explicit deny |
+| Create IAM role | Explicit deny |
+| Launch EC2 instance | Explicit deny |
+
+This is policy-simulation evidence only. It does not prove a deployed role, trust relationship, permissions boundary, SCP interaction, connector switch or live negative-access result. The current connector principal remains `AccountFullAccessRole` with `AdministratorAccess`; the named human operator identity prerequisite is still unresolved. Do not execute the SSM document through that broad principal.
