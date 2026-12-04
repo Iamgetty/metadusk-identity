@@ -241,7 +241,9 @@ function buildPublicEvent(
     .sort((a, b) => a.type.localeCompare(b.type));
   const hasFailure = checks.some(item => item.status === 'failed');
   const needsReview = checks.some(item => item.status === 'pending');
-  const hasInconclusive = checks.length === 0 || checks.some(item => item.status === 'inconclusive');
+  const hasInconclusive = callback.unrecognizedActionCount > 0 ||
+    checks.length === 0 || checks.length < Object.keys(callback.actions).length ||
+    checks.some(item => item.status === 'inconclusive');
   const outcome: MtsVerificationEvent['verification']['outcome'] = !callback.final
     ? 'pending'
     : hasFailure ? 'rejected'
