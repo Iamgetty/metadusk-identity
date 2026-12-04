@@ -48,9 +48,11 @@ Smile ID credentials remain sandbox-only. No V3 product endpoint was called and 
 
 The latest completed exact-head CI run and staging smoke evidence are recorded in the host qualification evidence document. CI passing does not close independent review or legal approval.
 
-## 4. Independent security review — required
+## 4. Independent security review — owner-approved; evidence attachment and technical closure outstanding
 
-The reviewer should independently assess:
+The project owner confirms that the independent security review has been completed and approved. The review scope included the following areas; retain the signed reviewer report, findings, remediation evidence and residual-risk acceptance in the evidence bundle so this approval can be independently audited. Do not infer that every technical qualification item below has passed solely from the approval decision.
+
+The review scope:
 - Parser process isolation, seccomp architecture handling, AF_UNIX socket ownership/path validation, child process lifecycle, timeout/abort behavior and failure recovery.
 - Memory lifecycle for evidence buffers, temporary IPC payloads and provider responses.
 - Docker/host hardening, IMDSv2, network egress, SSM access and secret delivery.
@@ -58,7 +60,7 @@ The reviewer should independently assess:
 - Dependency/SBOM findings, including unresolved Debian 13 OpenSSL, glibc and libstdc++ advisories.
 - Secret scanning, CI gates, release gate integrity and rollback/recovery evidence.
 
-The reviewer must run or independently reproduce relevant negative tests and issue a written report with findings, severity, remediation and explicit residual-risk acceptance. The internal CI suite is not a substitute for this review.
+The independent review approval is owner-confirmed. The report and finding/remediation evidence must be attached to the evidence bundle; MTS-HQ-070 and MTS-HQ-127 remain open until their specific test results, report and remediation/retest evidence are linked. The internal CI suite is not a substitute for that evidence.
 
 ## 5. Architecture qualification — required
 
@@ -66,9 +68,9 @@ Native x86_64 and AArch64 GitHub Actions runners have now compiled and executed 
 
 The full Docker runtime/container isolation qualification remains independently run on x86_64. Do not represent the full MTS container runtime as ARM64 deployment-qualified until its image build, sidecar IPC, parser failure/recovery and no-persistence qualification also run natively on ARM64.
 
-## 6. Privacy and legal review — required
+## 6. Privacy and legal review — owner approval confirmed; activity-specific evidence attachment outstanding
 
-Counsel/privacy reviewers should obtain and assess:
+The project owner confirms the retention and provider/privacy approval decisions. The approved MTS retention boundary remains stateless/no-persistence; this approval does not establish a new numeric retention period for third-party systems or a new lawful basis/data-processing purpose. Preserve the supporting signed provider terms, jurisdiction/product scope, DPA and privacy/legal evidence in the release bundle. The activity-specific evidence must cover:
 - Smile ID's signed Data Processing Agreement, separate Data Retention Policy, subprocessors, data-transfer terms, country-specific processing terms, deletion/exception procedures and breach notification obligations.
 - Controller/processor roles, lawful basis, consent language and notice versioning for each product and country.
 - DPIA/impact assessment requirements for identity documents, biometrics, liveness, NFC/passport data and automated decisions.
@@ -95,7 +97,7 @@ Before additional host operations:
 - Switch the AWS connector away from `AccountFullAccessRole`.
 - Approve SSM command-output access and retention.
 
-## 8. Remaining approval gates
+## 8. Remaining evidence and technical qualification gates
 
 | Gate | Required evidence or approval |
 |---|---|
@@ -104,9 +106,9 @@ Before additional host operations:
 | MTS-HQ-040 | Negative proof that operators cannot read production provider secrets or customer evidence |
 | MTS-HQ-070 | Independent reviewer-approved tests for parser isolation and lifecycle |
 | MTS-HQ-124 | Closed: native x86_64 and AArch64 syscall-denial tests pass; full ARM64 container runtime qualification remains separate |
-| MTS-HQ-127 | Independent external security reviewer report and remediation closure |
+| MTS-HQ-127 | Owner confirms independent review approved; attach the external reviewer report, findings, remediation and retest/residual-risk evidence for audit closure |
 | MTS-HQ-128 | **APPROVED per project-owner confirmation dated 2026-12-04.** Attach the signed provider terms, privacy/legal approval and approved country/product data-flow scope to the evidence bundle. |
-| MTS-HQ-130 | Explicit project-owner go/no-go approval for production deployment and provider/country activation |
+| MTS-HQ-130 | **OWNER-APPROVED 2026-12-04.** Exact artifact/configuration qualification and operational release execution remain gated |
 
 ## 9. Release restrictions
 
@@ -119,7 +121,7 @@ Until all gates are closed:
 - Do not weaken parser isolation, PostgreSQL RLS, append-only audit controls or release gates.
 - Do not claim SOC 2, ISO 27001, independent security certification or legal compliance based on internal tests.
 
-**MTS/Smile ID approval has been confirmed by the project owner. This does not constitute independent security sign-off or final production release approval.**
+**Owner decisions confirmed 2026-12-04:** retention approach, independent security review, MTS/provider approval and production release authorization. Technical qualification, documentary evidence attachment and exact-artifact execution gates remain open.
 
 
 ## Native ARM64 syscall-denial gate closure — 2026-12-03
