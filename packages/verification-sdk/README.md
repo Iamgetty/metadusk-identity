@@ -38,6 +38,9 @@ const versions = await identity.getProductVersions('kyc');
 ```ts
 const result = await identity.createVerification('kyc', {
   kind: 'government_id',
+  // Required when the selected route uses asynchronous verification.
+  // Use an opaque identifier for an attempt stored in your own system.
+  correlationId: 'customer-attempt-2026-000123',
   countryCode: 'NG',
   subject: { reference: 'customer-ref-123', type: 'individual' },
   consent: {
@@ -75,9 +78,11 @@ The initial implementation uses in-memory adapters for development and tests onl
 
 ## Asynchronous verification updates
 
-The future customer callback contract is provider-neutral: customers receive only Metadusk Identity event names, correlation identifiers, normalized check categories and normalized outcomes. **Asynchronous callback delivery is not enabled in the current release.** Do not configure a customer callback route or assume a submitted verification will produce an event until the MTS callback relay is approved and enabled.
+The customer callback contract is provider-neutral: customers receive only Metadusk Identity event names, correlation identifiers, normalized check categories and normalized outcomes. For an async-capable route, submit an opaque `correlationId`; MTS responds with HTTP 202 and a verification result whose status is `accepted`. The callback destination and signing secret are provisioned separately in trusted tenant configuration. Never include a callback URL or webhook secret in the verification request.
 
-When enabled, MTS signs the exact raw request body with HMAC-SHA256 using the customer callback secret. The signature input is the timestamp header, a literal period, then the raw body bytes. The SDK exports `verifyMetaduskWebhookSignature` and the `MetaduskIdentityWebhookEvent` type:
+**Asynchronous callback delivery is not enabled in the current release.** The current executable does not provision tenant callback registrations or activate an async provider adapter. Do not assume a submitted verification will produce an event until MTS explicitly enables the route.
+
+When enabled, MTS signs the exact raw request body with HMAC-SHA256 using the tenant's provisioned callback secret. The signature input is the timestamp header, a literal period, then the raw body bytes. The SDK exports `verifyMetaduskWebhookSignature` and the `MetaduskIdentityWebhookEvent` type:
 
 ```ts
 import { verifyMetaduskWebhookSignature, type MetaduskIdentityWebhookEvent } from '@metadusk/identity-sdk';
