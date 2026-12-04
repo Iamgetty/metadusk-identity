@@ -149,14 +149,15 @@ function decryptStateToken(key: Uint8Array, token: string, now: number): Callbac
 
 function mapAction(action: string, value: string): MtsVerificationEvent['verification']['checks'][number] | undefined {
   let type: MtsVerificationEvent['verification']['checks'][number]['type'];
-  if (action === 'Verify_ID_Number' || action === 'Return_Personal_Info') type = 'document';
+  if (action === 'Verify_ID_Number') type = 'document';
   else if (action === 'Liveness_Check' || action === 'Human_Review_Liveness_Check') type = 'liveness';
-  else if (action.includes('Selfie') || action.includes('Compare')) type = 'face_match';
+  else if (['Selfie_Check', 'Selfie_To_ID_Card_Compare', 'Selfie_To_ID_Authority_Compare',
+    'Selfie_To_Registered_Selfie_Compare', 'Human_Review_Selfie_Check', 'Human_Review_Compare'].includes(action)) type = 'face_match';
   else if (action.startsWith('Human_Review')) type = 'manual_review';
   else return undefined;
 
   const normalized = value.toLowerCase();
-  const status = ['verified', 'passed', 'approved', 'completed', 'returned'].includes(normalized)
+  const status = ['verified', 'passed', 'approved'].includes(normalized)
     ? 'passed'
     : ['failed', 'rejected'].includes(normalized)
       ? 'failed'
