@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Fixed read-only inventory of DII and MTS container runtime, network membership, exposed/published ports, host ingress listeners, and Cloudflare connector presence. No arbitrary parameters, environment values, secrets, payloads, network calls, or mutations.",
+  "mainSteps": [{
+    "action": "aws:runShellScript",
+    "name": "readOnlyMetaduskIngressQualification",
+    "inputs": {
+      "runCommand": [
+        "set +e",
+        "echo HOST_IDENTITY",
+        "hostnamectl --static",
+        "uname -m",
+        "echo DII_AND_MTS_CONTAINER_METADATA",
+        "docker inspect metadusk-dii-identity metadusk-dii-postgres metadusk-dii-mailpit mts-production-qualification mts-parser-sidecar 2>/dev/null | python3 -c 'import json,sys; xs=json.load(sys.stdin); [(lambda s: print(s.get(\"Name\",\"\"), \"state=\"+s[\"State\"].get(\"Status\",\"unknown\"), \"health=\"+s[\"State\"].get(\"Health\",{}).get(\"Status\",\"not-configured\"), \"image=\"+s[\"Config\"].get(\"Image\",\"\"), \"exposed=\"+str(list((s[\"Config\"].get(\"ExposedPorts\") or {}).keys())), \"published=\"+str(s[\"NetworkSettings\"].get(\"Ports\") or {}), \"networks=\"+str(list((s[\"NetworkSettings\"].get(\"Networks\") or {}).keys()))))(x) for x in xs]'",
+        "echo METADUSK_NETWORK_METADATA",
+        "docker network inspect metadusk-dii-private 2>/dev/null | python3 -c 'import json,sys; xs=json.load(sys.stdin); [print(x[\"Name\"], \"internal=\"+str(x.get(\"Internal\")), \"containers=\"+str([(v.get(\"Name\"),v.get(\"IPv4Address\")) for v in x.get(\"Containers\",{}).values()])) for x in xs]'",
+        "echo LISTENING_HOST_SOCKETS",
+        "ss -lntup 2>/dev/null | awk 'NR==1 || /:443[[:space:]]|:80[[:space:]]|:8788[[:space:]]|:8080[[:space:]]|:3000[[:space:]]|:3001[[:space:]]/'",
+        "echo CLOUDFLARED_SERVICE_METADATA",
+        "systemctl is-active cloudflared 2>/dev/null",
+        "systemctl show cloudflared -p FragmentPath -p MainPID -p ActiveState --no-pager 2>/dev/null",
+        "pgrep -a cloudflared 2>/dev/null | sed -E 's/(--token|--credentials-file)[ =][^ ]+/\\1 [REDACTED]/g'",
+        "echo DOCKER_DAEMON_STATUS",
+        "systemctl is-active docker"
+      ]
+    }
+  }]
+}
