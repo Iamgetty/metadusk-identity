@@ -185,7 +185,8 @@ function buildPublicEvent(
         : hasInconclusive ? 'inconclusive' : 'approved';
   const eventFingerprint = createHash('sha256')
     .update(callback.jobId).update('\0').update(callback.timestamp).update('\0')
-    .update(callback.final ? 'final' : 'interim').digest('hex');
+    .update(callback.final ? 'final' : 'interim').update('\0').update(callback.resultCode).update('\0')
+    .update(JSON.stringify(Object.entries(callback.actions).sort(([a], [b]) => a.localeCompare(b)))).digest('hex');
   return Object.freeze({
     apiVersion: 'v1',
     eventId: eventFingerprint,
