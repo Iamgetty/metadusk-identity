@@ -17,6 +17,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY src ./src
 COPY scripts ./scripts
+COPY migrations ./migrations
 
 USER node
 EXPOSE 8788
