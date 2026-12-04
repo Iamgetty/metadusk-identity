@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdWebApiAdapter } from './smile-id-webapi-adapter.js';
 import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
-import { resolveTenantCallbackTarget, type TenantCallbackRegistry } from './tenant-callback-configuration.js';
+import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
 import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
 
@@ -76,8 +76,16 @@ function readTenantRegistry(value: unknown): TenantCallbackRegistry {
   const registry = value as Record<string, unknown>;
   const ids = Object.keys(registry);
   if (ids.length < 1 || ids.length > 256) throw new Error('Tenant callback registry must contain 1 to 256 tenants.');
-  for (const tenantId of ids) resolveTenantCallbackTarget(registry as TenantCallbackRegistry, tenantId);
-  return Object.freeze({ ...registry }) as TenantCallbackRegistry;
+  const normalized: Record<string, TenantCallbackRegistration> = Object.create(null) as Record<string, TenantCallbackRegistration>;
+  for (const tenantId of ids) {
+    const target = resolveTenantCallbackTarget(registry as TenantCallbackRegistry, tenantId);
+    normalized[tenantId] = Object.freeze({
+      callbackUrl: target.callbackUrl,
+      callbackSecret: target.callbackSecret,
+      allowedHosts: target.allowedHosts,
+    });
+  }
+  return Object.freeze(normalized);
 }
 
 function readMtsCallbackOrigin(value: string | undefined): { baseUrl: string; allowedHosts: readonly string[] } {
