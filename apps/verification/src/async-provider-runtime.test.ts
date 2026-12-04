@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 
 const sandbox = { partnerId: 'partner-test', apiKey: 'sandbox-test-secret', environment: 'sandbox' as const };
 const adapterConfig = {
@@ -52,6 +53,29 @@ test('loads tenant-bound sandbox async composition but never enables its provide
     assert.equal(runtime.tenantCallbackRegistry['tenant-123']?.callbackUrl, tenantConfig['tenant-123'].callbackUrl);
     assert.equal(runtime.mtsCallbackBaseUrl, 'https://mts.example.com');
     assert.deepEqual(runtime.allowedMtsCallbackHosts, ['mts.example.com']);
+  });
+});
+
+test('passes protected adapter and tenant settings into the authenticated service runtime', () => {
+  withConfig(env => {
+    const asyncRuntime = loadAsyncProviderRuntimeFromEnv(env, sandbox);
+    assert.ok(asyncRuntime);
+    const runtime = loadVerificationRuntimeFromEnv({
+      NODE_ENV: 'test',
+      METADUSK_OIDC_ISSUERS_JSON: JSON.stringify([{
+        issuer: 'https://issuer.example.test',
+        audience: 'mts-test',
+        jwksUri: 'https://issuer.example.test/.well-known/jwks.json',
+      }]),
+      METADUSK_COVERAGE_REGISTRY_JSON: JSON.stringify({ version: 'test-v1', entries: [] }),
+    }, {
+      providerAdapters: asyncRuntime.providerAdapters,
+      tenantCallbackRegistry: asyncRuntime.tenantCallbackRegistry,
+    });
+    assert.ok(runtime);
+    assert.equal(runtime.providerAdapters.length, 1);
+    assert.equal(runtime.providerAdapters[0]?.status, 'disabled');
+    assert.equal(runtime.tenantCallbackRegistry?.['tenant-123']?.callbackUrl, tenantConfig['tenant-123'].callbackUrl);
   });
 });
 
