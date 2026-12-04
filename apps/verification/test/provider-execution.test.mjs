@@ -36,9 +36,10 @@ test('executes a compatible provider and returns only normalized allowlisted fie
   const result = await executeProviderCheck(adapter, request, context);
   assert.deepEqual(result, {
     check: 'government_id', outcome: 'verified', reasonCodes: ['DOCUMENT_VALID'],
-    checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' },
+    checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'metadusk-identity' },
   });
   assert.equal('reference' in result.source, false);
+  assert.equal(JSON.stringify(result).includes('mock-ng-id'), false);
   assert.equal('rawPayload' in result, false);
 });
 
