@@ -1,6 +1,6 @@
 # Controlled production release and rollout
 
-**Status: release procedure template only. No production deployment, route activation, provider credential use or production test is authorized by this document.**
+**Status: owner-authorized, technically gated release procedure. Production deployment, route activation, provider credential use and production tests have not occurred; execute only after all technical entry criteria are satisfied.**
 
 ## Release authority
 
@@ -89,7 +89,7 @@ Rollback the application artifact/configuration to the last approved immutable r
 
 Retain the change record, approvals, exact SHA/artifact/SBOM, config revision, deployment logs, smoke results, monitoring snapshots, incident/rollback decisions and post-release review. Do not retain identity evidence, credentials, raw provider responses or prohibited personal data in the release evidence pack.
 
-**Current disposition: not authorized. Production remains NOT APPROVED.**
+**Current disposition: production release authorization granted by project owner on 2026-12-04; execution remains blocked pending technical entry criteria and exact-artifact/configuration qualification.**
 
 ## Project-owner authorization update — 2026-12-04
 
