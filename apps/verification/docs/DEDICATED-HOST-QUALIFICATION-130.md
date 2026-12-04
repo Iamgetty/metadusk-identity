@@ -1,6 +1,6 @@
 # MTS Dedicated Non-Production Host Qualification — 130 Items
 
-**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification. Latest exact-head CI (2026-12-04, commit `8a1d6a6df1def809576f69e7443a64b35fc5623e`) passed all 12 verification jobs, including the x86_64 isolated parser runtime, native AArch64 syscall-denial probe, SDK tests, secret/dependency/SBOM checks and release-boundary gate. Residual high-severity image findings from the recorded host scan, restricted operator access, independent security/privacy review and explicit release approval remain open.**  
+**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification. Project owner confirms retention, independent security review, provider and production release approvals granted on 2026-12-04. Technical qualification remains incomplete: restricted operator access, SSM output policy, negative-access proof and independent parser lifecycle evidence remain open. Latest exact-head CI is tracked separately from host qualification.**  
 **Scope: MTS customer-installed runtime only.** This qualification does not introduce or require an MTS-owned database, durable cache, queue, object storage, evidence store, identity store or telemetry store. DII PostgreSQL backup/restore qualification remains separate.
 
 ## Current discovery baseline
