@@ -40,6 +40,10 @@ interface ProductCatalogue { schemaVersion: number; products: CatalogueProduct[]
 export interface ProviderCallbackRelayRuntime {
   configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
   encryptionKey: Uint8Array;
+  /** MTS-owned public HTTPS origin used only when an async adapter submits a job. */
+  mtsCallbackBaseUrl?: string;
+  /** Exact MTS-owned callback host allowlist; never supplied by a customer request. */
+  allowedMtsCallbackHosts?: readonly string[];
   /** Test-only transport injection; production uses DNS-pinned HTTPS. */
   fetcher?: typeof fetch;
 }
@@ -198,6 +202,7 @@ async function createVerification(
   rateLimiter: StatelessTenantRateLimiter,
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
   productionNoPersistence: boolean,
+  callbackRelay?: ProviderCallbackRelayRuntime,
 ): Promise<void> {
   // Strict no-persistence decision: production verification stays disabled,
   // whether or not runtime configuration or a test-only shared-control object exists.
@@ -309,9 +314,19 @@ async function createVerification(
       adapters: runtime.providerAdapters,
       ...(runtime.nativeVerificationStages ? { nativeVerificationStages: runtime.nativeVerificationStages } : {}),
       ...(runtime.nativeEngineQualifications ? { nativeEngineQualifications: runtime.nativeEngineQualifications } : {}),
+      ...(callbackRelay?.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts?.length && runtime.tenantCallbackRegistry ? {
+        asyncCallback: {
+          stateEncryptionKey: callbackRelay.encryptionKey,
+          mtsCallbackBaseUrl: callbackRelay.mtsCallbackBaseUrl,
+          allowedMtsCallbackHosts: callbackRelay.allowedMtsCallbackHosts,
+          tenantCallbackRegistry: runtime.tenantCallbackRegistry,
+          expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+        },
+      } : {}),
       signal: abortController.signal,
     });
-    sendJson(response, 200, { apiVersion: API_VERSION, verification: result, requestId: id });
+    sendJson(response, result.status === 'accepted' ? 202 : 200,
+      { apiVersion: API_VERSION, verification: result, requestId: id });
   } catch (error) {
     if (error instanceof EvidenceParserUnavailableError) {
       sendError(response, 503, 'evidence_validation_unavailable', error.message, id);
@@ -425,7 +440,7 @@ async function route(
   const verificationMatch = /^\/v1\/products\/([a-z][a-z0-9-]{1,63})\/verifications$/.exec(url.pathname);
   if (verificationMatch) {
     if (method === 'POST') {
-      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence);
+      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay);
       return;
     }
     closeRejectedRequest(request, response);
