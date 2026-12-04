@@ -206,7 +206,7 @@ export async function executeNativeVerificationPipeline(
         outcome: normalized.outcome,
         reasonCodes: normalized.reasonCodes,
         checkedAt: checkedAt.toISOString(),
-        source: { provider: 'metadusk-native' },
+        source: { provider: 'metadusk-identity' },
       });
     }
     return checks;
