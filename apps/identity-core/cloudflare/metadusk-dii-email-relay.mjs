@@ -2,12 +2,78 @@ const FROM = "founder@trademate.cfd";
 const REGION = "eu-north-1";
 const ROLE_ARN = "arn:aws:iam::661406600284:role/MetaduskDIISESSendEmailTaskRole";
 const TOKEN_ENDPOINT = "https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token";
+const OIDC_ISSUER = "https://dii-aws-oidc.staging.trademate.cfd/aws-email-oidc";
+const JWKS_URL = OIDC_ISSUER + "/jwks";
+const RELAY_AUDIENCE = "metadusk-dii-email-relay";
 const encoder = new TextEncoder();
+let cachedJwks = null;
+let cachedJwksUntil = 0;
+
 const hex = bytes => [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join("");
 const sha256 = async value => hex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
 const hmac = async (key, value) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), encoder.encode(value));
 const validEmail = value => typeof value === "string" && value.length <= 254 &&
   /^[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/.test(value);
+
+function decodeBase64Url(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64 + "=".repeat((4 - base64.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+function decodeJsonPart(value) {
+  return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
+}
+async function getJwks() {
+  if (cachedJwks && cachedJwksUntil > Date.now()) return cachedJwks;
+  const response = await fetch(JWKS_URL, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(5000),
+    redirect: "error"
+  });
+  if (!response.ok) throw new Error("DII public signing keys are unavailable.");
+  const document = await response.json();
+  if (!document || !Array.isArray(document.keys) || document.keys.length < 1 || document.keys.length > 10) {
+    throw new Error("DII public signing key set is invalid.");
+  }
+  cachedJwks = document.keys.filter(key => key.kty === "EC" && key.crv === "P-384" && key.alg === "ES384" &&
+    key.use === "sig" && typeof key.kid === "string" && typeof key.x === "string" && typeof key.y === "string");
+  if (cachedJwks.length < 1) throw new Error("DII ES384 signing key is unavailable.");
+  cachedJwksUntil = Date.now() + 300000;
+  return cachedJwks;
+}
+async function verifyRelayAssertion(request, purpose) {
+  const authorization = request.headers.get("authorization") || "";
+  const match = /^Bearer ([A-Za-z0-9_.-]{100,4096})$/.exec(authorization);
+  if (!match) return false;
+  const parts = match[1].split(".");
+  if (parts.length !== 3) return false;
+  let header, claims;
+  try {
+    header = decodeJsonPart(parts[0]);
+    claims = decodeJsonPart(parts[1]);
+  } catch { return false; }
+  const now = Math.floor(Date.now() / 1000);
+  if (header.alg !== "ES384" || header.typ !== "JWT" || typeof header.kid !== "string" ||
+      claims.iss !== OIDC_ISSUER || claims.sub !== "metadusk-dii-identity" ||
+      claims.aud !== RELAY_AUDIENCE || claims.purpose !== purpose ||
+      !Number.isInteger(claims.iat) || !Number.isInteger(claims.exp) ||
+      claims.iat > now + 30 || claims.exp <= now || claims.exp - claims.iat > 60 ||
+      typeof claims.jti !== "string" || claims.jti.length < 20) return false;
+  try {
+    const keys = await getJwks();
+    const jwk = keys.find(key => key.kid === header.kid);
+    if (!jwk) return false;
+    const publicKey = await crypto.subtle.importKey("jwk", jwk, {
+      name: "ECDSA", namedCurve: "P-384"
+    }, false, ["verify"]);
+    return await crypto.subtle.verify({
+      name: "ECDSA", hash: "SHA-384"
+    }, publicKey, decodeBase64Url(parts[2]), encoder.encode(parts[0] + "." + parts[1]));
+  } catch {
+    return false;
+  }
+}
 
 async function signingKey(secret, date) {
   const dateKey = await hmac(encoder.encode("AWS4" + secret), date);
@@ -27,7 +93,11 @@ function xmlValue(xml, name) {
 async function getTemporaryCredentials(env) {
   const tokenResponse = await fetch(TOKEN_ENDPOINT, {
     method: "POST",
-    headers: { "CF-Access-Client-Id": env.CF_ACCESS_CLIENT_ID, "CF-Access-Client-Secret": env.CF_ACCESS_CLIENT_SECRET, "content-type": "application/json" },
+    headers: {
+      "CF-Access-Client-Id": env.CF_ACCESS_CLIENT_ID,
+      "CF-Access-Client-Secret": env.CF_ACCESS_CLIENT_SECRET,
+      "content-type": "application/json"
+    },
     body: JSON.stringify({ grant_type: "client_credentials" }),
     signal: AbortSignal.timeout(8000),
     redirect: "error"
@@ -69,7 +139,7 @@ async function getTemporaryCredentials(env) {
   }
   return credentials;
 }
-async function sendSes(env, credentials, input) {
+async function sendSes(credentials, input) {
   const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
   const date = amzDate.slice(0, 8);
   const body = JSON.stringify({
@@ -117,17 +187,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
-      if (!env.RELAY_AUTH_TOKEN || request.headers.get("authorization") !== "Bearer " + env.RELAY_AUTH_TOKEN) {
-        return new Response("Unauthorized", { status: 401 });
+      try {
+        const keys = await getJwks();
+        return Response.json({ configured: Boolean(keys.length && env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) });
+      } catch {
+        return Response.json({ configured: false }, { status: 503 });
       }
-      return Response.json({
-        configured: Boolean(env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET)
-      });
     }
     if (request.method !== "POST" || url.pathname !== "/send") return new Response("Not found", { status: 404 });
-    if (!env.RELAY_AUTH_TOKEN || request.headers.get("authorization") !== "Bearer " + env.RELAY_AUTH_TOKEN) {
-      return new Response("Unauthorized", { status: 401 });
-    }
     if (!env.CF_ACCESS_CLIENT_ID || !env.CF_ACCESS_CLIENT_SECRET) {
       return new Response("Email relay not configured", { status: 503 });
     }
@@ -141,9 +208,10 @@ export default {
         !["email_verification", "password_reset"].includes(purpose)) {
       return new Response("Invalid email payload", { status: 400 });
     }
+    if (!await verifyRelayAssertion(request, purpose)) return new Response("Unauthorized", { status: 401 });
     try {
       const credentials = await getTemporaryCredentials(env);
-      return Response.json(await sendSes(env, credentials, { to, subject, text, purpose }));
+      return Response.json(await sendSes(credentials, { to, subject, text, purpose }));
     } catch {
       return new Response("Email delivery failed", { status: 502 });
     }
