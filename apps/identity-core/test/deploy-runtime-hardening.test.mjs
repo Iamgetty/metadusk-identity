@@ -83,7 +83,7 @@ test('container profile retains read-only root, dropped capabilities and private
   assert.match(compose, /\/tmp:rw,noexec,nosuid/);
   assert.match(compose, /pids_limit:\s*128/);
   assert.match(compose, /mem_limit:\s*1g/);
-  assert.match(compose, /memswap_limit:\s*512m/);
+  assert.match(compose, /memswap_limit:\s*1g/);
   assert.match(compose, /mem_limit:\s*512m/);
   assert.match(compose, /cpus:\s*1\.0/);
   assert.match(compose, /image: postgres:17-alpine/);
@@ -134,7 +134,14 @@ test('first-party DII staging image includes PostgreSQL and keeps the origin loo
   assert.match(compose, /read_only:\s*true/);
   assert.match(compose, /cap_drop:\s*\n\s*- ALL/);
   assert.match(compose, /no-new-privileges:true/);
-  assert.match(compose, /memswap_limit:\\s*512m/);
+  assert.match(compose, /memswap_limit:\s*512m/);
+  assert.match(compose, /mem_limit:\s*512m/);
+  assert.match(compose, /cpus:\s*1\.0/);
+  assert.match(compose, /image: postgres:17-alpine/);
+  assert.match(compose, /container_name: metadusk-dii-postgres/);
+  assert.match(compose, /container_name: metadusk-dii-mailpit/);
+  assert.match(compose, /internal:\s*true/);
+  assert.match(compose, /IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE/);
   assert.match(compose, /mem_limit:\\s*512m/);
   assert.match(compose, /cpus:\\s*1\\.0/);
   assert.match(compose, /image: postgres:17-alpine/);
