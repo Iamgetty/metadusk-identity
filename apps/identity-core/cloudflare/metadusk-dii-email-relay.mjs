@@ -1,8 +1,8 @@
 const FROM = "founder@trademate.cfd";
 const REGION = "eu-north-1";
 const ROLE_ARN = "arn:aws:iam::661406600284:role/MetaduskDIISESSendEmailTaskRole";
-const TOKEN_ENDPOINT = "https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token";
-const OIDC_ISSUER = "https://dii-aws-oidc.staging.trademate.cfd/aws-email-oidc";
+const TOKEN_ENDPOINT = "https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token";
+const OIDC_ISSUER = "https://dii-aws-oidc.trademate.cfd/aws-email-oidc";
 const JWKS_URL = OIDC_ISSUER + "/jwks";
 const RELAY_AUDIENCE = "metadusk-dii-email-relay";
 const encoder = new TextEncoder();
