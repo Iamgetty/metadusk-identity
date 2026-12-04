@@ -24,7 +24,7 @@ export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
       response.end('{"ok":true}');
       return;
     }
-    if (request.method === 'GET' && url.pathname === '/health/sts') {
+    if (request.method === 'GET' && url.pathname === '/health/provider') {
       const authorization = request.headers.authorization || '';
       if (!/^Bearer [A-Za-z0-9_.-]{100,4096}$/.test(authorization)) {
         response.writeHead(401, { 'cache-control': 'no-store' });
@@ -32,7 +32,7 @@ export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
         return;
       }
       try {
-        const upstream = await fetchImpl(WORKER_BASE + '/health/sts', {
+        const upstream = await fetchImpl(WORKER_BASE + '/health/provider', {
           headers: { authorization },
           signal: AbortSignal.timeout(12000),
           redirect: 'error',
@@ -44,7 +44,7 @@ export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
         response.end(await upstream.text());
       } catch {
         response.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        response.end('{"configured":false,"awsStsAssumeRole":false}');
+        response.end('{"configured":false,"resendReady":false}');
       }
       return;
     }
