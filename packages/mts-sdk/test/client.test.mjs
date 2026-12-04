@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MtsClient, MtsSdkError } from '../dist/index.js';
+const token='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature';
+test('MTS SDK prefixes calls so shared gateway routes them to MTS',async()=>{
+ let seen;
+ const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async(input,init)=>{seen={url:String(input),init};return new Response(JSON.stringify({products:[]}),{status:200});}});
+ await client.listProducts();
+ assert.equal(seen.url,'https://identity.example/mts/v1/products');
+ assert.equal(new Headers(seen.init.headers).get('authorization'),`Bearer ${token}`);
+ assert.equal(seen.init.cache,'no-store');
+});
+test('MTS SDK does not retry a disabled verification submission',async()=>{
+ let calls=0;
+ const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async()=>{calls++;return new Response(JSON.stringify({error:{code:'verification_disabled_by_no_persistence_policy',message:'Disabled'}}),{status:503});}});
+ await assert.rejects(client.createVerification('identity',{kind:'government_id',countryCode:'NG',subject:{reference:'synthetic',type:'individual'},consent:{captured:true,capturedAt:'2026-12-04T00:00:00Z',noticeVersion:'v1'},evidence:[]}),e=>e instanceof MtsSdkError&&e.status===503);
+ assert.equal(calls,1);
+});
+test('MTS SDK rejects insecure public origins',()=>{assert.throws(()=>new MtsClient({baseUrl:'http://identity.example',getAccessToken:()=>token}),/HTTPS/);});
