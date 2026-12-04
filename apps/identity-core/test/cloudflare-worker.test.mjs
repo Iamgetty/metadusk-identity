@@ -11,7 +11,7 @@ test("liveness is local and does not require a backend", async () => {
 test("readiness fails closed when the service binding is absent", async () => {
   const response = await worker.fetch(new Request("https://identity.example/health/ready"), {});
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).reason, "dii_backend_binding_missing");
+  assert.deepEqual((await response.json()).backends, { dii: "unavailable", mts: "unavailable" });
 });
 
 test("readiness reflects backend health and does not leak backend response", async () => {
