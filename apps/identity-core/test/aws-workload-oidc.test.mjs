@@ -19,13 +19,13 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    const issuer = 'https://dii-aws-oidc.staging.trademate.cfd/aws-email-oidc';
+    const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
     const service = createAwsWorkloadOidc({
       env: {
         IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
         IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
         IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
       },
       clock: () => 1796400000,
     });
