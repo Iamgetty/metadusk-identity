@@ -1,56 +1,49 @@
-# Cloudflare Identity edge gateway
+# Metadusk Identity shared Cloudflare gateway
 
-This Worker is an edge gateway only. It does not store identities, passwords, sessions,
-MFA secrets, signing keys, or durable metadata.
+The Worker is a stateless edge router. It stores no identities, credentials, sessions,
+MFA secrets, verification evidence, provider jobs or durable metadata.
 
-## Backend connection
+## Public routing
 
-Bind a separately operated, customer-controlled Identity backend to the Worker using a
-Cloudflare **service binding** named `IDENTITY_BACKEND`. The Worker intentionally has
-no configurable public backend URL: requests are sent only through that binding to the
-fixed internal origin `https://metadusk-identity-backend.internal`.
+A single public hostname serves both independently deployed services:
 
-Do not substitute an internet URL, a TradeMate service, synthetic fixtures, or an
-in-memory Identity Core process. The backend must implement the customer-provider,
-customer metadata, managed signing-key, and distributed account-security rate-limiter
-contracts documented by Identity Core. Its durable identity and session authority
-remains customer-owned.
+- DII: all paths outside `/mts/` (for example `/v1/identities/me`).
+- MTS: paths below `/mts/`; the Worker strips this prefix before forwarding
+  (for example public `/mts/v1/products` becomes backend `/v1/products`).
 
-The binding is not configured in this change. Until a real approved backend is bound,
-`/health/ready` and API requests fail closed with HTTP 503. `/health/live` reports
-only that the edge Worker is executing; it does not indicate backend readiness.
+The Worker requires two separate Cloudflare service bindings:
 
-## Gateway security behavior
+- `DII_BACKEND` -> the DII service.
+- `MTS_BACKEND` -> the MTS service.
 
-- The backend origin is fixed in code. The incoming path and query are assigned only
-  after the fixed origin is constructed, preventing a path beginning with `//` from
-  changing the request host.
-- Client-supplied `Forwarded` and `X-Forwarded-For` values are removed. The gateway
-  sets `X-Forwarded-Host` and `X-Forwarded-Proto` from the incoming request.
-- Hop-by-hop headers, including headers nominated by the `Connection` header, are
-  removed in both request and response directions.
-- Redirects that point at the private backend origin are rewritten to the public
-  request origin. External identity-provider redirects remain unchanged.
-- Authorization and session-cookie headers are forwarded to the bound backend.
-  Responses are marked `no-store`.
+Each binding has a fixed, distinct internal origin in the Worker. There is no
+public-origin configuration, fallback from one service to the other, or shared
+persistence boundary. Missing bindings fail closed with HTTP 503. The shared
+`/health/ready` endpoint is ready only when both backend readiness probes succeed;
+`/health/live` reports only that the edge Worker is executing.
 
-## Operational constraints
+## Security behavior
 
-- No D1, KV, Durable Objects, R2, Hyperdrive, paid Workers plan, or other storage is
-  introduced by this gateway.
-- Do not enable production routes or deploy a backend from synthetic CI fixtures.
-- Preserve the production startup gate and the verification no-persistence gate.
-- Configure the service binding only after customer ownership, security, privacy/legal,
-  and operations approvals. Validate the target independently before activation.
+- The DII and MTS requests are routed only through their matching service binding.
+- Client-supplied `Forwarded`, `X-Forwarded-*`, and `X-Real-IP` values are removed;
+  the gateway sets trusted host/protocol metadata.
+- Hop-by-hop headers, including headers nominated by `Connection`, are removed.
+- Internal redirects are rewritten to the public hostname and retain the `/mts`
+  prefix for MTS.
+- Authorization and session-cookie headers are forwarded. Responses are `no-store`.
+- MTS requests never fall back to DII if the MTS binding is missing or unavailable.
 
-## Local tests
+## Operations and release gates
 
-Run:
+No new storage service, paid Workers feature, public backend URL, or TradeMate
+infrastructure is introduced by the gateway. Do not point either binding at TradeMate,
+synthetic CI fixtures, or an unqualified runtime. Preserve DII production startup
+controls and MTS's no-persistence verification release gate. Configure bindings only
+after the separately operated backend targets and approvals have been verified.
 
-```sh
-node --test apps/identity-core/test/cloudflare-worker.test.mjs
-```
+## Tests
 
-The tests cover fail-closed readiness, fixed-origin routing, auth/cookie forwarding,
-path-origin confusion, connection-nominated header stripping, private redirect rewriting,
-and generic backend failures. These are synthetic tests, not evidence of a live backend.
+Run `node --test apps/identity-core/test/cloudflare-worker.test.mjs`.
+The tests cover independent routing, prefix stripping, no cross-service fallback,
+aggregate readiness, fixed origins, header sanitation, redirect rewriting and
+generic backend failure behavior. These are synthetic tests, not live deployment evidence.
