@@ -111,3 +111,47 @@ with exit code 42 because the parameter still contains the placeholder; no conne
 container was created. Once the real token is securely entered into that parameter,
 the same fixed document can be run to activate the tunnel. The token itself must
 never be committed or printed in command output.
+
+
+## Dedicated Cloudflare connector activation and live gateway verification (2026-12-04)
+
+The setup placeholder was replaced directly from the Cloudflare API response; the tunnel
+token was not exposed to the user, written to source control, or printed in command
+output. It was stored as SecureString version 2 at
+`/metadusk/nonprod/cloudflare/metadusk-identity-vpc-token`.
+
+Fixed SSM installer execution succeeded:
+
+- Command ID: `2f166675-5b95-49e7-bb41-d470ee654c21`.
+- Connector container: `metadusk-identity-vpc-cloudflared`.
+- Connector state: running.
+- Docker networks: `metadusk-dii-private` and
+  `mts-parser-api-debian13-test`, plus the default bridge.
+- Published host ports: none.
+- Cloudflare tunnel `metadusk-identity-vpc`: healthy, four active Cloudflare
+  connections.
+- Worker bindings: both `DII_BACKEND` and `MTS_BACKEND` are VPC Service bindings.
+
+The live public gateway smoke test ran from the AWS host against
+`https://metadusk-identity.metadusk.workers.dev`:
+
+| Route | HTTP | Result |
+|---|---:|---|
+| `/health/live` | 200 | edge alive |
+| `/health/edge` | 200 | both backend bindings present |
+| `/health/ready` | 200 | DII ready and MTS ready |
+| `/mts/health/ready` | 200 | MTS API ready; verification runtime explicitly disabled |
+
+The MTS response's `verificationRuntime: disabled` is intentional and remains a
+separate production activation gate. This test establishes network and API
+readiness, not permission to run live identity-verification jobs.
+
+The retired temporary DII Quick Tunnel container
+`metadusk-dii-cloudflared` was stopped after the new path passed. Verification
+confirmed it is stopped while the dedicated connector remains running. The
+TradeMate tunnel and infrastructure were not used or changed.
+
+This completes the DII/MTS private backend connectivity milestone for the
+non-production environment. It does not by itself clear production signing-key,
+email delivery, backup/recovery, independent review, provider evidence, retention,
+or production release gates.
