@@ -36,9 +36,10 @@ test('executes a compatible provider and returns only normalized allowlisted fie
   const result = await executeProviderCheck(adapter, request, context);
   assert.deepEqual(result, {
     check: 'government_id', outcome: 'verified', reasonCodes: ['DOCUMENT_VALID'],
-    checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' },
+    checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'metadusk-identity' },
   });
   assert.equal('reference' in result.source, false);
+  assert.equal(JSON.stringify(result).includes('mock-ng-id'), false);
   assert.equal('rawPayload' in result, false);
 });
 
@@ -365,4 +366,22 @@ test('normalizes transaction monitoring and travel-rule provider results', async
     const result = await executeProviderCheck(adapter, { ...request, kind, evidence: [], subject: { reference: 'tx-1', type: 'transaction' } }, context);
     assert.equal(result.reasonCodes[0], reasonCode);
   }
+});
+
+
+test('scrubs Map and Set values from provider-owned output graphs', async () => {
+  const nested = { rawIdentity: 'sensitive-map-identity' };
+  const binary = new Uint8Array([4, 3, 2, 1]);
+  const map = new Map([['provider-key', nested], ['binary', binary]]);
+  const set = new Set(['sensitive-set-result', nested]);
+  const retainedResponse = {
+    ...structuredClone(validResult),
+    rawPayload: { map, set },
+  };
+  const result = await executeProviderCheck(mockAdapter(async () => retainedResponse), request, context);
+  assert.equal(result.outcome, 'verified');
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.rawIdentity, '');
+  assert.deepEqual([...binary], [0, 0, 0, 0]);
 });

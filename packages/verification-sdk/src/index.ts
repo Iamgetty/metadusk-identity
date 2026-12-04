@@ -1,6 +1,6 @@
 
-/** Public contract for customer-owned identity provider adapters (contract v1.0.0). */
-export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0' as const;
+/** Public contract for customer-owned identity provider adapters (contract v2.0.0). */
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '2.0.0' as const;
 export interface CustomerIdentityProviderTenantContext {
   tenantId: string;
 }
@@ -11,7 +11,7 @@ export interface CustomerIdentityProviderSession {
   subject: string;
   sessionToken: string;
   expiresAt: string;
-  authTime?: string;
+  authTime: string;
 }
 export interface CustomerIdentityProviderVerifiedSession {
   subject: string;
@@ -34,7 +34,59 @@ export interface CustomerIdentityProvider {
   healthCheck?(context: CustomerIdentityProviderTenantContext): Promise<boolean>;
 }
 
-import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verifySignature } from 'node:crypto';
+
+export interface MetaduskIdentityWebhookEvent {
+  apiVersion: 'v1';
+  eventId: string;
+  type: 'verification.updated';
+  occurredAt: string;
+  correlationId: string;
+  verification: {
+    status: 'processing' | 'completed';
+    outcome: 'pending' | 'approved' | 'rejected' | 'review_required' | 'inconclusive';
+    checks: ReadonlyArray<{
+      type: 'document' | 'liveness' | 'face_match' | 'manual_review';
+      status: 'passed' | 'failed' | 'pending' | 'inconclusive';
+    }>;
+  };
+}
+
+/**
+ * Verify a Metadusk Identity callback using the exact raw HTTP request body.
+ * Call this before JSON parsing; the customer owns durable idempotency and replay handling.
+ */
+export function verifyMetaduskWebhookSignature(input: {
+  secret: string;
+  timestamp: string;
+  signature: string;
+  rawBody: Uint8Array;
+  nowMs?: number;
+  toleranceMs?: number;
+}): boolean {
+  try {
+    if (typeof input.secret !== 'string' || Buffer.byteLength(input.secret) < 32 ||
+        Buffer.byteLength(input.secret) > 256 ||
+        typeof input.timestamp !== 'string' || input.timestamp.length > 64 ||
+        !Number.isFinite(Date.parse(input.timestamp)) ||
+        typeof input.signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(input.signature) ||
+        !(input.rawBody instanceof Uint8Array) || input.rawBody.byteLength < 1 ||
+        input.rawBody.byteLength > 64 * 1024) return false;
+    const nowMs = input.nowMs ?? Date.now();
+    const toleranceMs = input.toleranceMs ?? 5 * 60 * 1000;
+    const timestampMs = Date.parse(input.timestamp);
+    if (!Number.isSafeInteger(nowMs) || !Number.isSafeInteger(toleranceMs) ||
+        toleranceMs < 1_000 || toleranceMs > 15 * 60 * 1000 ||
+        Math.abs(nowMs - timestampMs) > toleranceMs) return false;
+    const received = Buffer.from(input.signature, 'base64');
+    if (received.length !== 32 || received.toString('base64') !== input.signature) return false;
+    const expected = createHmac('sha256', input.secret)
+      .update(input.timestamp).update('.').update(input.rawBody).digest();
+    return timingSafeEqual(expected, received);
+  } catch {
+    return false;
+  }
+}
 
 export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
 export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
@@ -107,6 +159,8 @@ export interface TransactionVerificationContext {
 }
 export interface CreateVerificationRequest {
   kind: VerificationKind;
+  /** Customer-generated opaque attempt reference used for asynchronous callback correlation. */
+  correlationId?: string;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
@@ -136,12 +190,12 @@ export interface VerificationCheck {
   outcome: VerificationOutcome;
   reasonCodes: VerificationReasonCode[];
   checkedAt: string;
-  source: { provider: string };
+  source: { provider: 'metadusk-identity' };
 }
 export interface Verification {
   id: string;
-  status: 'completed';
-  outcome: VerificationOutcome;
+  status: 'accepted' | 'processing' | 'completed' | 'failed';
+  outcome?: VerificationOutcome;
   countryCode: string;
   policyVersion: string;
   createdAt: string;
@@ -153,6 +207,16 @@ export interface Product {
   name: string;
   description: string;
   versions: Array<{ version: string; status: string }>;
+}
+
+export interface ProductCapability {
+  id: string;
+  implementationStatus: 'partial' | 'contract_only';
+  providerIntegrationStatus: 'not_configured';
+  operationalStatus: 'disabled';
+  supportedOperations: string[];
+  supportedVerificationKinds: VerificationKind[];
+  notes: string;
 }
 export interface VerificationProductScope {
   productId: VerificationProductId;
@@ -503,6 +567,14 @@ export class MetaduskIdentityClient {
   async listProducts(): Promise<Product[]> {
     const result = await this.request<{ products: Product[] }>('/v1/products');
     return result.products;
+  }
+
+  async getProductCapabilities(productId: string): Promise<ProductCapability> {
+    if (!/^[a-z][a-z0-9-]{1,63}$/.test(productId)) throw new TypeError('Invalid product ID.');
+    const result = await this.request<{ capability: ProductCapability }>(
+      `/v1/products/${encodeURIComponent(productId)}/capabilities`,
+    );
+    return result.capability;
   }
 
   async getProductVersions(productId: string): Promise<Array<{ version: string; status: string }>> {

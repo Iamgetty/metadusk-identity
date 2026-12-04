@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Fixed read-only inventory for the Metadusk MTS non-production host. No arbitrary parameters, secrets, request payloads, network calls, or mutations.",
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "readOnlyMTSQualificationInventory",
+      "inputs": {
+        "runCommand": [
+          "set +e",
+          "echo MTS_RUNTIME_SERVICE",
+          "systemctl is-active mts-runtime.service",
+          "echo MTS_CONTAINERS",
+          "docker inspect mts-production-qualification mts-parser-sidecar | python3 -c 'import json,sys; [print(x[\"Name\"], \"state=\"+x[\"State\"][\"Status\"], \"health=\"+(x[\"State\"][\"Health\"][\"Status\"] if \"Health\" in x[\"State\"] else \"not-configured\"), \"image=\"+x[\"Config\"][\"Image\"]) for x in json.load(sys.stdin)]'",
+          "echo HOST_ARCHITECTURE",
+          "uname -m",
+          "echo TRANSIENT_MOUNTS",
+          "findmnt -n -o TARGET,FSTYPE,OPTIONS --target /run",
+          "findmnt -n -o TARGET,FSTYPE,OPTIONS --target /tmp",
+          "echo SANDBOX_CREDENTIAL_FILE_METADATA_ONLY",
+          "stat -c 'owner=%u:%g mode=%a size=%s' /run/metadusk-mts-secrets/smile-id.json",
+          "echo CONTAINER_LOG_DRIVERS",
+          "docker inspect mts-production-qualification mts-parser-sidecar | python3 -c 'import json,sys; [print(x[\"Name\"], \"log_driver=\"+x[\"HostConfig\"][\"LogConfig\"][\"Type\"]) for x in json.load(sys.stdin)]'",
+          "echo OPTIONAL_LOG_FORWARDERS",
+          "systemctl is-active rsyslog",
+          "systemctl is-active syslog-ng",
+          "systemctl is-active amazon-cloudwatch-agent",
+          "echo RPM_PACKAGE_COUNT",
+          "rpm -qa | wc -l"
+        ]
+      }
+    }
+  ]
+}

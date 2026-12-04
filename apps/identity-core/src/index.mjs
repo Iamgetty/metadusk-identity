@@ -172,7 +172,7 @@ async function main() {
     })
     : null;
   const authenticationService = customerServices?.authenticationService ??
-    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity });
+    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity, accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
   const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
@@ -189,7 +189,7 @@ async function main() {
   const readinessCheck = createRuntimeReadinessCheck({ checks: readinessChecks, databasePool: pool });
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
-  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
+  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, serviceIdentityRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
   const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: customerMetadata?.oauthStateStore ?? persistence?.oauthStateStore });
   if (!persistence && !customerServices && !customerMetadata) {
     identityLifecycle.revokeIdentityTokens = (identityId) => oidcServer.revokeIdentity(identityId);
@@ -203,7 +203,9 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck,
-    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity, accountSecurityRateLimiter,
+    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity,
+    accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined,
+    accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer,
   });
   configureHttpServerPolicy(server);

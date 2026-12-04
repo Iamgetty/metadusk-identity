@@ -11,22 +11,22 @@ test("liveness is local and does not require a backend", async () => {
 test("readiness fails closed when the service binding is absent", async () => {
   const response = await worker.fetch(new Request("https://identity.example/health/ready"), {});
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).reason, "identity_backend_binding_missing");
+  assert.deepEqual((await response.json()).backends, { dii: "unavailable", mts: "unavailable" });
 });
 
 test("readiness reflects backend health and does not leak backend response", async () => {
-  const env = { IDENTITY_BACKEND: { fetch: async request => {
-    assert.equal(new URL(request.url).pathname, "/health/ready");
-    return new Response("private backend detail", { status: 200 });
-  } } };
+  const env = {
+    DII_BACKEND: { fetch: async request => { assert.equal(new URL(request.url).pathname, "/health/ready"); return new Response("private DII detail", { status: 200 }); } },
+    MTS_BACKEND: { fetch: async request => { assert.equal(new URL(request.url).pathname, "/health/ready"); return new Response("private MTS detail", { status: 200 }); } },
+  };
   const response = await worker.fetch(new Request("https://identity.example/health/ready"), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { service: "metadusk-identity-edge", status: "ready" });
+  assert.deepEqual(await response.json(), { service: "metadusk-identity-edge", status: "ready", backends: { dii: "ready", mts: "ready" } });
 });
 
 test("API requests use only the fixed service binding and preserve auth/cookie headers", async () => {
   let observed;
-  const env = { IDENTITY_BACKEND: { fetch: async request => {
+  const env = { DII_BACKEND: { fetch: async request => {
     observed = request;
     return new Response(JSON.stringify({ ok: true }), { status: 201, headers: { "content-type": "application/json" } });
   } } };
@@ -36,7 +36,7 @@ test("API requests use only the fixed service binding and preserve auth/cookie h
     body: JSON.stringify({ email: "test@example.invalid" }),
   });
   const response = await worker.fetch(request, env);
-  assert.equal(new URL(observed.url).origin, "https://metadusk-identity-backend.internal");
+  assert.equal(new URL(observed.url).origin, "http://metadusk-dii-backend.internal");
   assert.equal(new URL(observed.url).pathname, "/v1/sessions");
   assert.equal(new URL(observed.url).search, "?source=web");
   assert.equal(observed.headers.get("authorization"), "Bearer synthetic-token");
@@ -49,7 +49,7 @@ test("API requests use only the fixed service binding and preserve auth/cookie h
 
 test("client-supplied proxy metadata is removed before trusted forwarding values are set", async () => {
   let observed;
-  const env = { IDENTITY_BACKEND: { fetch: async request => {
+  const env = { DII_BACKEND: { fetch: async request => {
     observed = request;
     return new Response("ok");
   } } };
@@ -78,19 +78,19 @@ test("client-supplied proxy metadata is removed before trusted forwarding values
 
 test("path beginning with double slash cannot override the fixed backend origin", async () => {
   let observed;
-  const env = { IDENTITY_BACKEND: { fetch: async request => {
+  const env = { DII_BACKEND: { fetch: async request => {
     observed = request;
     return new Response("ok");
   } } };
   const request = new Request("https://identity.example//attacker.example/collect?x=1");
   await worker.fetch(request, env);
-  assert.equal(new URL(observed.url).origin, "https://metadusk-identity-backend.internal");
+  assert.equal(new URL(observed.url).origin, "http://metadusk-dii-backend.internal");
   assert.equal(new URL(observed.url).pathname, "//attacker.example/collect");
 });
 
 test("connection-nominated request and response headers are stripped", async () => {
   let observed;
-  const env = { IDENTITY_BACKEND: { fetch: async request => {
+  const env = { DII_BACKEND: { fetch: async request => {
     observed = request;
     return new Response("ok", {
       headers: {
@@ -116,9 +116,9 @@ test("connection-nominated request and response headers are stripped", async () 
 });
 
 test("internal backend redirects are rewritten to the public request origin", async () => {
-  const env = { IDENTITY_BACKEND: { fetch: async () => new Response(null, {
+  const env = { DII_BACKEND: { fetch: async () => new Response(null, {
     status: 302,
-    headers: { location: "https://metadusk-identity-backend.internal/authorize?client=web" },
+    headers: { location: "http://metadusk-dii-backend.internal/authorize?client=web" },
   }) } };
   const response = await worker.fetch(new Request("https://identity.example/login"), env);
   assert.equal(response.status, 302);
@@ -126,10 +126,39 @@ test("internal backend redirects are rewritten to the public request origin", as
 });
 
 test("backend failures return a generic 503 without exposing exception text", async () => {
-  const env = { IDENTITY_BACKEND: { fetch: async () => { throw new Error("secret host and credentials"); } } };
+  const env = { DII_BACKEND: { fetch: async () => { throw new Error("secret host and credentials"); } } };
   const response = await worker.fetch(new Request("https://identity.example/v1/identities"), env);
   assert.equal(response.status, 503);
   const body = await response.text();
   assert.equal(body.includes("secret host"), false);
-  assert.match(body, /identity_backend_unavailable/);
+  assert.match(body, /dii_backend_unavailable/);
+});
+
+test("MTS-prefixed requests route only to the MTS service and strip the public prefix", async () => {
+  let seen;
+  const env = {
+    DII_BACKEND: { fetch: async () => { throw new Error("DII must not receive MTS traffic"); } },
+    MTS_BACKEND: { fetch: async request => { seen=request; return new Response('{"status":"ok"}',{status:200}); } },
+  };
+  const response = await worker.fetch(new Request("https://identity.example/mts/v1/products?x=1"),env);
+  assert.equal(response.status,200);
+  assert.equal(new URL(seen.url).origin,"http://metadusk-mts-backend.internal");
+  assert.equal(new URL(seen.url).pathname,"/v1/products");
+  assert.equal(new URL(seen.url).search,"?x=1");
+});
+test("DII and MTS readiness are both required and reported independently", async () => {
+  const env={
+    DII_BACKEND:{fetch:async()=>new Response("ok",{status:200})},
+    MTS_BACKEND:{fetch:async()=>new Response("down",{status:503})},
+  };
+  const response=await worker.fetch(new Request("https://identity.example/health/ready"),env);
+  assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{service:"metadusk-identity-edge",status:"not_ready",backends:{dii:"ready",mts:"unavailable"}});
+});
+test("missing MTS binding fails closed without falling back to DII", async () => {
+  let diiCalled=false;
+  const env={DII_BACKEND:{fetch:async()=>{diiCalled=true;return new Response("wrong");}}};
+  const response=await worker.fetch(new Request("https://identity.example/mts/health/live"),env);
+  assert.equal(response.status,503);
+  assert.equal(diiCalled,false);
 });

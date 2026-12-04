@@ -1,6 +1,6 @@
 # Repository structure
 
-The repository's four primary human-facing sections are shown below. Supporting runtime, package, documentation and GitHub automation directories are retained where required by the implementation and GitHub tooling:
+The seven MIVC services are peers directly under `services/`. The implementation runtimes, SDK, CLI, documentation and GitHub automation remain in their existing locations until their dependencies are migrated safely.
 
 ```text
 metadusk-identity/
@@ -8,14 +8,18 @@ metadusk-identity/
 ├── architecture/
 ├── governance/
 └── services/
-    ├── identity-center/
-    └── trust-services/
+    ├── digital-identity-infrastructure/
+    ├── metadusk-trust-services/
+    ├── identity-governance-and-administration/
+    ├── identity-intelligence-services/
+    ├── digital-credential-services/
+    ├── privacy-and-consent-services/
+    └── digital-signature-and-trust-transactions/
 ```
 
 - [Architecture](architecture/mivc-architecture-and-service-boundaries.md)
 - [Governance](governance/service-capability-register.md)
-- [Identity Center services](services/identity-center/README.md)
-- [Trust Services](services/trust-services/README.md)
+- [All seven services](services/)
 
 ---
 
@@ -29,15 +33,14 @@ MIVC is the parent platform and engineering domain for Metadusk's identity, veri
 
 ## Core architecture
 
-Metadusk Identity is an identity authority and protocol layer, not a customer database.
+Metadusk Identity is the shared identity authority and developer integration surface. It consists of two independently operated service domains:
 
-- Customer applications remain the system of record for customer identities, password hashes, authenticators, recovery factors and account lifecycle.
-- Metadusk Identity connects to customer-owned identity stores through explicit provider adapters.
-- Customer credentials are verified by the customer's provider. Metadusk Identity does not collect, hash, or persist customer passwords in delegated mode.
-- Customer sessions can remain customer-issued and customer-revocable. The adapter passes session tokens through without persisting them.
-- Identity identifiers are tenant-scoped to prevent collisions between customer databases.
-- No Metadusk-owned PostgreSQL instance or customer credential database is required.
-- PostgreSQL persistence remains an optional development adapter only; it is not a deployment prerequisite or the required system of record.
+- **Digital Identity Infrastructure (DII)** owns first-party Metadusk identity records, credentials, sessions, MFA, applications, organisations and authorization. Its production persistence boundary is DII-owned and separate from MTS.
+- **Metadusk Trust Services (MTS)** performs verification orchestration and approved document, biometric and provider checks. MTS is a separate headless service; its runtime does not become a second identity database.
+- Customer applications integrate through the Metadusk Identity public origin. DII uses the root API paths; MTS uses the `/mts/` path prefix. The edge gateway routes them to separate backend services and never falls back from one service to the other.
+- DII can also support explicitly configured delegated customer-provider integrations. In that mode, the customer remains the system of record for the delegated identities and sessions; this is an integration mode, not a restriction on DII's first-party identity authority.
+- Customer credentials and verification evidence are never exposed to browser SDKs. SDKs are server-side Node.js packages and do not cache bearer tokens or persist identity/evidence data.
+- DII and MTS maintain separate persistence and operational boundaries. Verification routes remain disabled unless the applicable provider, country, privacy, security and release approvals are satisfied.
 
 ## Customer identity provider contract
 
@@ -71,7 +74,9 @@ The `ManagedEd25519SigningKeyStore` validates public-key metadata, rejects dupli
 ## Repository layout
 
 - `apps/identity-core` — headless identity and protocol services
-- `packages/verification-sdk` (package `@metadusk/identity-sdk`) — typed integration client
+- `packages/dii-sdk` (`@metadusk/dii-sdk`) — DII identity, application, organisation and authorization client
+- `packages/mts-sdk` (`@metadusk/mts-sdk`) — MTS verification client
+- `packages/verification-sdk` — superseded private combined SDK retained only for compatibility
 - `packages/verification-cli` (package `@metadusk/identity-cli`) — local configuration and developer CLI
 
 ## Development

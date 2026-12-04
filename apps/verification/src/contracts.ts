@@ -1,22 +1,25 @@
 export const VERIFICATION_API_VERSION = 'v1' as const;
 
-export type VerificationKind =
-  | 'individual_identity'
-  | 'government_id'
-  | 'face_match'
-  | 'liveness'
-  | 'business_registry'
-  | 'business_ownership'
-  | 'age_verification'
-  | 'address_verification'
-  | 'phone_verification'
-  | 'email_verification'
-  | 'aml_screening'
-  | 'sanctions_screening'
-  | 'pep_screening'
-  | 'fraud_risk_assessment'
-  | 'transaction_monitoring'
-  | 'travel_rule';
+export const VERIFICATION_KINDS = [
+  'individual_identity',
+  'government_id',
+  'face_match',
+  'liveness',
+  'business_registry',
+  'business_ownership',
+  'age_verification',
+  'address_verification',
+  'phone_verification',
+  'email_verification',
+  'aml_screening',
+  'sanctions_screening',
+  'pep_screening',
+  'fraud_risk_assessment',
+  'transaction_monitoring',
+  'travel_rule',
+] as const;
+
+export type VerificationKind = typeof VERIFICATION_KINDS[number];
 
 export type VerificationOutcome =
   | 'verified'
@@ -70,6 +73,8 @@ export interface TransactionVerificationContext {
 
 export interface CreateVerificationRequest {
   kind: VerificationKind;
+  /** Customer-generated opaque reference used only for asynchronous callback correlation. */
+  correlationId?: string;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
@@ -84,7 +89,7 @@ export interface VerificationCheckResult {
   outcome: VerificationOutcome;
   reasonCodes: string[];
   checkedAt: string;
-  source: { provider: string };
+  source: { provider: 'metadusk-identity' };
 }
 
 export interface VerificationResult {

@@ -1,6 +1,7 @@
-import type { CreateVerificationRequest, VerificationEvidence } from './contracts.js';
+import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
+import { getProductCapability } from './product-capabilities.js';
 
 export class VerificationRequestValidationError extends Error {
   constructor() {
@@ -16,31 +17,16 @@ const MAX_TOTAL_EVIDENCE_BYTES = 10 * 1024 * 1024;
 const MAX_SUBJECT_REFERENCE = 128;
 const MAX_NOTICE_VERSION = 64;
 const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
-const KINDS = new Set(['individual_identity', 'government_id', 'face_match', 'liveness', 'business_registry', 'business_ownership', 'age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
+const KINDS: ReadonlySet<string> = new Set(VERIFICATION_KINDS);
 const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
 const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
-const PRODUCT_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  kyc: ['individual_identity', 'government_id', 'face_match', 'liveness'],
-  kyb: ['business_registry', 'business_ownership'],
-  biometric: ['face_match', 'liveness'],
-  'age-verification': ['age_verification'],
-  'address-verification': ['address_verification'],
-  'phone-verification': ['phone_verification'],
-  'email-verification': ['email_verification'],
-  aml: ['aml_screening'],
-  sanctions: ['sanctions_screening'],
-  pep: ['pep_screening'],
-  fraud: ['fraud_risk_assessment'],
-  'transaction-monitoring': ['transaction_monitoring'],
-  'travel-rule': ['travel_rule'],
-});
 const TRANSACTION_KINDS = new Set(['transaction_monitoring', 'travel_rule']);
 const PERSONAL_IDENTITY_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification']);
 const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification', 'aml_screening', 'sanctions_screening', 'pep_screening', 'fraud_risk_assessment', 'transaction_monitoring', 'travel_rule']);
 
 /** Whether a verification kind is part of a product's implemented request contract. */
 export function isVerificationKindSupportedByProduct(productId: string, kind: string): boolean {
-  return PRODUCT_KINDS[productId]?.includes(kind) ?? false;
+  return getProductCapability(productId)?.supportedVerificationKinds.includes(kind) ?? false;
 }
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
@@ -117,10 +103,12 @@ export async function validateCreateVerificationRequest(
   signal?: AbortSignal,
 ): Promise<CreateVerificationRequest> {
   if (!plainRecord(value) ||
-      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip']) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip', 'correlationId']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
-      (productId !== undefined && (!PRODUCT_KINDS[productId] || !PRODUCT_KINDS[productId]!.includes(value.kind))) ||
+      (productId !== undefined && !isVerificationKindSupportedByProduct(productId, value.kind)) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
+      (value.correlationId !== undefined && (typeof value.correlationId !== 'string' ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(value.correlationId))) ||
       !plainRecord(value.subject) ||
       !hasOnlyKeys(value.subject, ['reference', 'type']) ||
       typeof value.subject.reference !== 'string' ||
@@ -148,7 +136,7 @@ export async function validateCreateVerificationRequest(
     if (!plainRecord(transaction) || !hasOnlyKeys(transaction, ['assetCode', 'assetType', 'amount', 'originCountry', 'destinationCountry', 'originatorReference', 'beneficiaryReference', 'network', 'transactionHash']) ||
         typeof transaction.assetCode !== 'string' || !/^[A-Z0-9]{2,12}$/.test(transaction.assetCode) ||
         (transaction.assetType !== 'fiat' && transaction.assetType !== 'virtual_asset') ||
-        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\d{0,29})(?:\.\d{1,18})?$/.test(transaction.amount) || Number(transaction.amount) <= 0 ||
+        typeof transaction.amount !== 'string' || !/^(?:0|[1-9]\d{0,29})(?:\.\d{1,18})?$/.test(transaction.amount) || !/[1-9]/.test(transaction.amount) ||
         typeof transaction.originCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.originCountry) ||
         typeof transaction.destinationCountry !== 'string' || !/^[A-Z]{2}$/.test(transaction.destinationCountry) ||
         typeof transaction.originatorReference !== 'string' || transaction.originatorReference.length < 1 || transaction.originatorReference.length > MAX_SUBJECT_REFERENCE || /[\u0000-\u001f\u007f]/.test(transaction.originatorReference) ||
@@ -207,6 +195,7 @@ export async function validateCreateVerificationRequest(
 
   return {
     kind: value.kind as CreateVerificationRequest['kind'],
+    ...(typeof value.correlationId === 'string' ? { correlationId: value.correlationId } : {}),
     countryCode: value.countryCode,
     subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' | 'transaction' },
     consent: {

@@ -31,7 +31,7 @@ The production verification POST route intentionally returns HTTP 503 with `veri
 
 The production parser requires a separately approved isolated parser socket. Reference systemd units are templates only, not an approved or deployed configuration. No host, provider, country route, issuer, production key or infrastructure change is authorized by this repository.
 
-The service's structural file checks are not a substitute for full decoder isolation, document authenticity, face-match or liveness engines. Production use requires independent engine qualification and security review.
+The service's bounded JPEG decode, PNG scanline reconstruction and PDF structural parsing are not substitutes for document authenticity, face-match or liveness engines. Production use requires independent decoder qualification and security review.
 
 
 ## Personal identity verification products
@@ -89,3 +89,61 @@ The transaction context contains asset code/type, a positive decimal amount, ori
 
 
 For cross-border transaction products, `countryCode` must match the transaction origin country. The origin and destination countries must each have a current live coverage record for the same product and transaction subject type, and both records must approve the same provider adapter. The response policy version combines both jurisdiction policy versions. An approved origin route alone cannot authorize a cross-border transaction.
+
+
+### Asynchronous verification updates
+
+The public integration contract is provider-neutral. Customers submit requests to Metadusk Identity and receive normalized results using the MTS response schema. Upstream provider names, job identifiers, user identifiers, callback formats, result codes, endpoints and authentication details are not part of the customer contract.
+
+An async-capable route accepts an opaque customer-generated `correlationId` and returns HTTP 202 with a provider-neutral verification result whose status is `accepted`. The customer callback destination and signing secret are provisioned separately in trusted tenant runtime configuration; neither may be supplied in the verification request. The authenticated request path passes the validated tenant context and callback configuration to an internal async adapter. MTS must not persist callback state; customers remain responsible for durable correlation, replay protection, idempotency and final decision records in their own systems. No customer integration should receive or process an upstream provider callback directly.
+
+Asynchronous verification and customer callback delivery remain disabled in the current release. The callback relay and sandbox-only async adapter are implemented but not activated. The production no-persistence release gate remains in force.
+
+### Evidence processing
+
+Submitted evidence is validated and processed within the request lifecycle. The service applies bounded parsing and isolated decoding where configured, then passes only validated in-memory material to an approved internal adapter. Parser qualification, document authenticity, biometric/liveness qualification and provider approval are separate gates. A parser result is not an identity decision, and a catalogue entry does not mean that a verification route is enabled.
+
+## Product capability and release contract
+
+The product capability endpoint, `GET /v1/products/:productId/capabilities`, exposes the contract boundary for each product. In addition to implementation status, it reports the exact least-privilege token scope, supported subject types, evidence policy, consent requirement, jurisdiction/provider approval gates and the customer-data retention policy.
+
+The registry is descriptive and fail-closed: every product currently reports `providerIntegrationStatus: not_configured`, `operationalStatus: disabled`, and `customerDataRetention: none`. These values are not environment-overridable. A product cannot become operational because its request schema or SDK type exists. A live route still requires an enabled adapter, current country/product coverage, matching subject and assurance capabilities, and all required legal, provider-contract, security, operations and privacy approvals.
+
+Evidence policies are explicit:
+
+- `required`: the product requires bounded evidence input validated before provider execution.
+- `reference_only`: the request carries only an opaque customer-owned subject reference, country and consent; the customer/provider resolves any additional source data.
+- `transaction_context`: the request carries bounded transaction metadata and opaque party references, not identity records or account credentials.
+
+The registry is checked against the least-privilege scope catalogue. Scope drift, duplicate product identifiers, empty operation/kind/subject declarations, or an attempt to advertise provider activation, operational availability or customer-data retention causes registry validation to fail. The endpoint returns defensive copies of all public arrays.
+
+This capability contract is part of implementation batch 6. It does not activate a provider, alter the production no-persistence gate, enable a country route or claim any product is ready for production.
+
+
+## Provider orchestration and routing policy
+
+For a live country/product route, `approvedAdapterKeys` is an ordered policy list. MTS evaluates adapters in that declared order and selects the first adapter that is enabled and matches the country, product, assurance level and exact requested verification kind. The runtime registration order cannot silently change the provider selected for a jurisdiction.
+
+This ordering is not an automatic fallback after a provider failure. A provider execution failure returns a normalized error; MTS does not retry another provider unless a future explicit policy and idempotency-safe contract authorize that behavior. This avoids duplicate or conflicting verification submissions. Country policy remains the authority for provider priority, and every candidate must still satisfy all approval and capability checks.
+
+This routing behavior is part of Batch 7 implementation. It does not activate any adapter or change the current no-live-routes-by-default posture.
+
+
+## Implementation batches 6–10 — current engineering boundaries
+
+- **Batch 6 — architecture/capabilities:** the capability registry is validated at module initialization. Each product publishes a least-privilege scope, subject types, evidence policy and explicit consent/provider/country approval gates. Provider activation and operational availability remain hard-coded off until a separately reviewed release mechanism exists.
+- **Batch 7 — API/orchestration:** country policy controls deterministic provider priority. The service does not silently retry a second provider after a failed submission. Transaction amounts remain decimal strings and are validated without floating-point conversion.
+- **Batch 8 — documents/evidence:** PDF parsing, PNG scanline reconstruction and full baseline/progressive JPEG pixel decoding run in a disposable bounded process. The JPEG decoder is pinned to `@jsquash/jpeg@1.6.0` (MozJPEG WebAssembly); decoded pixels are discarded immediately. This is not malware scanning, document-authenticity verification or liveness determination. Independent fuzzing, reproducible build/provenance review and security sign-off remain outstanding.
+- **Batch 9 — privacy/statelessness:** response caching is disabled; source-level architecture tests prohibit database, cache, object-storage and durable filesystem dependencies. Best-effort cleanup traverses ordinary objects, arrays, typed arrays, ArrayBuffers, Maps and Sets for request, provider and native-stage output graphs.
+- **Batch 10 — personal identity:** age, address, phone and email checks accept only evidence-free individual-subject requests with explicit consent and opaque customer-owned references. Provider reason codes are allowlisted; arbitrary provider text is never copied into the result.
+
+These controls reduce exposure but do not guarantee physical erasure of immutable JavaScript strings or managed-runtime copies. They also do not establish provider qualification, country approval, legal basis, operational readiness or production approval. MTS remains disabled for production verification under the current no-persistence release policy.
+
+
+The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). Third-party decoder licensing is recorded in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md). The implementation now exercises real baseline and progressive JPEG decoding, but the overall gate remains open pending adversarial qualification and independent review.
+
+
+Customer callback delivery is not enabled until the provider-neutral MTS callback boundary, async provider adapter, tenant-bound configuration and end-to-end staging behavior are independently qualified and approved.
+
+
+The deterministic 256-case JPEG mutation regression is in `src/jpeg-adversarial-corpus.test.ts`; it is not a substitute for coverage-guided fuzzing or independent parser review.

@@ -8,12 +8,14 @@ const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const release = await readFile(resolve(root, 'docs/operations/CONTROLLED-PRODUCTION-RELEASE.md'), 'utf8');
 const smoke = await readFile(resolve(root, 'docs/operations/PRODUCTION-SMOKE-TEST-PLAN.md'), 'utf8');
 
-test('production release requires separate attributable authorization', () => {
+test('owner-authorized production release remains technically gated and attributable', () => {
   assert.match(release, /No production deployment, route activation/i);
-  assert.match(release, /separate explicit written authorization/i);
+  assert.match(release, /project owner has explicitly granted production release authorization/i);
+  assert.match(release, /exact release SHA, artifact digest, configuration revision/i);
   assert.match(release, /separate change, not an automatic consequence/i);
   assert.match(release, /If any item is missing, keep the route disabled/i);
-  assert.match(release, /Current disposition: not authorized/i);
+  assert.match(release, /Current disposition: production release authorization granted/i);
+  assert.match(release, /execution remains blocked pending technical entry criteria/i);
 });
 
 test('rollback never reverts security-critical identity and revocation state', () => {
