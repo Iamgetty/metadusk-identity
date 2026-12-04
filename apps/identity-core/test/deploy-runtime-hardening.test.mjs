@@ -76,23 +76,16 @@ test('Nginx rate-limit zones are defined outside server context', async () => {
 
 test('container profile retains read-only root, dropped capabilities and private loopback publish', async () => {
   const compose = await readFile(composePath, 'utf8');
-  assert.match(compose, /127\.0\.0\.1:8788:8788/);
+  assert.match(compose, /127\\.0\\.0\\.1:8788:8788/);
   assert.match(compose, /read_only:\s*true/);
   assert.match(compose, /cap_drop:\s*\n\s*- ALL/);
   assert.match(compose, /no-new-privileges:true/);
-  assert.match(compose, /\/tmp:rw,noexec,nosuid/);
+  assert.match(compose, /\\/tmp:rw,noexec,nosuid/);
   assert.match(compose, /pids_limit:\s*128/);
   assert.match(compose, /mem_limit:\s*1g/);
   assert.match(compose, /memswap_limit:\s*1g/);
-  assert.match(compose, /mem_limit:\s*512m/);
-  assert.match(compose, /cpus:\s*1\.0/);
-  assert.match(compose, /image: postgres:17-alpine/);
-  assert.match(compose, /container_name: metadusk-dii-postgres/);
-  assert.match(compose, /container_name: metadusk-dii-mailpit/);
-  assert.match(compose, /internal:\s*true/);
-  assert.match(compose, /IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE/);
   assert.match(compose, /cpus:\s*2\.0/);
-  assert.match(compose, /nofile:[\s\S]*soft: 4096[\s\S]*hard: 4096/);
+  assert.match(compose, /nofile:[ \s\S]*soft: 4096[ \s\S]*hard: 4096/);
 });
 
 const firstPartyEnvPath = fileURLToPath(new URL('../deploy/identity-metadusk.env.example', import.meta.url));
@@ -125,12 +118,12 @@ test('first-party DII staging image includes PostgreSQL and keeps the origin loo
   assert.doesNotMatch(dockerfile, /--omit=optional/);
   assert.match(dockerfile, /IDENTITY_AUTHORITY=metadusk/);
   assert.match(dockerfile, /IDENTITY_PERSISTENCE=postgres/);
-  assert.match(dockerfile, /COPY migrations \.\/migrations/);
-  assert.match(compose, /dockerfile: Dockerfile\.metadusk/);
+  assert.match(dockerfile, /COPY migrations \\.\\/migrations/);
+  assert.match(compose, /dockerfile: Dockerfile\\.metadusk/);
   assert.match(compose, /IDENTITY_AUTHORITY: metadusk/);
   assert.match(compose, /IDENTITY_PERSISTENCE: postgres/);
-  assert.match(compose, /IDENTITY_AUTO_MIGRATE: "true"/);
-  assert.match(compose, /127\.0\.0\.1:8788:8788/);
+  assert.match(compose, /IDENTITY_AUTO_MIGRATE: \"true\"/);
+  assert.match(compose, /127\\.0\\.0\\.1:8788:8788/);
   assert.match(compose, /read_only:\s*true/);
   assert.match(compose, /cap_drop:\s*\n\s*- ALL/);
   assert.match(compose, /no-new-privileges:true/);
@@ -141,12 +134,5 @@ test('first-party DII staging image includes PostgreSQL and keeps the origin loo
   assert.match(compose, /container_name: metadusk-dii-postgres/);
   assert.match(compose, /container_name: metadusk-dii-mailpit/);
   assert.match(compose, /internal:\s*true/);
-  assert.match(compose, /IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE/);
-  assert.match(compose, /mem_limit:\\s*512m/);
-  assert.match(compose, /cpus:\\s*1\\.0/);
-  assert.match(compose, /image: postgres:17-alpine/);
-  assert.match(compose, /container_name: metadusk-dii-postgres/);
-  assert.match(compose, /container_name: metadusk-dii-mailpit/);
-  assert.match(compose, /internal:\\s*true/);
   assert.match(compose, /IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE/);
 });
