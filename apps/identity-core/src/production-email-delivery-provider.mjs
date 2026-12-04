@@ -1,14 +1,64 @@
 import { createHash, createHmac } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
 
-function credentialsFrom(env) {
+async function credentialsFrom(env, fetchImpl) {
+  // Explicit static credentials remain supported for controlled local tests only.
   const accessKeyId = env.AWS_ACCESS_KEY_ID;
   const secretAccessKey = env.AWS_SECRET_ACCESS_KEY;
   const sessionToken = env.AWS_SESSION_TOKEN;
-  if (!accessKeyId || !secretAccessKey) throw new Error('AWS SES credentials are not configured.');
-  return { accessKeyId, secretAccessKey, sessionToken };
+  if (accessKeyId || secretAccessKey) {
+    if (!accessKeyId || !secretAccessKey) throw new Error('Both AWS access key fields are required.');
+    return { accessKeyId, secretAccessKey, sessionToken };
+  }
+
+  // ECS task-role credentials are short-lived and scoped to the task. Never fall back
+  // to EC2 instance metadata: this service may share a host with unrelated workloads.
+  let credentialUrl;
+  if (env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI) {
+    const relative = env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI;
+    if (!relative.startsWith('/') || relative.startsWith('//')) {
+      throw new Error('Invalid ECS relative credential URI.');
+    }
+    credentialUrl = new URL(relative, 'http://169.254.170.2');
+  } else if (env.AWS_CONTAINER_CREDENTIALS_FULL_URI) {
+    credentialUrl = new URL(env.AWS_CONTAINER_CREDENTIALS_FULL_URI);
+    const allowedHosts = new Set(['169.254.170.2', '127.0.0.1', 'localhost', '[::1]']);
+    if (credentialUrl.protocol !== 'http:' || !allowedHosts.has(credentialUrl.hostname) ||
+        credentialUrl.username || credentialUrl.password) {
+      throw new Error('ECS credential URI must use an approved local credentials endpoint.');
+    }
+  } else {
+    throw new Error('AWS SES credentials are not configured for this isolated workload.');
+  }
+
+  const headers = {};
+  if (env.AWS_CONTAINER_AUTHORIZATION_TOKEN) {
+    headers.Authorization = env.AWS_CONTAINER_AUTHORIZATION_TOKEN;
+  } else if (env.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE) {
+    headers.Authorization = (await readFile(env.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE, 'utf8')).trim();
+  }
+  if (headers.Authorization && headers.Authorization.length > 4096) {
+    throw new Error('ECS credential authorization token is too large.');
+  }
+  const response = await fetchImpl(credentialUrl, {
+    method: 'GET', headers, signal: AbortSignal.timeout(3000),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('ECS task-role credential endpoint returned HTTP ' + response.status + '.');
+  const value = await response.json();
+  if (!value?.AccessKeyId || !value?.SecretAccessKey || !value?.Token ||
+      !value?.Expiration || !Number.isFinite(Date.parse(value.Expiration)) ||
+      Date.parse(value.Expiration) <= Date.now() + 30000) {
+    throw new Error('ECS task-role credential response is incomplete or expired.');
+  }
+  return {
+    accessKeyId: value.AccessKeyId,
+    secretAccessKey: value.SecretAccessKey,
+    sessionToken: value.Token,
+  };
 }
 
 function signedHeaders({ method, url, body, region, credentials, now }) {
@@ -59,7 +109,7 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
   const endpoint = new URL('https://email.' + region + '.amazonaws.com');
 
   const request = async ({ method = 'POST', path, payload = {} }) => {
-    const credentials = credentialsFrom(env);
+    const credentials = await credentialsFrom(env, fetchImpl);
     const body = method === 'GET' ? '' : JSON.stringify(payload);
     const url = new URL(path, endpoint);
     const headers = signedHeaders({ method, url, body, region, credentials, now: clock() });
