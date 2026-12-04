@@ -83,15 +83,11 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
     metadata() {
       return {
         issuer,
-        authorization_endpoint: issuer + '/authorize',
-        token_endpoint: tokenUrl.href,
         jwks_uri: issuer + '/jwks',
         claims_supported: ['aud', 'iat', 'iss', 'sub'],
         response_types_supported: ['id_token'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['ES384'],
-        grant_types_supported: ['client_credentials'],
-        token_endpoint_auth_methods_supported: ['client_secret_post'],
       };
     },
     jwks() { return { keys: [{ ...jwk }] }; },
