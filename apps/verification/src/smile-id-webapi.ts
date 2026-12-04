@@ -3,6 +3,7 @@ import { inflateSync } from 'node:zlib';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdSignature, smileIdApiOrigin } from './smile-id-auth.js';
 import { createMtsCallbackStateToken, createMtsProviderCallbackUrl } from './provider-callback-relay.js';
+import { assertResolvedTenantCallbackTarget, type ResolvedTenantCallbackTarget } from './tenant-callback-configuration.js';
 
 const MAX_ARCHIVE_BYTES = 12 * 1024 * 1024;
 const ALLOWED_UPLOAD_HOSTS = new Set([
@@ -480,9 +481,8 @@ export interface SmileIdCustomerCallbackJobInput {
   jobType: number;
   mtsCallbackBaseUrl: string;
   allowedMtsCallbackHosts: readonly string[];
-  customerCallbackUrl: string;
-  customerCallbackSecret: string;
-  allowedCustomerCallbackHosts: readonly string[];
+  /** Resolved exclusively from operator-controlled tenant configuration. */
+  tenantCallback: ResolvedTenantCallbackTarget;
   correlationId: string;
   callbackExpiresAt: number;
   userReference?: string;
@@ -500,12 +500,18 @@ export async function submitSmileIdWebApiJobWithCustomerCallback(
   images: readonly SmileIdEvidenceImage[],
   options: { fetcher?: typeof fetch; signal?: AbortSignal; now?: () => Date } = {},
 ): Promise<SmileIdPreparedJob> {
+  assertResolvedTenantCallbackTarget(input.tenantCallback);
+  if (input.tenantCallback.tenantId.length < 1 || input.tenantCallback.tenantId.length > 128 ||
+      typeof input.correlationId !== 'string' || input.correlationId.length < 1 || input.correlationId.length > 128 ||
+      /[\\u0000-\\u001f\\u007f]/.test(input.correlationId)) {
+    throw new SmileIdWebApiError();
+  }
   const now = options.now?.().getTime() ?? Date.now();
   const stateToken = createMtsCallbackStateToken(callbackStateKey, {
-    callbackUrl: input.customerCallbackUrl,
-    callbackSecret: input.customerCallbackSecret,
+    callbackUrl: input.tenantCallback.callbackUrl,
+    callbackSecret: input.tenantCallback.callbackSecret,
     correlationId: input.correlationId,
-    allowedCustomerCallbackHosts: input.allowedCustomerCallbackHosts,
+    allowedCustomerCallbackHosts: input.tenantCallback.allowedHosts,
     expiresAt: input.callbackExpiresAt,
   }, now);
   const mtsCallbackUrl = createMtsProviderCallbackUrl(
