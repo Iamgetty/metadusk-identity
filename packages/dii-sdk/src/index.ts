@@ -29,6 +29,18 @@ const TOKEN = /^[A-Za-z0-9._~-]{40,128}$/;
 const ORG = /^mdi_org_[a-f0-9]{32}$/;
 const MAX = 1024 * 1024;
 
+async function withinTimeout<T>(operation: () => T | Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error('Timed out')), timeoutMs); }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function boundedJson(response: Response): Promise<unknown> {
   if (!response.body) throw new Error('Missing response body');
   const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
@@ -57,7 +69,7 @@ export class DiiClient {
     if (!Number.isInteger(this.timeout) || this.timeout < 1000 || this.timeout > 60000) throw new TypeError('timeoutMs must be 1000–60000.');
   }
   private async request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-    let token: string; try { token = await Promise.race([Promise.resolve().then(this.token), new Promise<string>((_, reject) => setTimeout(() => reject(new Error()), this.timeout))]); }
+    let token: string; try { token = await withinTimeout(this.token, this.timeout); }
     catch { throw new DiiSdkError(0, 'token_provider_error', 'A DII access token could not be obtained.'); }
     if (typeof token !== 'string' || !TOKEN.test(token) || token.length > 16384) throw new TypeError('The token provider returned an invalid DII session token.');
     let response: Response;
