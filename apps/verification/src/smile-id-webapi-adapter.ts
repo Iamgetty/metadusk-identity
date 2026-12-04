@@ -1,5 +1,6 @@
+import { isAfricanCountryCode } from './country-coverage.js';
 import type { AfricanCountryCode } from './country-coverage.js';
-import type { CreateVerificationRequest, VerificationEvidenceType, VerificationKind } from './contracts.js';
+import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidenceType, type VerificationKind } from './contracts.js';
 import { ProviderEvidenceValidationError, type ProviderAdapter, type ProviderAdapterCheckResult, type ProviderAsyncSubmissionContext, type ProviderVerificationContext } from './provider-adapter.js';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { submitSmileIdWebApiJobWithCustomerCallback, type SmileIdEvidenceImage } from './smile-id-webapi.js';
@@ -39,6 +40,10 @@ function validateOptions(options: SmileIdWebApiAdapterOptions): void {
       !Array.isArray(options.verificationKinds) || options.verificationKinds.length < 1 ||
       ![2, 4].includes(options.jobType) ||
       !options.configuration || options.configuration.environment !== 'sandbox' ||
+      typeof options.configuration.partnerId !== 'string' || !options.configuration.partnerId ||
+      typeof options.configuration.apiKey !== 'string' || !options.configuration.apiKey ||
+      (options.fetcher !== undefined && typeof options.fetcher !== 'function') ||
+      (options.fetcher !== undefined && process.env.NODE_ENV === 'production') ||
       (options.status !== undefined && options.status !== 'enabled' && options.status !== 'disabled') ||
       !options.imageTypeIds || typeof options.imageTypeIds !== 'object' || Array.isArray(options.imageTypeIds)) {
     throw new TypeError('The internal asynchronous adapter configuration is invalid.');
@@ -49,7 +54,7 @@ function validateOptions(options: SmileIdWebApiAdapterOptions): void {
       new Set(options.verificationKinds).size !== options.verificationKinds.length ||
       options.productIds.some(value => !PRODUCT_ID.test(value)) ||
       options.assuranceLevels.some(value => !ASSURANCE_LEVEL.test(value)) ||
-      options.verificationKinds.some(value => typeof value !== 'string')) {
+      options.verificationKinds.some(value => !VERIFICATION_KINDS.includes(value))) {
     throw new TypeError('The internal asynchronous adapter configuration is invalid.');
   }
   const allowedKeys = new Set(EVIDENCE_TYPES);
