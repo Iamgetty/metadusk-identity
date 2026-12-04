@@ -187,24 +187,11 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
-      const accessConfigured = Boolean(env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET);
       try {
         const keys = await getJwks();
-        return Response.json({
-          configured: Boolean(keys.length && accessConfigured),
-          jwksAvailable: true,
-          accessConfigured,
-          keyCount: keys.length,
-          jwksUrl: JWKS_URL,
-        });
-      } catch (error) {
-        return Response.json({
-          configured: false,
-          jwksAvailable: false,
-          accessConfigured,
-          jwksUrl: JWKS_URL,
-          error: String(error?.message || "unknown").slice(0, 160),
-        }, { status: 503 });
+        return Response.json({ configured: Boolean(keys.length && env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) });
+      } catch {
+        return Response.json({ configured: false }, { status: 503 });
       }
     }
     if (request.method !== "POST" || url.pathname !== "/send") return new Response("Not found", { status: 404 });
