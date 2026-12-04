@@ -2,6 +2,7 @@ import { OidcTokenValidator, type OidcIssuerConfiguration } from './oidc-token-v
 import { validateCoverageRegistry, type CountryCoverageRegistry } from './country-coverage.js';
 import { normalizeProviderAdapterRegistry, type RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import type { VerificationServerRuntime } from './server.js';
+import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 
 function parseJson(value: string, label: string): unknown {
   if (typeof value !== 'string' || value.length > 1_048_576) throw new Error(`${label} exceeds the configuration size limit.`);
@@ -45,6 +46,8 @@ export interface VerificationRuntimeDependencies {
    * Environment configuration cannot import modules or synthesize adapters.
    */
   providerAdapters?: readonly RuntimeProviderAdapter[];
+  /** Supplied only by trusted deployment composition; never parsed from customer requests. */
+  tenantCallbackRegistry?: TenantCallbackRegistry;
 }
 
 /**
@@ -74,6 +77,7 @@ export function loadVerificationRuntimeFromEnv(
     oidcValidator: new OidcTokenValidator({ issuers }),
     coverageRegistry,
     providerAdapters,
+    ...(dependencies.tenantCallbackRegistry ? { tenantCallbackRegistry: dependencies.tenantCallbackRegistry } : {}),
     abuseControlMode: mode,
   };
 }
