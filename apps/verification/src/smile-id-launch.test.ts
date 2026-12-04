@@ -118,6 +118,7 @@ test('Smile ID callback verifies signature and returns only allowlisted non-PII 
       Verify_ID_Number: 'Verified',
       Return_Personal_Info: 'Returned',
     },
+    unrecognizedActionCount: 1,
   });
   assert.equal(JSON.stringify(normalized).includes('Must never be returned'), false);
 });
