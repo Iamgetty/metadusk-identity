@@ -1,4 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { request as httpsRequest } from 'node:https';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { normalizeSmileIdCallback } from './smile-id-callback.js';
 
@@ -167,6 +170,73 @@ function mapAction(action: string, value: string): MtsVerificationEvent['verific
   return { type, status };
 }
 
+function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) {
+    const octets = address.split('.').map(Number);
+    if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
+    const [a, b, c] = octets as [number, number, number, number];
+    if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && (b === 168 || (b === 0 && c === 0) || (b === 0 && c === 2))) ||
+        (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+        (a === 203 && b === 0 && c === 113)) return false;
+    return true;
+  }
+  if (family === 6) {
+    const normalized = address.toLowerCase();
+    // Only global-unicast 2000::/3 is accepted. Reject documentation and
+    // IPv4-mapped forms so private IPv4 ranges cannot be tunneled through AAAA.
+    if (normalized.startsWith('::ffff:') || normalized.startsWith('2001:db8:')) return false;
+    const first = Number.parseInt(normalized.split(':')[0] || '0', 16);
+    return (first & 0xe000) === 0x2000;
+  }
+  return false;
+}
+
+/** HTTPS transport pins DNS resolution to a vetted public address to resist rebinding. */
+async function postPinnedCallback(
+  url: URL,
+  body: Buffer,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+): Promise<void> {
+  const records = await dnsLookup(url.hostname, { all: true, verbatim: true });
+  if (!records.length || records.length > 16 || records.some(record => !isPublicAddress(record.address))) {
+    throw new ProviderCallbackRelayError();
+  }
+  const selected = records[0]!;
+  await new Promise<void>((resolve, reject) => {
+    const request = httpsRequest({
+      hostname: url.hostname,
+      port: 443,
+      method: 'POST',
+      path: url.pathname,
+      servername: url.hostname,
+      headers: { ...headers, 'content-length': String(body.byteLength) },
+      lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
+      signal,
+      timeout: MAX_CALLBACK_TIMEOUT_MS,
+    }, response => {
+      let received = 0;
+      response.on('data', chunk => {
+        received += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
+        if (received > 16 * 1024) request.destroy(new Error('Callback response exceeded limit.'));
+      });
+      response.on('end', () => {
+        if (response.statusCode !== undefined && response.statusCode >= 200 && response.statusCode < 300) resolve();
+        else reject(new ProviderCallbackRelayError());
+      });
+      response.on('error', reject);
+    });
+    request.on('timeout', () => request.destroy(new Error('Callback delivery timed out.')));
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+
 function buildPublicEvent(
   callback: ReturnType<typeof normalizeSmileIdCallback>,
   correlationId: string,
@@ -234,23 +304,24 @@ export async function relayProviderCallback(
     const signature = createHmac('sha256', state.callbackSecret)
       .update(timestamp).update('.').update(body).digest('base64');
     const url = new URL(state.callbackUrl);
-    const response = await (options.fetcher ?? fetch)(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-metadusk-event-id': event.eventId,
-        'x-metadusk-event-timestamp': timestamp,
-        'x-metadusk-event-signature': signature,
-      },
-      body,
-      signal: options.signal
-        ? AbortSignal.any([options.signal, AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS)])
-        : AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS),
-      redirect: 'error',
-      cache: 'no-store',
-    });
-    await response.body?.cancel().catch(() => undefined);
-    if (!response.ok) throw new ProviderCallbackRelayError();
+    const headers = {
+      'content-type': 'application/json',
+      'x-metadusk-event-id': event.eventId,
+      'x-metadusk-event-timestamp': timestamp,
+      'x-metadusk-event-signature': signature,
+    };
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS)])
+      : AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS);
+    if (options.fetcher) {
+      const response = await options.fetcher(url, {
+        method: 'POST', headers, body, signal, redirect: 'error', cache: 'no-store',
+      });
+      await response.body?.cancel().catch(() => undefined);
+      if (!response.ok) throw new ProviderCallbackRelayError();
+    } else {
+      await postPinnedCallback(url, body, headers, signal);
+    }
     return { delivered: true, eventId: event.eventId };
   } catch {
     throw new ProviderCallbackRelayError();
