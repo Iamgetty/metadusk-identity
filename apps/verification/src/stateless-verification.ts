@@ -3,7 +3,7 @@ import type { CreateVerificationRequest, VerificationResult } from './contracts.
 import { CoverageUnavailableError, resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
 import { AsyncCallbackUnavailableError, executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
 import type { ProviderAdapter, ProviderAsyncSubmissionContext } from './provider-adapter.js';
-import { validateCreateVerificationRequest } from './request-validation.js';
+import { validateCreateVerificationRequest, VerificationRequestValidationError } from './request-validation.js';
 import { aggregateNativeOutcome, executeNativeVerificationPipeline, type NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertEngineQualificationScope, assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
