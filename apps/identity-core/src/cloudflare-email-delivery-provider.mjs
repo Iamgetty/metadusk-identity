@@ -51,12 +51,15 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
     sendEmailVerification: payload => send(payload, 'email_verification'),
     async healthCheck() {
       try {
-        const response = await fetchImpl(endpoint.replace(/\/send$/, '/health'), {
-          signal: AbortSignal.timeout(3000),
+        const assertion = oidc.signRelayAssertion('aws_sts_check');
+        const response = await fetchImpl(endpoint.replace(/\/send$/, '/health/sts'), {
+          headers: { authorization: 'Bearer ' + assertion },
+          signal: AbortSignal.timeout(10000),
           redirect: 'error'
         });
         if (!response.ok) return false;
-        return (await response.json()).configured === true;
+        const result = await response.json();
+        return result.configured === true && result.awsStsAssumeRole === true;
       } catch { return false; }
     }
   });
