@@ -1,0 +1,232 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { SmileIdConfiguration } from './smile-id-auth.js';
+import { normalizeSmileIdCallback } from './smile-id-callback.js';
+
+const MAX_STATE_TOKEN_CHARS = 8192;
+const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
+const MAX_CALLBACK_TIMEOUT_MS = 8_000;
+const SAFE_HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export interface MtsCallbackStateInput {
+  callbackUrl: string;
+  callbackSecret: string;
+  correlationId: string;
+  allowedCustomerCallbackHosts: readonly string[];
+  expiresAt: number;
+}
+
+interface CallbackState {
+  version: 1;
+  callbackUrl: string;
+  callbackSecret: string;
+  correlationId: string;
+  expiresAt: number;
+}
+
+export interface MtsVerificationEvent {
+  apiVersion: 'v1';
+  eventId: string;
+  type: 'verification.updated';
+  occurredAt: string;
+  correlationId: string;
+  verification: {
+    status: 'processing' | 'completed';
+    outcome: 'pending' | 'approved' | 'rejected' | 'review_required' | 'inconclusive';
+    checks: ReadonlyArray<{ type: 'document' | 'liveness' | 'face_match' | 'manual_review'; status: 'passed' | 'failed' | 'pending' | 'inconclusive' }>;
+  };
+}
+
+export class ProviderCallbackRelayError extends Error {
+  constructor() {
+    super('The verification update could not be processed.');
+    this.name = 'ProviderCallbackRelayError';
+  }
+}
+
+function validCallbackUrl(value: string, allowedHosts: readonly string[]): URL {
+  if (typeof value !== 'string' || value.length > 2048 || !Array.isArray(allowedHosts) ||
+      allowedHosts.length < 1 || allowedHosts.length > 50 ||
+      allowedHosts.some(host => typeof host !== 'string' || !SAFE_HOST.test(host))) {
+    throw new ProviderCallbackRelayError();
+  }
+  let url: URL;
+  try { url = new URL(value); } catch { throw new ProviderCallbackRelayError(); }
+  if (url.protocol !== 'https:' || url.port !== '' || url.username || url.password ||
+      url.hash || url.search || !allowedHosts.includes(url.hostname.toLowerCase())) {
+    throw new ProviderCallbackRelayError();
+  }
+  return url;
+}
+
+function encryptionKey(value: Uint8Array): Buffer {
+  if (!(value instanceof Uint8Array) || value.byteLength !== 32) throw new ProviderCallbackRelayError();
+  return Buffer.from(value);
+}
+
+/** Encrypts the customer destination and delivery secret into a short-lived, self-contained token. */
+export function createMtsCallbackStateToken(
+  key: Uint8Array,
+  input: MtsCallbackStateInput,
+  now = Date.now(),
+): string {
+  const callback = validCallbackUrl(input.callbackUrl, input.allowedCustomerCallbackHosts);
+  if (typeof input.callbackSecret !== 'string' || Buffer.byteLength(input.callbackSecret) < 32 ||
+      Buffer.byteLength(input.callbackSecret) > 256 ||
+      typeof input.correlationId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(input.correlationId) ||
+      !Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now || input.expiresAt > now + 24 * 60 * 60 * 1000) {
+    throw new ProviderCallbackRelayError();
+  }
+  const state: CallbackState = {
+    version: 1,
+    callbackUrl: callback.toString(),
+    callbackSecret: input.callbackSecret,
+    correlationId: input.correlationId,
+    expiresAt: input.expiresAt,
+  };
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(12)));
+  const cipher = createCipheriv('aes-256-gcm', encryptionKey(key), nonce);
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(state), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const token = Buffer.concat([nonce, tag, ciphertext]).toString('base64url');
+  if (token.length > MAX_STATE_TOKEN_CHARS) throw new ProviderCallbackRelayError();
+  return token;
+}
+
+function decryptStateToken(key: Uint8Array, token: string, now: number): CallbackState {
+  if (typeof token !== 'string' || token.length < 40 || token.length > MAX_STATE_TOKEN_CHARS ||
+      !/^[A-Za-z0-9_-]+$/.test(token)) throw new ProviderCallbackRelayError();
+  const bytes = Buffer.from(token, 'base64url');
+  if (bytes.toString('base64url') !== token || bytes.length < 29) throw new ProviderCallbackRelayError();
+  const nonce = bytes.subarray(0, 12);
+  const tag = bytes.subarray(12, 28);
+  const ciphertext = bytes.subarray(28);
+  let plaintext: Buffer | undefined;
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', encryptionKey(key), nonce);
+    decipher.setAuthTag(tag);
+    plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const parsed: unknown = JSON.parse(plaintext.toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderCallbackRelayError();
+    const state = parsed as Partial<CallbackState>;
+    if (state.version !== 1 || typeof state.callbackUrl !== 'string' ||
+        typeof state.callbackSecret !== 'string' || Buffer.byteLength(state.callbackSecret) < 32 ||
+        typeof state.correlationId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(state.correlationId) ||
+        !Number.isSafeInteger(state.expiresAt) || (state.expiresAt as number) <= now) {
+      throw new ProviderCallbackRelayError();
+    }
+    return state as CallbackState;
+  } catch {
+    throw new ProviderCallbackRelayError();
+  } finally {
+    plaintext?.fill(0);
+    bytes.fill(0);
+  }
+}
+
+function mapAction(action: string, value: string): MtsVerificationEvent['verification']['checks'][number] | undefined {
+  let type: MtsVerificationEvent['verification']['checks'][number]['type'];
+  if (action === 'Verify_ID_Number' || action === 'Return_Personal_Info') type = 'document';
+  else if (action === 'Liveness_Check' || action === 'Human_Review_Liveness_Check') type = 'liveness';
+  else if (action.includes('Selfie') || action.includes('Compare')) type = 'face_match';
+  else if (action.startsWith('Human_Review')) type = 'manual_review';
+  else return undefined;
+
+  const normalized = value.toLowerCase();
+  const status = ['verified', 'passed', 'approved', 'completed', 'returned'].includes(normalized)
+    ? 'passed'
+    : ['failed', 'rejected'].includes(normalized)
+      ? 'failed'
+      : ['under review', 'provisionally approved'].includes(normalized)
+        ? 'pending'
+        : 'inconclusive';
+  return { type, status };
+}
+
+function buildPublicEvent(
+  callback: ReturnType<typeof normalizeSmileIdCallback>,
+  correlationId: string,
+): MtsVerificationEvent {
+  const checks = Object.entries(callback.actions)
+    .map(([action, value]) => mapAction(action, value))
+    .filter((item): item is NonNullable<typeof item> => item !== undefined)
+    .sort((a, b) => a.type.localeCompare(b.type));
+  const hasFailure = checks.some(item => item.status === 'failed');
+  const needsReview = checks.some(item => item.status === 'pending');
+  const hasInconclusive = checks.length === 0 || checks.some(item => item.status === 'inconclusive');
+  const outcome: MtsVerificationEvent['verification']['outcome'] = !callback.final
+    ? 'pending'
+    : hasFailure ? 'rejected'
+      : needsReview ? 'review_required'
+        : hasInconclusive ? 'inconclusive' : 'approved';
+  const eventFingerprint = createHash('sha256')
+    .update(callback.jobId).update('\0').update(callback.timestamp).update('\0')
+    .update(callback.final ? 'final' : 'interim').digest('hex');
+  return Object.freeze({
+    apiVersion: 'v1',
+    eventId: eventFingerprint,
+    type: 'verification.updated',
+    occurredAt: callback.timestamp,
+    correlationId,
+    verification: Object.freeze({
+      status: callback.final ? 'completed' : 'processing',
+      outcome,
+      checks: Object.freeze(checks),
+    }),
+  });
+}
+
+/**
+ * Validates an upstream event privately and sends only the MTS event schema to the
+ * customer destination embedded in the authenticated, encrypted callback state.
+ * This is intentionally best-effort: the stateless runtime has no retry ledger.
+ */
+export async function relayProviderCallback(
+  configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>,
+  encryptionKeyBytes: Uint8Array,
+  stateToken: string,
+  rawPayload: unknown,
+  options: { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal } = {},
+): Promise<{ delivered: true; eventId: string }> {
+  const now = options.now ?? Date.now;
+  const state = decryptStateToken(encryptionKeyBytes, stateToken, now());
+  const callback = normalizeSmileIdCallback(configuration, rawPayload);
+  if (callback.correlationId !== state.correlationId) throw new ProviderCallbackRelayError();
+
+  const event = buildPublicEvent(callback, state.correlationId);
+  const body = Buffer.from(JSON.stringify(event), 'utf8');
+  if (body.byteLength > MAX_CALLBACK_BODY_BYTES) {
+    body.fill(0);
+    throw new ProviderCallbackRelayError();
+  }
+  const timestamp = new Date(now()).toISOString();
+  const signature = createHmac('sha256', state.callbackSecret)
+    .update(timestamp).update('.').update(body).digest('base64');
+  const url = new URL(state.callbackUrl);
+  try {
+    const response = await (options.fetcher ?? fetch)(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-metadusk-event-id': event.eventId,
+        'x-metadusk-event-timestamp': timestamp,
+        'x-metadusk-event-signature': signature,
+      },
+      body,
+      signal: options.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS)])
+        : AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS),
+      redirect: 'error',
+      cache: 'no-store',
+    });
+    await response.body?.cancel().catch(() => undefined);
+    if (!response.ok) throw new ProviderCallbackRelayError();
+    return { delivered: true, eventId: event.eventId };
+  } catch {
+    throw new ProviderCallbackRelayError();
+  } finally {
+    body.fill(0);
+    state.callbackSecret = '';
+    state.correlationId = '';
+    state.callbackUrl = '';
+  }
+}
