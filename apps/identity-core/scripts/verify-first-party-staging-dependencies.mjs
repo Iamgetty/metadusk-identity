@@ -9,6 +9,7 @@ process.env.DATABASE_URL = 'postgresql://dii_staging:' + password + '@identity-d
 process.env.IDENTITY_MFA_ENCRYPTION_KEY = readFileSync(secretDir + '/mfa-encryption-key', 'utf8').trim();
 
 let pool;
+let phase = 'database connection';
 const report = (name, error = null) => {
   if (error) {
     process.stdout.write(name + ':failed (' + (error.code || error.name || 'UNKNOWN') + ')\n');
@@ -22,20 +23,26 @@ try {
   pool = await createPostgresPool();
   await pool.query('SELECT 1');
   report('database');
+  phase = 'database migrations';
   await migrate(pool);
   report('migrations');
+  phase = 'signing-key provider';
   const signingModule = await import(process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE);
   const signingProvider = await signingModule.createSigningKeyProvider({ env: process.env });
   const signing = new ManagedEd25519SigningKeyStore(signingProvider);
   report('signing-key', await signing.healthCheck() === true ? null : new Error('health check false'));
+  phase = 'account-security rate limiter';
   const limiterModule = await import(process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE);
   const limiter = await limiterModule.createAccountSecurityRateLimiter({ env: process.env, pool });
   report('rate-limiter', await limiter.healthCheck() === true ? null : new Error('health check false'));
+  phase = 'staging email provider';
   const emailModule = await import(process.env.IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE);
   const email = await emailModule.createEmailDeliveryProvider({ env: process.env });
   report('mailpit', await email.healthCheck() === true ? null : new Error('health check false'));
 } catch (error) {
-  report('staging-dependency-qualification', error);
+  const message = String(error?.message ?? '').replace(/postgres(?:ql)?:\\/\\/\\S+/gi, '[database-url]').replace(/[A-Za-z0-9_-]{40,}/g, '[redacted]').slice(0, 180);
+  process.stdout.write(phase + ':failed (' + (error.code || error.name || 'UNKNOWN') + ') ' + message + '\\n');
+  process.exitCode = 1;
 } finally {
   if (pool) await pool.end();
 }
