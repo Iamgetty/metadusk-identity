@@ -2,7 +2,7 @@
 
 **Purpose:** close the standalone Metadusk Identity / Metadusk Trust Services launch path without pulling future MIVC products or TradeMate integration into the critical path.
 
-**Current baseline:** PR #80 is open, draft and unmerged. Commit `b877de512b4b96c831a28536ea2b07c23f24823a` has passing verification CI and staging smoke. Production startup remains deliberately blocked. Smile ID public catalogue presence is documented for the eight launch markets, but partner-account enablement and exact API ID types are not yet verified. No country or provider is activated.
+**Current baseline (2026-12-04):** PR #80 remains open, draft and unmerged. Candidate head is being updated with the project owner's confirmation that MTS/Smile ID approval has been granted. This confirmation does not by itself prove partner-side country/product enablement, production credentials, DII backend readiness, independent security sign-off, or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
 
 **Tracking rule:** each numbered line is a distinct acceptance or implementation item. An item is complete only when its evidence is attached to the release record. Unverified items are not represented as complete.
 
@@ -136,7 +136,7 @@
 111. [ ] Complete the data-flow and retention register for every launch operation.
 112. [ ] Complete DPIA and cross-border transfer assessments where required.
 113. [ ] Obtain controller/processor agreements and subprocessor approvals.
-114. [ ] Obtain jurisdiction-specific legal acceptance for all eight launch countries.
+114. [ ] Attach the now-confirmed MTS/Smile ID approval and verify its country/product scope; retain separate jurisdiction-specific data-flow and launch-market evidence.
 115. [ ] Verify deletion requests propagate to each applicable provider under contract.
 116. [ ] Verify incident response, breach notification and escalation owners are assigned.
 
