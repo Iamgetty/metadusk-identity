@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createSyntheticPdf } from './synthetic-pdf.mjs';
 import { createSyntheticMrzPng } from './synthetic-mrz-png.mjs';
 import { createSmileIdWebApiAdapter } from '../dist/smile-id-webapi-adapter.js';
+import { createSmileIdSignature } from '../dist/smile-id-auth.js';
 import { createVerificationServer } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
@@ -86,6 +87,7 @@ test('authenticated verification requests submit async jobs with trusted tenant 
     productIds: ['kyc'], scopes: ['verification:create'],
   };
   let submittedPayload;
+  let outboundCallback;
   let uploadCalls = 0;
   const tenantCallbackRegistry = {
     'tenant-a': {
@@ -127,6 +129,10 @@ test('authenticated verification requests submit async jobs with trusted tenant 
     encryptionKey: Buffer.alloc(32, 5),
     mtsCallbackBaseUrl: 'https://mts.example.com',
     allowedMtsCallbackHosts: ['mts.example.com'],
+    fetcher: async (_url, init) => {
+      outboundCallback = String(init?.body);
+      return new Response(null, { status: 204 });
+    },
   };
   const server = createVerificationServer(runtime, callbackRelay);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -169,6 +175,40 @@ test('authenticated verification requests submit async jobs with trusted tenant 
     assert.equal(serialized.includes('sandbox-partner'), false);
     assert.equal(serialized.includes('customer.example'), false);
     assert.equal(serialized.includes('0000000123'), false);
+
+    const callbackToken = new URL(submittedPayload.callback_url).pathname.split('/').pop();
+    const callbackTimestamp = new Date().toISOString();
+    const providerCallback = {
+      PartnerParams: {
+        job_id: 'internal-job-123',
+        user_id: 'internal-user-456',
+        job_type: 4,
+        customer_correlation_id: 'opaque-customer-attempt-202',
+      },
+      SmileJobID: 'upstream-job-789',
+      ResultCode: '0840',
+      IsFinalResult: 'true',
+      timestamp: callbackTimestamp,
+      signature: createSmileIdSignature({ partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key' }, callbackTimestamp).signature,
+      Actions: { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed' },
+      PersonalInfo: { fullName: 'Sensitive identity data' },
+    };
+    const callbackResponse = await fetch(`http://127.0.0.1:${address.port}/internal/callbacks/${callbackToken}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(providerCallback),
+    });
+    assert.equal(callbackResponse.status, 200);
+    assert.equal((await callbackResponse.json()).status, 'accepted');
+    const normalized = JSON.parse(outboundCallback);
+    assert.equal(normalized.type, 'verification.updated');
+    assert.equal(normalized.correlationId, 'opaque-customer-attempt-202');
+    assert.equal(normalized.verification.status, 'completed');
+    assert.equal(normalized.verification.outcome, 'approved');
+    assert.equal(JSON.stringify(normalized).includes('smile-id'), false);
+    assert.equal(JSON.stringify(normalized).includes('upstream-job-789'), false);
+    assert.equal(JSON.stringify(normalized).includes('internal-job-123'), false);
+    assert.equal(JSON.stringify(normalized).includes('Sensitive identity data'), false);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
