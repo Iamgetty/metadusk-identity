@@ -20,10 +20,10 @@ services:
       - metadusk_identity_pgdata:/var/lib/postgresql/data
     networks:
       - identity-private
+    healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
-      test: ["CMD-SHELL", "pg_isready -U \"$\u007bPOSTGRES_USER\u007d\" -d \"$\u007bPOSTGRES_DB\u007d\""]
+        - pg_isready -U "${POSTGRES_USER}" -d "${POSTGRES_DB}"
       interval: 10s
       timeout: 5s
       retries: 10
@@ -135,7 +135,3 @@ networks:
 volumes:
   metadusk_identity_pgdata:
     name: metadusk-dii-postgres-data
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
