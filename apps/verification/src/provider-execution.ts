@@ -1,5 +1,5 @@
 import { ALLOWED_OUTCOMES, type CreateVerificationRequest, type VerificationCheckResult } from './contracts.js';
-import { assertAdapterSupports, ProviderEvidenceValidationError, type ProviderAdapter, type ProviderVerificationContext } from './provider-adapter.js';
+import { assertAdapterSupports, ProviderEvidenceValidationError, type ProviderAdapter, type ProviderAdapterCheckResult, type ProviderVerificationContext } from './provider-adapter.js';
 import { OperationAbortedError, runWithTimeout } from './operation-timeout.js';
 
 export const DEFAULT_PROVIDER_CHECK_TIMEOUT_MS = 20_000;
@@ -147,7 +147,7 @@ export async function executeProviderCheck(
       if (signal.aborted) throw new OperationAbortedError();
       return adapter.verify(request, context, signal);
     }, timeoutMs, clearProviderOutput, signal);
-    const result = providerResult as VerificationCheckResult;
+    const result = providerResult as ProviderAdapterCheckResult;
 
     if (
       !result ||
