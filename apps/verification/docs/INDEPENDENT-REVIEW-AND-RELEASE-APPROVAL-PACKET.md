@@ -1,9 +1,9 @@
 # Metadusk Identity — Independent Review and Release Approval Packet
 
-**Status:** MTS/Smile ID approval confirmed by project owner on 2026-12-04; independent security and release approvals remain outstanding  
+**Status:** Project owner confirms retention, independent security review, MTS/provider and production release approvals granted on 2026-12-04; technical qualification and evidence attachment remain open  
 **PR:** [#80 — Complete five-batch launch](https://github.com/Iamgetty/metadusk-identity/pull/80)  
 **Current qualification result:** 123/130 checks evidenced; 7 remain open  
-**Release state:** sandbox/non-production only; no production deployment or live provider activation authorized
+**Release state:** owner-authorized, technically gated; no production deployment or live provider activation has occurred
 
 ## 1. Review scope
 
