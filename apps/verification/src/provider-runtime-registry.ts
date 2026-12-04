@@ -81,6 +81,9 @@ export function normalizeProviderAdapterRegistry(
       }),
       validateEvidence: (request: CreateVerificationRequest, signal?: AbortSignal) => adapter.validateEvidence(request, signal),
       verify: (request: CreateVerificationRequest, context: ProviderVerificationContext, signal?: AbortSignal): Promise<ProviderAdapterCheckResult> => adapter.verify(request, context, signal),
+      ...(typeof candidate.submitAsync === 'function' ? {
+        submitAsync: (request: CreateVerificationRequest, context: ProviderVerificationContext & { callback: import('./provider-adapter.js').ProviderAsyncSubmissionContext['callback'] }, signal?: AbortSignal): Promise<void> => adapter.submitAsync!(request, context, signal),
+      } : {}),
     }));
   }
 
