@@ -26,7 +26,7 @@ const env = { RESEND_API_KEY: 're_test_synthetic_api_key' };
 test('relay rejects unauthenticated and malformed email requests before contacting Resend', async () => {
   const denied = await worker.fetch(new Request('https://relay.example/send', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test', purpose: 'email_verification', idempotencyKey: 'dii-' + 'a'.repeat(64) }),
+    body: JSON.stringify({ to: 'delivered@resend.dev', subject: 'Verify', text: 'Test', purpose: 'email_verification', idempotencyKey: 'dii-' + 'a'.repeat(64) }),
   }), env);
   assert.equal(denied.status, 401);
   const malformed = await worker.fetch(new Request('https://relay.example/send', {
