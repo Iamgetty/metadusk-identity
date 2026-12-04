@@ -4,7 +4,7 @@
 
 ## Observed access failure
 
-On 2026-12-04, the connected AWS role `AccountFullAccessRole` successfully returned its caller identity but received explicit AWS Organizations SCP denials for RDS and AWS Backup inventory APIs across enabled regions. The denial identifies SCP `p-9fpjy8ls` in organization `o-0z3mtojjc4`. An identity policy attached to the role cannot override an explicit SCP deny.
+On 2026-12-04, the connected AWS role `AccountFullAccessRole` successfully returned its caller identity but received explicit AWS Organizations SCP denials for EC2 instance discovery, SSM managed-instance/document discovery, CloudWatch alarm inventory, Secrets Manager secret-name inventory, RDS and AWS Backup inventory APIs across enabled regions. The denial identifies SCP `p-9fpjy8ls` in organization `o-0z3mtojjc4`. An identity policy attached to the role cannot override an explicit SCP deny.
 
 The account currently observed by the connection is `661406600284`. The DII database account/region has not yet been authoritatively confirmed. Do not infer it from TradeMate resources or historical deployment notes.
 
@@ -12,7 +12,7 @@ The account currently observed by the connection is `661406600284`. The DII data
 
 Grant only the following inventory actions, in the confirmed DII account and enabled deployment regions:
 
-### Amazon RDS
+### EC2, Systems Manager, CloudWatch and secret metadata (names only)\n- `ec2:DescribeInstances`\n- `ssm:DescribeInstanceInformation`\n- `ssm:ListDocuments`\n- `cloudwatch:DescribeAlarms`\n- `secretsmanager:ListSecrets` (metadata/names only; never secret values)\n\n### Amazon RDS
 - `rds:DescribeDBInstances`
 - `rds:DescribeDBClusters`
 - `rds:DescribeDBSnapshots`
@@ -29,7 +29,7 @@ Grant only the following inventory actions, in the confirmed DII account and ena
 - `backup:ListRecoveryPointsByBackupVault`
 - `backup:DescribeRecoveryPoint`
 
-Where an AWS API requires `Resource: "*"`, constrain access through the account/role boundary and `aws:RequestedRegion` to the confirmed DII regions. Do not grant wildcard write permissions or any of the following: `rds:Create*`, `rds:Modify*`, `rds:Delete*`, `backup:Create*`, `backup:Start*`, `backup:Delete*`, `kms:Decrypt`, `secretsmanager:GetSecretValue`, or database data-plane access.
+Where an AWS API requires `Resource: "*"`, constrain access through the account/role boundary and `aws:RequestedRegion` to the confirmed DII regions. Do not grant wildcard write permissions, secret-value access or database data-plane access. In particular, do not grant `secretsmanager:GetSecretValue`, `ssm:SendCommand`, `ssm:StartSession`, `kms:Decrypt`, or any database connection permission. Do not grant any of the following: `rds:Create*`, `rds:Modify*`, `rds:Delete*`, `backup:Create*`, `backup:Start*`, `backup:Delete*`, `kms:Decrypt`, `secretsmanager:GetSecretValue`, or database data-plane access.
 
 ## Preferred delivery
 
