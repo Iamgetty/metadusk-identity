@@ -1,14 +1,14 @@
 import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 
-const clean = (value, fallback) => String(value ?? fallback).replace(/[\\r\\n\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 180);
+const clean = (value, fallback) => String(value ?? fallback).replace(/[\r\n\u0000-\u001f\u007f]/g, ' ').slice(0, 180);
 const validEmail = value => typeof value === 'string' && value.length <= 254 &&
-  /^[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\\.[A-Za-z]{2,}$/.test(value);
+  /^[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/.test(value);
 
 /** DII email provider authenticates to the Cloudflare relay with a DII-signed, short-lived ES384 assertion. */
 export function createEmailDeliveryProvider({ env = process.env, fetchImpl = globalThis.fetch, oidcProvider } = {}) {
   const endpoint = env.IDENTITY_EMAIL_RELAY_URL;
   const oidc = oidcProvider ?? createAwsWorkloadOidc({ env });
-  if (typeof endpoint !== 'string' || !/^https:\\/\\/[a-z0-9.-]+\\/send$/.test(endpoint) ||
+  if (typeof endpoint !== 'string' || !/^https:\/\/[a-z0-9.-]+\/send$/.test(endpoint) ||
       typeof fetchImpl !== 'function' || typeof oidc?.signRelayAssertion !== 'function') {
     throw new TypeError('A valid Cloudflare email relay URL and DII workload signer are required.');
   }
@@ -26,7 +26,7 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
       '', 'Your one-time security token is: ' + payload.token,
       'Expires: ' + clean(payload.expiresAt, 'the stated expiry'), '',
       'If you did not request this, you can ignore this message.', 'Metadusk Identity'
-    ].join('\\n');
+    ].join('\n');
     const assertion = oidc.signRelayAssertion(purpose);
     const response = await fetchImpl(endpoint, {
       method: 'POST',
@@ -49,7 +49,7 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
     sendEmailVerification: payload => send(payload, 'email_verification'),
     async healthCheck() {
       try {
-        const response = await fetchImpl(endpoint.replace(/\\/send$/, '/health'), {
+        const response = await fetchImpl(endpoint.replace(/\/send$/, '/health'), {
           signal: AbortSignal.timeout(3000),
           redirect: 'error'
         });
