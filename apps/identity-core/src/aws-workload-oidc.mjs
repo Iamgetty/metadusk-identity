@@ -110,12 +110,11 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       const now = clock();
       if (!Number.isSafeInteger(now) || now < 1) throw new Error('AWS workload token clock is invalid.');
       return {
-        access_token: signClaims({
+        id_token: signClaims({
           iss: issuer, sub: SUBJECT, aud: AUDIENCE,
           iat: now, exp: now + TOKEN_TTL_SECONDS,
           jti: randomBytes(24).toString('base64url'),
         }),
-        token_type: 'Bearer',
         expires_in: TOKEN_TTL_SECONDS,
       };
     },
