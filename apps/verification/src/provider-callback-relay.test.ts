@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSmileIdSignature } from './smile-id-auth.js';
+import {
+  createMtsCallbackStateToken,
+  ProviderCallbackRelayError,
+  relayProviderCallback,
+} from './provider-callback-relay.js';
+
+const now = Date.parse('2026-12-04T10:00:00.000Z');
+const key = Buffer.alloc(32, 7);
+const callbackSecret = 'customer-webhook-secret-with-at-least-32-bytes';
+const providerConfiguration = { partnerId: 'partner-123', apiKey: 'sandbox-only-test-key' };
+
+function callback(correlationId = 'opaque-correlation-1') {
+  const timestamp = '2026-12-04T09:59:00.000Z';
+  const signature = createSmileIdSignature(providerConfiguration, timestamp).signature;
+  return {
+    PartnerParams: {
+      job_id: 'internal-job-123',
+      user_id: 'internal-user-456',
+      job_type: 4,
+      customer_correlation_id: correlationId,
+    },
+    SmileJobID: 'upstream-job-789',
+    ResultCode: '0840',
+    IsFinalResult: 'true',
+    timestamp,
+    signature,
+    Actions: { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed' },
+    PersonalInfo: { fullName: 'Sensitive identity data' },
+  };
+}
+
+function stateToken() {
+  return createMtsCallbackStateToken(key, {
+    callbackUrl: 'https://customer.example.com/identity/events',
+    callbackSecret,
+    correlationId: 'opaque-correlation-1',
+    allowedCustomerCallbackHosts: ['customer.example.com'],
+    expiresAt: now + 60_000,
+  }, now);
+}
+
+test('relays only normalized MTS event fields to the customer endpoint', async () => {
+  let deliveredUrl = '';
+  let deliveredBody = '';
+  let deliveredHeaders: Headers | undefined;
+  const result = await relayProviderCallback(providerConfiguration, key, stateToken(), callback(), {
+    now: () => now,
+    fetcher: async (input, init) => {
+      deliveredUrl = String(input);
+      deliveredBody = String(init?.body);
+      deliveredHeaders = new Headers(init?.headers);
+      return new Response(null, { status: 204 });
+    },
+  });
+  const event = JSON.parse(deliveredBody) as Record<string, unknown>;
+  assert.equal(result.delivered, true);
+  assert.equal(deliveredUrl, 'https://customer.example.com/identity/events');
+  assert.equal(event.type, 'verification.updated');
+  assert.equal(event.correlationId, 'opaque-correlation-1');
+  assert.equal(JSON.stringify(event).includes('smile-id'), false);
+  assert.equal(JSON.stringify(event).includes('upstream-job-789'), false);
+  assert.equal(JSON.stringify(event).includes('internal-job-123'), false);
+  assert.equal(JSON.stringify(event).includes('Sensitive identity data'), false);
+  assert.equal(deliveredHeaders?.get('x-metadusk-event-id'), result.eventId);
+  assert.equal(deliveredHeaders?.get('x-metadusk-event-signature')?.length, 44);
+  assert.deepEqual((event.verification as { checks: unknown[] }).checks, [
+    { type: 'document', status: 'passed' },
+    { type: 'liveness', status: 'passed' },
+  ]);
+});
+
+test('rejects altered, expired and malformed encrypted callback state', async () => {
+  const token = stateToken();
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, token.slice(0, -1) + 'A', callback(), {
+    now: () => now,
+    fetcher: async () => { throw new Error('must not send'); },
+  }), ProviderCallbackRelayError);
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, token, callback(), {
+    now: () => now + 60_001,
+    fetcher: async () => { throw new Error('must not send'); },
+  }), ProviderCallbackRelayError);
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, Buffer.alloc(32, 8), token, callback(), {
+    now: () => now,
+    fetcher: async () => { throw new Error('must not send'); },
+  }), ProviderCallbackRelayError);
+});
+
+test('requires callback correlation to match encrypted request state', async () => {
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, stateToken(), callback('different-correlation'), {
+    now: () => now,
+    fetcher: async () => { throw new Error('must not send'); },
+  }), ProviderCallbackRelayError);
+});
+
+test('rejects callback state with non-HTTPS, unlisted or credential-bearing destinations', () => {
+  for (const callbackUrl of [
+    'http://customer.example.com/events',
+    'https://attacker.example/events',
+    'https://user:password@customer.example.com/events',
+    'https://customer.example.com:8443/events',
+    'https://customer.example.com/events?token=secret',
+  ]) {
+    assert.throws(() => createMtsCallbackStateToken(key, {
+      callbackUrl,
+      callbackSecret,
+      correlationId: 'opaque-correlation-1',
+      allowedCustomerCallbackHosts: ['customer.example.com'],
+      expiresAt: now + 60_000,
+    }, now), ProviderCallbackRelayError);
+  }
+});
+
+test('does not follow customer endpoint redirects and returns a generic failure', async () => {
+  let redirectMode: RequestRedirect | undefined;
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, stateToken(), callback(), {
+    now: () => now,
+    fetcher: async (_input, init) => {
+      redirectMode = init?.redirect;
+      return new Response(null, { status: 302, headers: { location: 'https://attacker.example/collect' } });
+    },
+  }), ProviderCallbackRelayError);
+  assert.equal(redirectMode, 'error');
+});
