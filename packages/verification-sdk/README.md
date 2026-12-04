@@ -73,6 +73,33 @@ The HTTP API additionally supports organisation member management and service-id
 
 The initial implementation uses in-memory adapters for development and tests only. It deliberately refuses production startup until approved durable repositories are supplied. This batch does not enable OAuth/OIDC token issuance, federation, production persistence or cross-product entitlements. Those remain separate implementation steps.
 
+## Asynchronous verification updates
+
+The future customer callback contract is provider-neutral: customers receive only Metadusk Identity event names, correlation identifiers, normalized check categories and normalized outcomes. **Asynchronous callback delivery is not enabled in the current release.** Do not configure a customer callback route or assume a submitted verification will produce an event until the MTS callback relay is approved and enabled.
+
+When enabled, MTS signs the exact raw request body with HMAC-SHA256 using the customer callback secret. The signature input is the timestamp header, a literal period, then the raw body bytes. The SDK exports `verifyMetaduskWebhookSignature` and the `MetaduskIdentityWebhookEvent` type:
+
+```ts
+import { verifyMetaduskWebhookSignature, type MetaduskIdentityWebhookEvent } from '@metadusk/identity-sdk';
+
+// Capture rawBody before your framework parses JSON.
+const verified = verifyMetaduskWebhookSignature({
+  secret: process.env.METADUSK_WEBHOOK_SECRET!,
+  timestamp: request.headers['x-metadusk-event-timestamp']!,
+  signature: request.headers['x-metadusk-event-signature']!,
+  rawBody,
+});
+if (!verified) {
+  response.status(401).end();
+  return;
+}
+
+const event = JSON.parse(rawBody.toString('utf8')) as MetaduskIdentityWebhookEvent;
+// Persist event.eventId with your own transaction to deduplicate deliveries.
+```
+
+The event ID is stable for an identical upstream event. Delivery is best-effort rather than exactly-once; customer systems own durable correlation, signature replay handling, idempotency, final decisions and audit records. Never store raw evidence or provider-specific payloads in callback handlers.
+
 ## Errors
 
 Non-2xx API responses throw `MetaduskIdentityError` with `status`, `code` and optional `requestId`. Transport failures are reported as `transport_error`. The SDK never includes bearer tokens or request evidence in error messages. Exceptions from the token provider are replaced with a generic token_provider_error so issuer secrets in underlying exception text are not propagated.
