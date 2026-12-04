@@ -5,7 +5,7 @@ import { createMtsCallbackStateToken } from './provider-callback-relay.js';
 import { createVerificationServer } from './server.js';
 
 const providerConfiguration = { partnerId: 'partner-123', apiKey: 'sandbox-only-test-key' };
-const now = Date.parse('2026-12-04T10:00:00.000Z');
+const now = Date.now();
 const encryptionKey = Buffer.alloc(32, 9);
 
 function providerPayload() {
