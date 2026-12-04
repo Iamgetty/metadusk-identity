@@ -1,8 +1,8 @@
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff" },
 });
-const DII_ORIGIN = "https://metadusk-dii-backend.internal";
-const MTS_ORIGIN = "https://metadusk-mts-backend.internal";
+const DII_ORIGIN = "http://metadusk-dii-backend.internal";
+const MTS_ORIGIN = "http://metadusk-mts-backend.internal";
 const MTS_PREFIX = "/mts";
 const HOP = Object.freeze(["connection","keep-alive","proxy-authenticate","proxy-authorization","proxy-connection","te","trailer","transfer-encoding","upgrade"]);
 function stripHop(headers) {
