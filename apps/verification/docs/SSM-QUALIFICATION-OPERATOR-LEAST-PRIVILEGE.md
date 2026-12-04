@@ -16,7 +16,7 @@ No IAM policy, role, trust relationship or SSM document was changed as part of t
 
 1. Create a dedicated operator role assumed only by explicitly named human operator principals.
 2. Attach a narrowly scoped identity policy and a permissions boundary. Do not attach `AdministratorAccess`.
-3. Permit Run Command only against the dedicated MTS non-production EC2 instance and a custom SSM document named `MetaduskMTSReadOnlyQualification`.
+3. Permit Run Command only against the dedicated MTS non-production EC2 instance and a custom SSM document named `MTS-ReadOnly-Qualification-Document`.
 4. The custom document must contain a fixed, reviewed, read-only command set with no arbitrary shell command parameter, no user-supplied script parameter and no ability to read `/run/metadusk-mts-secrets/smile-id.json`.
 5. Do not grant `ssm:StartSession`, `ssm:ResumeSession`, `ssm:StartAutomationExecution`, `secretsmanager:GetSecretValue`, S3 object access, RDS data access, IAM administration, EC2 creation or CloudFormation deployment to the operator.
 6. Keep the EC2 instance role as the only principal that reads the sandbox secret. Keep the secret out of operator command parameters and command output.
@@ -35,7 +35,7 @@ The following is a design skeleton, not an apply-ready policy. Replace the accou
       "Sid": "SendOnlyApprovedQualificationDocument",
       "Effect": "Allow",
       "Action": "ssm:SendCommand",
-      "Resource": "arn:aws:ssm:eu-north-1:${AWS_ACCOUNT_ID}:document/MetaduskMTSReadOnlyQualification"
+      "Resource": "arn:aws:ssm:eu-north-1:${AWS_ACCOUNT_ID}:document/MTS-ReadOnly-Qualification-Document"
     },
     {
       "Sid": "SendOnlyToTaggedMTSNonProductionHost",
@@ -102,7 +102,7 @@ MTS-HQ-038 and MTS-HQ-040 remain open until:
 
 MTS-HQ-039 remains open until the 30-day Run Command history and 90-day CloudTrail Event History boundary is formally accepted and the command-output access/retention policy is approved.
 
-**No changes described in this proposal have been applied.**
+**IAM changes described in this proposal have not been applied.** The fixed SSM command document is deployed as recorded above; no operator role, trust relationship, permissions boundary or IAM policy has been created or attached.
 
 
 ## Read-only IAM policy simulation — 2026-12-03
@@ -128,9 +128,9 @@ This validates the core resource/tag allow conditions and sensitive-action denie
 
 ## Fixed SSM document template
 
-A fixed read-only document template now exists at `apps/verification/deploy/ssm/MTS-ReadOnly-Qualification-Document.json`. It has no parameters and runs only a fixed list of service/container/mount/architecture/credential-file-metadata/package-count inspections. It never reads the credential file contents, accepts no arbitrary shell string, makes no network request and performs no package or service mutation.
+A fixed read-only document exists at `apps/verification/deploy/ssm/MTS-ReadOnly-Qualification-Document.json`. It has no parameters and runs only a fixed list of service/container/mount/architecture/credential-file-metadata/package-count inspections. It never reads credential file contents, accepts no arbitrary shell string, makes no network request and performs no package or service mutation. Docker inspection output is parsed from JSON with Python; Go-template braces are intentionally absent because AWS SSM interprets them as document parameters.
 
-A Node test at `apps/verification/test/ssm-qualification-document.test.mjs` validates the no-parameter shape and rejects forbidden command fragments. The document has **not** been created in AWS. It must receive independent review and explicit approval before deployment.
+A Node test at `apps/verification/src/ssm-qualification-document.test.ts` validates the no-parameter shape, the expected read-only inventory commands, absence of SSM template delimiters and forbidden command fragments. The document is deployed in `eu-north-1` as `MTS-ReadOnly-Qualification-Document`, version 1, status Active, SHA-256 `2e1541de049fc0fcf03c337f93b00cf80c0360d9598a41ecc3a0ad739d5af609`; a read-only AWS `GetDocument` comparison confirmed the deployed content exactly matches the repository source. It has not been executed on the host because the active connector principal remains broad administrator access and no named restricted operator principal is available.
 
 
 ## Human operator identity prerequisite — 2026-12-04
