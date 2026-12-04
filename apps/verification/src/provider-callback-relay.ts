@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { normalizeSmileIdCallback } from './smile-id-callback.js';
 
@@ -83,7 +83,7 @@ export function createMtsCallbackStateToken(
     correlationId: input.correlationId,
     expiresAt: input.expiresAt,
   };
-  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(12)));
+  const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey(key), nonce);
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(state), 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
