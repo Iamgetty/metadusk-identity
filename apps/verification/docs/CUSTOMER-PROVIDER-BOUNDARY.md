@@ -16,7 +16,7 @@ Customers integrate only with Metadusk Identity (MTS). Upstream identity, docume
 
 ## Asynchronous events
 
-Asynchronous customer callbacks are not enabled until the MTS-owned callback boundary is implemented and qualified. When implemented, the flow must be:
+Asynchronous customer callbacks are implemented behind the MTS-owned callback boundary but remain disabled in the current release pending partner-account qualification, independent network/security review and explicit release approval. When separately enabled, the flow is:
 
 - MTS creates the upstream job with a callback destination owned by MTS, never the customer.
 - MTS authenticates and validates the upstream callback privately.
@@ -25,7 +25,7 @@ Asynchronous customer callbacks are not enabled until the MTS-owned callback bou
 - MTS forwards only that normalized event to the customer's configured callback destination.
 - The customer owns durable job correlation, idempotency, replay protection, final decisions and audit records.
 
-Customers must never receive upstream callback payloads or need to implement an upstream provider's signature, retry or event semantics. Until this relay exists, asynchronous routes remain unavailable.
+Customers must never receive upstream callback payloads or need to implement an upstream provider's signature, retry or event semantics. The synthetic end-to-end test covers the request-to-callback boundary using fake upstream and customer transports; no real provider job is submitted.
 
 ## Adapter and provider replacement
 
@@ -42,6 +42,6 @@ Automated contract tests must assert that:
 - serialized success responses contain no internal adapter key or upstream provider identifier;
 - public errors never contain provider exception messages, headers, tokens, endpoint details or raw response content;
 - customer docs and SDKs contain no upstream provider-specific integration instructions;
-- no asynchronous callback route is advertised before the MTS relay is implemented;
+- asynchronous callbacks remain unavailable until the MTS relay and applicable activation gates are approved;
 - provider replacement leaves the customer-facing contract unchanged;
 - production routes remain disabled until all route and release gates are approved.
