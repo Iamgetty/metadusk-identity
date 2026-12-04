@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { createSmileIdSignature } from './smile-id-auth.js';
 import {
   createMtsCallbackStateToken,
@@ -84,6 +85,10 @@ test('relays only normalized MTS event fields to the customer endpoint', async (
   assert.equal(JSON.stringify(event).includes('Sensitive identity data'), false);
   assert.equal(deliveredHeaders?.get('x-metadusk-event-id'), result.eventId);
   assert.equal(deliveredHeaders?.get('x-metadusk-event-signature')?.length, 44);
+  const deliveryTimestamp = deliveredHeaders?.get('x-metadusk-event-timestamp') ?? '';
+  const expectedSignature = createHmac('sha256', callbackSecret)
+    .update(deliveryTimestamp).update('.').update(Buffer.from(deliveredBody)).digest('base64');
+  assert.equal(deliveredHeaders?.get('x-metadusk-event-signature'), expectedSignature);
   assert.deepEqual((event.verification as { checks: unknown[] }).checks, [
     { type: 'document', status: 'passed' },
     { type: 'liveness', status: 'passed' },
