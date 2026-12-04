@@ -504,7 +504,7 @@ export async function submitSmileIdWebApiJobWithCustomerCallback(
 ): Promise<SmileIdPreparedJob> {
   if (typeof input.tenantId !== 'string' || input.tenantId.length < 1 || input.tenantId.length > 128 ||
       typeof input.correlationId !== 'string' || input.correlationId.length < 1 || input.correlationId.length > 128 ||
-      /[\\u0000-\\u001f\\u007f]/.test(input.correlationId)) {
+      /[\u0000-\u001f\u007f]/.test(input.correlationId)) {
     throw new SmileIdWebApiError();
   }
   const tenantCallback = (() => {
