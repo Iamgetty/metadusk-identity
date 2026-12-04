@@ -5,6 +5,7 @@ import { createSmileIdSignature } from './smile-id-auth.js';
 import {
   createMtsCallbackStateToken,
   createMtsProviderCallbackUrl,
+  isPublicCallbackAddress,
   ProviderCallbackRelayError,
   relayProviderCallback,
 } from './provider-callback-relay.js';
@@ -43,6 +44,17 @@ function stateToken() {
     expiresAt: now + 60_000,
   }, now);
 }
+
+test('callback egress rejects private, reserved and non-IPv4 destinations', () => {
+  for (const address of [
+    '0.1.2.3', '10.0.0.1', '100.64.0.1', '127.0.0.1', '169.254.1.1',
+    '172.16.0.1', '192.0.0.1', '192.0.2.1', '192.168.1.1',
+    '198.18.0.1', '198.51.100.1', '203.0.113.1', '224.0.0.1',
+    '255.255.255.255', '::1', '2001:db8::1',
+  ]) assert.equal(isPublicCallbackAddress(address), false, address);
+  assert.equal(isPublicCallbackAddress('1.1.1.1'), true);
+  assert.equal(isPublicCallbackAddress('8.8.8.8'), true);
+});
 
 test('creates an upstream callback URL only on an allowlisted MTS hostname', () => {
   const url = createMtsProviderCallbackUrl('https://mts.example.com/ignored', stateToken(), ['mts.example.com']);
