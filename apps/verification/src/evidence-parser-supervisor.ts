@@ -153,13 +153,20 @@ export async function startEvidenceParserSupervisor(
 
     socket.on('data', (chunk: Buffer) => {
       inputBytes += chunk.length;
-      if (inputBytes > MAX_INPUT_BYTES || !child?.stdin?.write(chunk)) {
-        if (inputBytes > MAX_INPUT_BYTES) {
-          chunk.fill(0);
-          terminate();
-        } else {
-          socket.pause();
-        }
+      const parserInput = child?.stdin;
+      if (inputBytes > MAX_INPUT_BYTES || !parserInput) {
+        chunk.fill(0);
+        terminate();
+        return;
+      }
+      try {
+        // The writable stream may retain this buffer until the pipe flushes.
+        // Clear it in the write callback, not immediately after enqueueing.
+        const canContinue = parserInput.write(chunk, () => chunk.fill(0));
+        if (!canContinue) socket.pause();
+      } catch {
+        chunk.fill(0);
+        terminate();
       }
     });
     child.stdin?.on('drain', () => socket.resume());
