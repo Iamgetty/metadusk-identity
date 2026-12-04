@@ -23,6 +23,12 @@ function validateFile(path, kind) {
   if (kind === 'signing' && createPrivateKey(value).asymmetricKeyType !== 'ed25519') {
     throw new Error('Staging signing key file is invalid.');
   }
+  if (kind === 'aws-oidc') {
+    const key = createPrivateKey(value);
+    if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'secp384r1') {
+      throw new Error('AWS workload OIDC signing key file is invalid.');
+    }
+  }
   value.fill(0);
 }
 
@@ -53,14 +59,17 @@ export function ensureStagingSecrets({ directory = '/secrets', env = process.env
   const database = join(directory, 'db-password');
   const mfa = join(directory, 'mfa-encryption-key');
   const signing = join(directory, 'signing-key.pem');
+  const awsWorkloadSigning = join(directory, 'aws-workload-signing-key.pem');
   const keyPair = generateKeyPairSync('ed25519');
+  const awsWorkloadKeyPair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
   const generated = [
     [database, randomBytes(32).toString('hex'), 'database'],
     [mfa, randomBytes(32).toString('base64url'), 'mfa'],
     [signing, keyPair.privateKey.export({ type: 'pkcs8', format: 'pem' }), 'signing'],
+    [awsWorkloadSigning, awsWorkloadKeyPair.privateKey.export({ type: 'pkcs8', format: 'pem' }), 'aws-oidc'],
   ];
   for (const [path, value, kind] of generated) createFileOnce(path, value, kind);
-  return Object.freeze({ directory, files: Object.freeze(['db-password', 'mfa-encryption-key', 'signing-key.pem']) });
+  return Object.freeze({ directory, files: Object.freeze(['db-password', 'mfa-encryption-key', 'signing-key.pem', 'aws-workload-signing-key.pem']) });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
