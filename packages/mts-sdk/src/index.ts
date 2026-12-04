@@ -12,6 +12,11 @@ export class MtsSdkError extends Error {
   constructor(readonly status:number,readonly code:string,message:string){super(message);this.name='MtsSdkError';}
 }
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/; const MAX=1024*1024;
+async function withinTimeout<T>(operation:()=>T|Promise<T>,timeoutMs:number):Promise<T>{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{return await Promise.race([Promise.resolve().then(operation),new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Timed out')),timeoutMs);})]);}
+  finally{if(timer!==undefined)clearTimeout(timer);}
+}
 async function json(response:Response):Promise<unknown>{
   if(!response.body)throw new Error('Missing body');const reader=response.body.getReader();const chunks:Uint8Array[]=[];let size=0;
   try{while(true){const p=await reader.read();if(p.done)break;size+=p.value.byteLength;if(size>MAX){await reader.cancel().catch(()=>undefined);throw new Error('Too large');}chunks.push(p.value);}
