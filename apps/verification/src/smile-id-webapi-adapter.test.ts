@@ -68,7 +68,7 @@ test('rejects unsupported image evidence and unmapped evidence categories', asyn
 });
 
 test('submits provider jobs only with the MTS callback URL and clears provider job identifiers', async () => {
-  let submittedPayload;
+  let submittedPayload: Record<string, any> | undefined;
   let uploadCalls = 0;
   const adapter = createSmileIdWebApiAdapter({
     ...options,
@@ -89,10 +89,11 @@ test('submits provider jobs only with the MTS callback URL and clears provider j
   await adapter.submitAsync!(request, context);
   assert.equal(uploadCalls, 1);
   assert.ok(submittedPayload);
-  assert.match(submittedPayload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
-  assert.equal(submittedPayload.callback_url.includes('customer.example'), false);
-  assert.equal(JSON.stringify(submittedPayload).includes('customer-webhook-secret'), false);
-  assert.equal(submittedPayload.partner_params.customer_correlation_id, 'opaque-customer-attempt-01');
+  const payload = submittedPayload as Record<string, any>;
+  assert.match(payload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
+  assert.equal(payload.callback_url.includes('customer.example'), false);
+  assert.equal(JSON.stringify(payload).includes('customer-webhook-secret'), false);
+  assert.equal(payload.partner_params.customer_correlation_id, 'opaque-customer-attempt-01');
 });
 
 test('rejects unknown tenant callback registrations before making provider network calls', async () => {
