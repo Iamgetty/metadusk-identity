@@ -171,29 +171,19 @@ function mapAction(action: string, value: string): MtsVerificationEvent['verific
 }
 
 function isPublicAddress(address: string): boolean {
-  const family = isIP(address);
-  if (family === 4) {
-    const octets = address.split('.').map(Number);
-    if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
-    const [a, b, c] = octets as [number, number, number, number];
-    if (a === 0 || a === 10 || a === 127 || a >= 224 ||
-        (a === 100 && b >= 64 && b <= 127) ||
-        (a === 169 && b === 254) ||
-        (a === 172 && b >= 16 && b <= 31) ||
-        (a === 192 && (b === 168 || (b === 0 && c === 0) || (b === 0 && c === 2))) ||
-        (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-        (a === 203 && b === 0 && c === 113)) return false;
-    return true;
-  }
-  if (family === 6) {
-    const normalized = address.toLowerCase();
-    // Only global-unicast 2000::/3 is accepted. Reject documentation and
-    // IPv4-mapped forms so private IPv4 ranges cannot be tunneled through AAAA.
-    if (normalized.startsWith('::ffff:') || normalized.startsWith('2001:db8:')) return false;
-    const first = Number.parseInt(normalized.split(':')[0] || '0', 16);
-    return (first & 0xe000) === 0x2000;
-  }
-  return false;
+  if (isIP(address) !== 4) return false;
+  const octets = address.split('.').map(Number);
+  if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
+  const [a, b, c, d] = octets as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113) ||
+      (a === 255)) return false;
+  return true;
 }
 
 /** HTTPS transport pins DNS resolution to a vetted public address to resist rebinding. */
@@ -203,7 +193,7 @@ async function postPinnedCallback(
   headers: Record<string, string>,
   signal: AbortSignal,
 ): Promise<void> {
-  const records = await dnsLookup(url.hostname, { all: true, verbatim: true });
+  const records = await dnsLookup(url.hostname, { all: true, family: 4, verbatim: true });
   if (!records.length || records.length > 16 || records.some(record => !isPublicAddress(record.address))) {
     throw new ProviderCallbackRelayError();
   }
