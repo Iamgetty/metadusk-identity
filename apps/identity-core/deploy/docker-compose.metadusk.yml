@@ -1,10 +1,42 @@
 services:
+  staging-bootstrap:
+    image: node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+    container_name: metadusk-dii-staging-bootstrap
+    user: "1000:1000"
+    environment:
+      NODE_ENV: staging
+    command:
+      - node
+      - /bootstrap/bootstrap-staging-secrets.mjs
+    network_mode: none
+    volumes:
+      - ./staging/bootstrap-staging-secrets.mjs:/bootstrap/bootstrap-staging-secrets.mjs:ro
+      - /var/lib/metadusk-identity:/secrets:rw
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
+
   identity-db:
     image: postgres:17-alpine
     container_name: metadusk-dii-postgres
-    env_file:
-      - /etc/metadusk-identity/postgres.env
     environment:
+      POSTGRES_USER: dii_staging
+      POSTGRES_DB: metadusk_identity
+      POSTGRES_PASSWORD_FILE: /run/metadusk-secrets/db-password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     command:
       - postgres
@@ -18,6 +50,10 @@ services:
       - log_statement=none
     volumes:
       - metadusk_identity_pgdata:/var/lib/postgresql/data
+      - /var/lib/metadusk-identity:/run/metadusk-secrets:ro
+    depends_on:
+      staging-bootstrap:
+        condition: service_completed_successfully
     networks:
       - identity-private
     healthcheck:
@@ -91,6 +127,8 @@ services:
       PORT: 8788
       NODE_OPTIONS: --max-old-space-size=384
     depends_on:
+      staging-bootstrap:
+        condition: service_completed_successfully
       identity-db:
         condition: service_healthy
       mailpit:
