@@ -34,7 +34,7 @@ test('Cloudflare email provider uses a separate password-reset assertion and hea
     oidcProvider: { signRelayAssertion: purpose => 'signed-' + purpose },
     fetchImpl: async (url, options = {}) => {
       calls.push({ url, options });
-      if (url.endsWith('/health')) return Response.json({ configured: true });
+      if (url.endsWith('/health/sts')) return Response.json({ configured: true, awsStsAssumeRole: true });
       return Response.json({ accepted: true, messageId: 'reset-message' });
     },
   });
@@ -45,8 +45,8 @@ test('Cloudflare email provider uses a separate password-reset assertion and hea
   assert.equal(calls[0].options.headers.authorization, 'Bearer signed-password_reset');
   assert.equal(JSON.parse(calls[0].options.body).purpose, 'password_reset');
   assert.equal(await provider.healthCheck(), true);
-  assert.equal(calls[1].url, 'https://relay.example/health');
-  assert.equal(calls[1].options.headers, undefined);
+  assert.equal(calls[1].url, 'https://relay.example/health/sts');
+  assert.equal(calls[1].options.headers.authorization, 'Bearer signed-aws_sts_check');
 });
 
 test('Cloudflare email provider rejects invalid payloads and relay URLs', async () => {
