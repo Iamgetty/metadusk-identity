@@ -1,0 +1,75 @@
+name: Identity Cloudflare Worker HTTP bridge preflight
+
+on:
+  pull_request:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/identity-core/cloudflare/**"
+      - "apps/identity-core/wrangler.toml"
+      - ".github/workflows/identity-cloudflare-worker-preflight.yml"
+  workflow_dispatch:
+  push:
+    branches: ["cloudflare/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-cloudflare-worker-preflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker-http-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Start local Workers runtime
+        working-directory: apps/identity-core
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.50.0 dev --local --config wrangler.toml --ip 127.0.0.1 --port 8787 > /tmp/identity-worker.log 2>&1 &
+          worker_pid=$!
+          cleanup() {
+            kill "$worker_pid" 2>/dev/null || true
+            wait "$worker_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const origin = 'http://127.0.0.1:8787';
+          let live;
+          for (let i = 0; i < 60; i++) {
+            try {
+              live = await fetch(origin + '/health/live', { signal: AbortSignal.timeout(1000) });
+              if (live.ok) break;
+            } catch {}
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          assert.equal(live?.status, 200, 'Workers Node HTTP bridge must serve liveness');
+          const liveBody = await live.json();
+          assert.equal(liveBody.status, 'alive');
+          assert.equal(liveBody.backend, 'not_configured');
+
+          const ready = await fetch(origin + '/health/ready');
+          assert.equal(ready.status, 503, 'readiness must remain closed without Identity Core');
+          const readyBody = await ready.json();
+          assert.equal(readyBody.reason, 'identity_core_worker_adapter_not_configured');
+
+          const api = await fetch(origin + '/v1/identities/me');
+          assert.equal(api.status, 503, 'identity routes must fail closed before adapter integration');
+          const apiBody = await api.json();
+          assert.equal(apiBody.error, 'identity_backend_not_configured');
+          process.stdout.write('PASS: Workers Node HTTP bridge, liveness, closed readiness and fail-closed API routing.\\n');
+          NODE
+      - name: Show runtime diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f /tmp/identity-worker.log ]; then
+            sed -E 's/(token|secret|password|authorization)[^ ]*/[REDACTED]/Ig' /tmp/identity-worker.log
+          fi
