@@ -34,6 +34,7 @@ test('verifies and reduces Smile ID callback to safe normalized fields', () => {
     final: true,
     timestamp,
     actions: { Register_Selfie: 'Approved', Liveness_Check: 'Passed' },
+    unrecognizedActionCount: 1,
   });
   assert.equal('PersonalInfo' in normalized, false);
 });
