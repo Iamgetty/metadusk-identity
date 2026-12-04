@@ -87,7 +87,7 @@ export interface VerificationCheckResult {
   outcome: VerificationOutcome;
   reasonCodes: string[];
   checkedAt: string;
-  source: { provider: string };
+  source: { provider: 'metadusk-identity' };
 }
 
 export interface VerificationResult {
