@@ -8,8 +8,10 @@ const validEmail = value => typeof value === 'string' && value.length <= 254 &&
 export function createEmailDeliveryProvider({ env = process.env, fetchImpl = globalThis.fetch, oidcProvider } = {}) {
   const endpoint = env.IDENTITY_EMAIL_RELAY_URL;
   const oidc = oidcProvider ?? createAwsWorkloadOidc({ env });
-  if (typeof endpoint !== 'string' || !/^https:\/\/[a-z0-9.-]+\/send$/.test(endpoint) ||
-      typeof fetchImpl !== 'function' || typeof oidc?.signRelayAssertion !== 'function') {
+  const validEndpoint = typeof endpoint === 'string' && (
+    /^https:\/\/[a-z0-9.-]+\/send$/.test(endpoint) || endpoint === 'http://dii-email-egress:8080/send'
+  );
+  if (!validEndpoint || typeof fetchImpl !== 'function' || typeof oidc?.signRelayAssertion !== 'function') {
     throw new TypeError('A valid Cloudflare email relay URL and DII workload signer are required.');
   }
 
