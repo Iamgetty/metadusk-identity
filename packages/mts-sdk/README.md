@@ -4,7 +4,7 @@ Headless, stateless TypeScript client for **Metadusk Trust Services (MTS)**. Thi
 
 ## Install status
 
-Private, unpublished release candidate. Do not publish until provider, country, privacy and independent security gates pass.
+Unpublished release candidate. Do not publish until provider, country, privacy and independent security gates pass.
 
 ## Usage
 
