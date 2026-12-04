@@ -121,7 +121,7 @@ function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buff
     descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
     const metadata = fstatSync(descriptor);
     const processUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
-    if (!metadata.isFile() || metadata.size !== 44 || (metadata.mode & 0o077) !== 0 ||
+    if (!metadata.isFile() || metadata.size !== 44 || !([0o400, 0o600].includes(metadata.mode & 0o777)) ||
         (processUid !== undefined && metadata.uid !== processUid)) {
       throw new Error('The callback-state key file permissions or metadata are invalid.');
     }
