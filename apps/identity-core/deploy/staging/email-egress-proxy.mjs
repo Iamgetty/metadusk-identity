@@ -1,0 +1,84 @@
+import http from 'node:http';
+
+const WORKER_BASE = 'https://metadusk-dii-email-relay.metadusk.workers.dev';
+const MAX_BODY_BYTES = 16000;
+const PORT = 8080;
+
+async function readLimitedBody(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw Object.assign(new Error('Payload too large.'), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  return http.createServer(async (request, response) => {
+    const url = new URL(request.url || '/', 'http://dii-email-egress.local');
+    if (request.method === 'GET' && url.pathname === '/live') {
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end('{"ok":true}');
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/health') {
+      try {
+        const upstream = await fetchImpl(WORKER_BASE + '/health', {
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(5000),
+          redirect: 'error',
+        });
+        response.writeHead(upstream.status, {
+          'content-type': upstream.headers.get('content-type') || 'application/json',
+          'cache-control': 'no-store',
+        });
+        response.end(await upstream.text());
+      } catch {
+        response.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end('{"configured":false}');
+      }
+      return;
+    }
+    if (request.method !== 'POST' || url.pathname !== '/send') {
+      response.writeHead(404, { 'cache-control': 'no-store' });
+      response.end('Not found');
+      return;
+    }
+    if (!/^Bearer [A-Za-z0-9_.-]{100,4096}$/.test(request.headers.authorization || '') ||
+        !String(request.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+      response.writeHead(401, { 'cache-control': 'no-store' });
+      response.end('Unauthorized');
+      return;
+    }
+    try {
+      const body = await readLimitedBody(request);
+      const upstream = await fetchImpl(WORKER_BASE + '/send', {
+        method: 'POST',
+        headers: {
+          authorization: request.headers.authorization,
+          'content-type': 'application/json',
+        },
+        body,
+        signal: AbortSignal.timeout(12000),
+        redirect: 'error',
+      });
+      response.writeHead(upstream.status, {
+        'content-type': upstream.headers.get('content-type') || 'application/json',
+        'cache-control': 'no-store',
+      });
+      response.end(await upstream.text());
+    } catch (error) {
+      const status = error?.status === 413 ? 413 : 502;
+      response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(status === 413 ? '{"error":"payload_too_large"}' : '{"error":"email_relay_unavailable"}');
+    }
+  });
+}
+
+if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
+  const server = createEmailEgressProxy();
+  server.listen(PORT, '0.0.0.0', () => process.stdout.write('DII email egress proxy listening on ' + PORT + '\n'));
+}
