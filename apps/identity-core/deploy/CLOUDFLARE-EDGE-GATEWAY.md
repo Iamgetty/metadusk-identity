@@ -75,3 +75,19 @@ Run `node --test apps/identity-core/test/cloudflare-worker.test.mjs`.
 The tests cover independent routing, prefix stripping, no cross-service fallback,
 aggregate readiness, fixed origins, header sanitation, redirect rewriting and
 generic backend failure behavior. These are synthetic tests, not live deployment evidence.
+
+## Connector installation
+
+The dedicated connector is installed with the fixed AWS SSM Command document
+`Metadusk-Install-Cloudflare-VPC-Connector-Document`. Its only credential source is
+the Standard-tier SecureString parameter
+`/metadusk/nonprod/cloudflare/metadusk-identity-vpc-token`. The parameter must
+contain the token for tunnel `metadusk-identity-vpc`; the installer rejects the
+placeholder value. The EC2 role can read only this parameter and decrypt only its
+SSM KMS key. Never pass the token as a command-line argument, print it, or commit it.
+
+After the token is populated, run that fixed document against the existing
+Metadusk non-production host. It creates a restricted cloudflared container with
+`--token-file`, attaches it to the DII and MTS API networks, and publishes no
+host ports. Keep the existing TradeMate tunnel and the old DII Quick Tunnel
+separate; do not use either for this connection.
