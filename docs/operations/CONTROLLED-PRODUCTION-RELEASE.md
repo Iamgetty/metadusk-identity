@@ -1,6 +1,6 @@
 # Controlled production release and rollout
 
-**Status: owner-authorized, technically gated release procedure. Production deployment, route activation, provider credential use and production tests have not occurred; execute only after all technical entry criteria are satisfied.**
+**Status: owner-authorized, technically gated release procedure. No production deployment, route activation, provider credential use or production test has occurred. Execute only after all technical entry criteria are satisfied.**
 
 ## Release authority
 
