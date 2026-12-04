@@ -507,9 +507,10 @@ export async function submitSmileIdWebApiJobWithCustomerCallback(
       /[\\u0000-\\u001f\\u007f]/.test(input.correlationId)) {
     throw new SmileIdWebApiError();
   }
-  let tenantCallback;
-  try { tenantCallback = resolveTenantCallbackTarget(input.tenantCallbackRegistry, input.tenantId); }
-  catch { throw new SmileIdWebApiError(); }
+  const tenantCallback = (() => {
+    try { return resolveTenantCallbackTarget(input.tenantCallbackRegistry, input.tenantId); }
+    catch { throw new SmileIdWebApiError(); }
+  })();
   const now = options.now?.().getTime() ?? Date.now();
   const stateToken = createMtsCallbackStateToken(callbackStateKey, {
     callbackUrl: tenantCallback.callbackUrl,
