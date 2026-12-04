@@ -186,6 +186,18 @@ async function sendSes(credentials, input) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health/sts") {
+      if (!env.CF_ACCESS_CLIENT_ID || !env.CF_ACCESS_CLIENT_SECRET) {
+        return Response.json({ configured: false, awsStsAssumeRole: false }, { status: 503 });
+      }
+      if (!await verifyRelayAssertion(request, "aws_sts_check")) return new Response("Unauthorized", { status: 401 });
+      try {
+        await getTemporaryCredentials(env);
+        return Response.json({ configured: true, awsStsAssumeRole: true });
+      } catch {
+        return Response.json({ configured: false, awsStsAssumeRole: false }, { status: 502 });
+      }
+    }
     if (request.method === "GET" && url.pathname === "/health") {
       const accessConfigured = Boolean(env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET);
       try {
