@@ -84,3 +84,30 @@ and API requests fail closed with 503.
 This does not change the production blockers above. The runtime remains
 non-production; MTS verification activation remains blocked by the
 no-persistence release policy and independent qualification requirements.
+
+
+## Secure connector bootstrap
+
+The dedicated tunnel's token is intentionally not placed in a shell command, Docker
+environment, source control, or SSM command output. A Standard-tier SSM Parameter
+Store SecureString has been created at:
+
+`/metadusk/nonprod/cloudflare/metadusk-identity-vpc-token`
+
+It currently contains a setup placeholder, not the live tunnel token. The EC2 role
+`MetaduskMTSNonProdSSMRole` has a separate least-privilege inline policy that allows
+`ssm:GetParameter` and KMS decrypt only for this exact parameter and the AWS-managed
+SSM key.
+
+The fixed SSM Command document
+`Metadusk-Install-Cloudflare-VPC-Connector-Document` is deployed. It reads the
+SecureString to a root-only token file, rejects the placeholder, starts a restricted
+`cloudflare/cloudflared` connector with `--token-file`, and attaches that connector
+to only `metadusk-dii-private` and `mts-parser-api-debian13-test`. It publishes no
+host ports and does not expose the database, Mailpit, or parser sidecar.
+
+The document was executed once as a fail-closed validation. It correctly stopped
+with exit code 42 because the parameter still contains the placeholder; no connector
+container was created. Once the real token is securely entered into that parameter,
+the same fixed document can be run to activate the tunnel. The token itself must
+never be committed or printed in command output.
