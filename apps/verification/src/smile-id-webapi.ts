@@ -471,8 +471,8 @@ export function buildSmileIdEvidenceArchive(images: readonly SmileIdEvidenceImag
 
 
 /**
- * Complete the non-persistent Smile ID upload handoff. The customer callback
- * remains customer-owned; this function returns only opaque provider/job refs.
+ * Complete the non-persistent internal upload handoff. Upstream callbacks must target
+ * an MTS-owned receiver; this function returns internal adapter references only.
  * The ZIP buffer is zeroed on both success and failure after the PUT settles.
  */
 export async function submitSmileIdWebApiJob(
