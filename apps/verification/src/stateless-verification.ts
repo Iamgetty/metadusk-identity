@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateVerificationRequest, VerificationResult } from './contracts.js';
 import { CoverageUnavailableError, resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
-import { executeProviderCheck } from './provider-execution.js';
-import type { ProviderAdapter } from './provider-adapter.js';
+import { executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
+import type { ProviderAdapter, ProviderAsyncSubmissionContext } from './provider-adapter.js';
 import { validateCreateVerificationRequest } from './request-validation.js';
 import { aggregateNativeOutcome, executeNativeVerificationPipeline, type NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertEngineQualificationScope, assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
@@ -18,6 +18,8 @@ export interface StatelessVerificationOptions {
   /** Optional local engines; face_match requests use these when all four stages are installed. */
   nativeVerificationStages?: readonly NativeVerificationStage[];
   nativeEngineQualifications?: readonly EngineQualificationRecord[];
+  /** Present only when MTS callback ingress, tenant registrations and callback key are configured. */
+  asyncCallback?: Omit<ProviderAsyncSubmissionContext['callback'], 'correlationId'>;
   now?: () => Date;
   signal?: AbortSignal;
 }
@@ -127,14 +129,34 @@ export async function executeStatelessVerification(
     const adapter = adapters.find((candidate) => candidate.adapterKey === route.adapter.adapterKey);
     if (!adapter || adapter.key !== route.adapter.adapterKey) throw new CoverageUnavailableError();
 
-    const check = await executeProviderCheck(adapter, request, {
+    const providerContext = {
       tenantId,
       verificationId,
       policyVersion: destinationRoute
         ? route.coverage.policyVersion + '+' + destinationRoute.coverage.policyVersion
         : route.coverage.policyVersion,
       requestedAt: createdAt.toISOString(),
-    }, undefined, options.signal);
+    };
+
+    if (adapter.submitAsync) {
+      if (!request.correlationId || !options.asyncCallback) throw new VerificationRequestValidationError();
+      await executeAsyncProviderSubmission(adapter, request, {
+        ...providerContext,
+        callback: { ...options.asyncCallback, correlationId: request.correlationId },
+      }, undefined, options.signal);
+      return {
+        id: verificationId,
+        status: 'accepted',
+        countryCode: request.countryCode,
+        policyVersion: providerContext.policyVersion,
+        createdAt: createdAt.toISOString(),
+        updatedAt: createdAt.toISOString(),
+        checks: [],
+      };
+    }
+    if (request.correlationId !== undefined) throw new VerificationRequestValidationError();
+
+    const check = await executeProviderCheck(adapter, request, providerContext, undefined, options.signal);
     const completedAt = now();
     if (!(completedAt instanceof Date) || !Number.isFinite(completedAt.getTime())) {
       throw new TypeError('The request clock is invalid.');
