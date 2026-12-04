@@ -12,7 +12,7 @@ Private, unpublished release candidate. Do not publish until provider, country, 
 import { MtsClient } from '@metadusk/mts-sdk';
 
 const mts = new MtsClient({
-  baseUrl: process.env.METADUSK_IDENTITY_URL!,
+  baseUrl: process.env.METADUSK_IDENTITY_URL!, // shared public origin; SDK routes under /mts
   getAccessToken: () => issueShortLivedMtsToken(),
 });
 const readiness = await mts.getVerificationReadiness();
