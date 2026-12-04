@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSmileIdWebApiAdapter } from './smile-id-webapi-adapter.js';
 import { ProviderEvidenceValidationError } from './provider-adapter.js';
 
-const configuration = { partnerId: 'partner-123', apiKey: 'sandbox-test-api-key', environment: 'sandbox' };
+const configuration = { partnerId: 'partner-123', apiKey: 'sandbox-test-api-key', environment: 'sandbox' as const };
 const validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
 const options = {
   adapterKey: 'internal-smile-webapi',
@@ -14,14 +14,14 @@ const options = {
   jobType: 4,
   imageTypeIds: { government_id_front: 0 },
   configuration,
-};
+} as const;
 const request = {
   kind: 'government_id',
   countryCode: 'NG',
   subject: { reference: 'customer-reference', type: 'individual' },
   consent: { captured: true, capturedAt: '2026-12-04T10:00:00.000Z', noticeVersion: 'notice-v1' },
   evidence: [{ type: 'government_id_front', mediaType: 'image/png', data: validPngBase64 }],
-};
+} as const;
 const callback = {
   correlationId: 'opaque-customer-attempt-01',
   stateEncryptionKey: Buffer.alloc(32, 9),
@@ -86,7 +86,7 @@ test('submits provider jobs only with the MTS callback URL and clears provider j
     },
   });
   await adapter.validateEvidence(request);
-  await adapter.submitAsync(request, context);
+  await adapter.submitAsync!(request, context);
   assert.equal(uploadCalls, 1);
   assert.match(submittedPayload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
   assert.equal(submittedPayload.callback_url.includes('customer.example'), false);
