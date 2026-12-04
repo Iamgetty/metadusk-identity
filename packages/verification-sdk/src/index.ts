@@ -136,7 +136,7 @@ export interface VerificationCheck {
   outcome: VerificationOutcome;
   reasonCodes: VerificationReasonCode[];
   checkedAt: string;
-  source: { provider: string };
+  source: { provider: 'metadusk-identity' };
 }
 export interface Verification {
   id: string;
