@@ -76,7 +76,8 @@ test('Nginx rate-limit zones are defined outside server context', async () => {
 
 test('container profile retains read-only root, dropped capabilities and private loopback publish', async () => {
   const compose = await readFile(composePath, 'utf8');
-  assert.ok(compose.includes('127.0.0.1:8788:8788'));
+  assert.ok(!compose.includes('127.0.0.1:8788:8788'));
+  assert.ok(!compose.includes('127.0.0.1:8025:8025'));
   assert.ok(compose.includes('read_only: true'));
   assert.ok(compose.includes('cap_drop:\n      - ALL'));
   assert.ok(compose.includes('no-new-privileges:true'));
@@ -109,7 +110,7 @@ test('first-party staging templates use Metadusk Identity audience and no legacy
 const firstPartyDockerfilePath = fileURLToPath(new URL('../Dockerfile.metadusk', import.meta.url));
 const firstPartyComposePath = fileURLToPath(new URL('../deploy/docker-compose.metadusk.yml', import.meta.url));
 
-test('first-party DII staging image includes PostgreSQL and keeps the origin loopback-only', async () => {
+test('first-party DII staging image includes PostgreSQL and publishes no private service ports', async () => {
   const [dockerfile, compose] = await Promise.all([
     readFile(firstPartyDockerfilePath, 'utf8'),
     readFile(firstPartyComposePath, 'utf8'),
