@@ -88,7 +88,7 @@ test('submits provider jobs only with the MTS callback URL and clears provider j
   await adapter.validateEvidence(request);
   await adapter.submitAsync(request, context);
   assert.equal(uploadCalls, 1);
-  assert.match(submittedPayload.callback_url, /^https:\/\/mts\\.example\\.com\/internal\/callbacks\//);
+  assert.match(submittedPayload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
   assert.equal(submittedPayload.callback_url.includes('customer.example'), false);
   assert.equal(JSON.stringify(submittedPayload).includes('customer-webhook-secret'), false);
   assert.equal(submittedPayload.partner_params.customer_correlation_id, 'opaque-customer-attempt-01');
