@@ -135,3 +135,7 @@ networks:
 volumes:
   metadusk_identity_pgdata:
     name: metadusk-dii-postgres-data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
