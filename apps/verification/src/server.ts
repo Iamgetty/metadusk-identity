@@ -23,6 +23,7 @@ import { assertProductionEngineQualifications, type EngineQualificationRecord } 
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
 import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
+import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
@@ -53,6 +54,8 @@ export interface VerificationServerRuntime {
   nativeEngineQualifications?: readonly EngineQualificationRecord[];
   /** Process-local controls only; no fleet-wide quota or replay-prevention guarantee. */
   abuseControlMode?: 'process-local-single-instance';
+  /** Optional operator-injected callback registrations keyed by validated tenant ID. */
+  tenantCallbackRegistry?: TenantCallbackRegistry;
   /** Optional process-local in-flight limiter; it is never shared across processes. */
   concurrencyLimiter?: StatelessTenantConcurrencyLimiter;
 }
