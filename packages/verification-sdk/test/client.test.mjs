@@ -88,6 +88,38 @@ test('gets versions and submits verification requests without retrying or storin
   assert.equal(tokenCalls, 2);
 });
 
+test('accepts HTTP 202 asynchronous submissions and preserves opaque correlation IDs', async () => {
+  let sent;
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (_url, init) => {
+      sent = JSON.parse(init.body);
+      return Response.json({ verification: {
+        id: 'ephemeral-accepted-1',
+        status: 'accepted',
+        countryCode: 'NG',
+        policyVersion: 'ng-kyc-v1',
+        createdAt: '2026-12-04T10:00:00.000Z',
+        updatedAt: '2026-12-04T10:00:00.000Z',
+        checks: [],
+      } }, { status: 202 });
+    },
+  });
+  const result = await client.createVerification('kyc', {
+    kind: 'government_id',
+    countryCode: 'NG',
+    correlationId: 'customer-attempt-2026-000123',
+    subject: { reference: 'customer-ref-123', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-12-04T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [{ type: 'government_id_front', mediaType: 'image/png', data: 'aGVsbG8=' }],
+  });
+  assert.equal(result.status, 'accepted');
+  assert.equal(result.outcome, undefined);
+  assert.deepEqual(result.checks, []);
+  assert.equal(sent.correlationId, 'customer-attempt-2026-000123');
+});
+
 test('maps safe API errors without exposing request or token details', async () => {
   const client = new MetaduskIdentityClient({
     baseUrl: 'https://identity.example.test',
