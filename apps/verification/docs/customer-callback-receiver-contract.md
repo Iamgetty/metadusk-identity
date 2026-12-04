@@ -39,7 +39,7 @@ The customer callback is signed over `timestamp + "." + raw_request_body` using 
 
 The ingress currently enforces a 64 KiB JSON body bound, a 24-hour provider-event freshness window, HTTPS-only exact-host allowlisting, no URL credentials/query/fragment/custom port, no redirects and an 8-second outbound timeout. Delivery is best-effort; the stateless runtime does not retry or guarantee exactly-once delivery.
 
-Before any non-production or production route is enabled, the integration still needs: wiring the token creation into the authenticated verification-job request path; binding the customer host allowlist to trusted tenant configuration rather than caller input; DNS/IP pinning or an equivalent controlled egress policy to prevent SSRF and DNS rebinding; customer callback signature verification examples; and end-to-end staging qualification. The current helper and route are not a production release approval.
+Before any non-production or production route is enabled, the integration still needs: wiring token creation into the authenticated verification-job request path; binding the customer host allowlist to trusted tenant configuration rather than caller input; review of the public-IPv4 DNS pinning and egress policy under the actual hosting network; customer callback signature verification examples; and end-to-end staging qualification. IPv6-only callback destinations are currently rejected. The current helper and route are not a production release approval.
 
 ## Stateless MTS constraints
 
