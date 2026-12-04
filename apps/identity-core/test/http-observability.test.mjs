@@ -28,6 +28,47 @@ test('HTTP telemetry emits request ID and redacted structured completion record'
   assert.equal(JSON.stringify(records).includes('/health/live'), false);
 });
 
+
+test('delegated login forwards credentials to the customer authority without recording them in HTTP telemetry', async (t) => {
+  const records = [];
+  const received = [];
+  const token = 'customer-session-token'.padEnd(48, 'x');
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const server = createIdentityHttpServer({
+    identityService: {},
+    authenticationService: {
+      async login(credentials, context) {
+        received.push({ credentials, context });
+        return {
+          token,
+          expiresAt,
+          identity: { id: 'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItdXNlci0x', email: 'person@example.com', displayName: 'Customer User', status: 'active' },
+        };
+      },
+    },
+    logger: record => records.push(record),
+  });
+  await withServer(server, async origin => {
+    const response = await fetch(origin + '/v1/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'delegated-login-test' },
+      body: JSON.stringify({ email: 'person@example.com', password: 'do-not-log-this-password' }),
+    });
+    assert.equal(response.status, 201);
+    assert.match(response.headers.get('set-cookie'), /__Host-mdi_session=/);
+    await response.arrayBuffer();
+  });
+  assert.equal(received.length, 1);
+  assert.equal(received[0].credentials.password, 'do-not-log-this-password');
+  assert.equal(received[0].context.userAgent, 'delegated-login-test');
+  assert.equal(records.length, 1);
+  const telemetry = JSON.stringify(records);
+  assert.equal(telemetry.includes('do-not-log-this-password'), false);
+  assert.equal(telemetry.includes('person@example.com'), false);
+  assert.equal(telemetry.includes(token), false);
+  assert.deepEqual(Object.keys(records[0]).sort(), ['durationMs', 'event', 'method', 'requestId', 'statusCode'].sort());
+});
+
 test('HTTP telemetry logger failures do not break request responses', async () => {
   const server = createIdentityHttpServer({
     identityService: {}, authenticationService: {}, logger: () => { throw new Error('logging backend down'); },
