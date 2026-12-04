@@ -50,7 +50,7 @@ test('relay verifies DII ES384 assertions, exchanges them for temporary AWS cred
     if (target === tokenUrl) {
       assert.equal(options.headers['CF-Access-Client-Id'], env.CF_ACCESS_CLIENT_ID);
       assert.equal(options.headers['CF-Access-Client-Secret'], env.CF_ACCESS_CLIENT_SECRET);
-      return Response.json({ access_token: 'synthetic-web-identity-token', token_type: 'Bearer', expires_in: 120 });
+      return Response.json({ id_token: 'synthetic-web-identity-token', expires_in: 120 });
     }
     if (target.startsWith('https://sts.eu-north-1.amazonaws.com/')) {
       return new Response('<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials>' +
