@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createSmileIdSignature } from './smile-id-auth.js';
 import {
   createMtsCallbackStateToken,
+  createMtsProviderCallbackUrl,
   ProviderCallbackRelayError,
   relayProviderCallback,
 } from './provider-callback-relay.js';
@@ -41,6 +42,23 @@ function stateToken() {
     expiresAt: now + 60_000,
   }, now);
 }
+
+test('creates an upstream callback URL only on an allowlisted MTS hostname', () => {
+  const url = createMtsProviderCallbackUrl('https://mts.example.com/ignored', stateToken(), ['mts.example.com']);
+  assert.match(url, /^https:\/\/mts\.example\.com\/internal\/callbacks\/[A-Za-z0-9_-]+$/);
+  assert.throws(() => createMtsProviderCallbackUrl('https://attacker.example', stateToken(), ['mts.example.com']), ProviderCallbackRelayError);
+});
+
+test('rejects stale signed provider callbacks', async () => {
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, stateToken(), {
+    ...callback(),
+    timestamp: '2026-12-01T00:00:00.000Z',
+    signature: createSmileIdSignature(providerConfiguration, '2026-12-01T00:00:00.000Z').signature,
+  }, {
+    now: () => now,
+    fetcher: async () => { throw new Error('must not send'); },
+  }), ProviderCallbackRelayError);
+});
 
 test('relays only normalized MTS event fields to the customer endpoint', async () => {
   let deliveredUrl = '';
