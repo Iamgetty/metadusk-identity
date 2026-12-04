@@ -28,7 +28,8 @@ function backendResponse(response,publicOrigin,prefix="",privateOrigin=DII_ORIGI
 function binding(env,name){const value=env?.[name];return value&&typeof value.fetch==="function"?value:null;}
 async function probe(service,request,env,name,origin,prefix=""){
   const backend=binding(env,name);if(!backend)return false;
-  try{return (await backend.fetch(backendRequest(request,origin,prefix))).ok;}catch{return false;}
+  const probeRequest=prefix?new Request(new URL(prefix+"/health/ready",request.url),{method:"GET",headers:request.headers}):request;
+  try{return (await backend.fetch(backendRequest(probeRequest,origin,prefix))).ok;}catch{return false;}
 }
 export default {
  async fetch(request,env){
