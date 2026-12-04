@@ -3,7 +3,7 @@ import type { AfricanCountryCode } from './country-coverage.js';
 import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidenceType, type VerificationKind } from './contracts.js';
 import { ProviderEvidenceValidationError, type ProviderAdapter, type ProviderAdapterCheckResult, type ProviderAsyncSubmissionContext, type ProviderVerificationContext } from './provider-adapter.js';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
-import { submitSmileIdWebApiJobWithCustomerCallback, type SmileIdEvidenceImage } from './smile-id-webapi.js';
+import { submitSmileIdWebApiJobWithCustomerCallback, validateSmileIdEvidenceImages, type SmileIdEvidenceImage } from './smile-id-webapi.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
 
 const ADAPTER_KEY = /^[a-z][a-z0-9-]{1,63}$/;
@@ -110,6 +110,13 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
             typeof item.data !== 'string' || item.data.length < 4)) {
         throw new ProviderEvidenceValidationError();
       }
+      const images: SmileIdEvidenceImage[] = request.evidence.map(item => ({
+        imageTypeId: imageTypeIds[item.type]!,
+        imageBase64: item.data,
+      }));
+      try { validateSmileIdEvidenceImages(images); }
+      catch { throw new ProviderEvidenceValidationError(); }
+      finally { clearSensitiveMemory(images); }
     },
     async verify(
       _request: CreateVerificationRequest,
