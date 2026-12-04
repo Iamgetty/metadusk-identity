@@ -333,7 +333,7 @@ test('submits reference-only age, address, phone and email verification requests
         countryCode: 'NG', policyVersion: 'ng-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['SOURCE_UNAVAILABLE'],
-          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'metadusk-identity' } }],
       } });
     },
   });
@@ -369,7 +369,7 @@ test('submits reference-only AML, sanctions, PEP and fraud screening requests th
         countryCode: 'NG', policyVersion: 'ng-screening-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['AML_NO_ALERT'],
-          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'metadusk-identity' } }],
       } });
     },
   });
@@ -404,7 +404,7 @@ test('submits transaction monitoring and travel-rule context through the SDK', a
         countryCode: 'NG', policyVersion: 'ng-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: body.kind, outcome: 'verified', reasonCodes: ['TRANSACTION_RISK_LOW'],
-          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'metadusk-identity' } }],
       } });
     },
   });
