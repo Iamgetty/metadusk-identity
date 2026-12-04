@@ -106,9 +106,9 @@ export async function prepareSmileIdWebApiJob(
   if ((input.jobType !== 2 && input.jobType !== 4) ||
       (input.jobType === 2 && input.userReference === undefined) ||
       !boundedText(input.mtsCallbackUrl, 2048) ||
-      !Array.isArray(input.allowedMtsCallbackHosts) || input.allowedCallbackHosts.length < 1 ||
-      input.allowedCallbackHosts.length > 20 ||
-      input.allowedCallbackHosts.some(host => typeof host !== 'string' ||
+      !Array.isArray(input.allowedMtsCallbackHosts) || input.allowedMtsCallbackHosts.length < 1 ||
+      input.allowedMtsCallbackHosts.length > 20 ||
+      input.allowedMtsCallbackHosts.some(host => typeof host !== 'string' ||
         !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) ||
       !boundedText(input.correlationId, 128) ||
       (input.userReference !== undefined && !boundedText(input.userReference, 128))) {
@@ -116,9 +116,9 @@ export async function prepareSmileIdWebApiJob(
   }
 
   let callback: URL;
-  try { callback = new URL(input.callbackUrl); } catch { throw new SmileIdWebApiError(); }
+  try { callback = new URL(input.mtsCallbackUrl); } catch { throw new SmileIdWebApiError(); }
   if (callback.protocol !== 'https:' || callback.port !== '' || callback.username || callback.password ||
-      callback.search || callback.hash || !input.allowedCallbackHosts.includes(callback.hostname.toLowerCase())) {
+      callback.search || callback.hash || !input.allowedMtsCallbackHosts.includes(callback.hostname.toLowerCase())) {
     throw new SmileIdWebApiError();
   }
 
