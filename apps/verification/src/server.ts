@@ -28,6 +28,8 @@ const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
 const MAX_REQUEST_BYTES = 26 * 1024 * 1024;
 const MAX_PROVIDER_CALLBACK_BYTES = 64 * 1024;
+const MAX_ACTIVE_PROVIDER_CALLBACKS = 8;
+let activeProviderCallbacks = 0;
 const CATALOG_URL = new URL('../../../packages/verification-cli/catalog/products.json', import.meta.url);
 
 interface CatalogueRelease { version: string; status: string }
@@ -352,7 +354,7 @@ async function route(
   const method = request.method ?? 'GET';
   const url = new URL(request.url ?? '/', 'http://localhost');
 
-  const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,8192})$/.exec(url.pathname);
+  const providerCallbackMatch = /^\\/internal\\/callbacks\\/([A-Za-z0-9_-]{40,8192})$/.exec(url.pathname);
   if (providerCallbackMatch) {
     if (method !== 'POST') {
       closeRejectedRequest(request, response);
@@ -365,36 +367,47 @@ async function route(
       sendError(response, 503, 'callback_relay_unavailable', 'Callback delivery is not enabled for this service instance.', id);
       return;
     }
-    let body: unknown;
-    try {
-      body = await readJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
-    } catch (error) {
+    if (activeProviderCallbacks >= MAX_ACTIVE_PROVIDER_CALLBACKS) {
+      response.setHeader('retry-after', '1');
       closeRejectedRequest(request, response);
-      const tooLarge = error instanceof RequestBodyTooLargeError;
-      sendError(response, tooLarge ? 413 : 400, tooLarge ? 'callback_too_large' : 'invalid_callback',
-        'The callback could not be accepted.', id);
+      sendError(response, 429, 'callback_capacity_reached', 'Callback delivery is temporarily busy.', id);
       return;
     }
-    const abortController = new AbortController();
-    const abortOnRequest = () => abortController.abort();
-    const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
-    request.once('aborted', abortOnRequest);
-    response.once('close', abortOnResponseClose);
+    activeProviderCallbacks += 1;
     try {
-      await relayProviderCallback(
-        callbackRelay.configuration,
-        callbackRelay.encryptionKey,
-        providerCallbackMatch[1]!,
-        body,
-        { signal: abortController.signal, ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}) },
-      );
-      if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
-    } catch {
-      if (!response.destroyed) sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
+      let body: unknown;
+      try {
+        body = await readJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
+      } catch (error) {
+        closeRejectedRequest(request, response);
+        const tooLarge = error instanceof RequestBodyTooLargeError;
+        sendError(response, tooLarge ? 413 : 400, tooLarge ? 'callback_too_large' : 'invalid_callback',
+          'The callback could not be accepted.', id);
+        return;
+      }
+      const abortController = new AbortController();
+      const abortOnRequest = () => abortController.abort();
+      const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
+      request.once('aborted', abortOnRequest);
+      response.once('close', abortOnResponseClose);
+      try {
+        await relayProviderCallback(
+          callbackRelay.configuration,
+          callbackRelay.encryptionKey,
+          providerCallbackMatch[1]!,
+          body,
+          { signal: abortController.signal, ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}) },
+        );
+        if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
+      } catch {
+        if (!response.destroyed) sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
+      } finally {
+        request.removeListener('aborted', abortOnRequest);
+        response.removeListener('close', abortOnResponseClose);
+        clearSensitiveRequest(body);
+      }
     } finally {
-      request.removeListener('aborted', abortOnRequest);
-      response.removeListener('close', abortOnResponseClose);
-      clearSensitiveRequest(body);
+      activeProviderCallbacks -= 1;
     }
     return;
   }
