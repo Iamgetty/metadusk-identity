@@ -104,7 +104,7 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
     capabilities,
     async validateEvidence(request: CreateVerificationRequest): Promise<void> {
       if (!request || !Array.isArray(request.evidence) || request.evidence.length < 1 || request.evidence.length > 8 ||
-          request.evidence.some(item => !item || !EVIDENCE_TYPES.has(item.type) ||
+          request.evidence.some((item: CreateVerificationRequest['evidence'][number]) => !item || !EVIDENCE_TYPES.has(item.type) ||
             imageTypeIds[item.type] === undefined ||
             (item.mediaType !== 'image/jpeg' && item.mediaType !== 'image/png') ||
             typeof item.data !== 'string' || item.data.length < 4)) {
@@ -143,7 +143,7 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
             ...(options.jobType === 2 ? { userReference: context.verificationId } : {}),
           },
           images,
-          { signal, ...(options.fetcher ? { fetcher: options.fetcher } : {}) },
+          { ...(signal ? { signal } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}) },
         );
       } finally {
         clearSensitiveMemory(images);
