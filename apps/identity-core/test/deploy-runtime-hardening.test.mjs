@@ -76,8 +76,7 @@ test('Nginx rate-limit zones are defined outside server context', async () => {
 
 test('container profile retains read-only root, dropped capabilities and private loopback publish', async () => {
   const compose = await readFile(composePath, 'utf8');
-  assert.ok(!compose.includes('127.0.0.1:8788:8788'));
-  assert.ok(!compose.includes('127.0.0.1:8025:8025'));
+  assert.ok(compose.includes('127.0.0.1:8788:8788'));
   assert.ok(compose.includes('read_only: true'));
   assert.ok(compose.includes('cap_drop:\n      - ALL'));
   assert.ok(compose.includes('no-new-privileges:true'));
@@ -124,7 +123,8 @@ test('first-party DII staging image includes PostgreSQL and publishes no private
   assert.ok(compose.includes('IDENTITY_AUTHORITY: metadusk'));
   assert.ok(compose.includes('IDENTITY_PERSISTENCE: postgres'));
   assert.ok(compose.includes('IDENTITY_AUTO_MIGRATE: "true"'));
-  assert.ok(compose.includes('127.0.0.1:8788:8788'));
+  assert.ok(!compose.includes('127.0.0.1:8788:8788'));
+  assert.ok(!compose.includes('127.0.0.1:8025:8025'));
   assert.ok(compose.includes('read_only: true'));
   assert.ok(compose.includes('cap_drop:\n      - ALL'));
   assert.ok(compose.includes('no-new-privileges:true'));
