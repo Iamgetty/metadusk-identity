@@ -95,7 +95,9 @@ For cross-border transaction products, `countryCode` must match the transaction 
 
 The public integration contract is provider-neutral. Customers submit requests to Metadusk Identity and receive normalized results using the MTS response schema. Upstream provider names, job identifiers, user identifiers, callback formats, result codes, endpoints and authentication details are not part of the customer contract.
 
-Asynchronous verification and customer callback delivery are not enabled in this release. Before an asynchronous route is enabled, MTS must provide and operate the provider-neutral callback boundary: receive and authenticate upstream events privately, validate correlation and event state, normalize the event, and deliver only the MTS event schema to the customer-configured destination. MTS must not persist callback state; customers remain responsible for durable correlation, replay protection, idempotency and final decision records in their own systems. No customer integration should receive or process an upstream provider callback directly.
+An async-capable route accepts an opaque customer-generated `correlationId` and returns HTTP 202 with a provider-neutral verification result whose status is `accepted`. The customer callback destination and signing secret are provisioned separately in trusted tenant runtime configuration; neither may be supplied in the verification request. The authenticated request path passes the validated tenant context and callback configuration to an internal async adapter. MTS must not persist callback state; customers remain responsible for durable correlation, replay protection, idempotency and final decision records in their own systems. No customer integration should receive or process an upstream provider callback directly.
+
+Asynchronous verification and customer callback delivery remain disabled in the current release. The callback relay and sandbox-only async adapter are implemented but not activated. The production no-persistence release gate remains in force.
 
 ### Evidence processing
 
@@ -141,7 +143,7 @@ These controls reduce exposure but do not guarantee physical erasure of immutabl
 The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). Third-party decoder licensing is recorded in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md). The implementation now exercises real baseline and progressive JPEG decoding, but the overall gate remains open pending adversarial qualification and independent review.
 
 
-Customer callback delivery is not enabled until the provider-neutral MTS callback boundary is implemented and independently qualified.
+Customer callback delivery is not enabled until the provider-neutral MTS callback boundary, async provider adapter, tenant-bound configuration and end-to-end staging behavior are independently qualified and approved.
 
 
 The deterministic 256-case JPEG mutation regression is in `src/jpeg-adversarial-corpus.test.ts`; it is not a substitute for coverage-guided fuzzing or independent parser review.
