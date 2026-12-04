@@ -47,7 +47,7 @@ async function waitForEmail(subjectPart) {
 }
 
 function requireStatus(result, expected) {
-  if (result.status !== expected) throw new Error('HTTP_' + result.status + '_EXPECTED_' + expected);
+  if (result.status !== expected) throw new Error('HTTP_' + result.status + '_EXPECTED_' + expected + '_' + (result.payload?.error?.code ?? 'NO_ERROR_CODE'));
   return result.payload;
 }
 
