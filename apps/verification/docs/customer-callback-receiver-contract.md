@@ -1,12 +1,12 @@
 # MTS normalized callback delivery contract
 
-Status: **Not implemented or enabled.** This document defines the required boundary before any asynchronous verification route can be activated. The current customer-installed MTS runtime must not send upstream callback destinations directly to customers.
+Status: **Request-path integration implemented in the branch; provider activation remains disabled.** The authenticated verification handler can pass an opaque customer correlation identifier and trusted tenant callback configuration to an async-capable internal adapter. No customer callback URL, signing secret or provider identifier is accepted from or exposed to the customer request.
 
 ## Required flow
 
 1. The customer creates its own durable verification-attempt record and unpredictable opaque correlation identifier.
-2. The customer submits the MTS verification request and its MTS callback destination using a future versioned MTS contract. The destination must be registered or allowlisted for that tenant; arbitrary caller-controlled callback URLs are not accepted.
-3. MTS selects an approved internal adapter. The adapter submits the upstream job with an MTS-owned callback URL, never the customer's URL.
+2. The customer submits the MTS verification request with an opaque `correlationId`. The callback destination and signing secret are provisioned separately in trusted tenant runtime configuration; the request body cannot set or override either value.
+3. MTS selects an approved internal adapter. For an async-capable adapter, the authenticated request path supplies a tenant-bound callback context; the adapter submits the upstream job with an MTS-owned callback URL, never the customer's URL. MTS returns HTTP 202 with a provider-neutral `accepted` result.
 4. MTS receives the upstream event in a private callback route, validates its authenticity using the adapter's private protocol implementation, and rejects malformed, oversized, stale or unauthenticated events.
 5. MTS extracts and validates the opaque customer correlation identifier and maps only allowlisted event fields into the versioned MTS callback schema.
 6. MTS forwards the normalized event to the customer's registered callback destination. It does not forward raw upstream payloads, provider identifiers, job/user identifiers, signatures, result codes, headers or provider-specific errors.
@@ -33,24 +33,24 @@ Do not persist raw upstream callback JSON, government identifiers, document imag
 
 The current branch now contains a private callback ingress route at `POST /internal/callbacks/{encrypted-state-token}` and a provider-neutral relay helper. The route is available only in explicitly allowed non-production execution modes and only when sandbox provider credentials and the callback-state encryption key are configured. Production remains fail-closed under the existing no-persistence release gate.
 
-The callback-state token uses AES-256-GCM with a 32-byte key loaded from a protected, owner-only runtime file named by `METADUSK_CALLBACK_STATE_KEY_FILE`; the file contains canonical base64 for exactly 32 bytes and is validated for ownership, permissions and symlink safety. The encrypted state carries the customer callback URL, a customer-selected delivery secret, opaque correlation value and expiry. The token is short-lived (maximum 24 hours), contains no plaintext destination or secret, and is sent only to the upstream callback endpoint. MTS does not write the token or its state to disk or a database.
+The callback-state token uses AES-256-GCM with a 32-byte key loaded from a protected, owner-only runtime file named by `METADUSK_CALLBACK_STATE_KEY_FILE`; the file contains canonical base64 for exactly 32 bytes and is validated for ownership, permissions and symlink safety. The encrypted state carries the customer callback URL, the tenant's operator-provisioned delivery secret, opaque correlation value and expiry. The token is short-lived (maximum 24 hours), contains no plaintext destination or secret, and is sent only to the upstream callback endpoint. MTS does not write the token or its state to disk or a database.
 
 The customer callback is signed over `timestamp + "." + raw_request_body` using HMAC-SHA256 and the customer-selected delivery secret. MTS sends `X-Metadusk-Event-Id`, `X-Metadusk-Event-Timestamp` and `X-Metadusk-Event-Signature` headers. The customer must verify the signature against the exact raw body and enforce a timestamp window. Event IDs are deterministic for the normalized upstream event so the customer can implement idempotency.
 
 The ingress currently enforces a 64 KiB JSON body bound, a 24-hour provider-event freshness window, HTTPS-only exact-host allowlisting, no URL credentials/query/fragment/custom port, no redirects and an 8-second outbound timeout. Delivery is best-effort; the stateless runtime does not keep a retry ledger or guarantee exactly-once delivery. On a customer delivery failure, MTS returns a retryable 503 response with a short Retry-After hint to the upstream sender, but any upstream retry behavior is outside MTS control.
 
-Before any non-production or production route is enabled, the integration still needs: wiring token creation into the authenticated verification-job request path; binding the customer host allowlist to trusted tenant configuration rather than caller input; review of the public-IPv4 DNS pinning and egress policy under the actual hosting network; customer callback signature verification examples; and end-to-end staging qualification. IPv6-only callback destinations are currently rejected. The current helper and route are not a production release approval.
+The authenticated request path now recognizes adapters that implement the internal async submission method. It requires a customer correlation ID, passes the callback-state encryption key and MTS callback origin, and supplies the trusted tenant callback registry. The internal job-submission helper resolves the callback destination using the validated tenant ID and rejects unsafe registrations. The current executable does not provision the callback origin or tenant registry, and no async provider adapter is activated; therefore this path is not available in the current production release. Remaining technical work includes implementing and qualifying the actual async provider adapter, verifying the outbound DNS/IP controls under the real hosting network, and end-to-end staging tests. IPv6-only callback destinations are currently rejected.
 
 ## Trusted tenant callback configuration
 
-The async job-submission boundary now requires a resolved tenant callback target rather than separate URL, secret and host-list arguments. The target is constructed by `resolveTenantCallbackTarget` from an operator-injected, process-local tenant registry. Its tenant ID must match the tenant ID copied from the validated authorization context. The verification request body cannot choose or override the callback URL, signing secret or host allowlist.
+The async job-submission boundary resolves its destination through `resolveTenantCallbackTarget` from an operator-injected, process-local tenant registry. The tenant ID comes from the validated authorization context. The verification request body cannot choose or override the callback URL, signing secret or host allowlist.
 
 Each registration contains exactly:
 - `callbackUrl`: one fixed HTTPS destination with no URL credentials, query, fragment or non-standard port;
 - `callbackSecret`: a per-tenant HMAC secret of at least 32 UTF-8 bytes;
 - `allowedHosts`: one or more exact lowercase DNS hostnames, with no wildcard entries.
 
-Unknown tenants, inherited object properties, malformed registrations, duplicate hosts, weak secrets and destinations outside the exact host allowlist fail closed. The registry is a runtime dependency supplied by trusted deployment composition; it is not read from a customer request and is not stored by MTS. The current executable does not provision this registry, and no async verification route is wired or enabled yet.
+Unknown tenants, inherited object properties, malformed registrations, duplicate hosts, weak secrets and destinations outside the exact host allowlist fail closed. The registry is a runtime dependency supplied by trusted deployment composition; it is not read from a customer request and is not stored by MTS. The authenticated request path is wired to pass this configuration to async-capable adapters, but the current executable does not provision it and no async provider adapter is activated.
 
 ## Stateless MTS constraints
 
@@ -61,6 +61,7 @@ The customer-installed MTS runtime remains headless, stateless and database-free
 Asynchronous routes remain unavailable until all of the following are implemented and independently tested:
 
 - private MTS callback ingress and adapter-specific authenticity verification;
+- an approved async provider adapter that calls the callback-state job-submission helper;
 - correlation-token integrity and tenant-bound customer destination resolution;
 - provider-neutral event schema and strict allowlist mapping;
 - authenticated outbound delivery with redirect and SSRF protections;
