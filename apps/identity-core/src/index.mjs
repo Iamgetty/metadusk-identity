@@ -15,6 +15,7 @@ import { Ed25519SigningKeyStore } from './oauth-signing-keys.mjs';
 import { ManagedEd25519SigningKeyStore } from './managed-signing-key-store.mjs';
 import { OAuthAuthorizationServer } from './oauth-server.mjs';
 import { OpenIdConnectServer } from './oidc-server.mjs';
+import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
 import { migrate } from './migrations.mjs';
@@ -172,24 +173,27 @@ async function main() {
     })
     : null;
   const authenticationService = customerServices?.authenticationService ??
-    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity });
+    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity, accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
   const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
   const serviceIdentityRegistry = customerMetadata?.serviceIdentityRegistry ?? persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
   const signingKeys = await loadSigningKeyStore();
+  const awsWorkloadOidc = process.env.IDENTITY_AWS_WORKLOAD_ISSUER
+    ? createAwsWorkloadOidc({ env: process.env }) : null;
   const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter(pool);
   const readinessChecks = [];
   if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
   if (firstPartyAccountSecurity) readinessChecks.push(() => firstPartyAccountSecurity.healthCheck());
   if (customerMetadata?.healthCheck) readinessChecks.push(customerMetadata.healthCheck);
   if (typeof signingKeys.healthCheck === 'function') readinessChecks.push(() => signingKeys.healthCheck());
+  if (awsWorkloadOidc) readinessChecks.push(() => awsWorkloadOidc.healthCheck());
   if (typeof accountSecurityRateLimiter?.healthCheck === 'function') readinessChecks.push(() => accountSecurityRateLimiter.healthCheck());
   const readinessCheck = createRuntimeReadinessCheck({ checks: readinessChecks, databasePool: pool });
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
-  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
+  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, serviceIdentityRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
   const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: customerMetadata?.oauthStateStore ?? persistence?.oauthStateStore });
   if (!persistence && !customerServices && !customerMetadata) {
     identityLifecycle.revokeIdentityTokens = (identityId) => oidcServer.revokeIdentity(identityId);
@@ -203,8 +207,10 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck,
-    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity, accountSecurityRateLimiter,
-    authorizationService, oauthServer, oidcServer,
+    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity,
+    accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined,
+    accountSecurityRateLimiter,
+    authorizationService, oauthServer, oidcServer, awsWorkloadOidc,
   });
   configureHttpServerPolicy(server);
   const port = Number(process.env.PORT ?? 8788);

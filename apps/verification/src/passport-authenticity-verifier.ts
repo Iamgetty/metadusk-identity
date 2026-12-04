@@ -10,6 +10,11 @@ import { verifyLdsSecurityObjectDataGroupHashes } from './passport-lds-security-
 import { assessPassportSignerCertificationPath } from './passport-signer-chain.js';
 import { verifyPassportSodSignature } from './passport-sod-cms.js';
 
+const MAX_SOD_BYTES = 2 * 1024 * 1024;
+const MAX_DATA_GROUP_BYTES = 2 * 1024 * 1024;
+const MAX_TOTAL_CHIP_BYTES = 8 * 1024 * 1024;
+const MAX_DATA_GROUPS = 16;
+
 export interface PassportValidatedTrustMaterial {
   /** CA certificates from a separately authenticated, approved CSCA trust release. */
   trustedCscaCertificates: readonly Uint8Array[];
@@ -48,14 +53,14 @@ export interface FirstPartyPassportAuthenticityVerifierOptions {
   now?: () => Date;
 }
 
-function decodeCanonicalBase64(value: string): Uint8Array | null {
+function decodeCanonicalBase64(value: unknown, maxBytes: number): Uint8Array | null {
   if (typeof value !== 'string' || value.length === 0 ||
-      value.length % 4 !== 0 ||
+      value.length > Math.ceil(maxBytes / 3) * 4 || value.length % 4 !== 0 ||
       !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     return null;
   }
   const decoded = Buffer.from(value, 'base64');
-  if (decoded.toString('base64') !== value) {
+  if (decoded.length > maxBytes || decoded.toString('base64') !== value) {
     decoded.fill(0);
     return null;
   }
@@ -101,15 +106,30 @@ export function createFirstPartyPassportAuthenticityVerifier(
   return {
     async verify(request, signal): Promise<readonly PassportAuthenticityAssessment[]> {
       if (signal?.aborted) throw new Error('Passport verification aborted.');
-      const bundle = request.passportChip;
-      if (!bundle) return unavailableAssessments();
+      const bundle = request?.passportChip;
+      if (!bundle || !Array.isArray(bundle.dataGroups) ||
+          bundle.dataGroups.length < 1 || bundle.dataGroups.length > MAX_DATA_GROUPS) {
+        return unavailableAssessments();
+      }
 
-      const rawSod = decodeCanonicalBase64(bundle.sodBase64);
-      const groups = bundle.dataGroups.map(group => ({
-        number: group.number,
-        data: decodeCanonicalBase64(group.dataBase64),
-      }));
-      if (!rawSod || groups.some(group => !group.data)) {
+      const rawSod = decodeCanonicalBase64(bundle.sodBase64, MAX_SOD_BYTES);
+      const seenGroups = new Set<number>();
+      const groups: Array<{ number: number; data: Uint8Array | null }> = [];
+      let totalChipBytes = rawSod?.byteLength ?? 0;
+      for (const group of bundle.dataGroups) {
+        if (!group || !Number.isInteger(group.number) || group.number < 1 || group.number > 16 ||
+            seenGroups.has(group.number)) {
+          rawSod?.fill(0);
+          for (const item of groups) item.data?.fill(0);
+          return unavailableAssessments();
+        }
+        seenGroups.add(group.number);
+        const data = decodeCanonicalBase64(group.dataBase64, MAX_DATA_GROUP_BYTES);
+        totalChipBytes += data?.byteLength ?? MAX_DATA_GROUP_BYTES + 1;
+        groups.push({ number: group.number, data });
+      }
+      if (!rawSod || !seenGroups.has(1) || totalChipBytes > MAX_TOTAL_CHIP_BYTES ||
+          groups.some(group => !group.data)) {
         rawSod?.fill(0);
         for (const group of groups) group.data?.fill(0);
         return unavailableAssessments();

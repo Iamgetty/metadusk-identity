@@ -50,7 +50,7 @@ export class InMemoryFederationRegistry {
   }
 
   async findByAudience(audience) {
-    const v = [...this.#resources.values()].find(x => x.audience === audience);
+    const v = [...this.#resources.values()].find(x => x.audience === audience && x.status === 'active');
     return v ? structuredClone(v) : null;
   }
 

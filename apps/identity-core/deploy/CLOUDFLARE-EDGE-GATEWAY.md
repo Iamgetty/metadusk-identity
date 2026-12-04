@@ -1,56 +1,93 @@
-# Cloudflare Identity edge gateway
+# Metadusk Identity shared Cloudflare gateway
 
-This Worker is an edge gateway only. It does not store identities, passwords, sessions,
-MFA secrets, signing keys, or durable metadata.
+The Worker is a stateless edge router. It stores no identities, credentials, sessions,
+MFA secrets, verification evidence, provider jobs or durable metadata.
 
-## Backend connection
+## Public routing
 
-Bind a separately operated, customer-controlled Identity backend to the Worker using a
-Cloudflare **service binding** named `IDENTITY_BACKEND`. The Worker intentionally has
-no configurable public backend URL: requests are sent only through that binding to the
-fixed internal origin `https://metadusk-identity-backend.internal`.
+The public entry point remains the account-managed Workers subdomain:
 
-Do not substitute an internet URL, a TradeMate service, synthetic fixtures, or an
-in-memory Identity Core process. The backend must implement the customer-provider,
-customer metadata, managed signing-key, and distributed account-security rate-limiter
-contracts documented by Identity Core. Its durable identity and session authority
-remains customer-owned.
+- `https://metadusk-identity.metadusk.workers.dev`
 
-The binding is not configured in this change. Until a real approved backend is bound,
-`/health/ready` and API requests fail closed with HTTP 503. `/health/live` reports
-only that the edge Worker is executing; it does not indicate backend readiness.
+One hostname serves both independently deployed services:
 
-## Gateway security behavior
+- DII: all paths outside `/mts/`.
+- MTS: paths below `/mts/`; the Worker strips this prefix before forwarding.
 
-- The backend origin is fixed in code. The incoming path and query are assigned only
-  after the fixed origin is constructed, preventing a path beginning with `//` from
-  changing the request host.
-- Client-supplied `Forwarded` and `X-Forwarded-For` values are removed. The gateway
-  sets `X-Forwarded-Host` and `X-Forwarded-Proto` from the incoming request.
-- Hop-by-hop headers, including headers nominated by the `Connection` header, are
-  removed in both request and response directions.
-- Redirects that point at the private backend origin are rewritten to the public
-  request origin. External identity-provider redirects remain unchanged.
-- Authorization and session-cookie headers are forwarded to the bound backend.
-  Responses are marked `no-store`.
+## Private backend connectivity
 
-## Operational constraints
+The Worker uses Cloudflare Workers VPC Service bindings, not public backend URLs
+and not Worker-to-Worker service bindings:
 
-- No D1, KV, Durable Objects, R2, Hyperdrive, paid Workers plan, or other storage is
-  introduced by this gateway.
-- Do not enable production routes or deploy a backend from synthetic CI fixtures.
-- Preserve the production startup gate and the verification no-persistence gate.
-- Configure the service binding only after customer ownership, security, privacy/legal,
-  and operations approvals. Validate the target independently before activation.
+- `DII_BACKEND` -> VPC Service `metadusk-dii-identity-api`, private host
+  `172.22.0.4:8788` over the dedicated Metadusk tunnel.
+- `MTS_BACKEND` -> VPC Service `metadusk-mts-verification-api`, private host
+  `172.21.0.2:8080` over the same dedicated Metadusk tunnel.
 
-## Local tests
+The VPC Services are separately scoped to one private host and HTTP port each.
+The Worker sends HTTP requests through the VPC binding; Cloudflare Tunnel carries
+traffic from Cloudflare to the connector over its outbound encrypted connection.
+No service port is published on the EC2 host and no backend public DNS name is
+required. The DII and MTS Docker networks remain separate; the dedicated tunnel
+connector is the only network bridge between Cloudflare and those two API targets.
 
-Run:
+The tunnel is named `metadusk-identity-vpc`. It is separate from all TradeMate
+tunnels and resources. Never attach this Worker to a TradeMate tunnel or database.
 
-```sh
-node --test apps/identity-core/test/cloudflare-worker.test.mjs
-```
+## Health behavior
 
-The tests cover fail-closed readiness, fixed-origin routing, auth/cookie forwarding,
-path-origin confusion, connection-nominated header stripping, private redirect rewriting,
-and generic backend failures. These are synthetic tests, not evidence of a live backend.
+- `/health/live` reports only that the edge Worker is executing.
+- `/health/edge` reports edge configuration presence.
+- `/health/ready` is ready only when both private backend `/health/ready`
+  endpoints succeed.
+- `/mts/health/ready` maps to MTS `/health/ready`; this is runtime readiness,
+  not approval to submit live verification jobs.
+- MTS's separate `/health/verification-ready` and its no-persistence release
+  guard remain authoritative for verification activation.
+
+Missing bindings or unavailable backends fail closed with HTTP 503. There is no
+fallback from one service to the other.
+
+## Security behavior
+
+- DII and MTS requests use only their matching VPC Service binding.
+- Client-supplied `Forwarded`, `X-Forwarded-*`, and `X-Real-IP` values are removed;
+  the gateway sets trusted host/protocol metadata.
+- Hop-by-hop headers, including headers nominated by `Connection`, are removed.
+- Internal redirects are rewritten to the public hostname and retain the `/mts`
+  prefix for MTS.
+- Authorization and session-cookie headers are forwarded. Responses are `no-store`.
+- The Worker does not bind to the MTS parser sidecar, database, or Mailpit.
+- No public backend URL, public inbound security-group rule, new paid AWS resource,
+  or TradeMate infrastructure is introduced.
+
+## Operations and release gates
+
+The Cloudflare tunnel connector must be running on the Metadusk non-production host
+and attached only to the DII API and MTS API networks. Do not expose PostgreSQL,
+Mailpit, the MTS parser sidecar, or any other internal service through Workers VPC.
+Preserve DII production startup controls and MTS's no-persistence verification
+release gate. Runtime readiness is not production qualification.
+
+## Tests
+
+Run `node --test apps/identity-core/test/cloudflare-worker.test.mjs`.
+The tests cover independent routing, prefix stripping, no cross-service fallback,
+aggregate readiness, fixed origins, header sanitation, redirect rewriting and
+generic backend failure behavior. These are synthetic tests, not live deployment evidence.
+
+## Connector installation
+
+The dedicated connector is installed with the fixed AWS SSM Command document
+`Metadusk-Install-Cloudflare-VPC-Connector-Document`. Its only credential source is
+the Standard-tier SecureString parameter
+`/metadusk/nonprod/cloudflare/metadusk-identity-vpc-token`. The parameter must
+contain the token for tunnel `metadusk-identity-vpc`; the installer rejects the
+placeholder value. The EC2 role can read only this parameter and decrypt only its
+SSM KMS key. Never pass the token as a command-line argument, print it, or commit it.
+
+After the token is populated, run that fixed document against the existing
+Metadusk non-production host. It creates a restricted cloudflared container with
+`--token-file`, attaches it to the DII and MTS API networks, and publishes no
+host ports. Keep the existing TradeMate tunnel and the old DII Quick Tunnel
+separate; do not use either for this connection.

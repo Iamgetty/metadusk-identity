@@ -108,10 +108,26 @@ test('first-party account security persists MFA, recovery, password reset and em
       await assert.rejects(security.disableMfa(identity.id, 'totp', '000000'), { code: 'INVALID_MFA_RESPONSE' });
       await assert.rejects(security.disableMfa(identity.id, 'totp', resumedCode), { code: 'INVALID_MFA_RESPONSE' },
         'a TOTP already consumed for login cannot be replayed to disable MFA');
+      const sessionBeforeMfaRemoval = await sessions.create(identity.id);
       clock = (Math.floor(clock / 30000) + 1) * 30000;
       assert.deepEqual(await security.disableMfa(identity.id, 'totp', totp(secret, clock)), { disabled: true });
+      assert.equal(await sessions.get(sessionBeforeMfaRemoval.token), null, 'MFA removal must revoke existing sessions');
       assert.equal(await security.isMfaEnabled(identity.id), false);
       assert.equal((await pool.query('SELECT 1 FROM identity_recovery_codes WHERE identity_id=$1', [identity.id])).rowCount, 0);
+
+      // Authenticated password changes require the current password and revoke all active sessions.
+      const sessionBeforePasswordChange = await sessions.create(identity.id);
+      await assert.rejects(security.changePassword(identity.id, 'Incorrect current password 2026!', 'Changed integration password 2026!'), { code: 'INVALID_CREDENTIALS' });
+      await assert.rejects(security.changePassword(identity.id, 'Initial integration password 2026!', 'Initial integration password 2026!'), { code: 'PASSWORD_REUSE' });
+      assert.deepEqual(await security.changePassword(identity.id, 'Initial integration password 2026!', 'Changed integration password 2026!'), { changed: true });
+      assert.equal(await sessions.get(sessionBeforePasswordChange.token), null);
+      const changedIdentity = await identities.findById(identity.id);
+      assert.equal(await verifyPassword('Changed integration password 2026!', changedIdentity.passwordHash), true);
+      assert.equal(await verifyPassword('Initial integration password 2026!', changedIdentity.passwordHash), false);
+
+      const sessionsForGlobalRevocation = [await sessions.create(identity.id), await sessions.create(identity.id)];
+      assert.deepEqual(await security.revokeAllSessions(identity.id), { revoked: 2 });
+      for (const active of sessionsForGlobalRevocation) assert.equal(await sessions.get(active.token), null);
 
       // Email verification uses an opaque one-time token; its digest, not the token, is stored.
       await security.requestEmailVerification(identity.id);

@@ -1,8 +1,15 @@
 import { ALLOWED_OUTCOMES, type CreateVerificationRequest, type VerificationCheckResult } from './contracts.js';
-import { assertAdapterSupports, ProviderEvidenceValidationError, type ProviderAdapter, type ProviderVerificationContext } from './provider-adapter.js';
+import { assertAdapterSupports, ProviderEvidenceValidationError, type ProviderAdapter, type ProviderAdapterCheckResult, type ProviderAsyncSubmissionContext, type ProviderVerificationContext } from './provider-adapter.js';
 import { OperationAbortedError, runWithTimeout } from './operation-timeout.js';
 
 export const DEFAULT_PROVIDER_CHECK_TIMEOUT_MS = 20_000;
+
+export class AsyncCallbackUnavailableError extends Error {
+  constructor() {
+    super('Asynchronous verification callbacks are not configured for this service instance.');
+    this.name = 'AsyncCallbackUnavailableError';
+  }
+}
 
 export class ProviderExecutionError extends Error {
   constructor() {
@@ -87,6 +94,16 @@ function clearProviderOutput(value: unknown): void {
         new Uint8Array(current).fill(0);
         return;
       }
+      if (current instanceof Map) {
+        for (const [key, item] of current) { clear(key, depth + 1); clear(item, depth + 1); }
+        current.clear();
+        return;
+      }
+      if (current instanceof Set) {
+        for (const item of current) clear(item, depth + 1);
+        current.clear();
+        return;
+      }
       if (Array.isArray(current)) {
         for (let index = 0; index < current.length && visited < 10_000; index += 1) {
           visited += 1;
@@ -137,7 +154,7 @@ export async function executeProviderCheck(
       if (signal.aborted) throw new OperationAbortedError();
       return adapter.verify(request, context, signal);
     }, timeoutMs, clearProviderOutput, signal);
-    const result = providerResult as VerificationCheckResult;
+    const result = providerResult as ProviderAdapterCheckResult;
 
     if (
       !result ||
@@ -159,7 +176,7 @@ export async function executeProviderCheck(
       outcome: result.outcome,
       reasonCodes: [...result.reasonCodes],
       checkedAt: new Date(result.checkedAt).toISOString(),
-      source: { provider: adapter.key },
+      source: { provider: 'metadusk-identity' },
     };
   } catch (error) {
     if (error instanceof OperationAbortedError || error instanceof ProviderExecutionError || error instanceof ProviderEvidenceValidationError) throw error;
@@ -167,5 +184,34 @@ export async function executeProviderCheck(
     throw new ProviderExecutionError();
   } finally {
     clearProviderOutput(providerResult);
+  }
+}
+
+
+/**
+ * Submit an asynchronous provider job without exposing upstream job identifiers.
+ * The callback target and signing secret are resolved from trusted tenant runtime
+ * configuration; the customer request contributes only its opaque correlation ID.
+ */
+export async function executeAsyncProviderSubmission(
+  adapter: ProviderAdapter,
+  request: CreateVerificationRequest,
+  context: ProviderAsyncSubmissionContext,
+  timeoutMs = 60_000,
+  signal?: AbortSignal,
+): Promise<void> {
+  assertAdapterSupports(adapter, request.countryCode, request.kind);
+  if (typeof adapter.submitAsync !== 'function') throw new ProviderExecutionError();
+
+  try {
+    await runWithTimeout(async (operationSignal) => {
+      if (operationSignal.aborted) throw new OperationAbortedError();
+      await adapter.validateEvidence(request, operationSignal);
+      if (operationSignal.aborted) throw new OperationAbortedError();
+      await adapter.submitAsync!(request, context, operationSignal);
+    }, timeoutMs, undefined, signal);
+  } catch (error) {
+    if (error instanceof OperationAbortedError || error instanceof ProviderEvidenceValidationError) throw error;
+    throw new ProviderExecutionError();
   }
 }

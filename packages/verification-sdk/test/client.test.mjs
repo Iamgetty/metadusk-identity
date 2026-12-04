@@ -1,8 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MetaduskIdentityClient, MetaduskIdentityError } from '../dist/index.js';
+import { createHmac } from 'node:crypto';
+import { MetaduskIdentityClient, MetaduskIdentityError, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION, verifyMetaduskWebhookSignature } from '../dist/index.js';
 
-const token = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzdmMifQ.signature-placeholder-1234567890';
+test('verifies provider-neutral Metadusk callback signatures over exact raw bytes', () => {
+  const secret = 'customer-webhook-secret-with-at-least-32-bytes';
+  const timestamp = '2026-12-04T10:00:00.000Z';
+  const rawBody = Buffer.from(JSON.stringify({
+    apiVersion: 'v1',
+    type: 'verification.updated',
+    correlationId: 'opaque-correlation-1',
+  }));
+  const signature = createHmac('sha256', secret)
+    .update(timestamp).update('.').update(rawBody).digest('base64');
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature, rawBody, nowMs: Date.parse(timestamp),
+  }), true);
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature, rawBody: Buffer.from(rawBody.toString() + ' '), nowMs: Date.parse(timestamp),
+  }), false);
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature, rawBody, nowMs: Date.parse(timestamp) + 6 * 60 * 1000,
+  }), false);
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature: 'invalid', rawBody, nowMs: Date.parse(timestamp),
+  }), false);
+});
+
+test('exports the runtime-compatible customer identity provider contract version', () => {
+  assert.equal(CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION, '2.0.0');
+});
+
+const token = 'test-token-' + '0'.repeat(40);
+const jwtToken = [Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: 'test' })).toString('base64url'), 'signature'].join('.');
 
 test('fetches products with a short-lived server-side bearer token and no-store cache', async () => {
   let calls = 0;
@@ -56,6 +86,38 @@ test('gets versions and submits verification requests without retrying or storin
   assert.equal(requestBody.passportChip.standard, 'icao9303');
   assert.equal(requestBody.passportChip.dataGroups[0].number, 1);
   assert.equal(tokenCalls, 2);
+});
+
+test('accepts HTTP 202 asynchronous submissions and preserves opaque correlation IDs', async () => {
+  let sent;
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (_url, init) => {
+      sent = JSON.parse(init.body);
+      return Response.json({ verification: {
+        id: 'ephemeral-accepted-1',
+        status: 'accepted',
+        countryCode: 'NG',
+        policyVersion: 'ng-kyc-v1',
+        createdAt: '2026-12-04T10:00:00.000Z',
+        updatedAt: '2026-12-04T10:00:00.000Z',
+        checks: [],
+      } }, { status: 202 });
+    },
+  });
+  const result = await client.createVerification('kyc', {
+    kind: 'government_id',
+    countryCode: 'NG',
+    correlationId: 'customer-attempt-2026-000123',
+    subject: { reference: 'customer-ref-123', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-12-04T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [{ type: 'government_id_front', mediaType: 'image/png', data: 'aGVsbG8=' }],
+  });
+  assert.equal(result.status, 'accepted');
+  assert.equal(result.outcome, undefined);
+  assert.deepEqual(result.checks, []);
+  assert.equal(sent.correlationId, 'customer-attempt-2026-000123');
 });
 
 test('maps safe API errors without exposing request or token details', async () => {
@@ -160,7 +222,7 @@ test('exposes headless application, organisation and authorization SDK methods',
 });
 
 test('requests OAuth client-credentials tokens and retrieves metadata and signing keys',async()=>{
- const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,init});if(url.pathname==='/oauth2/token')return Response.json({access_token:token,token_type:'Bearer',expires_in:600,scope:'organisation:read'});if(url.pathname==='/oauth2/jwks')return Response.json({keys:[{kty:'OKP',crv:'Ed25519',x:'public',use:'sig',alg:'EdDSA',kid:'key-1'}]});return Response.json({issuer:'https://identity.example.test',token_endpoint:'https://identity.example.test/oauth2/token',jwks_uri:'https://identity.example.test/oauth2/jwks',revocation_endpoint:'https://identity.example.test/oauth2/revoke',introspection_endpoint:'https://identity.example.test/oauth2/introspect',grant_types_supported:['client_credentials'],token_endpoint_auth_methods_supported:['client_secret_basic']})}});
+ const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,init});if(url.pathname==='/oauth2/token')return Response.json({access_token:jwtToken,token_type:'Bearer',expires_in:600,scope:'organisation:read'});if(url.pathname==='/oauth2/jwks')return Response.json({keys:[{kty:'OKP',crv:'Ed25519',x:'public',use:'sig',alg:'EdDSA',kid:'key-1'}]});return Response.json({issuer:'https://identity.example.test',token_endpoint:'https://identity.example.test/oauth2/token',jwks_uri:'https://identity.example.test/oauth2/jwks',revocation_endpoint:'https://identity.example.test/oauth2/revoke',introspection_endpoint:'https://identity.example.test/oauth2/introspect',grant_types_supported:['client_credentials'],token_endpoint_auth_methods_supported:['client_secret_basic']})}});
  const issued=await client.getClientCredentialsToken({clientId:'mdi_app_0123456789abcdef0123456789abcdef',clientSecret:'s'.repeat(40),scope:['organisation:read']});assert.equal(issued.expires_in,600);
  assert.equal((await client.getOAuthMetadata()).grant_types_supported[0],'client_credentials');assert.equal((await client.getSigningKeys()).keys[0].alg,'EdDSA');assert.deepEqual(calls.map(c=>c.path),['/oauth2/token','/.well-known/oauth-authorization-server','/oauth2/jwks']);assert.equal(calls[0].init.cache,'no-store');
 });
@@ -171,11 +233,11 @@ test('starts OpenID Connect authorization with fresh PKCE, state and nonce and s
  const consent=await client.completeOpenIdConnectConsent(start.consent_request_id,'approve');assert.equal(consent.approved,true);assert.deepEqual(calls.map(c=>c.path),['/oauth2/authorize','/oauth2/consent']);
 });
 test('exchanges authorization code and calls userinfo with only the returned access token',async()=>{
- const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,headers:new Headers(init.headers)});if(url.pathname==='/oauth2/token')return Response.json({access_token:token,id_token:token,token_type:'Bearer',expires_in:600,scope:'openid profile'});return Response.json({sub:'mdi_123',name:'Example User'})}});
- const result=await client.exchangeOpenIdConnectCode({clientId:'mdi_app_0123456789abcdef0123456789abcdef',redirectUri:'https://client.example.test/cb',code:'c'.repeat(43),codeVerifier:'v'.repeat(43)});assert.equal(result.token_type,'Bearer');const info=await client.getOpenIdUserInfo(result.access_token);assert.equal(info.sub,'mdi_123');assert.equal(calls[1].headers.get('authorization'),'Bearer '+token);assert.equal(calls[1].headers.has('content-type'),false);
+ const calls=[],client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{calls.push({path:url.pathname,headers:new Headers(init.headers)});if(url.pathname==='/oauth2/token')return Response.json({access_token:jwtToken,id_token:jwtToken,token_type:'Bearer',expires_in:600,scope:'openid profile'});return Response.json({sub:'mdi_123',name:'Example User'})}});
+ const result=await client.exchangeOpenIdConnectCode({clientId:'mdi_app_0123456789abcdef0123456789abcdef',redirectUri:'https://client.example.test/cb',code:'c'.repeat(43),codeVerifier:'v'.repeat(43)});assert.equal(result.token_type,'Bearer');const info=await client.getOpenIdUserInfo(result.access_token);assert.equal(info.sub,'mdi_123');assert.equal(calls[1].headers.get('authorization'),'Bearer '+jwtToken);assert.equal(calls[1].headers.has('content-type'),false);
 });
 test('supports confidential OIDC token exchange with HTTP Basic authentication',async()=>{
- let captured;const client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{captured={headers:new Headers(init.headers),body:init.body};return Response.json({access_token:token,id_token:token,token_type:'Bearer',expires_in:600,scope:'openid'})}});
+ let captured;const client=new MetaduskIdentityClient({baseUrl:'https://identity.example.test',getAccessToken:()=>token,fetcher:async(url,init)=>{captured={headers:new Headers(init.headers),body:init.body};return Response.json({access_token:jwtToken,id_token:jwtToken,token_type:'Bearer',expires_in:600,scope:'openid'})}});
  await client.exchangeOpenIdConnectCode({clientId:'mdi_app_0123456789abcdef0123456789abcdef',clientSecret:'s'.repeat(40),redirectUri:'https://client.example.test/cb',code:'c'.repeat(43),codeVerifier:'v'.repeat(43)});assert.match(captured.headers.get('authorization'),/^Basic /);assert.equal(new URLSearchParams(captured.body).has('client_id'),false);
 });
 
@@ -328,7 +390,7 @@ test('submits reference-only age, address, phone and email verification requests
         countryCode: 'NG', policyVersion: 'ng-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['SOURCE_UNAVAILABLE'],
-          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'metadusk-identity' } }],
       } });
     },
   });
@@ -364,7 +426,7 @@ test('submits reference-only AML, sanctions, PEP and fraud screening requests th
         countryCode: 'NG', policyVersion: 'ng-screening-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: calls.at(-1).body.kind, outcome: 'verified', reasonCodes: ['AML_NO_ALERT'],
-          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'metadusk-identity' } }],
       } });
     },
   });
@@ -399,7 +461,7 @@ test('submits transaction monitoring and travel-rule context through the SDK', a
         countryCode: 'NG', policyVersion: 'ng-v1',
         createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:01.000Z',
         checks: [{ check: body.kind, outcome: 'verified', reasonCodes: ['TRANSACTION_RISK_LOW'],
-          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-provider' } }],
+          checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'metadusk-identity' } }],
       } });
     },
   });
@@ -421,4 +483,39 @@ test('submits transaction monitoring and travel-rule context through the SDK', a
     });
     assert.equal(result.checks[0].check, kind);
   }
+});
+
+
+test('retrieves truthful product implementation and provider capability status', async () => {
+  let requestedPath;
+  const client = new MetaduskIdentityClient({
+    baseUrl: 'https://identity.example.test',
+    getAccessToken: () => token,
+    fetcher: async (url) => {
+      requestedPath = url.pathname;
+      return Response.json({
+        apiVersion: 'v1',
+        product: 'email-verification',
+        name: 'Email Verification',
+        capability: {
+          id: 'email-verification',
+          implementationStatus: 'contract_only',
+          providerIntegrationStatus: 'not_configured',
+          operationalStatus: 'disabled',
+          supportedOperations: ['verification:email'],
+          supportedVerificationKinds: ['email_verification'],
+          notes: 'Provider integration is not configured.',
+        },
+        requestId: 'capability-request-1',
+      });
+    },
+  });
+  const capability = await client.getProductCapabilities('email-verification');
+  assert.equal(requestedPath, '/v1/products/email-verification/capabilities');
+  assert.equal(capability.id, 'email-verification');
+  assert.equal(capability.implementationStatus, 'contract_only');
+  assert.equal(capability.providerIntegrationStatus, 'not_configured');
+  assert.equal(capability.operationalStatus, 'disabled');
+  assert.deepEqual(capability.supportedOperations, ['verification:email']);
+  await assert.rejects(() => client.getProductCapabilities('../invalid'), TypeError);
 });

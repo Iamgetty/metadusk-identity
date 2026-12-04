@@ -1,12 +1,12 @@
 # Controlled production release and rollout
 
-**Status: release procedure template only. No production deployment, route activation, provider credential use or production test is authorized by this document.**
+**Status: owner-authorized, technically gated release procedure. No production deployment, route activation, provider credential use or production test has occurred. Execute only after all technical entry criteria are satisfied.**
 
 ## Release authority
 
 A production release requires a separate explicit written authorization from the authorized product owner and the designated security, privacy/legal, operations and customer/controller owners. Completion of the 12-batch roadmap, CI, an independent assessment recommendation or a draft PR does not itself authorize production deployment.
 
-The current Identity Core production startup guard and MCS no-persistence verification route gate must remain in place until every approval is recorded for the exact release SHA, artifact digest, configuration revision, customer, provider, jurisdiction and intended processing purpose.
+The current Identity Core production startup guard and MTS no-persistence verification route gate must remain in place until every approval is recorded for the exact release SHA, artifact digest, configuration revision, customer, provider, jurisdiction and intended processing purpose.
 
 ## Entry gates
 
@@ -89,4 +89,11 @@ Rollback the application artifact/configuration to the last approved immutable r
 
 Retain the change record, approvals, exact SHA/artifact/SBOM, config revision, deployment logs, smoke results, monitoring snapshots, incident/rollback decisions and post-release review. Do not retain identity evidence, credentials, raw provider responses or prohibited personal data in the release evidence pack.
 
-**Current disposition: not authorized. Production remains NOT APPROVED.**
+**Current disposition: production release authorization granted by project owner on 2026-12-04; execution remains blocked pending technical entry criteria and exact-artifact/configuration qualification.**
+
+## Project-owner authorization update — 2026-12-04
+
+The project owner has explicitly granted production release authorization and confirmed the retention, independent-review and provider-approval decisions. The owner-approval decision is therefore granted; the release procedure remains controlled by the technical entry criteria in this document. Authorization does not certify that the current PR head is the final approved production artifact, nor does it waive independent evidence attachment, exact-SHA review, infrastructure qualification, security controls, rollback/recovery tests, privacy/data-flow scope, or separate route/customer/provider configuration checks.
+
+Do not interpret the retention approval as permission to add MTS-owned persistence: the approved MTS boundary remains stateless and no-persistence. Do not activate production provider credentials or country/product routes until the exact processing scope and technical activation controls are verified. The current release state is **owner-authorized, technically gated**; it is not evidence that deployment or activation has occurred.
+

@@ -23,6 +23,19 @@ test('accepts a minimal government ID request with bounded evidence', async () =
   assert.equal(result.evidence[0].data, validPdf);
 });
 
+test('accepts and strictly validates opaque asynchronous correlation identifiers', async () => {
+  const accepted = await validateCreateVerificationRequest({
+    ...valid,
+    correlationId: 'tenant.attempt:2026-0001_abc',
+  }, now);
+  assert.equal(accepted.correlationId, 'tenant.attempt:2026-0001_abc');
+  for (const correlationId of ['has spaces', 'contains/slash', 'contains?query', 'contains#fragment', 'contains\\nnewline']) {
+    await assert.rejects(() => validateCreateVerificationRequest({
+      ...valid, correlationId,
+    }, now), VerificationRequestValidationError);
+  }
+});
+
 test('requires evidence appropriate to the verification kind', async () => {
   await assert.rejects(() => validateCreateVerificationRequest({ ...valid, evidence: [] }, now), VerificationRequestValidationError);
   await assert.rejects(() => validateCreateVerificationRequest({
@@ -259,4 +272,27 @@ test('rejects malformed transaction context, raw extra fields and transaction ev
   await assert.rejects(() => validateCreateVerificationRequest({
     ...request, subject: { reference: 'person-1', type: 'individual' },
   }, now, 'travel-rule'), VerificationRequestValidationError);
+});
+
+
+test('validates transaction amounts as exact decimal strings without IEEE-754 coercion', async () => {
+  const request = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '999999999999999999999999999999.999999999999999999',
+      originCountry: 'NG', destinationCountry: 'GB',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  const accepted = await validateCreateVerificationRequest(request, now, 'travel-rule');
+  assert.equal(accepted.transaction.amount, request.transaction.amount);
+
+  for (const amount of ['0', '0.0', '0.000000000000000000', '0001', '1e3', 'Infinity']) {
+    await assert.rejects(() => validateCreateVerificationRequest({
+      ...request, transaction: { ...request.transaction, amount },
+    }, now, 'travel-rule'), VerificationRequestValidationError, amount);
+  }
 });

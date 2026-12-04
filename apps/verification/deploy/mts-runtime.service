@@ -1,0 +1,19 @@
+[Unit]
+Description=Metadusk Trust Services non-production runtime
+Documentation=https://github.com/Iamgetty/metadusk-identity
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/metadusk-identity-host
+Environment=METADUSK_VERIFICATION_IMAGE=metadusk-verification:debian13
+ExecStart=/usr/bin/bash /opt/metadusk-identity-host/apps/verification/deploy/start-mts-runtime.sh
+ExecStop=/usr/bin/bash /opt/metadusk-identity-host/apps/verification/deploy/stop-mts-runtime.sh
+TimeoutStartSec=180
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

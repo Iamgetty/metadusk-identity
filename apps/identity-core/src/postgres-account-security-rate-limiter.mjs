@@ -1,8 +1,24 @@
 import { createHash } from 'node:crypto';
 
 const DEFAULT_POLICIES = Object.freeze({
+  identity_registration: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  authentication_login: Object.freeze({ subject: { limit: 10, windowSeconds: 300 }, ip: { limit: 30, windowSeconds: 300 } }),
+  email_verification_request: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  email_verification_complete: Object.freeze({ subject: { limit: 10, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  account_deletion_cancel: Object.freeze({ subject: { limit: 3, windowSeconds: 3600 }, ip: { limit: 10, windowSeconds: 3600 } }),
+  account_deletion_request: Object.freeze({ subject: { limit: 3, windowSeconds: 86400 }, ip: { limit: 10, windowSeconds: 86400 } }),
+  session_list: Object.freeze({ subject: { limit: 30, windowSeconds: 900 }, ip: { limit: 60, windowSeconds: 900 } }),
+  session_revoke: Object.freeze({ subject: { limit: 30, windowSeconds: 900 }, ip: { limit: 60, windowSeconds: 900 } }),
+  organisation_session_list: Object.freeze({ subject: { limit: 30, windowSeconds: 900 }, ip: { limit: 60, windowSeconds: 900 } }),
+  organisation_session_revoke: Object.freeze({ subject: { limit: 10, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  mfa_enrollment_begin: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  mfa_enrollment_confirm: Object.freeze({ subject: { limit: 10, windowSeconds: 300 }, ip: { limit: 30, windowSeconds: 300 } }),
+  mfa_disable_challenge: Object.freeze({ subject: { limit: 3, windowSeconds: 900 }, ip: { limit: 10, windowSeconds: 900 } }),
+  mfa_disable: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 10, windowSeconds: 900 } }),
   password_reset_request: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
   password_reset_complete: Object.freeze({ subject: { limit: 10, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  password_change: Object.freeze({ subject: { limit: 5, windowSeconds: 900 }, ip: { limit: 30, windowSeconds: 900 } }),
+  session_revoke_all: Object.freeze({ subject: { limit: 3, windowSeconds: 900 }, ip: { limit: 10, windowSeconds: 900 } }),
   mfa_login: Object.freeze({ subject: { limit: 5, windowSeconds: 300 }, ip: { limit: 30, windowSeconds: 300 } }),
 });
 const digest = value => createHash('sha256').update(value, 'utf8').digest();

@@ -55,3 +55,96 @@ test('first-party account-security readiness fails closed when email delivery is
   assert.equal(await createService(async () => undefined).healthCheck(), false);
   await assert.rejects(createService(async () => { throw new Error('provider unavailable'); }).healthCheck(), /provider unavailable/);
 });
+
+
+test('first-party MFA enrollment serializes identity state before replacing pending challenges', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      if (sql.includes('SELECT id,email_normalized FROM identities')) {
+        return { rows: [{ id: 'mdi_test_identity', email_normalized: 'person@example.com' }], rowCount: 1 };
+      }
+      if (sql.includes('SELECT 1 FROM identity_mfa_credentials')) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 1 };
+    },
+    release() { calls.push({ sql: 'RELEASE' }); },
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  const enrollment = await service.beginMfaEnrollment('mdi_test_identity', 'totp');
+  assert.equal(enrollment.method, 'totp');
+  assert.match(enrollment.provisioningUri, /^otpauth:\/\/totp\//);
+  assert.equal(calls[0].sql, 'BEGIN');
+  assert.match(calls[1].sql, /FOR UPDATE/);
+  assert.match(calls[2].sql, /identity_mfa_credentials/);
+  assert.match(calls[3].sql, /DELETE FROM identity_mfa_enrollments/);
+  assert.match(calls[4].sql, /INSERT INTO identity_mfa_enrollments/);
+  assert.equal(calls[5].sql, 'COMMIT');
+  assert.equal(calls.at(-1).sql, 'RELEASE');
+});
+
+test('email verification cannot activate a suspended identity', async () => {
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes('SELECT t.identity_id')) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0 };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  assert.deepEqual(await service.completeEmailVerification('v'.repeat(43)), { verified: false });
+  assert.equal(calls.includes('COMMIT'), true);
+  assert.equal(calls.some(sql => sql.startsWith('UPDATE identities')), false);
+});
+
+
+test('password reset revokes refresh-token families as well as sessions and access tokens', async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      if (sql.includes('SELECT t.identity_id')) return { rows: [{ identity_id: 'mdi_test_identity' }], rowCount: 1 };
+      if (sql.startsWith('UPDATE identities')) return { rows: [{ id: 'mdi_test_identity' }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  const result = await service.completePasswordReset('r'.repeat(43), 'a new sufficiently long password');
+  assert.deepEqual(result, { completed: true });
+  assert.equal(calls.some(({ sql }) => sql.includes('UPDATE oauth_refresh_tokens SET revoked_at')), true);
+  assert.equal(calls.some(({ sql }) => sql.includes('INSERT INTO oauth_token_revocations')), true);
+  assert.equal(calls.some(({ sql }) => sql.includes('UPDATE identity_sessions SET revoked_at')), true);
+});
