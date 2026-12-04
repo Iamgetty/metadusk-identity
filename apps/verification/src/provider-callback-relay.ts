@@ -36,6 +36,18 @@ export interface MtsVerificationEvent {
   };
 }
 
+/** Builds the private upstream callback URL from an MTS-owned public base URL. */
+export function createMtsProviderCallbackUrl(
+  mtsBaseUrl: string,
+  stateToken: string,
+  allowedMtsCallbackHosts: readonly string[],
+): string {
+  const base = validCallbackUrl(mtsBaseUrl, allowedMtsCallbackHosts);
+  if (!/^([A-Za-z0-9_-]){40,8192}$/.test(stateToken)) throw new ProviderCallbackRelayError();
+  base.pathname = `/internal/callbacks/${stateToken}`;
+  return base.toString();
+}
+
 export class ProviderCallbackRelayError extends Error {
   constructor() {
     super('The verification update could not be processed.');
@@ -84,10 +96,20 @@ export function createMtsCallbackStateToken(
     expiresAt: input.expiresAt,
   };
   const nonce = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', encryptionKey(key), nonce);
-  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(state), 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
+  const keyBytes = encryptionKey(key);
+  const plaintext = Buffer.from(JSON.stringify(state), 'utf8');
+  let ciphertext: Buffer;
+  let tag: Buffer;
+  try {
+    const cipher = createCipheriv('aes-256-gcm', keyBytes, nonce);
+    ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    tag = cipher.getAuthTag();
+  } finally {
+    keyBytes.fill(0);
+    plaintext.fill(0);
+  }
   const token = Buffer.concat([nonce, tag, ciphertext]).toString('base64url');
+  ciphertext.fill(0);
   if (token.length > MAX_STATE_TOKEN_CHARS) throw new ProviderCallbackRelayError();
   return token;
 }
@@ -101,8 +123,9 @@ function decryptStateToken(key: Uint8Array, token: string, now: number): Callbac
   const tag = bytes.subarray(12, 28);
   const ciphertext = bytes.subarray(28);
   let plaintext: Buffer | undefined;
+  const keyBytes = encryptionKey(key);
   try {
-    const decipher = createDecipheriv('aes-256-gcm', encryptionKey(key), nonce);
+    const decipher = createDecipheriv('aes-256-gcm', keyBytes, nonce);
     decipher.setAuthTag(tag);
     plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const parsed: unknown = JSON.parse(plaintext.toString('utf8'));
@@ -118,6 +141,7 @@ function decryptStateToken(key: Uint8Array, token: string, now: number): Callbac
   } catch {
     throw new ProviderCallbackRelayError();
   } finally {
+    keyBytes.fill(0);
     plaintext?.fill(0);
     bytes.fill(0);
   }
@@ -190,7 +214,8 @@ export async function relayProviderCallback(
   const now = options.now ?? Date.now;
   const state = decryptStateToken(encryptionKeyBytes, stateToken, now());
   const callback = normalizeSmileIdCallback(configuration, rawPayload);
-  if (callback.correlationId !== state.correlationId) throw new ProviderCallbackRelayError();
+  if (Math.abs(now() - Date.parse(callback.timestamp)) > 24 * 60 * 60 * 1000 ||
+      callback.correlationId !== state.correlationId) throw new ProviderCallbackRelayError();
 
   const event = buildPublicEvent(callback, state.correlationId);
   const body = Buffer.from(JSON.stringify(event), 'utf8');
