@@ -6,34 +6,39 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAwsWorkloadOidc } from '../src/aws-workload-oidc.mjs';
 
+const accessAssertion = (audience, issuer = 'https://lucky-hall-c3f1.cloudflareaccess.com', exp = 1796400120) => {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ iss: issuer, aud: audience, exp })).toString('base64url');
+  return header + '.' + payload + '.synthetic-signature';
+};
+
 test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-lived tokens', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-'));
   chmodSync(directory, 0o700);
   const keyPath = join(directory, 'signing-key.pem');
-  const secretPath = join(directory, 'client-secret');
-  const secret = 'A'.repeat(64);
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    writeFileSync(secretPath, secret, { mode: 0o400 });
     const issuer = 'https://dii-aws-oidc.staging.trademate.cfd/aws-email-oidc';
     const service = createAwsWorkloadOidc({
       env: {
         IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
         IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
-        IDENTITY_AWS_WORKLOAD_CLIENT_SECRET_FILE: secretPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token',
       },
       clock: () => 1796400000,
     });
     const metadata = service.metadata();
     assert.equal(metadata.issuer, issuer);
     assert.equal(metadata.jwks_uri, issuer + '/jwks');
+    assert.equal(metadata.token_endpoint, 'https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token');
     assert.deepEqual(metadata.id_token_signing_alg_values_supported, ['ES384']);
     const jwk = service.jwks().keys[0];
     assert.equal(jwk.alg, 'ES384');
     assert.equal(jwk.crv, 'P-384');
 
-    const token = service.issueToken('Bearer ' + secret).access_token;
+    const token = service.issueToken(accessAssertion('a'.repeat(64))).access_token;
     const [header, payload, signature] = token.split('.');
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString('utf8')), {
@@ -46,7 +51,8 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(verify('sha384', Buffer.from(header + '.' + payload), {
       key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
     }, Buffer.from(signature, 'base64url')), true);
-    assert.throws(() => service.issueToken('Bearer ' + 'B'.repeat(64)), /authentication failed/);
+    assert.throws(() => service.issueToken('not-a-jwt'), /authentication failed/);
+    assert.throws(() => service.issueToken(accessAssertion('wrong-audience')), /authentication failed/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -58,23 +64,18 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     const keyPath = join(directory, 'signing-key.pem');
-    const secretPath = join(directory, 'client-secret');
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    writeFileSync(secretPath, 'A'.repeat(64), { mode: 0o400 });
+    const base = {
+      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://token.example/aws-email-oidc/token',
+    };
     assert.throws(() => createAwsWorkloadOidc({
-      env: {
-        IDENTITY_AWS_WORKLOAD_ISSUER: 'http://issuer.example/aws-email-oidc',
-        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
-        IDENTITY_AWS_WORKLOAD_CLIENT_SECRET_FILE: secretPath,
-      },
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'http://issuer.example/aws-email-oidc' },
     }), /HTTPS/);
     chmodSync(keyPath, 0o644);
     assert.throws(() => createAwsWorkloadOidc({
-      env: {
-        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://issuer.example/aws-email-oidc',
-        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
-        IDENTITY_AWS_WORKLOAD_CLIENT_SECRET_FILE: secretPath,
-      },
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://issuer.example/aws-email-oidc' },
     }), /owner-only/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
