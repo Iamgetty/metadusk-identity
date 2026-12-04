@@ -212,3 +212,10 @@ Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-0
 ## Acceptance decision
 
 The host qualification remains **OPEN** until all applicable items are evidenced on the exact reviewed host and image, all unresolved exceptions are accepted by the independent reviewer, and the release authority approves the result. Passing GitHub Actions or an ephemeral container run alone cannot close this qualification.
+
+## Project-owner approval update — 2026-12-04
+
+The project owner has confirmed approval of the existing retention approach, independent security review, MTS/provider scope and production release. These approvals are no longer outstanding owner decisions. The approved retention boundary remains the documented stateless/no-persistence MTS runtime; this approval does not authorize a new MTS database, cache, queue, evidence store, result ledger or telemetry store.
+
+MTS-HQ-128 (provider approval) and MTS-HQ-130 (owner release authorization) are owner-approved. The independent-review decision is owner-confirmed as approved; attach the independent reviewer report and remediation/retest evidence to the evidence bundle so the decision is auditable. MTS-HQ-038, MTS-HQ-039, MTS-HQ-040 and MTS-HQ-070 remain technical qualification items: approval does not deploy a restricted IAM role, configure SSM output retention, prove negative access, or execute the independent parser lifecycle tests. No production deployment or provider/country route activation occurs until those technical gates and exact-artifact release checks pass.
+
