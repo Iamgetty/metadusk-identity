@@ -47,3 +47,40 @@ No new EC2 instance, RDS instance, NAT Gateway, load balancer, EBS volume or oth
 7. **Release authorization:** PR #80 remains draft and unmerged. No production deployment or customer traffic cutover occurred.
 
 The existing MTS host has an automatic shutdown policy and is a non-production, single-host environment. This deployment must not be described as production-ready or used for real identity data.
+
+
+## Cloudflare private-origin integration progress (2026-12-04)
+
+The Cloudflare Workers VPC path has now been provisioned for the existing account
+subdomain `metadusk.workers.dev`; a custom domain is not required for this
+Worker-to-private-service path.
+
+- Public edge: `https://metadusk-identity.metadusk.workers.dev`.
+- Dedicated Cloudflare Tunnel: `metadusk-identity-vpc`
+  (`2223bd35-8b99-424b-961b-7c1e32d46ffb`).
+- DII VPC Service: `metadusk-dii-identity-api`
+  (`01a24093-3777-7cd0-9dc0-e818b99174e2`), HTTP
+  `172.22.0.4:8788`.
+- MTS VPC Service: `metadusk-mts-verification-api`
+  (`01a24093-3b3f-7492-8339-6ad95914c235`), HTTP
+  `172.21.0.2:8080`.
+- Worker bindings `DII_BACKEND` and `MTS_BACKEND` are configured as VPC
+  Service bindings. The Worker was redeployed with HTTP origin URLs matching
+  the registered private HTTP ports.
+- The live read-only host qualification confirmed DII identity/PostgreSQL/Mailpit
+  are healthy on `metadusk-dii-private`; MTS API is healthy on
+  `mts-parser-api-debian13-test`. Neither API has a host-published port.
+- The two VPC Services target only the DII API and MTS API. PostgreSQL, Mailpit,
+  and the network-none parser sidecar are not exposed.
+
+**Connector activation remains outstanding:** the new named tunnel is currently
+inactive and has no connections. The existing `metadusk-dii-cloudflared`
+container is still a Quick Tunnel targeting DII only; it is not the new named
+connector and must not be mistaken for a stable connection. The new connector
+must be installed on the host and given network reachability to the two API
+containers only. Until that happens, Worker `/health/ready` remains not ready
+and API requests fail closed with 503.
+
+This does not change the production blockers above. The runtime remains
+non-production; MTS verification activation remains blocked by the
+no-persistence release policy and independent qualification requirements.
