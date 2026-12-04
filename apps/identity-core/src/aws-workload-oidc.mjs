@@ -86,6 +86,7 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
         authorization_endpoint: issuer + '/authorize',
         token_endpoint: tokenUrl.href,
         jwks_uri: issuer + '/jwks',
+        claims_supported: ['aud', 'iat', 'iss', 'sub'],
         response_types_supported: ['id_token'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['ES384'],
