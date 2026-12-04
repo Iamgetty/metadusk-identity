@@ -165,11 +165,12 @@ The delegated customer-provider Compose profile above intentionally omits the op
 
 For the first-party staging authority, use the separate `Dockerfile.metadusk` and `deploy/docker-compose.metadusk.yml` profile:
 
-1. Prepare `/etc/metadusk-identity/identity.env` from `deploy/identity-metadusk.env.example`; provide a dedicated DII PostgreSQL `DATABASE_URL` and the approved signing-key, distributed rate-limiter and email-delivery provider module paths through the protected deployment environment.
-2. Keep the environment file root-owned and readable only by the service account/group. Install provider modules under root-controlled, non-writable directories. Do not put secret values in the repository.
-3. Set `METADUSK_IDENTITY_GID` to the read-only provider-module group ID.
-4. From `apps/identity-core`, build with `docker compose -f deploy/docker-compose.metadusk.yml build`.
-5. Start the isolated staging service with `docker compose -f deploy/docker-compose.metadusk.yml up -d`.
-6. Confirm readiness with `docker compose -f deploy/docker-compose.metadusk.yml ps` and the existing synthetic smoke script through the loopback reverse proxy.
+1. Create `/var/lib/metadusk-identity` on the existing host, owned by UID/GID 1000 with mode `0700`; this is local disk on the already-approved non-production host, not a new AWS resource.
+2. Prepare `/etc/metadusk-identity/identity.env` from `deploy/identity-metadusk.env.example`. It contains non-secret staging settings only.
+3. The isolated `staging-bootstrap` container creates a dedicated random database password, MFA encryption key and Ed25519 staging signing key in that local directory. It runs without network access, emits no secret values, and refuses to run outside staging. The files are owner-only and persist across container restarts.
+4. The DII PostgreSQL container reads its password from the protected local file. The DII identity container reads the MFA and signing keys from the same read-only mount. The database and Mailpit services share only the private internal Docker network with DII.
+5. From `apps/identity-core`, build with `docker compose -f deploy/docker-compose.metadusk.yml build`.
+6. Start the isolated staging service with `docker compose -f deploy/docker-compose.metadusk.yml up -d`.
+7. Confirm readiness with `docker compose -f deploy/docker-compose.metadusk.yml ps`, then run synthetic account, password-reset, email-verification and OIDC smoke tests. Mailpit is a local staging sink; it does not deliver real email.
 
 This profile includes the optional `pg` driver required by first-party DII, explicitly selects `IDENTITY_AUTHORITY=metadusk`, and runs only in staging. It publishes the service on host loopback, uses a read-only root filesystem, drops Linux capabilities, disables additional swap, and retains bounded CPU, memory, process and descriptor limits. It does not provision PostgreSQL, create cloud resources, configure production secrets or remove the production startup gate. Use only a dedicated approved DII database; never use TradeMate infrastructure.
