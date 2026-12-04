@@ -76,16 +76,16 @@ test('Nginx rate-limit zones are defined outside server context', async () => {
 
 test('container profile retains read-only root, dropped capabilities and private loopback publish', async () => {
   const compose = await readFile(composePath, 'utf8');
-  assert.match(compose, /127\\.0\\.0\\.1:8788:8788/);
-  assert.match(compose, /read_only:\s*true/);
-  assert.match(compose, /cap_drop:\s*\n\s*- ALL/);
-  assert.match(compose, /no-new-privileges:true/);
-  assert.match(compose, /\\/tmp:rw,noexec,nosuid/);
-  assert.match(compose, /pids_limit:\s*128/);
-  assert.match(compose, /mem_limit:\s*1g/);
-  assert.match(compose, /memswap_limit:\s*1g/);
-  assert.match(compose, /cpus:\s*2\.0/);
-  assert.match(compose, /nofile:[ \s\S]*soft: 4096[ \s\S]*hard: 4096/);
+  assert.ok(compose.includes('127.0.0.1:8788:8788'));
+  assert.ok(compose.includes('read_only: true'));
+  assert.ok(compose.includes('cap_drop:\n      - ALL'));
+  assert.ok(compose.includes('no-new-privileges:true'));
+  assert.ok(compose.includes('/tmp:rw,noexec,nosuid'));
+  assert.ok(compose.includes('pids_limit: 128'));
+  assert.ok(compose.includes('mem_limit: 1g'));
+  assert.ok(compose.includes('memswap_limit: 1g'));
+  assert.ok(compose.includes('cpus: 2.0'));
+  assert.ok(compose.includes('nofile:\n        soft: 4096\n        hard: 4096'));
 });
 
 const firstPartyEnvPath = fileURLToPath(new URL('../deploy/identity-metadusk.env.example', import.meta.url));
@@ -114,25 +114,25 @@ test('first-party DII staging image includes PostgreSQL and keeps the origin loo
     readFile(firstPartyDockerfilePath, 'utf8'),
     readFile(firstPartyComposePath, 'utf8'),
   ]);
-  assert.match(dockerfile, /npm ci --omit=dev --no-audit --no-fund/);
-  assert.doesNotMatch(dockerfile, /--omit=optional/);
-  assert.match(dockerfile, /IDENTITY_AUTHORITY=metadusk/);
-  assert.match(dockerfile, /IDENTITY_PERSISTENCE=postgres/);
-  assert.match(dockerfile, /COPY migrations \\.\\/migrations/);
-  assert.match(compose, /dockerfile: Dockerfile\\.metadusk/);
-  assert.match(compose, /IDENTITY_AUTHORITY: metadusk/);
-  assert.match(compose, /IDENTITY_PERSISTENCE: postgres/);
-  assert.match(compose, /IDENTITY_AUTO_MIGRATE: \"true\"/);
-  assert.match(compose, /127\\.0\\.0\\.1:8788:8788/);
-  assert.match(compose, /read_only:\s*true/);
-  assert.match(compose, /cap_drop:\s*\n\s*- ALL/);
-  assert.match(compose, /no-new-privileges:true/);
-  assert.match(compose, /memswap_limit:\s*512m/);
-  assert.match(compose, /mem_limit:\s*512m/);
-  assert.match(compose, /cpus:\s*1\.0/);
-  assert.match(compose, /image: postgres:17-alpine/);
-  assert.match(compose, /container_name: metadusk-dii-postgres/);
-  assert.match(compose, /container_name: metadusk-dii-mailpit/);
-  assert.match(compose, /internal:\s*true/);
-  assert.match(compose, /IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE/);
+  assert.ok(dockerfile.includes('npm ci --omit=dev --no-audit --no-fund'));
+  assert.ok(!dockerfile.includes('--omit=optional'));
+  assert.ok(dockerfile.includes('IDENTITY_AUTHORITY=metadusk'));
+  assert.ok(dockerfile.includes('IDENTITY_PERSISTENCE=postgres'));
+  assert.ok(dockerfile.includes('COPY migrations ./migrations'));
+  assert.ok(compose.includes('dockerfile: Dockerfile.metadusk'));
+  assert.ok(compose.includes('IDENTITY_AUTHORITY: metadusk'));
+  assert.ok(compose.includes('IDENTITY_PERSISTENCE: postgres'));
+  assert.ok(compose.includes('IDENTITY_AUTO_MIGRATE: "true"'));
+  assert.ok(compose.includes('127.0.0.1:8788:8788'));
+  assert.ok(compose.includes('read_only: true'));
+  assert.ok(compose.includes('cap_drop:\n      - ALL'));
+  assert.ok(compose.includes('no-new-privileges:true'));
+  assert.ok(compose.includes('memswap_limit: 512m'));
+  assert.ok(compose.includes('mem_limit: 512m'));
+  assert.ok(compose.includes('cpus: 1.0'));
+  assert.ok(compose.includes('image: postgres:17-alpine'));
+  assert.ok(compose.includes('container_name: metadusk-dii-postgres'));
+  assert.ok(compose.includes('container_name: metadusk-dii-mailpit'));
+  assert.ok(compose.includes('internal: true'));
+  assert.ok(compose.includes('IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE'));
 });
