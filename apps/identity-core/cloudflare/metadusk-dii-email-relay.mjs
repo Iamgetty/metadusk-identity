@@ -29,7 +29,7 @@ async function getJwks() {
   const response = await fetch(JWKS_URL, {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(5000),
-    redirect: "error"
+    redirect: "manual"
   });
   if (!response.ok) throw new Error("DII public signing keys are unavailable.");
   const document = await response.json();
@@ -100,7 +100,7 @@ async function getTemporaryCredentials(env) {
     },
     body: JSON.stringify({ grant_type: "client_credentials" }),
     signal: AbortSignal.timeout(8000),
-    redirect: "error"
+    redirect: "manual"
   });
   if (!tokenResponse.ok) throw new Error("DII workload token endpoint rejected the request.");
   const token = await tokenResponse.json();
@@ -122,7 +122,7 @@ async function getTemporaryCredentials(env) {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: form.toString(),
     signal: AbortSignal.timeout(8000),
-    redirect: "error"
+    redirect: "manual"
   });
   const xml = await stsResponse.text();
   if (!stsResponse.ok) throw new Error("AWS STS rejected the DII workload identity (" + stsResponse.status + ").");
@@ -176,7 +176,7 @@ async function sendSes(credentials, input) {
     },
     body,
     signal: AbortSignal.timeout(10000),
-    redirect: "error"
+    redirect: "manual"
   });
   if (!response.ok) throw new Error("SES rejected the email (" + response.status + ").");
   const result = await response.json();
