@@ -3,6 +3,7 @@ import { createSyntheticPdf } from './synthetic-pdf.mjs';
 import assert from 'node:assert/strict';
 import { executeStatelessVerification } from '../dist/stateless-verification.js';
 import { CoverageUnavailableError } from '../dist/country-coverage.js';
+import { AsyncCallbackUnavailableError } from '../dist/provider-execution.js';
 import { VerificationRequestValidationError } from '../dist/request-validation.js';
 import { createSyntheticMrzPng } from './synthetic-mrz-png.mjs';
 import { createSyntheticJpeg } from './synthetic-jpeg.mjs';
@@ -48,6 +49,65 @@ function setup(verify = async () => ({
   };
   return { adapter, calls: () => calls };
 }
+
+test('submits async-capable adapters using trusted tenant callback configuration and returns accepted only', async () => {
+  const { adapter, calls } = setup();
+  let submittedContext;
+  adapter.submitAsync = async (_request, context) => { submittedContext = context; };
+  request.correlationId = 'opaque-customer-attempt-789';
+  const tenantCallbackRegistry = {
+    'tenant-1': {
+      callbackUrl: 'https://hooks.customer.example/events',
+      callbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
+      allowedHosts: ['hooks.customer.example'],
+    },
+  };
+  const result = await executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'kyc', request,
+    registry: coverage, adapters: [adapter], now: () => new Date(fixed),
+    asyncCallback: {
+      stateEncryptionKey: Buffer.alloc(32, 4),
+      mtsCallbackBaseUrl: 'https://mts.example.com',
+      allowedMtsCallbackHosts: ['mts.example.com'],
+      tenantCallbackRegistry,
+      expiresAt: fixed.getTime() + 60_000,
+    },
+  });
+  assert.equal(result.status, 'accepted');
+  assert.equal(result.outcome, undefined);
+  assert.deepEqual(result.checks, []);
+  assert.equal(calls(), 0, 'the synchronous adapter method must not run');
+  assert.equal(submittedContext.tenantId, 'tenant-1');
+  assert.equal(submittedContext.callback.correlationId, 'opaque-customer-attempt-789');
+  assert.equal(submittedContext.callback.tenantCallbackRegistry, tenantCallbackRegistry);
+  assert.equal(JSON.stringify(result).includes('approved-ng-kyc'), false);
+  assert.equal(JSON.stringify(result).includes('customer-webhook-secret'), false);
+});
+
+test('async adapters fail closed when callback configuration or customer correlation is missing', async () => {
+  const { adapter, calls } = setup();
+  adapter.submitAsync = async () => { throw new Error('must not submit'); };
+  request.correlationId = 'opaque-customer-attempt-789';
+  await assert.rejects(() => executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'kyc', request,
+    registry: coverage, adapters: [adapter], now: () => new Date(fixed),
+  }), AsyncCallbackUnavailableError);
+  assert.equal(calls(), 0);
+
+  request.correlationId = undefined;
+  await assert.rejects(() => executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'kyc', request,
+    registry: coverage, adapters: [adapter], now: () => new Date(fixed),
+    asyncCallback: {
+      stateEncryptionKey: Buffer.alloc(32, 4),
+      mtsCallbackBaseUrl: 'https://mts.example.com',
+      allowedMtsCallbackHosts: ['mts.example.com'],
+      tenantCallbackRegistry: {},
+      expiresAt: fixed.getTime() + 60_000,
+    },
+  }), VerificationRequestValidationError);
+  assert.equal(calls(), 0);
+});
 
 test('selects a later approved adapter when the first lacks the requested kind', async () => {
   const first = setup().adapter;
