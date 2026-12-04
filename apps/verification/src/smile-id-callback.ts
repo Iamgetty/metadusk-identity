@@ -35,6 +35,7 @@ export interface NormalizedSmileIdCallback {
   final: boolean;
   timestamp: string;
   actions: Readonly<Record<string, string>>;
+  unrecognizedActionCount: number;
 }
 
 export class SmileIdCallbackValidationError extends Error {
@@ -87,10 +88,10 @@ export function normalizeSmileIdCallback(
   }
 
   const actions: Record<string, string> = {};
+  let unrecognizedActionCount = 0;
   for (const [key, value] of Object.entries(payload.Actions)) {
-    if (key.length <= 64 && SAFE_ACTIONS.has(key) && typeof value === 'string' && value.length <= 64 && SAFE_ACTION_VALUES.has(value)) {
-      actions[key] = value;
-    }
+    if (SAFE_ACTIONS.has(key) && SAFE_ACTION_VALUES.has(value as string)) actions[key] = value as string;
+    else unrecognizedActionCount += 1;
   }
 
   return Object.freeze({
@@ -104,5 +105,6 @@ export function normalizeSmileIdCallback(
     final: payload.IsFinalResult === 'true' || payload.IsFinalResult === true,
     timestamp: payload.timestamp,
     actions: Object.freeze(actions),
+    unrecognizedActionCount,
   });
 }
