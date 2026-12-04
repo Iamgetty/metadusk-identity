@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdSignature, smileIdApiOrigin } from './smile-id-auth.js';
+import { createMtsCallbackStateToken, createMtsProviderCallbackUrl } from './provider-callback-relay.js';
 
 const MAX_ARCHIVE_BYTES = 12 * 1024 * 1024;
 const ALLOWED_UPLOAD_HOSTS = new Set([
@@ -475,6 +476,52 @@ export function buildSmileIdEvidenceArchive(images: readonly SmileIdEvidenceImag
  * an MTS-owned receiver; this function returns internal adapter references only.
  * The ZIP buffer is zeroed on both success and failure after the PUT settles.
  */
+export interface SmileIdCustomerCallbackJobInput {
+  jobType: number;
+  mtsCallbackBaseUrl: string;
+  allowedMtsCallbackHosts: readonly string[];
+  customerCallbackUrl: string;
+  customerCallbackSecret: string;
+  allowedCustomerCallbackHosts: readonly string[];
+  correlationId: string;
+  callbackExpiresAt: number;
+  userReference?: string;
+}
+
+/**
+ * Creates an encrypted callback state and submits an upstream job whose callback
+ * points only to MTS. Customer destination and signing secret remain encrypted
+ * inside the short-lived state token; this function returns internal refs only.
+ */
+export async function submitSmileIdWebApiJobWithCustomerCallback(
+  configuration: SmileIdConfiguration,
+  callbackStateKey: Uint8Array,
+  input: SmileIdCustomerCallbackJobInput,
+  images: readonly SmileIdEvidenceImage[],
+  options: { fetcher?: typeof fetch; signal?: AbortSignal; now?: () => Date } = {},
+): Promise<SmileIdPreparedJob> {
+  const now = options.now?.().getTime() ?? Date.now();
+  const stateToken = createMtsCallbackStateToken(callbackStateKey, {
+    callbackUrl: input.customerCallbackUrl,
+    callbackSecret: input.customerCallbackSecret,
+    correlationId: input.correlationId,
+    allowedCustomerCallbackHosts: input.allowedCustomerCallbackHosts,
+    expiresAt: input.callbackExpiresAt,
+  }, now);
+  const mtsCallbackUrl = createMtsProviderCallbackUrl(
+    input.mtsCallbackBaseUrl,
+    stateToken,
+    input.allowedMtsCallbackHosts,
+  );
+  return submitSmileIdWebApiJob(configuration, {
+    jobType: input.jobType,
+    mtsCallbackUrl,
+    allowedMtsCallbackHosts: input.allowedMtsCallbackHosts,
+    correlationId: input.correlationId,
+    ...(input.userReference === undefined ? {} : { userReference: input.userReference }),
+  }, images, options);
+}
+
 export async function submitSmileIdWebApiJob(
   configuration: SmileIdConfiguration,
   input: SmileIdWebApiJobInput,
