@@ -71,3 +71,23 @@ test('authenticated password changes have independent subject and IP rate-limit 
  assert.equal(await limiter(request),false);
  assert.equal(await limiter({action:'password_reset_request',subject:'identity:mdi_test',requestContext:{ipAddress:'192.0.2.44'}}),true,'password-change attempts must not consume password-reset buckets');
 });
+
+test('PostgreSQL rate limiter has a policy for every account-security HTTP action', async () => {
+  const actions = [
+    'identity_registration', 'authentication_login', 'password_reset_request',
+    'password_reset_complete', 'email_verification_request', 'email_verification_complete',
+    'account_deletion_cancel', 'account_deletion_request', 'session_list', 'session_revoke',
+    'organisation_session_list', 'organisation_session_revoke', 'session_revoke_all',
+    'password_change', 'mfa_login', 'mfa_enrollment_begin', 'mfa_enrollment_confirm',
+    'mfa_disable_challenge', 'mfa_disable',
+  ];
+  const client = {
+    async query() { return { rows: [{ attempts: 1 }] }; },
+    release() {},
+  };
+  const pool = { connect: async () => client, query: async () => ({ rows: [{ ok: 1 }] }) };
+  const limiter = createPostgresAccountSecurityRateLimiter({ pool, now: () => 1_800_000_000_000 });
+  for (const action of actions) {
+    assert.equal(await limiter({ action, subject: 'synthetic-subject', requestContext: { ipAddress: '127.0.0.1' } }), true, action);
+  }
+});
