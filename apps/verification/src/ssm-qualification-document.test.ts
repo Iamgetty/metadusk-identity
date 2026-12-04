@@ -25,7 +25,8 @@ test('MTS qualification SSM document is fixed, read-only and avoids secret conte
   assert.match(source, /docker inspect/);
   assert.match(source, /log_driver=/);
   assert.match(source, /python3 -c/);
-  assert.doesNotMatch(source, /\\{\\{|\\}\\}/, 'SSM document must not contain Go-template braces that SSM parses as parameters');
+  assert.equal(source.includes('{{'), false, 'SSM must not parse Go-template open braces as parameters');
+  assert.equal(source.includes('}}'), false, 'SSM must not parse Go-template close braces as parameters');
   assert.match(source, /findmnt/);
   assert.match(source, /stat -c/);
   assert.match(source, /rpm -qa/);
