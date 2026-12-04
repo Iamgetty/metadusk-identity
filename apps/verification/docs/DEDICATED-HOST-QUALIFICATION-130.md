@@ -221,6 +221,9 @@ MTS-HQ-128 (provider approval) and MTS-HQ-130 (owner release authorization) are 
 
 ## AWS control-plane recheck — 2026-12-04
 
+The fixed read-only SSM document was subsequently deployed as `MTS-ReadOnly-Qualification-Document` (version 1, SHA-256 `2e1541de049fc0fcf03c337f93b00cf80c0360d9598a41ecc3a0ad739d5af609`) and AWS reports it Active. The first deployment attempt exposed an AWS SSM document parser collision with Docker Go-template braces; the repository source was corrected to parse `docker inspect` JSON with Python instead, and the deployed document now matches that fixed read-only design. It has **not** been executed on the host: the connector still uses the broad administrator principal, so host execution is deferred until the restricted operator boundary is deployed and verified.
+
+
 Read-only AWS API inspection reconfirmed the dedicated non-production MTS instance is running in `eu-north-1` as `i-0ecdbd413082e2c08`, tagged for Metadusk Identity/MTS/non-production, with IMDSv2 required and the dedicated security group attached. The EC2 instance profile uses `MetaduskMTSNonProdSSMRole`: its trust is EC2-only, its attached managed policy is `AmazonSSMManagedInstanceCore`, and its sole inline Secrets Manager permission is `GetSecretValue` on the exact Smile ID sandbox secret ARN. The managed node is online.
 
 The AWS API inspection also confirmed the active connector principal is `AccountFullAccessRole` with `AdministratorAccess`. No MTS-named SSM document is deployed in `eu-north-1`; the repository's fixed read-only qualification document remains a source artifact only. Therefore MTS-HQ-038 and MTS-HQ-040 remain open: a restricted, named human operator role and effective deny tests are not deployed. MTS-HQ-039 remains open: the approved command-output/session logging and retention configuration has not been demonstrated in AWS. No IAM, SSM, EC2, network, secret or runtime changes were made during this inspection.
