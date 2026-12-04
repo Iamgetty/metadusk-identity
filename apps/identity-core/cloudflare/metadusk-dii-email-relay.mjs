@@ -20,6 +20,33 @@ function decodeBase64Url(value) {
 function decodeJsonPart(value) {
   return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
 }
+async function readLimitedJson(request, maxBytes) {
+  const reader = request.body?.getReader();
+  if (!reader) return {};
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw Object.assign(new Error("Payload too large."), { status: 413 });
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
 async function getJwks() {
   if (cachedJwks && cachedJwksUntil > Date.now()) return cachedJwks;
   const response = await fetch(JWKS_URL, {
@@ -143,7 +170,12 @@ export default {
     if (Number(request.headers.get("content-length") || 0) > 16000) return new Response("Payload too large", { status: 413 });
 
     let input;
-    try { input = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
+    try {
+      input = await readLimitedJson(request, 16000);
+    } catch (error) {
+      if (error?.status === 413) return new Response("Payload too large", { status: 413 });
+      return new Response("Invalid JSON", { status: 400 });
+    }
     const { to, subject, text, purpose, idempotencyKey } = input || {};
     if (!validEmail(to) || typeof subject !== "string" || subject.length > 160 ||
         typeof text !== "string" || text.length > 10000 ||
