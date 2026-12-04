@@ -73,6 +73,8 @@ export interface TransactionVerificationContext {
 
 export interface CreateVerificationRequest {
   kind: VerificationKind;
+  /** Customer-generated opaque reference used only for asynchronous callback correlation. */
+  correlationId?: string;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
