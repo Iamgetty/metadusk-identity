@@ -1,0 +1,49 @@
+# DII shared-host staging deployment record
+
+**Recorded:** 2026-12-04  
+**Status:** Staging deployed and smoke-tested; not a production release  
+**Repository:** `Iamgetty/metadusk-identity`  
+**Branch head:** `b360ce07c7a10d7ba6c48b3ff827bdb9839af0fc`  
+**Pull request:** [#80](https://github.com/Iamgetty/metadusk-identity/pull/80) — open, draft, unmerged
+
+## Deployment
+
+DII is running as a separate first-party service on the existing `metadusk-mts-nonprod` EC2 host in `eu-north-1`. The host is shared at the VM level only; the MTS containers were not replaced or reconfigured.
+
+The DII staging stack contains:
+
+- `metadusk-dii-identity`: first-party DII Node 24 service, 512 MiB memory limit
+- `metadusk-dii-postgres`: dedicated PostgreSQL 17 container and local Docker data volume, 256 MiB memory limit
+- `metadusk-dii-mailpit`: private staging-only email sink, 96 MiB memory limit
+- `metadusk-dii-staging-bootstrap`: one-shot, network-disabled bootstrap that creates local staging-only database, MFA and Ed25519 signing secrets without emitting their values
+
+The DII services use the `metadusk-dii-private` Docker network (`internal=true)). No service port is published on the host. The database is not shared with TradeMate or MTS. Mailpit does not deliver real email. The DII staging providers and local signing key are not approved production dependencies.
+
+## Verification completed
+
+- First-party DII image build and Docker Compose validation passed.
+- Full verification-platform CI passed on the recorded branch head (workflow run `47292439390`).
+- GitHub-hosted staging runtime smoke passed (workflow run `47292439241`).
+- Host dependency qualification passed for PostgreSQL connection and migrations, Ed25519 signing, PostgreSQL rate-limit writes, and Mailpit SMTP health.
+- Host API smoke passed for synthetic account registration, email verification, login, password recovery, re-login, TOTP MFA enrollment, account-deletion grace-period request and cancellation.
+- DII identity, PostgreSQL and Mailpit containers reported healthy after deployment.
+- Existing MTS production-qualification and parser-sidecar containers remained running; the MTS qualification container remained healthy.
+- AWS NAT Gateway inventory in `eu-north-1` returned zero active/pending/deleting NAT Gateways.
+
+All smoke identities and messages were synthetic. No live Smile ID jobs were submitted.
+
+## Cost and isolation controls
+
+No new EC2 instance, RDS instance, NAT Gateway, load balancer, EBS volume or other AWS infrastructure was provisioned. PostgreSQL uses a Docker volume on the existing host disk. Container memory and CPU are bounded. The DII network has no published ports and no external container egress.
+
+## Production blockers — still open
+
+1. **Cloudflare origin:** the connected Cloudflare account currently exposes only the `trademate.cfd` zone and TradeMate Worker domains. The `metadusk-identity` Worker has no bindings. No Metadusk domain or verified DII origin is connected. Do not route DII through the TradeMate zone.
+2. **Production signing and MFA keys:** the current local file-backed Ed25519 key and generated MFA key are staging-only. Production key custody/rotation and approved provider modules remain unqualified.
+3. **Email delivery:** Mailpit is a non-delivering staging sink. A production email provider and deliverability qualification remain outstanding.
+4. **Recovery:** the PostgreSQL Docker volume survives container restart but is on the same host. No off-host backup, point-in-time recovery or independent restore exercise has been qualified. This staging arrangement is not disaster recovery.
+5. **MTS independent review:** CI image-isolation qualification passed, but the independent parser-isolation/lifecycle and external security reviews remain open.
+6. **Smile ID evidence:** project-owner confirmation that approval was granted is recorded. The signed approval artifact and exact country/product scope still need to be attached to the evidence bundle. No live provider activation has occurred.
+7. **Release authorization:** PR #80 remains draft and unmerged. No production deployment or customer traffic cutover occurred.
+
+The existing MTS host has an automatic shutdown policy and is a non-production, single-host environment. This deployment must not be described as production-ready or used for real identity data.
