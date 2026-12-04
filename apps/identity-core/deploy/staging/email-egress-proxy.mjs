@@ -24,6 +24,30 @@ export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
       response.end('{"ok":true}');
       return;
     }
+    if (request.method === 'GET' && url.pathname === '/health/sts') {
+      const authorization = request.headers.authorization || '';
+      if (!/^Bearer [A-Za-z0-9_.-]{100,4096}$/.test(authorization)) {
+        response.writeHead(401, { 'cache-control': 'no-store' });
+        response.end('Unauthorized');
+        return;
+      }
+      try {
+        const upstream = await fetchImpl(WORKER_BASE + '/health/sts', {
+          headers: { authorization },
+          signal: AbortSignal.timeout(12000),
+          redirect: 'error',
+        });
+        response.writeHead(upstream.status, {
+          'content-type': upstream.headers.get('content-type') || 'application/json',
+          'cache-control': 'no-store',
+        });
+        response.end(await upstream.text());
+      } catch {
+        response.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end('{"configured":false,"awsStsAssumeRole":false}');
+      }
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/health') {
       try {
         const upstream = await fetchImpl(WORKER_BASE + '/health', {
