@@ -3,7 +3,7 @@
 **Recorded:** 2026-12-04  
 **Status:** Staging deployed and smoke-tested; not a production release  
 **Repository:** `Iamgetty/metadusk-identity`  
-**Branch head:** `b360ce07c7a10d7ba6c48b3ff827bdb9839af0fc`  
+**Runtime application commit:** `b360ce07c7a10d7ba6c48b3ff827bdb9839af0fc`  
 **Pull request:** [#80](https://github.com/Iamgetty/metadusk-identity/pull/80) — open, draft, unmerged
 
 ## Deployment
