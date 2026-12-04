@@ -481,6 +481,8 @@ export interface SmileIdCustomerCallbackJobInput {
   jobType: number;
   mtsCallbackBaseUrl: string;
   allowedMtsCallbackHosts: readonly string[];
+  /** Tenant identity copied from the validated authorization context. */
+  tenantId: string;
   /** Resolved exclusively from operator-controlled tenant configuration. */
   tenantCallback: ResolvedTenantCallbackTarget;
   correlationId: string;
@@ -501,7 +503,8 @@ export async function submitSmileIdWebApiJobWithCustomerCallback(
   options: { fetcher?: typeof fetch; signal?: AbortSignal; now?: () => Date } = {},
 ): Promise<SmileIdPreparedJob> {
   assertResolvedTenantCallbackTarget(input.tenantCallback);
-  if (input.tenantCallback.tenantId.length < 1 || input.tenantCallback.tenantId.length > 128 ||
+  if (typeof input.tenantId !== 'string' || input.tenantCallback.tenantId !== input.tenantId ||
+      input.tenantCallback.tenantId.length < 1 || input.tenantCallback.tenantId.length > 128 ||
       typeof input.correlationId !== 'string' || input.correlationId.length < 1 || input.correlationId.length > 128 ||
       /[\\u0000-\\u001f\\u007f]/.test(input.correlationId)) {
     throw new SmileIdWebApiError();
