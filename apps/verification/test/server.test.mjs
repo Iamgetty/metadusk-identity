@@ -77,6 +77,77 @@ function approvedRuntime(overrides = {}) {
   };
 }
 
+test('authenticated verification requests submit async jobs with trusted tenant callback configuration', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  let submittedContext;
+  const tenantCallbackRegistry = {
+    'tenant-a': {
+      callbackUrl: 'https://hooks.customer.example/events',
+      callbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
+      allowedHosts: ['hooks.customer.example'],
+    },
+  };
+  const runtime = approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+    tenantCallbackRegistry,
+  });
+  runtime.providerAdapters[0].submitAsync = async (_request, context) => {
+    submittedContext = context;
+  };
+  const callbackRelay = {
+    configuration: { partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key' },
+    encryptionKey: Buffer.alloc(32, 5),
+    mtsCallbackBaseUrl: 'https://mts.example.com',
+    allowedMtsCallbackHosts: ['mts.example.com'],
+  };
+  const server = createVerificationServer(runtime, callbackRelay);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/v1/products/kyc/verifications`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${'a'.repeat(40)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        kind: 'government_id',
+        countryCode: 'NG',
+        correlationId: 'opaque-customer-attempt-202',
+        subject: { reference: 'customer-ref-202', type: 'individual' },
+        consent: {
+          captured: true,
+          capturedAt: new Date(Date.now() - 1000).toISOString(),
+          noticeVersion: 'notice-v1',
+        },
+        evidence: [{
+          type: 'government_id_front',
+          mediaType: 'application/pdf',
+          data: createSyntheticPdf().toString('base64'),
+        }],
+      }),
+    });
+    assert.equal(response.status, 202);
+    const body = await response.json();
+    assert.equal(body.verification.status, 'accepted');
+    assert.deepEqual(body.verification.checks, []);
+    assert.equal(submittedContext.tenantId, 'tenant-a');
+    assert.equal(submittedContext.callback.correlationId, 'opaque-customer-attempt-202');
+    assert.equal(submittedContext.callback.tenantCallbackRegistry, tenantCallbackRegistry);
+    const serialized = JSON.stringify(body);
+    assert.equal(serialized.includes('customer-webhook-secret'), false);
+    assert.equal(serialized.includes('sandbox-partner'), false);
+    assert.equal(serialized.includes('customer.example'), false);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
 test('verification defaults to fail-closed outside explicit local test/development or approved staging', async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousStagingApproval = process.env.METADUSK_VERIFICATION_STAGING_APPROVED;
