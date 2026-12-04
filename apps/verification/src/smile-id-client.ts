@@ -133,8 +133,8 @@ function clearStrings(value: unknown): void {
 
 /**
  * Executes Smile ID Basic KYC (synchronous IDApi endpoint). This path is for
- * identity-number checks; biometric/document-image jobs use Smile ID's separate
- * asynchronous Web API and must use the customer-controlled callback workflow.
+ * identity-number checks; biometric/document-image jobs use the internal
+ * asynchronous adapter and MTS-owned callback relay.
  *
  * Raw ID details and the provider response are scrubbed best-effort and are
  * never included in the returned domain result or error message.
