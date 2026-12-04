@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:net';
 import { createSmileIdSignature } from './smile-id-auth.js';
 import { createMtsCallbackStateToken } from './provider-callback-relay.js';
 import { createVerificationServer } from './server.js';
@@ -64,9 +63,12 @@ test('internal callback ingress acknowledges only validated events and hides ups
   await withServer(async origin => {
     let outboundBody = '';
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (_input, init) => {
-      outboundBody = String(init?.body);
-      return new Response(null, { status: 204 });
+    globalThis.fetch = async (input, init) => {
+      if (String(input).startsWith('https://customer.example.com/')) {
+        outboundBody = String(init?.body);
+        return new Response(null, { status: 204 });
+      }
+      return originalFetch(input, init);
     };
     try {
       const response = await fetch(`${origin}/internal/callbacks/${token()}`, {
@@ -75,7 +77,9 @@ test('internal callback ingress acknowledges only validated events and hides ups
         body: JSON.stringify(providerPayload()),
       });
       assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { status: 'accepted', requestId: (await response.clone().json()).requestId });
+      const acknowledgement = await response.json() as { status: string; requestId: string };
+      assert.equal(acknowledgement.status, 'accepted');
+      assert.equal(typeof acknowledgement.requestId, 'string');
       assert.equal(outboundBody.includes('smile-id'), false);
       assert.equal(outboundBody.includes('upstream-job-789'), false);
       assert.equal(outboundBody.includes('Sensitive identity data'), false);
