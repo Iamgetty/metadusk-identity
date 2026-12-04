@@ -109,7 +109,8 @@ test('relays only normalized MTS event fields to the customer endpoint', async (
 
 test('rejects altered, expired and malformed encrypted callback state', async () => {
   const token = stateToken();
-  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, token.slice(0, -1) + 'A', callback(), {
+  const tampered = (token[0] === 'A' ? 'B' : 'A') + token.slice(1);
+  await assert.rejects(() => relayProviderCallback(providerConfiguration, key, tampered, callback(), {
     now: () => now,
     fetcher: async () => { throw new Error('must not send'); },
   }), ProviderCallbackRelayError);
