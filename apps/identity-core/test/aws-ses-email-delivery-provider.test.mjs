@@ -97,7 +97,7 @@ test('AWS SES adapter retrieves short-lived credentials from an isolated ECS tas
   });
   assert.equal(calls[0].url, 'http://169.254.170.2/v2/credentials/task');
   assert.equal(calls[0].options.headers.Authorization, 'test-task-token');
-  assert.match(calls[1].options.headers.authorization, /Credential=ASIAEXAMPLE\\//);
+  assert.ok(calls[1].options.headers.authorization.includes('Credential=ASIAEXAMPLE/'));
   assert.equal(calls[1].options.headers['x-amz-security-token'], 'temporary-session-token');
 });
 
