@@ -18,7 +18,7 @@
 - Run host checks only on a dedicated, approved, non-production MTS host; never use the shared TradeMate host.
 - Use synthetic payloads only. Do not submit real identity documents, biometrics, customer records or provider credentials.
 - Do not create infrastructure or incur new cloud spend without explicit approval. The existing 22-hour host timer is not a hard AWS billing cap.
-- Keep production verification disabled until independent review and release approval.
+- Keep production verification disabled until the approved technical qualification gates, exact-artifact release checks and route-specific activation controls are satisfied. Owner approvals for retention, independent review, provider scope and production release were confirmed on 2026-12-04.
 - CI and host sidecar smoke tests are source/build and synthetic runtime evidence. The latest run adds full x86_64 isolated-sidecar failure/recovery checks and native AArch64 syscall-denial checks; they do not replace independent security or privacy/legal qualification.
 
 ## Qualification checklist
