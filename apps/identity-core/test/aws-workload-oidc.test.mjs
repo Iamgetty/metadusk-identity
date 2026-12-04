@@ -38,7 +38,7 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(jwk.alg, 'ES384');
     assert.equal(jwk.crv, 'P-384');
 
-    const token = service.issueToken(accessAssertion('a'.repeat(64))).access_token;
+    const token = service.issueToken(accessAssertion('a'.repeat(64))).id_token;
     const [header, payload, signature] = token.split('.');
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString('utf8')), {
