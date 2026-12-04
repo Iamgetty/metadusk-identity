@@ -104,3 +104,27 @@ test('first-party staging templates use Metadusk Identity audience and no legacy
     assert.doesNotMatch(content, /mcs\.metadusk\.example|MCS Security/i, name);
   }
 });
+
+
+const firstPartyDockerfilePath = fileURLToPath(new URL('../Dockerfile.metadusk', import.meta.url));
+const firstPartyComposePath = fileURLToPath(new URL('../deploy/docker-compose.metadusk.yml', import.meta.url));
+
+test('first-party DII staging image includes PostgreSQL and keeps the origin loopback-only', async () => {
+  const [dockerfile, compose] = await Promise.all([
+    readFile(firstPartyDockerfilePath, 'utf8'),
+    readFile(firstPartyComposePath, 'utf8'),
+  ]);
+  assert.match(dockerfile, /npm ci --omit=dev --no-audit --no-fund/);
+  assert.doesNotMatch(dockerfile, /--omit=optional/);
+  assert.match(dockerfile, /IDENTITY_AUTHORITY=metadusk/);
+  assert.match(dockerfile, /IDENTITY_PERSISTENCE=postgres/);
+  assert.match(compose, /dockerfile: Dockerfile\.metadusk/);
+  assert.match(compose, /IDENTITY_AUTHORITY: metadusk/);
+  assert.match(compose, /IDENTITY_PERSISTENCE: postgres/);
+  assert.match(compose, /IDENTITY_AUTO_MIGRATE: "true"/);
+  assert.match(compose, /127\.0\.0\.1:8788:8788/);
+  assert.match(compose, /read_only:\s*true/);
+  assert.match(compose, /cap_drop:\s*\n\s*- ALL/);
+  assert.match(compose, /no-new-privileges:true/);
+  assert.match(compose, /memswap_limit:\s*1g/);
+});
