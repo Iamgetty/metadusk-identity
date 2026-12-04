@@ -1,6 +1,6 @@
 # MTS Dedicated Non-Production Host Qualification — 130 Items
 
-**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification; residual high-severity image findings, content-level secret scan, remaining edge-case tests, telemetry and independent acceptance remain open.**  
+**Status: PARTIAL — dedicated non-production host and isolated parser sidecar passed synthetic runtime qualification. Latest exact-head CI (2026-12-04, commit `8a1d6a6df1def809576f69e7443a64b35fc5623e`) passed all 12 verification jobs, including the x86_64 isolated parser runtime, native AArch64 syscall-denial probe, SDK tests, secret/dependency/SBOM checks and release-boundary gate. Residual high-severity image findings from the recorded host scan, restricted operator access, independent security/privacy review and explicit release approval remain open.**  
 **Scope: MTS customer-installed runtime only.** This qualification does not introduce or require an MTS-owned database, durable cache, queue, object storage, evidence store, identity store or telemetry store. DII PostgreSQL backup/restore qualification remains separate.
 
 ## Current discovery baseline
@@ -19,7 +19,7 @@
 - Use synthetic payloads only. Do not submit real identity documents, biometrics, customer records or provider credentials.
 - Do not create infrastructure or incur new cloud spend without explicit approval. The existing 22-hour host timer is not a hard AWS billing cap.
 - Keep production verification disabled until independent review and release approval.
-- CI and host sidecar smoke tests are useful source/build evidence but do not replace full timeout/cancellation, external telemetry, independent security or privacy/legal qualification.
+- CI and host sidecar smoke tests are source/build and synthetic runtime evidence. The latest run adds full x86_64 isolated-sidecar failure/recovery checks and native AArch64 syscall-denial checks; they do not replace independent security or privacy/legal qualification.
 
 ## Qualification checklist
 
@@ -184,7 +184,7 @@
 - [x] MTS-HQ-121: Store the qualification record in the repository with exact commit and image digests.
 - [x] MTS-HQ-122: Attach sanitized host inventory, parser-sidecar, tmpfs, cgroup and effective host persistence evidence to the qualification record.
 - [x] MTS-HQ-123: Attach container inspection, mount, capability and network-isolation evidence.
-- [x] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture. Native x86_64 and AArch64 GitHub Actions runners compiled and executed the production launcher with a probe; both verified AF_UNIX socketpair/send/receive remains available while socket(AF_INET), connect, bind, listen, accept, accept4 and io_uring_setup/enter/register return EPERM. The full Docker runtime qualification remains separately evidenced on x86_64.
+- [x] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture. Native x86_64 and AArch64 GitHub Actions runners compiled and executed the production launcher with a probe; both verified AF_UNIX socketpair/send/receive remains available while socket(AF_INET), connect, bind, listen, accept, accept4 and io_uring_setup/enter/register return EPERM. The full Docker runtime qualification remains separately evidenced on x86_64; the AArch64 result is a native syscall-denial probe, not a full ARM64 Docker runtime qualification.
 - [x] MTS-HQ-125: Attach synthetic test results and confirm no real customer or provider data was used.
 - [x] MTS-HQ-126: Record all exceptions, failed tests, missing permissions and unverified assumptions.
 - [ ] MTS-HQ-127: Require an independent security reviewer to inspect the host and parser evidence.
@@ -196,8 +196,8 @@
 
 Current evidence is recorded in [DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md](DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md).
 
-- [Verification Platform CI run 47139293809](https://github.com/Iamgetty/metadusk-identity/actions/runs/47139293809) completed successfully on commit `fcfdc79b05537a1cab5c20f58a88f4a2edb2d269`; all 8 jobs passed, including the MTS parser-sidecar integration and production release-boundary gate.
-- The service suite passed all 62 tests, including native x86_64 seccomp, socket ownership/mode, nonzero child-exit rejection, oversized-input rejection, socket-permission mismatch, timeout/abort cleanup and child-process reaping within the sidecar's 3-second wall-clock bound.
+- [Latest Verification Platform CI run 47307572953](https://github.com/Iamgetty/metadusk-identity/actions/runs/47307572953) completed successfully on exact branch head `8a1d6a6df1def809576f69e7443a64b35fc5623e`; all 12 jobs passed, including the x86_64 MTS isolated runtime, native AArch64 syscall-denial probe, DII/MTS SDK builds and tests, service and PostgreSQL integration, secret/dependency/SBOM checks, Compose validation and production release-boundary gate. [Matching staging runtime smoke](https://github.com/Iamgetty/metadusk-identity/actions/runs/47307572915) also passed. Historical host-image scan details below remain the recorded host evidence and are not replaced by CI.
+- The latest service suite passed 109 tests with zero failures, including provider adapter input/output bounds, signature validation, tenant callback restrictions, and fail-closed provider routing. The dedicated x86_64 sidecar job additionally verified socket ownership/mode, malformed and valid synthetic PDF handling, timeout/abort cleanup, child termination, restart recovery and no unexpected container-layer writes.
 - CI verifies real synthetic PDF parsing, malformed PDF rejection, API fail-closed behavior when the sidecar stops or is SIGKILLed, graceful and crash restart recovery, tmpfs IPC, no-network parser, internal-only API, no host bind mounts and no unexpected container-layer writes.
 - The final host image is Debian 13 Distroless Node 24: `sha256:6d30f4b66fb688939556f9c4a577da7c3631bb0c69a17cddbdac94f3146fbf14`, source commit `fcfdc79b05537a1cab5c20f58a88f4a2edb2d269`. It runs Node `v24.22.3` with OpenSSL `3.5.9`.
 - Exact-image SBOM and Grype scan are complete: 39 packages; 0 critical, 18 high, 21 medium, 6 low, 11 negligible and 1 unknown matches. All 18 high matches had no fix version listed at scan time. The SBOM/report hashes and retained host paths are recorded in the evidence document.
