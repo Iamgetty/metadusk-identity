@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, createSign, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, createSign, randomBytes } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
