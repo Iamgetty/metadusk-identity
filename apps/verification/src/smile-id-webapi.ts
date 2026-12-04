@@ -356,6 +356,25 @@ function decodeEvidenceImage(value: string): Buffer {
   return decoded;
 }
 
+/** Fully decodes and validates every image without retaining the decoded buffers. */
+export function validateSmileIdEvidenceImages(images: readonly SmileIdEvidenceImage[]): void {
+  if (!Array.isArray(images) || images.length < 1 || images.length > MAX_IMAGE_COUNT) {
+    throw new SmileIdWebApiError();
+  }
+  const decoded: Buffer[] = [];
+  try {
+    for (const item of images) {
+      if (!item || (item.imageTypeId !== 0 && item.imageTypeId !== 2)) throw new SmileIdWebApiError();
+      decoded.push(decodeEvidenceImage(item.imageBase64));
+    }
+  } catch (error) {
+    if (error instanceof SmileIdWebApiError) throw error;
+    throw new SmileIdWebApiError();
+  } finally {
+    for (const image of decoded) image.fill(0);
+  }
+}
+
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
   for (const byte of bytes) {
