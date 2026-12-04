@@ -174,7 +174,7 @@ function mapAction(action: string, value: string): MtsVerificationEvent['verific
   return { type, status };
 }
 
-function isPublicAddress(address: string): boolean {
+export function isPublicCallbackAddress(address: string): boolean {
   if (isIP(address) !== 4) return false;
   const octets = address.split('.').map(Number);
   if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
@@ -198,7 +198,7 @@ async function postPinnedCallback(
   signal: AbortSignal,
 ): Promise<void> {
   const records = await dnsLookup(url.hostname, { all: true, family: 4, verbatim: true });
-  if (!records.length || records.length > 16 || records.some(record => !isPublicAddress(record.address))) {
+  if (!records.length || records.length > 16 || records.some(record => !isPublicCallbackAddress(record.address))) {
     throw new ProviderCallbackRelayError();
   }
   const selected = records[0]!;
