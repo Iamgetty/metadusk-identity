@@ -91,49 +91,15 @@ The transaction context contains asset code/type, a positive decimal amount, ori
 For cross-border transaction products, `countryCode` must match the transaction origin country. The origin and destination countries must each have a current live coverage record for the same product and transaction subject type, and both records must approve the same provider adapter. The response policy version combines both jurisdiction policy versions. An approved origin route alone cannot authorize a cross-border transaction.
 
 
-### Smile ID asynchronous callback handoff
+### Asynchronous verification updates
 
-For Smile ID Web API jobs, the customer supplies an HTTPS callback URL whose exact hostname is allowlisted in the server-side integration configuration. The MTS helper signs and submits the job, uploads the in-memory evidence archive, and returns opaque provider/job references only. It does not host a callback receiver or retain job state.
+The public integration contract is provider-neutral. Customers submit requests to Metadusk Identity and receive normalized results using the MTS response schema. Upstream provider names, job identifiers, user identifiers, callback formats, result codes, endpoints and authentication details are not part of the customer contract.
 
-The callback normalizer verifies the provider signature and returns the provider job reference, user reference, job type, result code, finality flag, timestamp and allowlisted action values. When the provider echoes `PartnerParams.customer_correlation_id`, the normalized result exposes it as `correlationId`; this value must be an opaque customer-generated key, never personal data. Customers must correlate the callback against their own job record and implement durable idempotency, replay handling, progressive-result updates and final decision policy in their own systems. A valid signature alone does not establish that a callback is fresh, expected or final. Do not treat intermediate callbacks as a completed decision, and do not assume that provider job creation means verification passed.
+Asynchronous verification and customer callback delivery are not enabled in this release. Before an asynchronous route is enabled, MTS must provide and operate the provider-neutral callback boundary: receive and authenticate upstream events privately, validate correlation and event state, normalize the event, and deliver only the MTS event schema to the customer-configured destination. MTS must not persist callback state; customers remain responsible for durable correlation, replay protection, idempotency and final decision records in their own systems. No customer integration should receive or process an upstream provider callback directly.
 
+### Evidence processing
 
-### Smile ID country ID-type activation
-
-Basic KYC is fail-closed by country and exact provider ID-type identifier. Configure
-`SMILE_ID_ENABLED_ID_TYPES_JSON` only after the Smile ID partner administrator has
-confirmed that each listed ID type is activated for the relevant partner account.
-The value is a JSON array, for example:
-
-```json
-[
-  {
-    "countryCode": "NG",
-    "idTypes": ["EXACT_PARTNER_ID_TYPE"],
-    "partnerActivationConfirmed": true,
-    "partnerEvidenceRef": "partner-ticket:SMILE-12345",
-    "partnerConfirmedAt": "2026-12-03T12:00:00.000Z",
-    "partnerConfirmedBy": "partner_admin"
-  }
-]
-```
-
-The example identifier is a placeholder, not a claim that a Nigerian ID route is
-enabled. No country or ID type is pre-enabled in code. The registry requires a non-empty opaque partner evidence reference, a canonical UTC confirmation timestamp no more than 365 days old, and an explicit partner-administrator confirmation role. A boolean assertion alone is insufficient. The registry rejects
-unconfirmed or stale activations, unknown rollout countries, duplicate entries and
-malformed identifiers. A missing setting creates an empty registry and Basic
-KYC requests are rejected before contacting Smile ID. Document verification,
-government-database lookup, face matching, liveness and legal/provider approval
-remain separate launch qualifications.
-
-
-Smile ID evidence image preflight validates bounded dimensions and file structure before
-ZIP packaging. PNG chunks and CRCs are checked and the compressed scanline stream is
-inflated within a strict output bound and PNG scanlines are reconstructed; JPEG marker/segment and scan framing are checked before a pinned MozJPEG WebAssembly decoder fully decodes baseline and progressive JPEG pixels in the disposable parser process.
-JPEG pixel decoding is now implemented in the disposable parser worker, but the implementation is not yet a qualified decoder release. This remains input hardening, not document-authenticity
-engine, malware scanner or biometric/liveness engine. Those remain separate
-isolated-engine qualification gates.
-
+Submitted evidence is validated and processed within the request lifecycle. The service applies bounded parsing and isolated decoding where configured, then passes only validated in-memory material to an approved internal adapter. Parser qualification, document authenticity, biometric/liveness qualification and provider approval are separate gates. A parser result is not an identity decision, and a catalogue entry does not mean that a verification route is enabled.
 
 ## Product capability and release contract
 
@@ -175,7 +141,7 @@ These controls reduce exposure but do not guarantee physical erasure of immutabl
 The isolated document decoder qualification gate and its acceptance criteria are maintained in [DOCUMENT-PROCESSING-QUALIFICATION.md](./DOCUMENT-PROCESSING-QUALIFICATION.md). Third-party decoder licensing is recorded in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md). The implementation now exercises real baseline and progressive JPEG decoding, but the overall gate remains open pending adversarial qualification and independent review.
 
 
-The customer-owned Smile ID callback receiver, durable correlation, replay and idempotency contract is documented in [customer-callback-receiver-contract.md](./docs/customer-callback-receiver-contract.md). MTS deliberately does not host or persist callback state.
+Customer callback delivery is not enabled until the provider-neutral MTS callback boundary is implemented and independently qualified.
 
 
-The current Smile ID public document catalogue and the separate partner-account activation evidence required for the eight-country cohort are recorded in [SMILE-ID-PARTNER-COVERAGE-QUALIFICATION.md](./SMILE-ID-PARTNER-COVERAGE-QUALIFICATION.md). The deterministic 256-case JPEG mutation regression is in `src/jpeg-adversarial-corpus.test.ts`; it is not a substitute for coverage-guided fuzzing or independent parser review.
+The deterministic 256-case JPEG mutation regression is in `src/jpeg-adversarial-corpus.test.ts`; it is not a substitute for coverage-guided fuzzing or independent parser review.
