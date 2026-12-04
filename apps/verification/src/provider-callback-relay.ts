@@ -98,8 +98,8 @@ export function createMtsCallbackStateToken(
   const nonce = randomBytes(12);
   const keyBytes = encryptionKey(key);
   const plaintext = Buffer.from(JSON.stringify(state), 'utf8');
-  let ciphertext: Buffer;
-  let tag: Buffer;
+  let ciphertext = Buffer.alloc(0);
+  let tag = Buffer.alloc(16);
   try {
     const cipher = createCipheriv('aes-256-gcm', keyBytes, nonce);
     ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
@@ -215,21 +215,25 @@ export async function relayProviderCallback(
 ): Promise<{ delivered: true; eventId: string }> {
   const now = options.now ?? Date.now;
   const state = decryptStateToken(encryptionKeyBytes, stateToken, now());
-  const callback = normalizeSmileIdCallback(configuration, rawPayload);
-  if (Math.abs(now() - Date.parse(callback.timestamp)) > 24 * 60 * 60 * 1000 ||
-      callback.correlationId !== state.correlationId) throw new ProviderCallbackRelayError();
-
-  const event = buildPublicEvent(callback, state.correlationId);
-  const body = Buffer.from(JSON.stringify(event), 'utf8');
-  if (body.byteLength > MAX_CALLBACK_BODY_BYTES) {
-    body.fill(0);
-    throw new ProviderCallbackRelayError();
-  }
-  const timestamp = new Date(now()).toISOString();
-  const signature = createHmac('sha256', state.callbackSecret)
-    .update(timestamp).update('.').update(body).digest('base64');
-  const url = new URL(state.callbackUrl);
+  let body: Buffer | undefined;
   try {
+    const callback = normalizeSmileIdCallback(configuration, rawPayload);
+    const currentTime = now();
+    const eventTime = Date.parse(callback.timestamp);
+    if (!Number.isFinite(eventTime) || eventTime > currentTime + 5 * 60 * 1000 ||
+        currentTime - eventTime > 24 * 60 * 60 * 1000 ||
+        callback.correlationId !== state.correlationId) {
+      throw new ProviderCallbackRelayError();
+    }
+
+    const event = buildPublicEvent(callback, state.correlationId);
+    body = Buffer.from(JSON.stringify(event), 'utf8');
+    if (body.byteLength > MAX_CALLBACK_BODY_BYTES) throw new ProviderCallbackRelayError();
+
+    const timestamp = new Date(currentTime).toISOString();
+    const signature = createHmac('sha256', state.callbackSecret)
+      .update(timestamp).update('.').update(body).digest('base64');
+    const url = new URL(state.callbackUrl);
     const response = await (options.fetcher ?? fetch)(url, {
       method: 'POST',
       headers: {
@@ -251,7 +255,7 @@ export async function relayProviderCallback(
   } catch {
     throw new ProviderCallbackRelayError();
   } finally {
-    body.fill(0);
+    body?.fill(0);
     state.callbackSecret = '';
     state.correlationId = '';
     state.callbackUrl = '';
