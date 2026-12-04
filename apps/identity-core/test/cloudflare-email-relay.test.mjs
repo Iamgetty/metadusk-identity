@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import worker from '../cloudflare/metadusk-dii-email-relay.mjs';
 
-const issuer = 'https://dii-aws-oidc.staging.trademate.cfd/aws-email-oidc';
+const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
 const jwksUrl = issuer + '/jwks';
-const tokenUrl = 'https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token';
+const tokenUrl = 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token';
 const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
 const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), use: 'sig', alg: 'ES384', kid: 'test-dii-key' };
 function relayAssertion(purpose, overrides = {}) {
