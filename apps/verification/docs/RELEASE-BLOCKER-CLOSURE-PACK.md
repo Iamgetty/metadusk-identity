@@ -11,7 +11,7 @@
 - Runtime: headless, stateless, database-free; no MTS-owned identity/evidence/session/result/audit persistence.
 - Parser: separate networkless process/container, AF_UNIX socket in tmpfs, bounded resources, seccomp-denied network syscalls.
 - Smile ID: sandbox secret only; runtime file delivered through tmpfs; no credentials in Docker environment variables or command output.
-- CI: latest verified full workflow run on commit `46155ec0f92ceded270f5ff0cc32c4e36ec67ef1` passed all 10 verification-platform jobs and the GitHub-hosted staging smoke workflow. Documentation-only updates after that commit are awaiting their own CI run.
+- CI: latest exact-head workflow run [47307572953](https://github.com/Iamgetty/metadusk-identity/actions/runs/47307572953) on commit `8a1d6a6df1def809576f69e7443a64b35fc5623e` passed all 12 verification-platform jobs, and matching [staging runtime smoke 47307572915](https://github.com/Iamgetty/metadusk-identity/actions/runs/47307572915) passed. This includes DII/MTS SDK builds and tests, service and PostgreSQL integration, x86_64 isolated parser runtime qualification, native AArch64 syscall-denial probe, secret/dependency/SBOM checks, Compose validation and the production release-boundary check.
 - Qualification checklist baseline: 123 of 130 evidenced. MTS-HQ-128 approval is now confirmed by the project owner; the other listed operational and independent-review gates remain open.
 
 ## Remaining MTS gates (MTS-HQ-128 approval confirmed)
