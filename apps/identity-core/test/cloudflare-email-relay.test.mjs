@@ -28,8 +28,11 @@ const env = {
 };
 
 test('relay rejects unauthenticated and malformed requests before contacting AWS', async () => {
-  const denied = await worker.fetch(new Request('https://relay.example/send', { method: 'POST', body: '{}' }), env);
-  assert.equal(denied.status, 400);
+  const denied = await worker.fetch(new Request('https://relay.example/send', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test', purpose: 'email_verification' }),
+  }), env);
+  assert.equal(denied.status, 401);
   const malformed = await worker.fetch(new Request('https://relay.example/send', {
     method: 'POST', headers: { authorization: relayAssertion('email_verification'), 'content-type': 'application/json' },
     body: JSON.stringify({ to: 'not-an-email', subject: 'test', text: 'test', purpose: 'email_verification' }),
