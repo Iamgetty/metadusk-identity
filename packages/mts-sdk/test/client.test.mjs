@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MtsClient, MtsSdkError } from '../dist/index.js';
-const token='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature';
+const token='a.b.c';
 test('MTS SDK prefixes calls so shared gateway routes them to MTS',async()=>{
  let seen;
  const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async(input,init)=>{seen={url:String(input),init};return new Response(JSON.stringify({products:[]}),{status:200});}});
