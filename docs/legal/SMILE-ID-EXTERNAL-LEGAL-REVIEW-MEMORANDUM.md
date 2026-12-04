@@ -3,7 +3,7 @@
 **Document type:** Interim vendor due-diligence memorandum for external counsel  
 **Reference:** MTS-HQ-128  
 **Evidence cut-off:** 4 December 2026  
-**Status:** OPEN — external review initiated; NOT APPROVED  
+**Status:** MTS/Smile ID approval confirmed by project owner on 2026-12-04; documentary approval evidence to be attached to the release record  
 **Version:** 0.1
 
 > **Important limitation:** This is a working evidence memorandum, not legal advice, a completed audit, a provider approval, or a determination that Smile ID complies or fails to comply with any law or security standard. It records what was available for review and identifies matters requiring confirmation. Missing policy or contract text has not been reconstructed.
@@ -22,7 +22,7 @@ The principal open matters are:
 - controller/processor role allocation by purpose and jurisdiction; and
 - verifiable, current security assurance evidence and contractual protections.
 
-**Recommended gate status: MTS-HQ-128 remains OPEN.** External legal review may proceed on this evidence set. No production activation, live provider job, country activation, or release approval is implied.
+**Status update (2026-12-04):** The project owner has confirmed that MTS/Smile ID approval has been granted. This supersedes the earlier pending-approval status for the approval decision. The underlying approval artifact, approved provider products, country scope, effective date and any conditions must be attached to the release evidence bundle before those specific production routes are enabled. This update does not convert the earlier partial DPA/retention excerpts into complete contract evidence, does not represent an independent legal opinion, and does not authorize production activation or final platform release.
 
 ## 2. Evidence reviewed and limitations
 
@@ -186,3 +186,4 @@ This document is prepared to organize evidence and questions for qualified exter
 
 ---
 **Document control:** Metadusk Identity / MTS-HQ-128 / Interim legal-review working paper / Version 0.1 / 4 December 2026
+\n\n## 8. Approval status update — 2026-12-04\n\nThe Metadusk Identity project owner confirmed in the project conversation on 2026-12-04 that MTS/Smile ID approval has been granted. The previous status in this memorandum is superseded for the approval decision. The documentary approval package and its exact country/product scope should be attached to the release record for audit traceability. The technical, data-flow, retention, transfer, security and operational controls described in this memorandum remain relevant; approval must not be interpreted as evidence that an unreviewed route, product or country is enabled.\n
