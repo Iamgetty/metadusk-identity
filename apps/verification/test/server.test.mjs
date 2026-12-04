@@ -5,6 +5,8 @@ import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSyntheticPdf } from './synthetic-pdf.mjs';
+import { createSyntheticMrzPng } from './synthetic-mrz-png.mjs';
+import { createSmileIdWebApiAdapter } from '../dist/smile-id-webapi-adapter.js';
 import { createVerificationServer } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
@@ -83,7 +85,8 @@ test('authenticated verification requests submit async jobs with trusted tenant 
     expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
     productIds: ['kyc'], scopes: ['verification:create'],
   };
-  let submittedContext;
+  let submittedPayload;
+  let uploadCalls = 0;
   const tenantCallbackRegistry = {
     'tenant-a': {
       callbackUrl: 'https://hooks.customer.example/events',
@@ -91,13 +94,34 @@ test('authenticated verification requests submit async jobs with trusted tenant 
       allowedHosts: ['hooks.customer.example'],
     },
   };
+  const adapter = createSmileIdWebApiAdapter({
+    adapterKey: 'mock-ng-id',
+    countryCodes: ['NG'],
+    productIds: ['kyc'],
+    assuranceLevels: ['standard'],
+    verificationKinds: ['government_id'],
+    jobType: 4,
+    imageTypeIds: { government_id_front: 0 },
+    configuration: { partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key', environment: 'sandbox' },
+    status: 'enabled',
+    fetcher: async (_input, init) => {
+      if (init?.method === 'POST') {
+        submittedPayload = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({
+          upload_url: 'https://smile-uploads-test.s3.us-west-2.amazonaws.com/path/archive.zip?signature=temporary',
+          smile_job_id: '0000000123',
+          code: '2202',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      uploadCalls += 1;
+      return new Response(null, { status: 200 });
+    },
+  });
   const runtime = approvedRuntime({
     oidcValidator: { validate: async () => identity },
     tenantCallbackRegistry,
+    providerAdapters: [adapter],
   });
-  runtime.providerAdapters[0].submitAsync = async (_request, context) => {
-    submittedContext = context;
-  };
   const callbackRelay = {
     configuration: { partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key' },
     encryptionKey: Buffer.alloc(32, 5),
@@ -127,8 +151,8 @@ test('authenticated verification requests submit async jobs with trusted tenant 
         },
         evidence: [{
           type: 'government_id_front',
-          mediaType: 'application/pdf',
-          data: createSyntheticPdf().toString('base64'),
+          mediaType: 'image/png',
+          data: createSyntheticMrzPng().toString('base64'),
         }],
       }),
     });
@@ -136,13 +160,15 @@ test('authenticated verification requests submit async jobs with trusted tenant 
     const body = await response.json();
     assert.equal(body.verification.status, 'accepted');
     assert.deepEqual(body.verification.checks, []);
-    assert.equal(submittedContext.tenantId, 'tenant-a');
-    assert.equal(submittedContext.callback.correlationId, 'opaque-customer-attempt-202');
-    assert.equal(submittedContext.callback.tenantCallbackRegistry, tenantCallbackRegistry);
+    assert.equal(uploadCalls, 1, 'the sandbox adapter should submit and upload one in-memory job package');
+    assert.match(submittedPayload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
+    assert.equal(submittedPayload.callback_url.includes('customer.example'), false);
+    assert.equal(submittedPayload.partner_params.customer_correlation_id, 'opaque-customer-attempt-202');
     const serialized = JSON.stringify(body);
     assert.equal(serialized.includes('customer-webhook-secret'), false);
     assert.equal(serialized.includes('sandbox-partner'), false);
     assert.equal(serialized.includes('customer.example'), false);
+    assert.equal(serialized.includes('0000000123'), false);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
