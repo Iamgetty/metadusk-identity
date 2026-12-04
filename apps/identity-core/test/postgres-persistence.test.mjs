@@ -108,3 +108,13 @@ test('PostgreSQL expired-state maintenance validates its batch and clock', async
   const invalidClock = new PostgresMaintenanceService({ connect: async () => { throw new Error('must not connect'); } }, { now: () => new Date('invalid') });
   await assert.rejects(invalidClock.pruneExpiredState(), /invalid date/);
 });
+
+import { postgresTlsConfiguration } from '../src/postgres-persistence.mjs';
+
+test('PostgreSQL TLS may be disabled only for the explicit isolated DII staging service', () => {
+  const internal = 'postgresql://dii_staging:secret@identity-db:5432/metadusk_identity';
+  assert.equal(postgresTlsConfiguration(internal, { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), false);
+  assert.deepEqual(postgresTlsConfiguration(internal, { NODE_ENV: 'production', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
+  assert.deepEqual(postgresTlsConfiguration('postgresql://user:pass@db.example.com:5432/db', { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
+  assert.equal(postgresTlsConfiguration('postgresql://user:pass@127.0.0.1:5432/db', { NODE_ENV: 'production' }), false);
+});
