@@ -115,6 +115,7 @@ services:
       IDENTITY_AUTHORITY: metadusk
       IDENTITY_PERSISTENCE: postgres
       IDENTITY_AUTO_MIGRATE: "true"
+      IDENTITY_POSTGRES_SSL: "false"
       IDENTITY_SELF_HOSTED_NETWORK_MODE: container
       IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
       IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-staging/signing-key-provider.mjs
