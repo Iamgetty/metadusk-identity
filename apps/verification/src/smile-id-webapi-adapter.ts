@@ -49,6 +49,7 @@ function validateOptions(options: SmileIdWebApiAdapterOptions): void {
     throw new TypeError('The internal asynchronous adapter configuration is invalid.');
   }
   if (new Set(options.countryCodes).size !== options.countryCodes.length ||
+      options.countryCodes.some(value => !isAfricanCountryCode(value)) ||
       new Set(options.productIds).size !== options.productIds.length ||
       new Set(options.assuranceLevels).size !== options.assuranceLevels.length ||
       new Set(options.verificationKinds).size !== options.verificationKinds.length ||
