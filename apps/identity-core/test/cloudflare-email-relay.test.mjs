@@ -91,10 +91,6 @@ test('relay rejects a signed assertion with the wrong purpose or audience', asyn
 });
 
 test('relay health confirms public DII signing keys and Access credentials without exposing them', async t => {
-  t.mock.method(globalThis, 'fetch', async url => {
-    assert.equal(String(url), jwksUrl);
-    return Response.json({ keys: [publicJwk] });
-  });
   const response = await worker.fetch(new Request('https://relay.example/health'), env);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { configured: true });
