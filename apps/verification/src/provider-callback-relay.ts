@@ -320,7 +320,7 @@ export async function relayProviderCallback(
     try {
       if (options.fetcher) {
         const response = await options.fetcher(url, {
-          method: 'POST', headers, body, signal, redirect: 'error', cache: 'no-store',
+          method: 'POST', headers, body: body as unknown as BodyInit, signal, redirect: 'error', cache: 'no-store',
         });
         await response.body?.cancel().catch(() => undefined);
         if (!response.ok) throw new CustomerCallbackDeliveryError();
