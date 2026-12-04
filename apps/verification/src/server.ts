@@ -14,7 +14,7 @@ import { EvidenceParserUnavailableError } from './evidence-validation-process.js
 import { CoverageUnavailableError, isCoverageReviewCurrent, validateCoverageRegistry, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
-import { ProviderExecutionError } from './provider-execution.js';
+import { AsyncCallbackUnavailableError, ProviderExecutionError } from './provider-execution.js';
 import { ProviderEvidenceValidationError, type ProviderAdapter } from './provider-adapter.js';
 import { StatelessTenantRateLimiter } from './stateless-rate-limiter.js';
 import { StatelessTenantConcurrencyLimiter } from './stateless-concurrency-limiter.js';
@@ -342,6 +342,10 @@ async function createVerification(
     }
     if (error instanceof ProviderEvidenceValidationError) {
       sendError(response, 400, 'invalid_evidence', error.message, id);
+      return;
+    }
+    if (error instanceof AsyncCallbackUnavailableError) {
+      sendError(response, 503, 'async_callback_unavailable', 'Asynchronous verification is not configured for this service instance.', id);
       return;
     }
     if (error instanceof ProviderExecutionError) {
