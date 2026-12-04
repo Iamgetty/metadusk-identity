@@ -66,6 +66,7 @@ test('AWS SES adapter fails closed on missing credentials, invalid sender and fa
 
 test('AWS SES adapter retrieves short-lived credentials from an isolated ECS task endpoint', async () => {
   const calls = [];
+  const expiration = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const taskEnv = {
     AWS_REGION: 'eu-north-1',
     AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: '/v2/credentials/task',
@@ -84,7 +85,7 @@ test('AWS SES adapter retrieves short-lived credentials from an isolated ECS tas
             AccessKeyId: 'ASIAEXAMPLE',
             SecretAccessKey: 'temporary-secret',
             Token: 'temporary-session-token',
-            Expiration: '2026-12-04T13:00:00.000Z',
+            Expiration: expiration,
           }),
         };
       }
