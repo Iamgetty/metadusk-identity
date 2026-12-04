@@ -20,7 +20,23 @@ export class PostgresSessionService {
  async revoke(token){if(typeof token!=='string')return false;const{rowCount}=await this.pool.query('UPDATE identity_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL',[digest(token)]);return rowCount>0}
  async revokeAllForIdentity(identityId){const{rowCount}=await this.pool.query('UPDATE identity_sessions SET revoked_at=now() WHERE identity_id=$1 AND revoked_at IS NULL',[identityId]);return rowCount??0}
 }
-export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10}={}){if(typeof connectionString!=='string'||!connectionString)throw new Error('DATABASE_URL is required for PostgreSQL persistence.');const parsed=new URL(connectionString);const local=['localhost','127.0.0.1','::1'].includes(parsed.hostname);const{Pool}=await import('pg');return new Pool({connectionString,max,connectionTimeoutMillis:5000,idleTimeoutMillis:30000,ssl:local?false:{rejectUnauthorized:true}})}
+export function postgresTlsConfiguration(connectionString, env = process.env) {
+  const parsed = new URL(connectionString);
+  const local = ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+  const isolatedStaging = env.NODE_ENV === 'staging' &&
+    env.IDENTITY_POSTGRES_SSL === 'false' &&
+    parsed.hostname === 'identity-db';
+  return local || isolatedStaging ? false : { rejectUnauthorized: true };
+}
+
+export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10}={}) {
+  if (typeof connectionString !== 'string' || !connectionString) throw new Error('DATABASE_URL is required for PostgreSQL persistence.');
+  const { Pool } = await import('pg');
+  return new Pool({
+    connectionString, max, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000,
+    ssl: postgresTlsConfiguration(connectionString),
+  });
+}
 export async function verifyPostgres(pool){const{rows}=await pool.query("SELECT current_database() AS database,current_user AS role,current_setting('server_version') AS version");return rows[0]}
 
 import { timingSafeEqual } from 'node:crypto';
