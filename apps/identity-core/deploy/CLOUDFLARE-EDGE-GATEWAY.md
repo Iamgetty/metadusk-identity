@@ -5,41 +5,69 @@ MFA secrets, verification evidence, provider jobs or durable metadata.
 
 ## Public routing
 
-A single public hostname serves both independently deployed services:
+The public entry point remains the account-managed Workers subdomain:
 
-- DII: all paths outside `/mts/` (for example `/v1/identities/me`).
-- MTS: paths below `/mts/`; the Worker strips this prefix before forwarding
-  (for example public `/mts/v1/products` becomes backend `/v1/products`).
+- `https://metadusk-identity.metadusk.workers.dev`
 
-The Worker requires two separate Cloudflare service bindings:
+One hostname serves both independently deployed services:
 
-- `DII_BACKEND` -> the DII service.
-- `MTS_BACKEND` -> the MTS service.
+- DII: all paths outside `/mts/`.
+- MTS: paths below `/mts/`; the Worker strips this prefix before forwarding.
 
-Each binding has a fixed, distinct internal origin in the Worker. There is no
-public-origin configuration, fallback from one service to the other, or shared
-persistence boundary. Missing bindings fail closed with HTTP 503. The shared
-`/health/ready` endpoint is ready only when both backend readiness probes succeed;
-`/health/live` reports only that the edge Worker is executing.
+## Private backend connectivity
+
+The Worker uses Cloudflare Workers VPC Service bindings, not public backend URLs
+and not Worker-to-Worker service bindings:
+
+- `DII_BACKEND` -> VPC Service `metadusk-dii-identity-api`, private host
+  `172.22.0.4:8788` over the dedicated Metadusk tunnel.
+- `MTS_BACKEND` -> VPC Service `metadusk-mts-verification-api`, private host
+  `172.21.0.2:8080` over the same dedicated Metadusk tunnel.
+
+The VPC Services are separately scoped to one private host and HTTP port each.
+The Worker sends HTTP requests through the VPC binding; Cloudflare Tunnel carries
+traffic from Cloudflare to the connector over its outbound encrypted connection.
+No service port is published on the EC2 host and no backend public DNS name is
+required. The DII and MTS Docker networks remain separate; the dedicated tunnel
+connector is the only network bridge between Cloudflare and those two API targets.
+
+The tunnel is named `metadusk-identity-vpc`. It is separate from all TradeMate
+tunnels and resources. Never attach this Worker to a TradeMate tunnel or database.
+
+## Health behavior
+
+- `/health/live` reports only that the edge Worker is executing.
+- `/health/edge` reports edge configuration presence.
+- `/health/ready` is ready only when both private backend `/health/ready`
+  endpoints succeed.
+- `/mts/health/ready` maps to MTS `/health/ready`; this is runtime readiness,
+  not approval to submit live verification jobs.
+- MTS's separate `/health/verification-ready` and its no-persistence release
+  guard remain authoritative for verification activation.
+
+Missing bindings or unavailable backends fail closed with HTTP 503. There is no
+fallback from one service to the other.
 
 ## Security behavior
 
-- The DII and MTS requests are routed only through their matching service binding.
+- DII and MTS requests use only their matching VPC Service binding.
 - Client-supplied `Forwarded`, `X-Forwarded-*`, and `X-Real-IP` values are removed;
   the gateway sets trusted host/protocol metadata.
 - Hop-by-hop headers, including headers nominated by `Connection`, are removed.
 - Internal redirects are rewritten to the public hostname and retain the `/mts`
   prefix for MTS.
 - Authorization and session-cookie headers are forwarded. Responses are `no-store`.
-- MTS requests never fall back to DII if the MTS binding is missing or unavailable.
+- The Worker does not bind to the MTS parser sidecar, database, or Mailpit.
+- No public backend URL, public inbound security-group rule, new paid AWS resource,
+  or TradeMate infrastructure is introduced.
 
 ## Operations and release gates
 
-No new storage service, paid Workers feature, public backend URL, or TradeMate
-infrastructure is introduced by the gateway. Do not point either binding at TradeMate,
-synthetic CI fixtures, or an unqualified runtime. Preserve DII production startup
-controls and MTS's no-persistence verification release gate. Configure bindings only
-after the separately operated backend targets and approvals have been verified.
+The Cloudflare tunnel connector must be running on the Metadusk non-production host
+and attached only to the DII API and MTS API networks. Do not expose PostgreSQL,
+Mailpit, the MTS parser sidecar, or any other internal service through Workers VPC.
+Preserve DII production startup controls and MTS's no-persistence verification
+release gate. Runtime readiness is not production qualification.
 
 ## Tests
 
