@@ -135,4 +135,8 @@ test('first-party DII staging image includes PostgreSQL and keeps the origin loo
   assert.ok(compose.includes('container_name: metadusk-dii-mailpit'));
   assert.ok(compose.includes('internal: true'));
   assert.ok(compose.includes('IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE'));
+  assert.ok(compose.includes('container_name: metadusk-dii-staging-bootstrap'));
+  assert.ok(compose.includes('network_mode: none'));
+  assert.ok(compose.includes('POSTGRES_PASSWORD_FILE: /run/metadusk-secrets/db-password'));
+  assert.ok(compose.includes('service_completed_successfully'));
 });
