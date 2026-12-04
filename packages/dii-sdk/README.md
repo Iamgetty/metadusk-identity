@@ -4,7 +4,7 @@ Server-side TypeScript client for **Digital Identity Infrastructure (DII)**. Thi
 
 ## Install status
 
-Private, unpublished release candidate. Do not publish until the consolidated release gates pass.
+Unpublished release candidate. Do not publish until the consolidated release gates pass.
 
 ## Usage
 
