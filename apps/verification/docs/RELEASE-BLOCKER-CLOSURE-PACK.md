@@ -28,6 +28,9 @@
 
 ## Existing artifacts
 
+**2026-12-04 update:** The fixed read-only SSM document is now deployed in `eu-north-1` as `MTS-ReadOnly-Qualification-Document`, version 1, status Active, SHA-256 `2e1541de049fc0fcf03c337f93b00cf80c0360d9598a41ecc3a0ad739d5af609`. Its repository source was corrected to avoid SSM parsing Docker Go-template braces as document parameters. The document has not been run on the host because the active connector remains `AccountFullAccessRole` with `AdministratorAccess`; no host command will be run through that broad principal. MTS-HQ-038/040 remain open until a named restricted operator role and negative-access tests are in place; MTS-HQ-039 remains open pending the SSM session/output retention configuration.
+
+
 - `apps/verification/docs/DEDICATED-HOST-QUALIFICATION-130.md` — 130-item checklist and current evidence status.
 - `apps/verification/docs/DEDICATED-HOST-QUALIFICATION-EVIDENCE-2026-12-03.md` — host, IAM, runtime and external retention evidence.
 - `apps/verification/docs/SSM-QUALIFICATION-OPERATOR-LEAST-PRIVILEGE.md` — proposed operator role, fixed command-document boundary and IAM simulator results.
