@@ -29,7 +29,7 @@ export class MtsClient {
     if(!Number.isInteger(this.timeout)||this.timeout<1000||this.timeout>60000)throw new TypeError('timeoutMs must be 1000–60000.');
   }
   private async request<T>(path:string,method='GET',body?:unknown,allowUnavailable=false):Promise<T>{
-    let token:string;try{token=await Promise.race([Promise.resolve().then(this.token),new Promise<string>((_,reject)=>setTimeout(()=>reject(new Error()),this.timeout))]);}catch{throw new MtsSdkError(0,'token_provider_error','An MTS access token could not be obtained.');}
+    let token:string;try{token=await withinTimeout(this.token,this.timeout);}catch{throw new MtsSdkError(0,'token_provider_error','An MTS access token could not be obtained.');}
     if(typeof token!=='string'||!JWT.test(token)||token.length>16384)throw new TypeError('The token provider returned an invalid JWT.');
     let response:Response;try{response=await this.fetcher(new URL(path,this.origin),{method,headers:{authorization:'Bearer '+token,accept:'application/json',...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(this.timeout)});}catch{throw new MtsSdkError(0,'transport_error','The MTS service could not be reached.');}
     let payload:unknown;try{payload=await json(response);}catch{throw new MtsSdkError(response.status,'invalid_response','MTS returned an invalid or oversized response.');}
