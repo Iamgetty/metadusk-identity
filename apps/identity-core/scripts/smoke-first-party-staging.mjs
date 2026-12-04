@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 
 const identityBase = process.env.DII_STAGING_BASE_URL ?? 'http://identity:8788';
 const mailpitBase = process.env.DII_STAGING_MAILPIT_URL ?? 'http://mailpit:8025';
@@ -19,6 +19,46 @@ async function request(base, path, { method = 'GET', body, token } = {}) {
   let payload = {};
   try { payload = await response.json(); } catch { /* empty response */ }
   return { status: response.status, payload };
+}
+
+
+function decodeBase32(value) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let buffer = 0;
+  const bytes = [];
+  for (const char of value.toUpperCase().replace(/=+$/g, '')) {
+    const index = alphabet.indexOf(char);
+    if (index < 0) throw new Error('MFA_SECRET_INVALID');
+    buffer = (buffer << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((buffer >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+function totp(secret, timestamp = Date.now()) {
+  const key = decodeBase32(secret);
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(timestamp / 30000)));
+  const digest = createHmac('sha1', key).update(counter).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  const binary = ((digest[offset] & 0x7f) << 24) |
+    ((digest[offset + 1] & 0xff) << 16) |
+    ((digest[offset + 2] & 0xff) << 8) |
+    (digest[offset + 3] & 0xff);
+  key.fill(0);
+  counter.fill(0);
+  digest.fill(0);
+  return String(binary % 1_000_000).padStart(6, '0');
+}
+
+async function waitForNextTotpWindow() {
+  const remaining = 30000 - (Date.now() % 30000) + 150;
+  await new Promise(resolve => setTimeout(resolve, remaining));
 }
 
 async function waitForEmail(subjectPart) {
@@ -87,7 +127,35 @@ try {
     method: 'POST', body: { email, password: replacementPassword },
   }), 201);
   if (typeof login.session?.token !== 'string') throw new Error('RECOVERY_LOGIN_FAILED');
-  process.stdout.write('DII staging smoke passed: registration, email verification, login, password recovery and re-login.\n');
+
+  phase = 'MFA enrollment';
+  const enrollment = requireStatus(await request(identityBase, '/v1/mfa/enrollments', {
+    method: 'POST', body: { method: 'totp' }, token: login.session.token,
+  }), 201);
+  const provisioning = new URL(enrollment.provisioningUri);
+  const secret = provisioning.searchParams.get('secret');
+  if (!secret || typeof enrollment.challengeId !== 'string') throw new Error('MFA_PROVISIONING_INVALID');
+  requireStatus(await request(identityBase, '/v1/mfa/enrollments/confirm', {
+    method: 'POST', body: { challengeId: enrollment.challengeId, response: totp(secret) }, token: login.session.token,
+  }), 200);
+
+  phase = 'account deletion grace period';
+  await waitForNextTotpWindow();
+  const deletion = requireStatus(await request(identityBase, '/v1/account-deletion/requests', {
+    method: 'POST', body: { confirmation: 'DELETE MY ACCOUNT', mfaCode: totp(secret) }, token: login.session.token,
+  }), 202);
+  if (!deletion.deletion) throw new Error('DELETION_REQUEST_NOT_RECORDED');
+
+  phase = 'account deletion cancellation';
+  await waitForNextTotpWindow();
+  const cancelled = requireStatus(await request(identityBase, '/v1/account-deletion/cancel', {
+    method: 'POST', body: { email, password: replacementPassword, mfaCode: totp(secret) },
+  }), 200);
+  if (cancelled.identity?.status !== 'active' || typeof cancelled.session?.token !== 'string') {
+    throw new Error('DELETION_CANCELLATION_NOT_RESTORED');
+  }
+  requireStatus(await request(identityBase, '/v1/identities/me', { token: cancelled.session.token }), 200);
+  process.stdout.write('DII staging smoke passed: registration, email verification, login, password recovery, MFA enrollment, 30-day deletion request and cancellation.\\n');
 } catch (error) {
   process.stderr.write('DII staging smoke failed at ' + phase + ' (' + (error.code || error.message || 'UNKNOWN').slice(0, 80) + ').\n');
   process.exitCode = 1;
