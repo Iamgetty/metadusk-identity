@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, submitSmileIdWebApiJob, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
+import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, submitSmileIdWebApiJob, submitSmileIdWebApiJobWithCustomerCallback, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
 
 const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
 const validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
