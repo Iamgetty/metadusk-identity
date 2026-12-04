@@ -1,0 +1,123 @@
+import { createHash, createPrivateKey, createPublicKey, createSign, randomBytes } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+
+const SUBJECT = 'metadusk-dii-email-relay';
+const AUDIENCE = 'sts.amazonaws.com';
+const TOKEN_TTL_SECONDS = 120;
+const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
+const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+function protectedFile(path, label) {
+  if (typeof path !== 'string' || !isAbsolute(path)) throw new TypeError(label + ' path must be absolute.');
+  const stat = lstatSync(path);
+  if (stat.isSymbolicLink() || !stat.isFile() || (stat.mode & 0o077) !== 0) {
+    throw new TypeError(label + ' must be a regular owner-only file.');
+  }
+  return readFileSync(path);
+}
+
+export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.floor(Date.now() / 1000) } = {}) {
+  const issuerValue = env.IDENTITY_AWS_WORKLOAD_ISSUER;
+  if (typeof issuerValue !== 'string') throw new TypeError('IDENTITY_AWS_WORKLOAD_ISSUER is required.');
+  const issuerUrl = new URL(issuerValue);
+  if (issuerUrl.protocol !== 'https:' || issuerUrl.username || issuerUrl.password || issuerUrl.search || issuerUrl.hash ||
+      issuerUrl.pathname.endsWith('/')) throw new TypeError('AWS workload OIDC issuer must be a canonical HTTPS URL without a trailing slash.');
+  const issuer = issuerUrl.href;
+  const privateBytes = protectedFile(env.IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE, 'AWS workload signing key');
+  const privateKey = createPrivateKey(privateBytes);
+  privateBytes.fill(0);
+  if (privateKey.asymmetricKeyType !== 'ec' || privateKey.asymmetricKeyDetails?.namedCurve !== 'secp384r1') {
+    throw new TypeError('AWS workload signing key must use ECDSA P-384.');
+  }
+  const accessAudience = env.IDENTITY_AWS_WORKLOAD_ACCESS_AUD;
+  if (typeof accessAudience !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(accessAudience)) {
+    throw new TypeError('IDENTITY_AWS_WORKLOAD_ACCESS_AUD is required.');
+  }
+  const tokenEndpoint = env.IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT;
+  const tokenUrl = new URL(tokenEndpoint);
+  if (tokenUrl.protocol !== 'https:' || tokenUrl.pathname !== '/aws-email-oidc/token' || tokenUrl.search || tokenUrl.hash) {
+    throw new TypeError('AWS workload token endpoint must be a canonical HTTPS token URL.');
+  }
+  const publicKey = createPublicKey(privateKey).export({ format: 'jwk' });
+  const kid = 'aws-email-' + createHash('sha256')
+    .update(Buffer.from(publicKey.x, 'base64url')).update(Buffer.from(publicKey.y, 'base64url'))
+    .digest('hex').slice(0, 24);
+  const jwk = Object.freeze({
+    kty: 'EC', crv: 'P-384', x: publicKey.x, y: publicKey.y,
+    use: 'sig', alg: 'ES384', kid,
+  });
+  const basePath = issuerUrl.pathname.replace(/\/$/, '');
+  const discoveryPath = basePath + '/.well-known/openid-configuration';
+  const jwksPath = basePath + '/jwks';
+  const tokenPath = basePath + '/token';
+
+  function validateAccessAssertion(assertion) {
+    if (typeof assertion !== 'string' || assertion.length > 8192) return false;
+    const parts = assertion.split('.');
+    if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
+    try {
+      const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      return claims.iss === ACCESS_ISSUER && audiences.includes(accessAudience) &&
+        Number.isSafeInteger(claims.exp) && claims.exp > clock();
+    } catch { return false; }
+  }
+
+  function signClaims(claims) {
+    const input = b64({ alg: 'ES384', typ: 'JWT', kid }) + '.' + b64(claims);
+    const signer = createSign('SHA384');
+    signer.update(input);
+    signer.end();
+    const signature = signer.sign({ key: privateKey, dsaEncoding: 'ieee-p1363' });
+    try {
+      if (signature.length !== 96) throw new Error('AWS workload JWT signature has an invalid length.');
+      return input + '.' + signature.toString('base64url');
+    } finally {
+      signature.fill(0);
+    }
+  }
+
+  return Object.freeze({
+    issuer, discoveryPath, jwksPath, tokenPath,
+    metadata() {
+      return {
+        issuer,
+        jwks_uri: issuer + '/jwks',
+        claims_supported: ['aud', 'iat', 'iss', 'sub'],
+        response_types_supported: ['id_token'],
+        subject_types_supported: ['public'],
+        id_token_signing_alg_values_supported: ['ES384'],
+      };
+    },
+    jwks() { return { keys: [{ ...jwk }] }; },
+    signRelayAssertion(purpose) {
+      if (!['email_verification', 'password_reset', 'email_provider_check', 'aws_sts_check'].includes(purpose)) {
+        throw new TypeError('Unsupported DII email relay purpose.');
+      }
+      const now = clock();
+      if (!Number.isSafeInteger(now) || now < 1) throw new Error('AWS workload token clock is invalid.');
+      return signClaims({
+        iss: issuer, sub: 'metadusk-dii-identity', aud: 'metadusk-dii-email-relay',
+        purpose, iat: now, exp: now + 60,
+        jti: randomBytes(24).toString('base64url'),
+      });
+    },
+    issueToken(accessAssertion) {
+      if (!validateAccessAssertion(accessAssertion)) {
+        throw Object.assign(new Error('Cloudflare Access workload authentication failed.'), { code: 'INVALID_CLIENT', status: 401 });
+      }
+      const now = clock();
+      if (!Number.isSafeInteger(now) || now < 1) throw new Error('AWS workload token clock is invalid.');
+      return {
+        id_token: signClaims({
+          iss: issuer, sub: SUBJECT, aud: AUDIENCE,
+          iat: now, exp: now + TOKEN_TTL_SECONDS,
+          jti: randomBytes(24).toString('base64url'),
+        }),
+        expires_in: TOKEN_TTL_SECONDS,
+      };
+    },
+    healthCheck() { return true; },
+  });
+}
