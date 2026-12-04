@@ -83,8 +83,6 @@ services:
     environment:
       MP_MAX_MESSAGES: "200"
       MP_DATABASE: /tmp/mailpit.db
-    ports:
-      - "127.0.0.1:8025:8025"
     networks:
       - identity-private
     tmpfs:
@@ -134,8 +132,6 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
-    ports:
-      - "127.0.0.1:8788:8788"
     networks:
       - identity-private
     volumes:
