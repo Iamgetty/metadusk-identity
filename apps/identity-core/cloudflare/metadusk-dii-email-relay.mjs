@@ -104,8 +104,8 @@ async function getTemporaryCredentials(env) {
   });
   if (!tokenResponse.ok) throw new Error("DII workload token endpoint rejected the request.");
   const token = await tokenResponse.json();
-  if (typeof token.access_token !== "string" || token.access_token.length > 12000 ||
-      token.token_type !== "Bearer" || !Number.isInteger(token.expires_in) || token.expires_in < 60) {
+  if (typeof token.id_token !== "string" || token.id_token.length > 12000 ||
+      !Number.isInteger(token.expires_in) || token.expires_in < 60) {
     throw new Error("DII workload token response is invalid.");
   }
 
@@ -114,7 +114,7 @@ async function getTemporaryCredentials(env) {
     Version: "2011-06-15",
     RoleArn: ROLE_ARN,
     RoleSessionName: "metadusk-dii-email-relay",
-    WebIdentityToken: token.access_token,
+    WebIdentityToken: token.id_token,
     DurationSeconds: "900"
   });
   const stsResponse = await fetch("https://sts." + REGION + ".amazonaws.com/", {
