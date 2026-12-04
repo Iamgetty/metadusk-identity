@@ -98,3 +98,20 @@ test('relay rejects signed assertions with the wrong purpose', async () => {
   }), env);
   assert.equal(response.status, 401);
 });
+
+test('relay enforces the request body limit when Content-Length is absent', async () => {
+  const oversized = new Uint8Array(16001);
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(oversized);
+      controller.close();
+    },
+  });
+  const response = await worker.fetch(new Request('https://relay.example/send', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+    duplex: 'half',
+  }), env);
+  assert.equal(response.status, 413);
+});
