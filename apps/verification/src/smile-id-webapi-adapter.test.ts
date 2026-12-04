@@ -65,6 +65,10 @@ test('rejects unsupported image evidence and unmapped evidence categories', asyn
     ...request,
     evidence: [{ type: 'government_id_back', mediaType: 'image/png', data: validPngBase64 }],
   }), ProviderEvidenceValidationError);
+  await assert.rejects(() => adapter.validateEvidence({
+    ...request,
+    evidence: [{ type: 'government_id_front', mediaType: 'image/png', data: 'not-an-image' }],
+  }), ProviderEvidenceValidationError);
 });
 
 test('submits provider jobs only with the MTS callback URL and clears provider job identifiers', async () => {
