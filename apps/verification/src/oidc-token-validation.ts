@@ -8,8 +8,9 @@ export interface ValidatedOidcIdentity {
   tenantId?: string; productIds?: readonly string[]; scopes?: readonly string[];
 }
 interface JwtHeader { alg: string; kid: string; typ?: string; crit?: unknown; b64?: unknown }
-interface JwtClaims { iss: string; sub: string; aud: string | string[]; exp: number; iat: number; nbf?: number; azp?: string; tenant_id?: string; products?: string[]; scopes?: string[] }
+interface JwtClaims { iss: string; sub: string; aud: string | string[]; exp: number; iat: number; nbf?: number; azp?: string; nonce?: string; auth_time?: number; tenant_id?: string; products?: string[]; scopes?: string[] }
 interface JwkSet { keys: Array<JsonWebKey & { kid?: string; use?: string; alg?: string }> }
+export interface OidcTokenValidationOptions { nonce?: string; maxAuthenticationAgeSeconds?: number }
 export interface OidcTokenValidatorOptions {
   issuers: readonly OidcIssuerConfiguration[]; fetcher?: typeof fetch; now?: () => number;
   jwksCacheTtlMs?: number; clockSkewSeconds?: number; maxTokenLifetimeSeconds?: number;
@@ -114,15 +115,17 @@ export class OidcTokenValidator {
     return true;
   }
 
-  async validate(token: string): Promise<ValidatedOidcIdentity> {
-    try { return await this.validateToken(token); }
+  async validate(token: string, validationOptions: OidcTokenValidationOptions = {}): Promise<ValidatedOidcIdentity> {
+    if (validationOptions.nonce !== undefined && (typeof validationOptions.nonce !== 'string' || validationOptions.nonce.length < 16 || validationOptions.nonce.length > 512 || /[\\u0000-\\u001f\\u007f]/.test(validationOptions.nonce))) throw new OidcTokenValidationError();
+    if (validationOptions.maxAuthenticationAgeSeconds !== undefined && (!Number.isInteger(validationOptions.maxAuthenticationAgeSeconds) || validationOptions.maxAuthenticationAgeSeconds < 1 || validationOptions.maxAuthenticationAgeSeconds > 86_400)) throw new OidcTokenValidationError();
+    try { return await this.validateToken(token, validationOptions); }
     catch (error) {
       if (error instanceof OidcTokenInfrastructureError) throw error;
       throw new OidcTokenValidationError();
     }
   }
 
-  private async validateToken(token: string): Promise<ValidatedOidcIdentity> {
+  private async validateToken(token: string, validationOptions: OidcTokenValidationOptions): Promise<ValidatedOidcIdentity> {
     if (typeof token !== 'string' || token.length < 32 || token.length > TOKEN_MAX_LENGTH) throw new OidcTokenValidationError();
     const parts = token.split('.');
     if (parts.length !== 3) throw new OidcTokenValidationError();
@@ -147,6 +150,13 @@ export class OidcTokenValidator {
     const now = Math.floor(this.now() / 1000);
     if (claims.exp <= now - this.skew || claims.iat > now + this.skew ||
         (claims.nbf !== undefined && claims.nbf > now + this.skew) || claims.exp <= claims.iat || claims.exp - claims.iat > this.maxTokenLifetimeSeconds) throw new OidcTokenValidationError();
+    if (validationOptions.nonce !== undefined && claims.nonce !== validationOptions.nonce) throw new OidcTokenValidationError();
+    if (validationOptions.maxAuthenticationAgeSeconds !== undefined) {
+      if (!Number.isSafeInteger(claims.auth_time) || claims.auth_time! > now + this.skew ||
+          now - claims.auth_time! > validationOptions.maxAuthenticationAgeSeconds + this.skew) {
+        throw new OidcTokenValidationError();
+      }
+    }
     const jwk = await this.signingKey(config, header.kid);
     if (jwk.kty !== 'RSA' || (jwk.use !== undefined && jwk.use !== 'sig') || (jwk.alg !== undefined && jwk.alg !== 'RS256'))
       throw new OidcTokenValidationError();
@@ -223,10 +233,15 @@ export class OidcTokenValidator {
     } catch {
       throw new OidcTokenInfrastructureError();
     }
-    if (!response.ok) throw new OidcTokenInfrastructureError();
+    if (!response.ok) {
+      // Error bodies are never consumed; cancel them rather than leaving an
+      // untrusted provider stream alive until the runtime eventually reaps it.
+      await response.body?.cancel().catch(() => undefined);
+      throw new OidcTokenInfrastructureError();
+    }
     const declaredLength = response.headers.get('content-length');
     if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > JWKS_MAX_BYTES)) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => undefined);
       throw new OidcTokenInfrastructureError();
     }
 

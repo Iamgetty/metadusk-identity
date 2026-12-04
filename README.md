@@ -1,18 +1,46 @@
-# Metadusk Identity
+# Repository structure
 
-Metadusk Identity is a provider-neutral, headless identity infrastructure and integration toolkit. It is designed for server-to-server use by integrators that own their customer experience, customer records and credential lifecycle.
+The seven MIVC services are peers directly under `services/`. The implementation runtimes, SDK, CLI, documentation and GitHub automation remain in their existing locations until their dependencies are migrated safely.
+
+```text
+metadusk-identity/
+├── README.md
+├── architecture/
+├── governance/
+└── services/
+    ├── digital-identity-infrastructure/
+    ├── metadusk-trust-services/
+    ├── identity-governance-and-administration/
+    ├── identity-intelligence-services/
+    ├── digital-credential-services/
+    ├── privacy-and-consent-services/
+    └── digital-signature-and-trust-transactions/
+```
+
+- [Architecture](architecture/mivc-architecture-and-service-boundaries.md)
+- [Governance](governance/service-capability-register.md)
+- [All seven services](services/)
+
+---
+
+# Metadusk Identity & Verification Center (MIVC)
+
+**This repository is the intended canonical MIVC destination.** The existing Metadusk Identity implementation remains the protected foundation. The former standalone MIVC repository is still the source of record for its original coordination material and must remain intact until every source file, branch, pull request, requirement and relevant history has been reconciled and verified here. The consolidation and repository rename are not yet complete.
+
+MIVC is the parent platform and engineering domain for Metadusk's identity, verification, credential, digital-signature, trust-transaction, identity-governance, privacy and identity-intelligence capabilities. It owns the cross-service architecture, governance, contracts, service boundaries and release alignment for all seven service domains.
+
+**Metadusk Identity (DII) is one service domain within MIVC, not the name of this parent repository.** Metadusk Trust Services (MTS) is another implemented service domain. The other five service workspaces are present structurally; their presence does not mean their implementations are complete or production-ready.
 
 ## Core architecture
 
-Metadusk Identity is an identity authority and protocol layer, not a customer database.
+Metadusk Identity is the shared identity authority and developer integration surface. It consists of two independently operated service domains:
 
-- Customer applications remain the system of record for customer identities, password hashes, authenticators, recovery factors and account lifecycle.
-- Metadusk Identity connects to customer-owned identity stores through explicit provider adapters.
-- Customer credentials are verified by the customer's provider. Metadusk Identity does not collect, hash, or persist customer passwords in delegated mode.
-- Customer sessions can remain customer-issued and customer-revocable. The adapter passes session tokens through without persisting them.
-- Identity identifiers are tenant-scoped to prevent collisions between customer databases.
-- No Metadusk-owned PostgreSQL instance or customer credential database is required.
-- PostgreSQL persistence remains an optional development adapter only; it is not a deployment prerequisite or the required system of record.
+- **Digital Identity Infrastructure (DII)** owns first-party Metadusk identity records, credentials, sessions, MFA, applications, organisations and authorization. Its production persistence boundary is DII-owned and separate from MTS.
+- **Metadusk Trust Services (MTS)** performs verification orchestration and approved document, biometric and provider checks. MTS is a separate headless service; its runtime does not become a second identity database.
+- Customer applications integrate through the Metadusk Identity public origin. DII uses the root API paths; MTS uses the `/mts/` path prefix. The edge gateway routes them to separate backend services and never falls back from one service to the other.
+- DII can also support explicitly configured delegated customer-provider integrations. In that mode, the customer remains the system of record for the delegated identities and sessions; this is an integration mode, not a restriction on DII's first-party identity authority.
+- Customer credentials and verification evidence are never exposed to browser SDKs. SDKs are server-side Node.js packages and do not cache bearer tokens or persist identity/evidence data.
+- DII and MTS maintain separate persistence and operational boundaries. Verification routes remain disabled unless the applicable provider, country, privacy, security and release approvals are satisfied.
 
 ## Customer identity provider contract
 
@@ -46,7 +74,9 @@ The `ManagedEd25519SigningKeyStore` validates public-key metadata, rejects dupli
 ## Repository layout
 
 - `apps/identity-core` — headless identity and protocol services
-- `packages/verification-sdk` (package `@metadusk/identity-sdk`) — typed integration client
+- `packages/dii-sdk` (`@metadusk/dii-sdk`) — DII identity, application, organisation and authorization client
+- `packages/mts-sdk` (`@metadusk/mts-sdk`) — MTS verification client
+- `packages/verification-sdk` — superseded private combined SDK retained only for compatibility
 - `packages/verification-cli` (package `@metadusk/identity-cli`) — local configuration and developer CLI
 
 ## Development
@@ -179,3 +209,60 @@ Current provider contract versions are enforced at runtime: customer identity pr
 
 
 The signing-provider qualification command is `cd apps/identity-core && npm run conformance:signing`. It requires a customer-supplied non-production signing module, explicit `IDENTITY_ALLOW_CONFORMANCE_SIGNING=true` and `IDENTITY_ALLOW_CONFORMANCE_ROTATION=true`, and staging/test mode. It verifies public-only Ed25519 key metadata, synthetic signing/verification, tamper and wrong-algorithm rejection, provider outage handling and key-rotation overlap. It does not prove the customer's KMS/HSM custody, access policy, backup or compromise-recovery evidence.
+
+
+## Independent service boundaries
+
+Metadusk Identity contains two independently operable service domains:
+
+- **DII — Digital Identity Infrastructure:** `services/identity-center/dii`. Owns identity authority, authentication, sessions, account security, organisations, authorization, applications, OAuth/OIDC and federation.
+- **MTS — Metadusk Trust Services:** `services/trust-services/mts`. Owns verification products, provider orchestration, document/evidence workflows, screening and transaction trust.
+
+Each service directory has its own `package.json`, `service.json` manifest and README, with commands to run, build or test its existing runtime. The implementation sources remain under `apps/identity-core` (DII) and `apps/verification` (MTS) for now. This preserves existing deployment, CI, migration and import paths while establishing separate service boundaries. Moving the runtime source trees or changing production deployment paths is a later, explicit migration—not part of creating these service directories.
+
+### Run a service
+
+From `services/identity-center/dii`:
+
+```sh
+npm run install:runtime
+npm start
+```
+
+From `services/trust-services/mts`:
+
+```sh
+npm run install:runtime
+npm run build
+npm start
+```
+
+Both services require Node.js 24 or newer. Provider availability, persistence configuration and production readiness remain governed by each service's existing runtime configuration and release controls.
+
+
+## MIVC — Metadusk Identity & Verification Center
+
+This repository is the consolidated engineering workspace for **MIVC (Metadusk Identity & Verification Center)** and its seven service domains. MIVC defines the parent architecture and governance for identity, verification, credentials, signatures, trust transactions, identity governance, privacy and identity intelligence. It is an engineering/service domain, not a single monolithic runtime.
+
+### MIVC service domains
+
+| Service | Responsibility | Current source/workspace |
+|---|---|---|
+| **DII — Digital Identity Infrastructure (Metadusk Identity)** | Identity authority, identity lifecycle, authentication, sessions, MFA/security, organisations, authorization, applications and OAuth/OIDC | Runtime: `apps/identity-core`; service boundary: `services/identity-center/dii` |
+| **MTS — Metadusk Trust Services** | Verification catalogue and orchestration, provider adapters, evidence/document workflows, screening and transaction trust | Runtime: `apps/verification`; service boundary: `services/trust-services/mts` |
+| **Digital Credential Services** | Digital credential issuance, presentation, validation, exchange, status and revocation | `services/identity-center/digital-credential-services` — planned |
+| **Digital Signature and Trust Transactions** | Digital signatures, digital seals, timestamps, signing workflows and trust transactions | `services/trust-services/digital-signature-and-trust-transactions` — planned |
+| **Identity Governance and Administration** | Provisioning, deprovisioning, access reviews, roles, entitlements and governance | `services/identity-center/identity-governance-and-administration` — planned |
+| **Identity Intelligence Services** | Duplicate/synthetic identity signals, anomaly detection and relationship intelligence | `services/identity-center/identity-intelligence-services` — planned |
+| **Privacy and Consent Services** | Privacy preferences, consent lifecycle and data-sharing permissions | `services/identity-center/privacy-and-consent-services` — planned |
+
+The five additional service directories are structural workspaces only; implementation has not started. Their creation does not imply operational enablement or production availability. DII and MTS retain their current runtime source locations for compatibility; their service-level directories define ownership and service commands.
+
+### MIVC architecture and governance
+
+- [Architecture and service boundaries](architecture/mivc-architecture-and-service-boundaries.md)
+- [Service and capability register](governance/service-capability-register.md)
+
+All service domains remain headless and API-first, with explicit contracts and provider-neutral integration boundaries. Customer-installed mode remains database-free and stateless, with no hidden persistence of customer identities, credentials, sessions, MFA secrets or tokens. The centrally operated Metadusk identity authority is a separate operating context and may use approved durable infrastructure.
+
+A service directory marked planned is not a claim that the service is implemented. Do not merge or deploy without explicit approval.

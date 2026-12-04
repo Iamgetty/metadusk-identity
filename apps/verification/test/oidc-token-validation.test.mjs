@@ -61,6 +61,55 @@ test('rejects wrong issuer, audience, expired and not-yet-valid tokens', async (
   await assert.rejects(() => instance.validate(token({ nbf: Math.floor(now / 1000) + 600 })), OidcTokenValidationError);
 });
 
+test('validates OIDC nonce when the relying party supplies the expected value', async () => {
+  const instance = validator();
+  const expectedNonce = 'nonce-value-with-sufficient-entropy-123';
+  await assert.rejects(
+    () => instance.validate(token({ nonce: 'different-nonce-value-123456789' }), { nonce: expectedNonce }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token(), { nonce: expectedNonce }),
+    OidcTokenValidationError,
+  );
+  const identity = await instance.validate(token({ nonce: expectedNonce }), { nonce: expectedNonce });
+  assert.equal(identity.subject, 'opaque-user-subject');
+});
+
+test('enforces max_age using a valid original auth_time claim', async () => {
+  const instance = validator();
+  const currentSeconds = Math.floor(now / 1000);
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: currentSeconds - 600 }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: currentSeconds + 600 }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: 'recently' }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  const identity = await instance.validate(
+    token({ auth_time: currentSeconds - 120 }),
+    { maxAuthenticationAgeSeconds: 300 },
+  );
+  assert.equal(identity.subject, 'opaque-user-subject');
+});
+
+test('rejects malformed relying-party nonce and max_age policy', async () => {
+  const instance = validator();
+  await assert.rejects(
+    () => instance.validate(token(), { nonce: 'short' }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token(), { maxAuthenticationAgeSeconds: 0 }),
+    OidcTokenValidationError,
+  );
+});
+
 test('rejects authorization tokens whose lifetime exceeds the configured maximum', async () => {
   await assert.rejects(() => validator().validate(token({
     iat: Math.floor(now / 1000) - 5,
@@ -165,6 +214,36 @@ test('JWKS fetch and provider HTTP failures are classified as infrastructure err
   await assert.rejects(() => httpFailure.validate(token()), OidcTokenInfrastructureError);
 });
 
+
+test('cancels unused JWKS error response bodies', async () => {
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start() {},
+    cancel() { cancelled = true; },
+  }), { status: 503 });
+  const instance = new OidcTokenValidator({
+    issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
+    now: () => now,
+    fetcher: async () => response,
+  });
+  await assert.rejects(() => instance.validate(token()), OidcTokenInfrastructureError);
+  assert.equal(cancelled, true, 'unused provider error body must be cancelled');
+});
+
+test('cancels JWKS response bodies rejected by declared size', async () => {
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start() {},
+    cancel() { cancelled = true; },
+  }), { status: 200, headers: { 'content-length': String(256 * 1024 + 1) } });
+  const instance = new OidcTokenValidator({
+    issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
+    now: () => now,
+    fetcher: async () => response,
+  });
+  await assert.rejects(() => instance.validate(token()), OidcTokenInfrastructureError);
+  assert.equal(cancelled, true, 'oversized provider response must be cancelled');
+});
 
 test('classifies unusable JWKS signing-key data as provider infrastructure failure', async () => {
   const instance = new OidcTokenValidator({

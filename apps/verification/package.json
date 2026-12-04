@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
-    "test": "npm run build && node --test --test-timeout=30000 --test-concurrency=1 --test-reporter=spec",
+    "test": "npm run build && node --test --test-timeout=30000 --test-concurrency=1 --test-reporter=spec dist/*.test.js",
     "package:ocr-assets": "node scripts/package-tesseract-assets.mjs"
   },
   "devDependencies": {
@@ -23,6 +23,7 @@
     "tesseract.js": "7.0.0",
     "pdfjs-dist": "6.5.438",
     "asn1js": "4.1.0",
-    "pkijs": "4.0.1"
+    "pkijs": "4.0.1",
+    "@jsquash/jpeg": "1.6.0"
   }
 }

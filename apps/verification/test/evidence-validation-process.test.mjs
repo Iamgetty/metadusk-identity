@@ -14,6 +14,17 @@ import { createSyntheticPdf } from './synthetic-pdf.mjs';
 
 const validPng = createSyntheticMrzPng().toString('base64');
 const validPdf = createSyntheticPdf().toString('base64');
+function makeNonCanonicalBase64(value) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  if (!padding) return null;
+  const position = value.length - padding - 1;
+  const original = alphabet.indexOf(value[position]);
+  const lowBits = padding === 2 ? 0x0f : 0x03;
+  const replacement = (original & ~lowBits) | ((original + 1) & lowBits);
+  return value.slice(0, position) + alphabet[replacement] + value.slice(position + 1);
+}
+
 
 
 test('uses the isolated Unix-socket parser when configured', async () => {
@@ -220,6 +231,15 @@ test('validates PNG containers in a disposable child process', async () => {
     { type: 'selfie', mediaType: 'image/png', data: validPng.slice(0, -8) },
   ]);
   assert.equal(truncated, false);
+});
+
+test('rejects non-canonical Base64 evidence even when it decodes to the same bytes', async () => {
+  const nonCanonical = makeNonCanonicalBase64(validPng);
+  assert.ok(nonCanonical, 'the PNG fixture must exercise Base64 padding bits');
+  assert.notEqual(Buffer.from(nonCanonical, 'base64').toString('base64'), nonCanonical);
+  assert.equal(await validateEvidenceInIsolatedProcess([
+    { type: 'selfie', mediaType: 'image/png', data: nonCanonical },
+  ]), false);
 });
 
 test('rejects oversized parser IPC before spawning and preserves parser capacity', async () => {

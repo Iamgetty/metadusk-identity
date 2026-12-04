@@ -93,3 +93,69 @@ Cancellation requirements for HTTP adapter callbacks:
 - Declared oversized response bodies are cancelled before parsing, just like streamed responses that exceed the configured byte cap.
 
 Cancellation is cooperative. A callback that ignores its signal may continue internal work after the service has timed out; this is why adapters must be reviewed and tested, not treated as a sandbox.
+
+
+## Reviewed runtime registration boundary
+
+`src/provider-runtime-registry.ts` validates and snapshots adapter instances before they enter the service runtime. `loadVerificationRuntimeFromEnv` accepts those instances only through its typed dependency-injection argument. Provider modules are not selected by environment variable, imported dynamically, or constructed from user-controlled configuration.
+
+The executable service currently calls the runtime loader without injected adapters. Therefore its provider registry remains empty. A future provider implementation must be statically imported and constructed in reviewed source, then passed through the same validation boundary only after its provider-specific approval record and activation authorization exist. The presence of an adapter instance is not, by itself, permission to transmit identity evidence: the independent country/product coverage registry and route approvals remain mandatory.
+
+The registry snapshots country, product, assurance and verification-kind metadata, rejects duplicate or inconsistent declarations, and preserves disabled status. It does not store credentials, evidence, customer attempts, provider responses or any end-user identity data. Do not add dynamic module loading or provider endpoint/secret values to the coverage registry as a shortcut.
+
+
+## Smile ID V3 authentication boundary (sandbox qualification only)
+
+The Smile ID V3 token exchange is implemented as a separate sandbox-only primitive in `src/smile-id-v3-auth.ts`:
+
+- `mintSmileIdV3SandboxToken` calls only the documented sandbox `POST /v3/token` endpoint using the partner-ID and API-key headers. It has bounded time and response size, rejects redirects, validates the returned JWT shape, and maps all failures to a generic error.
+- `buildSmileIdV3RequestHeaders` constructs the documented `SmileID-Partner-ID` and `SmileID-Token` headers for a future V3 resource request. It rejects production configuration and malformed tokens.
+- Tokens are returned to the immediate caller only. The module has no token cache, persistence, logging, or job-submission behavior. JavaScript strings cannot be guaranteed to be physically zeroized; callers must keep token lifetimes short and must not retain or log them. The temporary multipart claim fields are deleted in a `finally` block after the exchange completes; this is best-effort memory hygiene, not a physical zeroization guarantee.
+- Automated tests use synthetic fixtures and mock fetchers only. They do not contact Smile ID or submit verification jobs.
+
+- Token minting accepts an allowlisted V3 `product` claim and an optional opaque `user_id` claim, encoded as multipart form fields. A user claim without a product claim is rejected. Mint a fresh token for each verification request; do not share or cache tokens between jobs.
+- The adapter deliberately does not expose Smile ID's token `payload` claim, because that claim can bind identity and consent fields. MTS must not accept raw PII as a token claim.
+- The request-header helper requires an explicit `includePartnerIdHeader` decision from the exact endpoint contract. Do not assume that the partner-ID header is universally required or universally optional; follow the current Smile ID API operation specification for the selected product.
+
+
+This V3 primitive is intentionally **not wired into** the existing V1 Basic KYC (`/v1/id_verification`) or Web API job (`/v1/upload`) paths. Do not replace V1 signing or request formats with V3 headers based on endpoint-version assumptions. Before a V3 verification product is enabled, confirm the partner account's V3 entitlement, the exact product endpoint/schema, callback semantics, supported countries/document types, and data-processing approvals with Smile ID. Implement and qualify a separate V3 product adapter and callback contract, then require the same independent country/product activation gate described above.
+
+Sandbox token minting is not proof of a successful identity check, provider product qualification, country coverage, or production authorization.
+
+
+## V3 product endpoint inventory — not yet wired
+
+The current official Smile ID Go server SDK exposes these V3 product routes and product scopes. This is an API inventory only; the Metadusk runtime does not yet submit these requests.
+
+| Product | V3 route(s) | Partner-ID header in the SDK operation |
+|---|---|---|
+| Basic KYC | `POST /v3/basic_kyc`, `POST /v3/basic_kyc/sync` | Not set by the generated operation |
+| Enhanced KYC | `POST /v3/enhanced_kyc`, `POST /v3/enhanced_kyc/sync` | Not set by the generated operation |
+| Document verification | `POST /v3/document_verification` | Required |
+| Enhanced document verification | `POST /v3/enhanced_document_verification` | Required |
+| Residency document verification | `POST /v3/residency_document_verification` | Required |
+| Biometric KYC | `POST /v3/biometric_kyc` | Required |
+| Smart Selfie | `POST /v3/registration`, `POST /v3/authentication`, `POST /v3/compare` | Not set by the generated operation |
+| AML | `POST /v3/aml`, `POST /v3/aml/sync`, `POST /v3/aml/monitoring` | Not set by the generated operation |
+| Phone verification | `POST /v3/phone` | Not set by the generated operation |
+| Address verification | `POST /v3/address` | Not set by the generated operation |
+
+The generated SDK also exposes status, replay, fraud-reporting and service-catalogue operations. The exact endpoint contract must determine which token product claim, partner-ID header, user-ID header, multipart fields and response-signature validation are required.
+
+Source: https://github.com/smileidentity/smileid-sdk-go/blob/main/generated/operations/operations.go
+
+The existing V1 Basic KYC and V1 Web API job routes remain unchanged. Do not switch them to V3 merely by changing the host or adding a token header. A separate product-specific V3 adapter and callback/result-verification implementation must be qualified with synthetic tests before any sandbox verification job is considered. No V3 verification endpoint has been called by this work.
+
+
+## V3 response authenticity and retry semantics
+
+- Smile ID's official server SDK exposes `Response-Signature` and `Response-Timestamp` on synchronous V3 responses but explicitly leaves signature verification to the integrator. The same signature method is used for the provider callback.
+- The existing V1 signature verifier uses Smile ID's documented HMAC-SHA256 construction: HMAC key = API key; message = the exact raw timestamp string followed by partner ID followed by `sid_request`; encoded as base64. The V3 helper `verifySmileIdV3ResponseSignature` now applies that verifier in sandbox only, requires a canonical base64 signature and ISO timestamp, and uses constant-time comparison. It deliberately does not normalize or re-serialize the timestamp.
+- The verifier has synthetic tests for valid signatures, tampered signatures, malformed headers, production-environment rejection and timestamp normalization mismatch. It has not yet been wired into a V3 callback endpoint or product request flow; no provider result is trusted by a live route as a consequence of this helper alone.
+- Official SDK guidance warns that V3 synchronous verification requests can return 408, 424 or 500 after the job may already have run. If an error includes a job ID, retrieve that job's outcome; do not automatically resubmit because it may create and bill a second lookup. A 500 with no job ID indicates no job was created.
+- The V3 synchronous Basic KYC and Enhanced KYC endpoints ignore the default callback URL. Asynchronous upstream callbacks must target an MTS-owned receiver, never a customer endpoint. MTS must authenticate and normalize the event before forwarding the provider-neutral MTS callback contract. The customer-owned authority remains responsible for durable idempotency, correlation and final result state; MTS must not create a persistent job ledger. The relay is not implemented or enabled yet.
+
+Official SDK sources:
+- https://github.com/smileidentity/smile-identity-core-js/blob/main/src/signature.ts
+- https://github.com/smileidentity/smileid-sdk-go/blob/main/resources.go
+- https://github.com/smileidentity/smileid-sdk-go/blob/main/generated/models/models.go

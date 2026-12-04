@@ -2,9 +2,10 @@ name: Verification platform CI
 
 on:
   push:
-    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
+    branches: [main, "extraction/**", "ci/**", "feature/**", "integration/**", "fix/**", "implementation/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
   pull_request:
-    branches: [main, "feature/**", "integration/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, "feature/**", "integration/**", "fix/**", "implementation/**", "governance/**", "security/**", "assurance/**", "privacy/**", "runtime/**", "cryptography/**", "resilience/**", "compliance/**", "assessment/**", "release/**"]
   workflow_dispatch:
 
 permissions:
@@ -74,6 +75,319 @@ jobs:
         working-directory: apps/identity-core
         run: npm test
 
+  verification-container:
+    name: MTS production-image isolated runtime qualification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Build the standalone MTS image
+        run: docker build --pull --file apps/verification/Dockerfile --tag metadusk-verification:ci .
+      - name: Scan final MTS image for embedded secrets
+        run: bash apps/verification/scripts/scan-image-secrets.sh metadusk-verification:ci
+
+      - name: Run MTS with a read-only root filesystem and isolated networking
+        run: |
+          set -euo pipefail
+          network=metadusk-verification-isolated
+          container=metadusk-verification-qualification
+          cleanup() {
+            docker rm --force "$container" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create --internal "$network" >/dev/null
+          docker network inspect "$network" | node --input-type=commonjs -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const network = JSON.parse(input)[0];
+              assert.equal(network.Internal, true);
+              console.log("PASS: Docker network is explicitly internal with external routing disabled.");
+            });
+          '
+          docker run --detach --name "$container" \
+            --network "$network" \
+            --network-alias mts \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --ulimit core=0:0 \
+            --log-driver none \
+            --pids-limit 32 \
+            --memory 512m \
+            --memory-swap 512m \
+            --cpus 1 \
+            metadusk-verification:ci
+          docker inspect "$container" | node --input-type=commonjs -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const c = JSON.parse(input)[0];
+              const h = c.HostConfig;
+              assert.equal(c.Config.User, "65532:65532");
+              assert.equal(h.ReadonlyRootfs, true);
+              assert.deepEqual(h.CapDrop, ["ALL"]);
+              assert.ok(h.SecurityOpt.includes("no-new-privileges:true"));
+              assert.equal(h.NetworkMode, "metadusk-verification-isolated");
+              assert.equal(h.Memory, 512 * 1024 * 1024);
+              assert.equal(h.MemorySwap, 512 * 1024 * 1024);
+              assert.equal(h.NanoCpus, 1_000_000_000);
+              assert.equal(h.PidsLimit, 32);
+              assert.equal(h.LogConfig.Type, "none");
+              const coreLimit = h.Ulimits?.find(limit => limit.Name === "core");
+              assert.ok(coreLimit);
+              assert.equal(coreLimit.Soft, 0);
+              assert.equal(coreLimit.Hard, 0);
+              assert.deepEqual(c.Mounts, []);
+              assert.ok(h.Tmpfs["/tmp"]);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)rw(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)noexec(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)nosuid(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)nodev(?:,|$)/);
+              assert.match(h.Tmpfs["/tmp"], /(?:^|,)size=16m(?:,|$)/);
+              console.log("PASS: non-root, read-only rootfs, no capabilities, no-new-privileges, no host mounts, internal network mode, 512 MiB, 1 CPU, 32 PIDs, bounded tmpfs.");
+            });
+          '
+          runner_image=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+          docker run --rm --network "$network" "$runner_image" node --input-type=module -e '
+            let ready = false;
+            for (let attempt = 0; attempt < 40; attempt++) {
+              try {
+                const response = await fetch("http://mts:8080/health/live", { signal: AbortSignal.timeout(1000) });
+                if (response.ok) { ready = true; break; }
+              } catch {}
+              await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            if (!ready) { process.stderr.write("MTS container did not become live on the isolated network.\\n"); process.exit(1); }
+            process.stdout.write("PASS: MTS liveness probe reachable from isolated test harness.\\n");
+          '
+          docker run --rm --network "$network" --read-only \
+            --volume "$GITHUB_WORKSPACE/apps/verification/scripts/qualify-container-runtime.mjs:/qualify.mjs:ro" \
+            --env METADUSK_QUALIFICATION_BASE_URL=http://mts:8080 \
+            "$runner_image" node /qualify.mjs
+          docker exec "$container" /nodejs/bin/node -e '
+            fetch("https://example.com", { signal: AbortSignal.timeout(1500) })
+              .then(() => { process.stderr.write("Unexpected outbound network access.\\n"); process.exit(1); })
+              .catch(() => process.stdout.write("PASS: outbound network unavailable in isolated container.\\n"));
+          '
+          if [ -n "$(docker diff "$container")" ]; then
+            docker diff "$container"
+            echo "Unexpected writes to the container root filesystem."
+            exit 1
+          fi
+          echo "PASS: no container-layer filesystem changes after synthetic qualification traffic."
+
+
+      - name: Qualify the isolated parser sidecar and tmpfs IPC
+        env:
+          METADUSK_VERIFICATION_IMAGE: metadusk-verification:ci
+        run: |
+          set -euo pipefail
+          network=metadusk-parser-api-internal
+          volume=metadusk-parser-ipc-qualification
+          parser=metadusk-parser-sidecar-qualification
+          api=metadusk-api-sidecar-qualification
+          runner_image=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+          cleanup() {
+            docker rm --force "$api" "$parser" >/dev/null 2>&1 || true
+            docker volume rm "$volume" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create --internal "$network" >/dev/null
+          docker volume create --driver local \
+            --opt type=tmpfs --opt device=tmpfs \
+            --opt o=size=16m,uid=65532,gid=65532,mode=0700 "$volume" >/dev/null
+          docker run --detach --name "$parser" \
+            --network none \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --ulimit core=0:0 --ulimit nofile=64:64 \
+            --pids-limit 32 --memory 512m --memory-swap 512m --cpus 1 \
+            --log-driver none --user 65532:65532 \
+            --mount "type=volume,source=$volume,target=/run/metadusk-evidence-parser,volume-nocopy" \
+            --env METADUSK_PARSER_SOCKET=/run/metadusk-evidence-parser/parser.sock \
+            --env METADUSK_PARSER_LAUNCHER=/app/evidence-parser-launcher \
+            --entrypoint /nodejs/bin/node "$METADUSK_VERIFICATION_IMAGE" dist/evidence-parser-supervisor.js
+          for attempt in $(seq 1 30); do
+            if docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(!s.isSocket()||s.uid!==65532||(s.mode&511)!==384)process.exit(1)" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(!s.isSocket()||s.uid!==65532||(s.mode&511)!==384)process.exit(1);console.log('PASS: sidecar socket owner UID 65532 and mode 0600')"
+          docker exec "$parser" /nodejs/bin/node -e "const fs=require('node:fs');const p='/run/metadusk-evidence-parser';const s=fs.statfsSync(p);const m=fs.readFileSync('/proc/self/mountinfo','utf8').split('\\n').find(x=>x.includes(p));if(s.type!==0x01021994||s.blocks*s.bsize>16*1024*1024||!m?.includes('- tmpfs tmpfs'))process.exit(1);console.log('PASS: shared IPC volume is an actual 16 MiB tmpfs mount inside parser container')"
+          docker run --detach --name "$api" \
+            --network "$network" --network-alias mts \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --ulimit core=0:0 \
+            --pids-limit 32 --memory 512m --memory-swap 512m --cpus 1 \
+            --log-driver none --user 65532:65532 \
+            --mount "type=volume,source=$volume,target=/run/metadusk-evidence-parser,volume-nocopy" \
+            --env METADUSK_PARSER_SOCKET=/run/metadusk-evidence-parser/parser.sock \
+            "$METADUSK_VERIFICATION_IMAGE" >/dev/null
+          for attempt in $(seq 1 40); do
+            if docker run --rm --network "$network" "$runner_image" node --input-type=module -e "const r=await fetch('http://mts:8080/health/live').catch(()=>null);if(r?.ok)process.exit(0);process.exit(1)" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker run --rm --network "$network" "$runner_image" node --input-type=module -e "const r=await fetch('http://mts:8080/health/live');if(!r.ok)process.exit(1);console.log('PASS: API is live on internal-only network')"
+          docker inspect "$parser" "$api" | node --input-type=commonjs -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const [parser, api] = JSON.parse(input);
+              for (const c of [parser, api]) {
+                assert.equal(c.Config.User, "65532:65532");
+                assert.equal(c.HostConfig.ReadonlyRootfs, true);
+                assert.deepEqual(c.HostConfig.CapDrop, ["ALL"]);
+                assert.ok(c.HostConfig.SecurityOpt.includes("no-new-privileges:true"));
+                assert.equal(c.HostConfig.Memory, 512 * 1024 * 1024);
+                assert.equal(c.HostConfig.MemorySwap, 512 * 1024 * 1024);
+                assert.equal(c.HostConfig.PidsLimit, 32);
+                assert.equal(c.HostConfig.LogConfig.Type, "none");
+                assert.equal(c.Mounts.length, 1);
+                assert.equal(c.Mounts[0].Type, "volume");
+                assert.equal(c.Mounts[0].Destination, "/run/metadusk-evidence-parser");
+                assert.equal(c.Mounts.some(m => m.Type === "bind"), false);
+              }
+              assert.equal(parser.HostConfig.NetworkMode, "none");
+              assert.equal(api.HostConfig.NetworkMode, "metadusk-parser-api-internal");
+              console.log("PASS: parser has no network; API is internal-only; no host bind mounts; both containers are bounded and read-only.");
+            });
+          '
+          node --input-type=module -e "import('./apps/verification/test/synthetic-pdf.mjs').then(m=>process.stdout.write(m.createSyntheticPdf().toString('base64')))" | \
+            docker exec -i "$api" /nodejs/bin/node -e '
+              let encoded = "";
+              process.stdin.setEncoding("utf8");
+              process.stdin.on("data", chunk => encoded += chunk);
+              process.stdin.on("end", async () => {
+                try {
+                  const { validateEvidenceInIsolatedProcess } = await import("./dist/evidence-validation-process.js");
+                  const accepted = await validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "application/pdf", data: encoded }]);
+                  if (accepted !== true) throw new Error("synthetic PDF rejected by parser sidecar");
+                  process.stdout.write("PASS: actual API process validated synthetic PDF through isolated parser sidecar.\\n");
+                } catch (error) {
+                  process.stderr.write(String(error?.stack ?? error) + "\\n");
+                  process.exitCode = 1;
+                } finally {
+                  encoded = "";
+                }
+              });
+            '
+          docker exec "$api" /nodejs/bin/node -e '
+            import("./dist/evidence-validation-process.js").then(async m => {
+              const accepted = await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
+              if (accepted !== false) throw new Error("malformed synthetic evidence was not rejected");
+              console.log("PASS: malformed synthetic evidence rejected by parser child.");
+            }).catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
+          '
+          docker stop "$parser" >/dev/null
+          docker exec "$api" /nodejs/bin/node -e '
+            import("./dist/evidence-validation-process.js").then(async m => {
+              try {
+                await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
+                throw new Error("API accepted evidence while parser sidecar was stopped");
+              } catch (error) {
+                if (error.name !== "EvidenceParserUnavailableError") throw error;
+                console.log("PASS: API fails closed when parser sidecar is unavailable.");
+              }
+            }).catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
+          '
+          docker start "$parser" >/dev/null
+          for attempt in $(seq 1 30); do
+            if docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(s.isSocket())process.exit(0);process.exit(1)" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(!s.isSocket())process.exit(1);console.log('PASS: parser socket recovered after sidecar restart')"
+          docker kill "$parser" >/dev/null
+          docker exec "$api" /nodejs/bin/node -e '
+            import("./dist/evidence-validation-process.js").then(async m => {
+              try {
+                await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
+                throw new Error("API accepted evidence after parser SIGKILL");
+              } catch (error) {
+                if (error.name !== "EvidenceParserUnavailableError") throw error;
+                console.log("PASS: API fails closed after parser SIGKILL.");
+              }
+            }).catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
+          '
+          docker start "$parser" >/dev/null
+          for attempt in $(seq 1 30); do
+            if docker exec "$parser" /nodejs/bin/node -e "const s=require('node:fs').lstatSync('/run/metadusk-evidence-parser/parser.sock');if(s.isSocket())process.exit(0);process.exit(1)" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$api" /nodejs/bin/node -e '
+            import("./dist/evidence-validation-process.js").then(async m => {
+              const accepted = await m.validateEvidenceInIsolatedProcess([{ type: "selfie", mediaType: "image/png", data: "AAAA" }]);
+              if (accepted !== false) throw new Error("parser did not recover after SIGKILL");
+              console.log("PASS: stale socket replaced and parser recovered after SIGKILL.");
+            }).catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
+          '
+          for container in "$parser" "$api"; do
+            unexpected=$(docker diff "$container" | grep -Ev '^(C /run|A /run/metadusk-evidence-parser)$' || true)
+            if [ -n "$unexpected" ]; then
+              printf '%s\n' "$unexpected"
+              echo "Unexpected container-layer write in $container."
+              exit 1
+            fi
+          done
+          echo "PASS: no container-layer writes except Docker's expected shared-volume mountpoint directories."
+          METADUSK_VERIFICATION_IMAGE="$METADUSK_VERIFICATION_IMAGE" docker compose -f apps/verification/deploy/docker-compose.parser-sidecar.yml config --quiet
+          echo "PASS: parser sidecar Compose configuration validates."
+
+  parser-seccomp-architectures:
+    name: Parser seccomp syscall denial (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Verify native runner architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          actual="$(uname -m)"
+          if [ "$actual" != "$EXPECTED_ARCH" ]; then
+            echo "Expected $EXPECTED_ARCH runner, received $actual"
+            exit 1
+          fi
+          echo "PASS: native runner architecture is $actual"
+      - name: Compile the production launcher and syscall probe
+        run: |
+          set -euo pipefail
+          cc -O2 -Wall -Wextra -Werror -o /tmp/evidence-parser-launcher apps/verification/scripts/evidence-parser-launcher.c
+          cc -O2 -Wall -Wextra -Werror -o /tmp/evidence-parser-seccomp-probe apps/verification/scripts/evidence-parser-seccomp-probe.c
+          bash -n apps/verification/scripts/qualify-arm64-parser-sidecar.sh
+      - name: Verify network syscalls are denied while local IPC remains available
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          /tmp/evidence-parser-launcher /tmp/evidence-parser-seccomp-probe
+      - name: Qualify the full ARM64 parser sidecar and synthetic evidence path
+        if: matrix.arch == 'aarch64'
+        run: bash apps/verification/scripts/qualify-arm64-parser-sidecar.sh
   sdk:
     name: SDK build and tests
     runs-on: ubuntu-latest
@@ -113,7 +427,7 @@ jobs:
 
   release-boundary:
     name: Verify production release remains gated
-    needs: [service, identity-core, sdk, cli, self-hosted-container, security]
+    needs: [service, identity-core, sdk, cli, self-hosted-container, verification-container, parser-seccomp-architectures, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -125,10 +439,12 @@ jobs:
           SDK_RESULT: ${{ needs.sdk.result }}
           CLI_RESULT: ${{ needs.cli.result }}
           CONTAINER_RESULT: ${{ needs.self-hosted-container.result }}
+          VERIFICATION_CONTAINER_RESULT: ${{ needs.verification-container.result }}
+          PARSER_SECCOMP_RESULT: ${{ needs.parser-seccomp-architectures.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
         run: |
           set -euo pipefail
-          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$SECURITY_RESULT"; do
+          for result in "$SERVICE_RESULT" "$IDENTITY_CORE_RESULT" "$SDK_RESULT" "$CLI_RESULT" "$CONTAINER_RESULT" "$VERIFICATION_CONTAINER_RESULT" "$PARSER_SECCOMP_RESULT" "$SECURITY_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "Required verification dependency did not succeed: $result"
               exit 1
@@ -162,3 +478,29 @@ jobs:
           sudo install -m 0644 apps/identity-core/deploy/identity.env.example /etc/metadusk-identity/identity.env
       - name: Validate Docker Compose configuration
         run: docker compose -f apps/identity-core/deploy/docker-compose.yml config --quiet
+      - name: Build first-party PostgreSQL staging image
+        run: docker build --pull --file apps/identity-core/Dockerfile.metadusk --tag metadusk-identity-first-party:ci apps/identity-core
+      - name: Prepare first-party example environment file
+        run: sudo install -m 0644 apps/identity-core/deploy/identity-metadusk.env.example /etc/metadusk-identity/identity.env
+      - name: Validate first-party Compose configuration
+        run: docker compose -f apps/identity-core/deploy/docker-compose.metadusk.yml config --quiet
+
+  split-sdk-packages:
+    name: DII and MTS SDK typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dii-sdk, mts-sdk]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Install isolated SDK build dependencies
+        working-directory: packages/${{ matrix.package }}
+        run: npm install --no-audit --no-fund --ignore-scripts --no-package-lock
+      - name: Typecheck and build SDK
+        working-directory: packages/${{ matrix.package }}
+        run: npm test

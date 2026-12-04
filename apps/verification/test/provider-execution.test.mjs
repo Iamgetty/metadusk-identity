@@ -36,9 +36,10 @@ test('executes a compatible provider and returns only normalized allowlisted fie
   const result = await executeProviderCheck(adapter, request, context);
   assert.deepEqual(result, {
     check: 'government_id', outcome: 'verified', reasonCodes: ['DOCUMENT_VALID'],
-    checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' },
+    checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'metadusk-identity' },
   });
   assert.equal('reference' in result.source, false);
+  assert.equal(JSON.stringify(result).includes('mock-ng-id'), false);
   assert.equal('rawPayload' in result, false);
 });
 
@@ -287,4 +288,100 @@ test('rejects duplicate or malformed capability declarations before provider exe
   };
   await assert.rejects(executeProviderCheck(adapter, request, context), /does not support/);
   assert.equal(calls, 0);
+});
+
+
+test('accepts only allowlisted reason codes for age, address, phone and email checks', async () => {
+  const cases = [
+    ['age_verification', 'AGE_THRESHOLD_MET'],
+    ['age_verification', 'AGE_THRESHOLD_NOT_MET'],
+    ['address_verification', 'ADDRESS_CONFIRMED'],
+    ['phone_verification', 'PHONE_OWNERSHIP_CONFIRMED'],
+    ['email_verification', 'EMAIL_OWNERSHIP_CONFIRMED'],
+  ];
+  for (const [kind, reasonCode] of cases) {
+    const requestForKind = { ...request, kind, evidence: [] };
+    const adapter = {
+      ...mockAdapter(),
+      capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+      async verify() {
+        return { check: kind, outcome: 'verified', reasonCodes: [reasonCode],
+          checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+      },
+    };
+    const result = await executeProviderCheck(adapter, requestForKind, context);
+    assert.equal(result.reasonCodes[0], reasonCode);
+  }
+});
+
+test('rejects unrecognized or personally identifying provider reason codes for personal checks', async () => {
+  const kind = 'phone_verification';
+  const adapter = {
+    ...mockAdapter(),
+    capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+    async verify() {
+      return { check: kind, outcome: 'verified', reasonCodes: ['PHONE:+2348012345678'],
+        checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+    },
+  };
+  await assert.rejects(executeProviderCheck(adapter, { ...request, kind, evidence: [] }, context), ProviderExecutionError);
+});
+
+
+test('normalizes allowlisted AML, sanctions, PEP and fraud screening reason codes', async () => {
+  const cases = [
+    ['aml_screening', 'AML_ALERT_FOUND'],
+    ['sanctions_screening', 'SANCTIONS_NO_MATCH'],
+    ['pep_screening', 'PEP_MATCH_FOUND'],
+    ['fraud_risk_assessment', 'FRAUD_SIGNAL_NOT_FOUND'],
+  ];
+  for (const [kind, reasonCode] of cases) {
+    const adapter = {
+      ...mockAdapter(),
+      capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+      async verify() {
+        return { check: kind, outcome: 'verified', reasonCodes: [reasonCode],
+          checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+      },
+    };
+    const result = await executeProviderCheck(adapter, { ...request, kind, evidence: [] }, context);
+    assert.equal(result.reasonCodes[0], reasonCode);
+  }
+});
+
+
+test('normalizes transaction monitoring and travel-rule provider results', async () => {
+  for (const [kind, reasonCode] of [
+    ['transaction_monitoring', 'TRANSACTION_RISK_LOW'],
+    ['travel_rule', 'TRAVEL_RULE_DATA_COMPLETE'],
+  ]) {
+    const adapter = {
+      ...mockAdapter(),
+      capabilities: { countryCodes: ['NG'], verificationKinds: [kind] },
+      async verify() {
+        return { check: kind, outcome: 'verified', reasonCodes: [reasonCode],
+          checkedAt: '2026-11-28T10:00:01.000Z', source: { provider: 'mock-ng-id' } };
+      },
+    };
+    const result = await executeProviderCheck(adapter, { ...request, kind, evidence: [], subject: { reference: 'tx-1', type: 'transaction' } }, context);
+    assert.equal(result.reasonCodes[0], reasonCode);
+  }
+});
+
+
+test('scrubs Map and Set values from provider-owned output graphs', async () => {
+  const nested = { rawIdentity: 'sensitive-map-identity' };
+  const binary = new Uint8Array([4, 3, 2, 1]);
+  const map = new Map([['provider-key', nested], ['binary', binary]]);
+  const set = new Set(['sensitive-set-result', nested]);
+  const retainedResponse = {
+    ...structuredClone(validResult),
+    rawPayload: { map, set },
+  };
+  const result = await executeProviderCheck(mockAdapter(async () => retainedResponse), request, context);
+  assert.equal(result.outcome, 'verified');
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.rawIdentity, '');
+  assert.deepEqual([...binary], [0, 0, 0, 0]);
 });

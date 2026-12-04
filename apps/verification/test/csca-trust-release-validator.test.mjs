@@ -80,7 +80,8 @@ test('accepts valid signed release and yields scoped decoded CA anchor', async()
 });
 test('rejects signature altered after signing', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); envelope.signatureBase64=Buffer.alloc(64,1).toString('base64'); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects tampered signed payload', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a]); const p=Buffer.from(envelope.payloadBase64,'base64'); p[p.length-1]^=1; envelope.payloadBase64=p.toString('base64'); assert.equal(validate(envelope).status,'unavailable'); });
-test('rejects sequence rollback', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{sequence:2}); assert.equal(validate(envelope).status,'unavailable'); });
+test('rejects sequence rollback', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{sequence:1}); assert.equal(validate(envelope).status,'unavailable'); });
+test('accepts the currently accepted trust-release sequence for repeat validation', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{sequence:2}); assert.equal(validate(envelope).status,'passed'); });
 test('rejects expired release', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{expiresAt:'2026-11-30T00:00:00Z'}); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects release not yet effective', async()=>{ const a=await anchor(); const {envelope}=makeEnvelope([a],{effectiveFrom:'2026-12-02T00:00:00Z'}); assert.equal(validate(envelope).status,'unavailable'); });
 test('rejects anchor for wrong country scope', async()=>{ const a=await anchor('US'); const {envelope}=makeEnvelope([a]); assert.equal(validate(envelope).status,'unavailable'); });

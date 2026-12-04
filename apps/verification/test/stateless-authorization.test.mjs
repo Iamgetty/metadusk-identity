@@ -39,3 +39,45 @@ test('rejects malformed product requests and tenant claims', () => {
 test('rejects a token that expires before the authorization decision', () => {
   assert.throws(() => authorizeStatelessVerification(identity, 'kyc', 'verification:create', identity.expiresAt), StatelessAuthorizationError);
 });
+
+
+test('requires product-specific least-privilege scopes for age, address, phone and email checks', () => {
+  for (const [productId, scope] of [
+    ['age-verification', 'verification:age'],
+    ['address-verification', 'verification:address'],
+    ['phone-verification', 'verification:phone'],
+    ['email-verification', 'verification:email'],
+  ]) {
+    const scopedIdentity = { ...identity, productIds: [productId], scopes: [scope] };
+    const context = authorizeStatelessVerification(scopedIdentity, productId, scope);
+    assert.equal(context.productId, productId);
+    assert.deepEqual(context.scopes, [scope]);
+    assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
+  }
+});
+
+
+test('requires distinct least-privilege scopes for AML, sanctions, PEP and fraud screening', () => {
+  for (const [productId, scope] of [
+    ['aml', 'verification:aml'],
+    ['sanctions', 'verification:sanctions'],
+    ['pep', 'verification:pep'],
+    ['fraud', 'verification:fraud'],
+  ]) {
+    const scopedIdentity = { ...identity, productIds: [productId], scopes: [scope] };
+    assert.equal(authorizeStatelessVerification(scopedIdentity, productId, scope).productId, productId);
+    assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
+  }
+});
+
+
+test('requires distinct scopes for transaction monitoring and travel-rule operations', () => {
+  for (const [productId, scope] of [
+    ['transaction-monitoring', 'verification:transaction-monitoring'],
+    ['travel-rule', 'verification:travel-rule'],
+  ]) {
+    const scopedIdentity = { ...identity, productIds: [productId], scopes: [scope] };
+    assert.equal(authorizeStatelessVerification(scopedIdentity, productId, scope).productId, productId);
+    assert.throws(() => authorizeStatelessVerification(scopedIdentity, productId, 'verification:create'), StatelessAuthorizationError);
+  }
+});

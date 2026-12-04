@@ -193,4 +193,13 @@ test('revoked resource tokens stay invalid after the same audience is registered
   });
   assert.notEqual(replacement.id, f.resource.id);
   assert.equal(await f.federation.validate(issued.access_token, { audience: f.resource.audience }), null);
+  assert.equal((await f.registry.findByAudience(f.resource.audience)).id, replacement.id);
+  const renewed = await f.federation.exchange({
+    clientId: f.caller.application.clientId,
+    clientSecret: f.caller.clientSecret,
+    subjectToken: f.tokens.access_token,
+    audience: f.resource.audience,
+    scope: 'records:read',
+  });
+  assert.ok(await f.federation.validate(renewed.access_token, { audience: f.resource.audience }));
 });
