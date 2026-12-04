@@ -25,7 +25,7 @@ function xmlValue(xml, name) {
 async function getTemporaryCredentials(env) {
   const tokenResponse = await fetch(env.DII_WORKLOAD_TOKEN_URL, {
     method: "POST",
-    headers: { authorization: "Bearer " + env.DII_WORKLOAD_CLIENT_SECRET, "content-type": "application/json" },
+    headers: { "CF-Access-Client-Id": env.CF_ACCESS_CLIENT_ID, "CF-Access-Client-Secret": env.CF_ACCESS_CLIENT_SECRET, "content-type": "application/json" },
     body: JSON.stringify({ grant_type: "client_credentials" }),
     signal: AbortSignal.timeout(8000),
     redirect: "error"
@@ -119,14 +119,14 @@ export default {
         return new Response("Unauthorized", { status: 401 });
       }
       return Response.json({
-        configured: Boolean(env.DII_WORKLOAD_TOKEN_URL && env.DII_WORKLOAD_CLIENT_SECRET && env.AWS_ROLE_ARN)
+        configured: Boolean(env.DII_WORKLOAD_TOKEN_URL && env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET && env.AWS_ROLE_ARN)
       });
     }
     if (request.method !== "POST" || url.pathname !== "/send") return new Response("Not found", { status: 404 });
     if (!env.RELAY_AUTH_TOKEN || request.headers.get("authorization") !== "Bearer " + env.RELAY_AUTH_TOKEN) {
       return new Response("Unauthorized", { status: 401 });
     }
-    if (!env.DII_WORKLOAD_TOKEN_URL || !env.DII_WORKLOAD_CLIENT_SECRET || !env.AWS_ROLE_ARN) {
+    if (!env.DII_WORKLOAD_TOKEN_URL || !env.CF_ACCESS_CLIENT_ID || !env.CF_ACCESS_CLIENT_SECRET || !env.AWS_ROLE_ARN) {
       return new Response("Email relay not configured", { status: 503 });
     }
     if (Number(request.headers.get("content-length") || 0) > 16000) return new Response("Payload too large", { status: 413 });
