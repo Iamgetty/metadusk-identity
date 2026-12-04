@@ -34,7 +34,59 @@ export interface CustomerIdentityProvider {
   healthCheck?(context: CustomerIdentityProviderTenantContext): Promise<boolean>;
 }
 
-import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verifySignature } from 'node:crypto';
+
+export interface MetaduskIdentityWebhookEvent {
+  apiVersion: 'v1';
+  eventId: string;
+  type: 'verification.updated';
+  occurredAt: string;
+  correlationId: string;
+  verification: {
+    status: 'processing' | 'completed';
+    outcome: 'pending' | 'approved' | 'rejected' | 'review_required' | 'inconclusive';
+    checks: ReadonlyArray<{
+      type: 'document' | 'liveness' | 'face_match' | 'manual_review';
+      status: 'passed' | 'failed' | 'pending' | 'inconclusive';
+    }>;
+  };
+}
+
+/**
+ * Verify a Metadusk Identity callback using the exact raw HTTP request body.
+ * Call this before JSON parsing; the customer owns durable idempotency and replay handling.
+ */
+export function verifyMetaduskWebhookSignature(input: {
+  secret: string;
+  timestamp: string;
+  signature: string;
+  rawBody: Uint8Array;
+  nowMs?: number;
+  toleranceMs?: number;
+}): boolean {
+  try {
+    if (typeof input.secret !== 'string' || Buffer.byteLength(input.secret) < 32 ||
+        Buffer.byteLength(input.secret) > 256 ||
+        typeof input.timestamp !== 'string' || input.timestamp.length > 64 ||
+        !Number.isFinite(Date.parse(input.timestamp)) ||
+        typeof input.signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(input.signature) ||
+        !(input.rawBody instanceof Uint8Array) || input.rawBody.byteLength < 1 ||
+        input.rawBody.byteLength > 64 * 1024) return false;
+    const nowMs = input.nowMs ?? Date.now();
+    const toleranceMs = input.toleranceMs ?? 5 * 60 * 1000;
+    const timestampMs = Date.parse(input.timestamp);
+    if (!Number.isSafeInteger(nowMs) || !Number.isSafeInteger(toleranceMs) ||
+        toleranceMs < 1_000 || toleranceMs > 15 * 60 * 1000 ||
+        Math.abs(nowMs - timestampMs) > toleranceMs) return false;
+    const received = Buffer.from(input.signature, 'base64');
+    if (received.length !== 32 || received.toString('base64') !== input.signature) return false;
+    const expected = createHmac('sha256', input.secret)
+      .update(input.timestamp).update('.').update(input.rawBody).digest();
+    return timingSafeEqual(expected, received);
+  } catch {
+    return false;
+  }
+}
 
 export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
 export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
