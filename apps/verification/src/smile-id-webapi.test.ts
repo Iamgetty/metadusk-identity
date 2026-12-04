@@ -35,6 +35,42 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
   assert.equal(typeof params.user_id, 'string');
 });
 
+test('submits upstream jobs with an encrypted MTS callback URL, never the customer destination', async () => {
+  const callbackKey = Buffer.alloc(32, 3);
+  const now = new Date('2026-12-04T10:00:00.000Z');
+  let submittedCallbackUrl = '';
+  let calls = 0;
+  await submitSmileIdWebApiJobWithCustomerCallback(configuration, callbackKey, {
+    jobType: 4,
+    mtsCallbackBaseUrl: 'https://mts.example.com',
+    allowedMtsCallbackHosts: ['mts.example.com'],
+    customerCallbackUrl: 'https://customer.example.com/identity/events',
+    customerCallbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
+    allowedCustomerCallbackHosts: ['customer.example.com'],
+    correlationId: 'opaque-correlation-789',
+    callbackExpiresAt: now.getTime() + 60_000,
+  }, [{ imageTypeId: 2, imageBase64: validPngBase64 }], {
+    now: () => now,
+    fetcher: async (_input, init) => {
+      calls += 1;
+      if (calls === 1) {
+        const payload = JSON.parse(String(init?.body)) as { callback_url: string };
+        submittedCallbackUrl = payload.callback_url;
+        return new Response(JSON.stringify({
+          upload_url: 'https://smile-uploads-test.s3.us-west-2.amazonaws.com/path/archive.zip?signature=temporary',
+          smile_job_id: '0000000789',
+          code: '2202',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(null, { status: 200 });
+    },
+  });
+  assert.equal(calls, 2);
+  assert.match(submittedCallbackUrl, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
+  assert.equal(submittedCallbackUrl.includes('customer.example.com'), false);
+  assert.equal(submittedCallbackUrl.includes('customer-webhook-secret'), false);
+});
+
 test('rejects non-HTTPS callbacks and untrusted upload hosts', async () => {
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
     jobType: 2, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['mts.example.com'], correlationId: 'opaque-1',
