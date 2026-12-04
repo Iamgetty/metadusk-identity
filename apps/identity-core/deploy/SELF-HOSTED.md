@@ -157,3 +157,19 @@ The existing first-party account service stores password hashes and session toke
 Metadusk authority requires an approved email delivery adapter exporting `createEmailDeliveryProvider()` with `sendPasswordReset`, `sendEmailVerification` and `healthCheck` methods. It also requires `IDENTITY_MFA_ENCRYPTION_KEY`, a base64url-encoded 32-byte secret supplied at runtime from an approved secret manager. Never commit the key or include it in logs.
 
 The first-party account-security implementation stores only token digests, encrypts TOTP seeds with AES-256-GCM, expires enrollment and sign-in challenges, limits challenge attempts, and returns recovery codes only once. Password reset revokes active sessions. Email verification updates the first-party identity record. TOTP is currently supported; WebAuthn/passkeys are not yet implemented. The email adapter is an integration contract and must be connected to an approved Metadusk mail service before reset and verification flows are operational.
+
+
+## First-party Metadusk DII staging container
+
+The delegated customer-provider Compose profile above intentionally omits the optional PostgreSQL driver. Do not use it for Metadusk's first-party PostgreSQL-backed authority.
+
+For the first-party staging authority, use the separate `Dockerfile.metadusk` and `deploy/docker-compose.metadusk.yml` profile:
+
+1. Prepare `/etc/metadusk-identity/identity.env` from `deploy/identity-metadusk.env.example`; provide a dedicated DII PostgreSQL `DATABASE_URL` and the approved signing-key, distributed rate-limiter and email-delivery provider module paths through the protected deployment environment.
+2. Keep the environment file root-owned and readable only by the service account/group. Install provider modules under root-controlled, non-writable directories. Do not put secret values in the repository.
+3. Set `METADUSK_IDENTITY_GID` to the read-only provider-module group ID.
+4. From `apps/identity-core`, build with `docker compose -f deploy/docker-compose.metadusk.yml build`.
+5. Start the isolated staging service with `docker compose -f deploy/docker-compose.metadusk.yml up -d`.
+6. Confirm readiness with `docker compose -f deploy/docker-compose.metadusk.yml ps` and the existing synthetic smoke script through the loopback reverse proxy.
+
+This profile includes the optional `pg` driver required by first-party DII, explicitly selects `IDENTITY_AUTHORITY=metadusk`, and runs only in staging. It publishes the service on host loopback, uses a read-only root filesystem, drops Linux capabilities, disables additional swap, and retains bounded CPU, memory, process and descriptor limits. It does not provision PostgreSQL, create cloud resources, configure production secrets or remove the production startup gate. Use only a dedicated approved DII database; never use TradeMate infrastructure.
