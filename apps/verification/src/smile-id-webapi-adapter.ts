@@ -110,7 +110,7 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
             typeof item.data !== 'string' || item.data.length < 4)) {
         throw new ProviderEvidenceValidationError();
       }
-      const images: SmileIdEvidenceImage[] = request.evidence.map(item => ({
+      const images: SmileIdEvidenceImage[] = request.evidence.map((item: CreateVerificationRequest['evidence'][number]) => ({
         imageTypeId: imageTypeIds[item.type]!,
         imageBase64: item.data,
       }));
