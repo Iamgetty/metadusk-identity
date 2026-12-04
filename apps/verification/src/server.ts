@@ -1,5 +1,7 @@
 import { createServer as createNodeServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { constants as fsConstants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CreateVerificationRequest } from './contracts.js';
 import { readBearerToken, BearerTokenError } from './bearer-token.js';
@@ -105,6 +107,36 @@ function closeRejectedRequest(request: IncomingMessage, response: ServerResponse
 
 function sendError(response: ServerResponse, status: number, code: string, message: string, id: string): void {
   sendJson(response, status, { error: { code, message, requestId: id } });
+}
+
+function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
+  const path = env.METADUSK_CALLBACK_STATE_KEY_FILE;
+  if (path === undefined) return undefined;
+  if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
+    throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE must be an absolute path.');
+  }
+  let descriptor: number | undefined;
+  let bytes: Buffer | undefined;
+  try {
+    descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    const metadata = fstatSync(descriptor);
+    const processUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+    if (!metadata.isFile() || metadata.size !== 44 || (metadata.mode & 0o077) !== 0 ||
+        (processUid !== undefined && metadata.uid !== processUid)) {
+      throw new Error('The callback-state key file permissions or metadata are invalid.');
+    }
+    bytes = readFileSync(descriptor);
+    const text = bytes.toString('utf8');
+    const key = Buffer.from(text, 'base64');
+    if (bytes.length !== 44 || key.length !== 32 || key.toString('base64') !== text) {
+      key.fill(0);
+      throw new Error('The callback-state key file must contain canonical base64 for a 32-byte key.');
+    }
+    return key;
+  } finally {
+    bytes?.fill(0);
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
 }
 
 function requestId(): string { return crypto.randomUUID(); }
@@ -543,15 +575,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   if (smileIdConfiguration) process.stdout.write('Smile ID sandbox credentials loaded from protected runtime configuration\\n');
   const runtime = loadVerificationRuntimeFromEnv();
-  const callbackKeyText = process.env.METADUSK_CALLBACK_STATE_KEY;
-  let callbackKey: Buffer | undefined;
-  if (callbackKeyText !== undefined) {
-    callbackKey = Buffer.from(callbackKeyText, 'base64');
-    if (callbackKey.length !== 32 || callbackKey.toString('base64') !== callbackKeyText) {
-      callbackKey.fill(0);
-      throw new Error('METADUSK_CALLBACK_STATE_KEY must be a canonical base64-encoded 32-byte key.');
-    }
-  }
+  const callbackKey = loadCallbackStateKeyFromEnv();
   const callbackRelay = smileIdConfiguration && callbackKey
     ? { configuration: smileIdConfiguration, encryptionKey: callbackKey }
     : undefined;
