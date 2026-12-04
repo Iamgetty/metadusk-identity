@@ -51,6 +51,13 @@ export function createMtsProviderCallbackUrl(
   return base.toString();
 }
 
+export class CustomerCallbackDeliveryError extends Error {
+  constructor() {
+    super('The customer notification could not be delivered.');
+    this.name = 'CustomerCallbackDeliveryError';
+  }
+}
+
 export class ProviderCallbackRelayError extends Error {
   constructor() {
     super('The verification update could not be processed.');
@@ -199,7 +206,7 @@ async function postPinnedCallback(
 ): Promise<void> {
   const records = await dnsLookup(url.hostname, { all: true, family: 4, verbatim: true });
   if (!records.length || records.length > 16 || records.some(record => !isPublicCallbackAddress(record.address))) {
-    throw new ProviderCallbackRelayError();
+    throw new CustomerCallbackDeliveryError();
   }
   const selected = records[0]!;
   await new Promise<void>((resolve, reject) => {
@@ -221,7 +228,7 @@ async function postPinnedCallback(
       });
       response.on('end', () => {
         if (response.statusCode !== undefined && response.statusCode >= 200 && response.statusCode < 300) resolve();
-        else reject(new ProviderCallbackRelayError());
+        else reject(new CustomerCallbackDeliveryError());
       });
       response.on('error', reject);
     });
@@ -310,17 +317,22 @@ export async function relayProviderCallback(
     const signal = options.signal
       ? AbortSignal.any([options.signal, AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS)])
       : AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS);
-    if (options.fetcher) {
-      const response = await options.fetcher(url, {
-        method: 'POST', headers, body, signal, redirect: 'error', cache: 'no-store',
-      });
-      await response.body?.cancel().catch(() => undefined);
-      if (!response.ok) throw new ProviderCallbackRelayError();
-    } else {
-      await postPinnedCallback(url, body, headers, signal);
+    try {
+      if (options.fetcher) {
+        const response = await options.fetcher(url, {
+          method: 'POST', headers, body, signal, redirect: 'error', cache: 'no-store',
+        });
+        await response.body?.cancel().catch(() => undefined);
+        if (!response.ok) throw new CustomerCallbackDeliveryError();
+      } else {
+        await postPinnedCallback(url, body, headers, signal);
+      }
+    } catch {
+      throw new CustomerCallbackDeliveryError();
     }
     return { delivered: true, eventId: event.eventId };
-  } catch {
+  } catch (error) {
+    if (error instanceof CustomerCallbackDeliveryError) throw error;
     throw new ProviderCallbackRelayError();
   } finally {
     body?.fill(0);
