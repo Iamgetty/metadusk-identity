@@ -3,6 +3,7 @@ import type {
   VerificationCheckResult,
   VerificationKind,
 } from './contracts.js';
+import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 
 export interface ProviderCapabilities {
   countryCodes: readonly string[];
@@ -14,6 +15,18 @@ export interface ProviderVerificationContext {
   verificationId: string;
   policyVersion: string;
   requestedAt: string;
+}
+
+/** Request-scoped callback material passed only to an internal async adapter. */
+export interface ProviderAsyncSubmissionContext extends ProviderVerificationContext {
+  callback: {
+    correlationId: string;
+    stateEncryptionKey: Uint8Array;
+    mtsCallbackBaseUrl: string;
+    allowedMtsCallbackHosts: readonly string[];
+    tenantCallbackRegistry: TenantCallbackRegistry;
+    expiresAt: number;
+  };
 }
 
 /** Safe signal that submitted evidence is malformed or unsupported. */
@@ -45,6 +58,13 @@ export interface ProviderAdapter {
     context: ProviderVerificationContext,
     signal?: AbortSignal,
   ): Promise<ProviderAdapterCheckResult>;
+
+  /** Optional asynchronous submission path; it returns no provider identifiers or payloads. */
+  submitAsync?(
+    request: CreateVerificationRequest,
+    context: ProviderAsyncSubmissionContext,
+    signal?: AbortSignal,
+  ): Promise<void>;
 }
 
 /**
