@@ -1,6 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MetaduskIdentityClient, MetaduskIdentityError, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION } from '../dist/index.js';
+import { createHmac } from 'node:crypto';
+import { MetaduskIdentityClient, MetaduskIdentityError, CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION, verifyMetaduskWebhookSignature } from '../dist/index.js';
+
+test('verifies provider-neutral Metadusk callback signatures over exact raw bytes', () => {
+  const secret = 'customer-webhook-secret-with-at-least-32-bytes';
+  const timestamp = '2026-12-04T10:00:00.000Z';
+  const rawBody = Buffer.from(JSON.stringify({
+    apiVersion: 'v1',
+    type: 'verification.updated',
+    correlationId: 'opaque-correlation-1',
+  }));
+  const signature = createHmac('sha256', secret)
+    .update(timestamp).update('.').update(rawBody).digest('base64');
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature, rawBody, nowMs: Date.parse(timestamp),
+  }), true);
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature, rawBody: Buffer.from(rawBody.toString() + ' '), nowMs: Date.parse(timestamp),
+  }), false);
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature, rawBody, nowMs: Date.parse(timestamp) + 6 * 60 * 1000,
+  }), false);
+  assert.equal(verifyMetaduskWebhookSignature({
+    secret, timestamp, signature: 'invalid', rawBody, nowMs: Date.parse(timestamp),
+  }), false);
+});
 
 test('exports the runtime-compatible customer identity provider contract version', () => {
   assert.equal(CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION, '2.0.0');
