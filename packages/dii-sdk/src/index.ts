@@ -59,7 +59,7 @@ export class DiiClient {
   private async request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     let token: string; try { token = await Promise.race([Promise.resolve().then(this.token), new Promise<string>((_, reject) => setTimeout(() => reject(new Error()), this.timeout))]); }
     catch { throw new DiiSdkError(0, 'token_provider_error', 'A DII access token could not be obtained.'); }
-    if (typeof token !== 'string' || !TOKEN.test(token) || token.length > 16384) throw new TypeError('The token provider returned an invalid JWT.');
+    if (typeof token !== 'string' || !TOKEN.test(token) || token.length > 16384) throw new TypeError('The token provider returned an invalid DII session token.');
     let response: Response;
     try { response = await this.fetcher(new URL(path, this.origin), { method, headers: { authorization: 'Bearer '+token, accept:'application/json', ...(body === undefined ? {} : {'content-type':'application/json'}) }, ...(body === undefined ? {} : {body:JSON.stringify(body)}), cache:'no-store', redirect:'error', signal:AbortSignal.timeout(this.timeout) }); }
     catch { throw new DiiSdkError(0,'transport_error','The DII service could not be reached.'); }
