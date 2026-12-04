@@ -37,19 +37,19 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
 
 test('rejects non-HTTPS callbacks and untrusted upload hosts', async () => {
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 2, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 2, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['mts.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 5, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 5, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['mts.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 4, mtsCallbackUrl: 'http://mts.example.com/internal/provider-callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 4, mtsCallbackUrl: 'http://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['mts.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
     jobType: 4, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['other.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 4, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 4, mtsCallbackUrl: 'https://mts.example.com/callback', allowedMtsCallbackHosts: ['mts.example.com'], correlationId: 'opaque-1',
   }, {
     fetcher: async () => new Response(JSON.stringify({
       upload_url: 'https://attacker.example/steal', smile_job_id: '123', code: '2202',
@@ -103,8 +103,8 @@ test('submits a Smile ID job and clears the in-memory archive after upload', asy
   let uploadedArchive: Uint8Array | undefined;
   const result = await submitSmileIdWebApiJob(configuration, {
     jobType: 4,
-    callbackUrl: 'https://customer.example.com/callback',
-    allowedCallbackHosts: ['customer.example.com'],
+    mtsCallbackUrl: 'https://mts.example.com/callback',
+    allowedMtsCallbackHosts: ['mts.example.com'],
     correlationId: 'opaque-correlation-456',
   }, [{
     imageTypeId: 2,
@@ -186,8 +186,8 @@ test('rejects PNG palette chunks forbidden for grayscale images', () => {
 test('bounds Smile ID JSON responses and rejects missing JSON content type', async () => {
   const input = {
     jobType: 4 as const,
-    callbackUrl: 'https://customer.example.com/callback',
-    allowedCallbackHosts: ['customer.example.com'],
+    mtsCallbackUrl: 'https://mts.example.com/callback',
+    allowedMtsCallbackHosts: ['mts.example.com'],
     correlationId: 'opaque-correlation-bounded',
   };
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, input, {
@@ -218,8 +218,8 @@ test('bounds Smile ID JSON responses and rejects missing JSON content type', asy
 test('cancels Smile ID response bodies when headers or HTTP status are rejected', async () => {
   const input = {
     jobType: 4 as const,
-    callbackUrl: 'https://customer.example.com/callback',
-    allowedCallbackHosts: ['customer.example.com'],
+    mtsCallbackUrl: 'https://mts.example.com/callback',
+    allowedMtsCallbackHosts: ['mts.example.com'],
     correlationId: 'opaque-correlation-cancel',
   };
   let invalidTypeCancelled = false;
