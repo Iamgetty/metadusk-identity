@@ -159,6 +159,8 @@ export interface TransactionVerificationContext {
 }
 export interface CreateVerificationRequest {
   kind: VerificationKind;
+  /** Customer-generated opaque attempt reference used for asynchronous callback correlation. */
+  correlationId?: string;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
@@ -192,8 +194,8 @@ export interface VerificationCheck {
 }
 export interface Verification {
   id: string;
-  status: 'completed';
-  outcome: VerificationOutcome;
+  status: 'accepted' | 'processing' | 'completed' | 'failed';
+  outcome?: VerificationOutcome;
   countryCode: string;
   policyVersion: string;
   createdAt: string;
