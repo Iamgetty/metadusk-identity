@@ -29,6 +29,18 @@ Do not persist raw upstream callback JSON, government identifiers, document imag
 - No raw payload logging, body capture in APM, secret-bearing error responses or sensitive metrics labels.
 - Unknown, malformed, unauthenticated or uncorrelated events fail closed with generic responses.
 
+## Current implementation boundary
+
+The current branch now contains a private callback ingress route at `POST /internal/callbacks/{encrypted-state-token}` and a provider-neutral relay helper. The route is available only in explicitly allowed non-production execution modes and only when sandbox provider credentials and the callback-state encryption key are configured. Production remains fail-closed under the existing no-persistence release gate.
+
+The callback-state token uses AES-256-GCM with a 32-byte key supplied as `METADUSK_CALLBACK_STATE_KEY` (canonical base64). The encrypted state carries the customer callback URL, a customer-selected delivery secret, opaque correlation value and expiry. The token is short-lived (maximum 24 hours), contains no plaintext destination or secret, and is sent only to the upstream callback endpoint. MTS does not write the token or its state to disk or a database.
+
+The customer callback is signed over `timestamp + "." + raw_request_body` using HMAC-SHA256 and the customer-selected delivery secret. MTS sends `X-Metadusk-Event-Id`, `X-Metadusk-Event-Timestamp` and `X-Metadusk-Event-Signature` headers. The customer must verify the signature against the exact raw body and enforce a timestamp window. Event IDs are deterministic for the normalized upstream event so the customer can implement idempotency.
+
+The ingress currently enforces a 64 KiB JSON body bound, a 24-hour provider-event freshness window, HTTPS-only exact-host allowlisting, no URL credentials/query/fragment/custom port, no redirects and an 8-second outbound timeout. Delivery is best-effort; the stateless runtime does not retry or guarantee exactly-once delivery.
+
+Before any non-production or production route is enabled, the integration still needs: wiring the token creation into the authenticated verification-job request path; binding the customer host allowlist to trusted tenant configuration rather than caller input; DNS/IP pinning or an equivalent controlled egress policy to prevent SSRF and DNS rebinding; customer callback signature verification examples; and end-to-end staging qualification. The current helper and route are not a production release approval.
+
 ## Stateless MTS constraints
 
 The customer-installed MTS runtime remains headless, stateless and database-free. Do not add callback databases, queues, caches, retry ledgers, object storage, durable files or persistent volumes. The relay may process an event and attempt outbound delivery only within the request lifecycle. If reliable retries are required, they must be owned by a customer-controlled system or separately approved external delivery service, not a hidden MTS persistence layer.
