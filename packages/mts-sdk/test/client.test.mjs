@@ -17,3 +17,9 @@ test('MTS SDK does not retry a disabled verification submission',async()=>{
  assert.equal(calls,1);
 });
 test('MTS SDK rejects insecure public origins',()=>{assert.throws(()=>new MtsClient({baseUrl:'http://identity.example',getAccessToken:()=>token}),/HTTPS/);});
+test('MTS token-provider timeout fails closed without calling the API',async()=>{
+ let calls=0;
+ const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>new Promise(()=>{}),timeoutMs:1000,fetcher:async()=>{calls++;return new Response('{}');}});
+ await assert.rejects(client.getLiveness(),e=>e instanceof MtsSdkError&&e.code==='token_provider_error');
+ assert.equal(calls,0);
+});
