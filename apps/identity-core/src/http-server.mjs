@@ -31,7 +31,7 @@ function basicClient(req){
  }catch{return null}finally{bytes?.fill(0)}
 }
 const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
-export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
+export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,awsWorkloadOidc,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
  if(typeof logger!=='function')throw new TypeError('HTTP request logger must be a function.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
@@ -42,6 +42,14 @@ export function createIdentityHttpServer({identityService,authenticationService,
  res.once('finish',()=>{try{logger({event:'http_request',requestId,method:String(method).slice(0,16),statusCode:res.statusCode,durationMs:Math.max(0,Math.round(performance.now()-started))})}catch{}});
  const limitAccountSecurity=async(action,subject=null)=>{if(typeof accountSecurityRateLimiter!=='function')return true;try{const allowed=await accountSecurityRateLimiter({action,subject,requestContext:providerRequestContext(req)});if(allowed===true)return true;send(res,429,{error:{code:'rate_limited',message:'Too many account-security requests. Please try again later.'}});return false}catch{send(res,503,{error:{code:'security_control_unavailable',message:'Account-security protection is temporarily unavailable.'}});return false}};
  try{
+  if(awsWorkloadOidc&&method==='GET'&&path===awsWorkloadOidc.discoveryPath)return send(res,200,awsWorkloadOidc.metadata());
+  if(awsWorkloadOidc&&method==='GET'&&path===awsWorkloadOidc.jwksPath)return send(res,200,awsWorkloadOidc.jwks());
+  if(awsWorkloadOidc&&method==='POST'&&path===awsWorkloadOidc.tokenPath){
+    const body=await readBody(req);
+    if(Object.keys(body).some(key=>key!=='grant_type')||body.grant_type!=='client_credentials')
+      return send(res,400,{error:{code:'invalid_grant',message:'The workload token grant is invalid.'}});
+    return send(res,200,awsWorkloadOidc.issueToken(req.headers['cf-access-jwt-assertion']));
+  }
   if(method==='GET'&&path==='/oauth2/jwks'){const keyStores=[oauthServer?.keys,oidcServer?.keys,federationService?.keys].filter(Boolean);if(!keyStores.length)return send(res,404,{error:{code:'not_found',message:'The signing-key endpoint is not configured.'}});const keysById=new Map();for(const store of keyStores){for(const jwk of store.jwks().keys??[]){const fingerprint=[jwk.kty,jwk.crv,jwk.x,jwk.alg??'',jwk.use??''].join(':');const prior=keysById.get(jwk.kid);if(prior&&prior.fingerprint!==fingerprint)return send(res,503,{error:{code:'signing_key_configuration_conflict',message:'The signing-key configuration is temporarily unavailable.'}});keysById.set(jwk.kid,{fingerprint,jwk})}}return send(res,200,{keys:[...keysById.values()].map(value=>value.jwk)})}
   if(method==='GET'&&path==='/.well-known/oauth-authorization-server'){
    const grants=[...(oidcServer?['authorization_code','refresh_token']:[]),...(oauthServer?['client_credentials']:[]),...(federationService?['urn:ietf:params:oauth:grant-type:token-exchange']:[])];
