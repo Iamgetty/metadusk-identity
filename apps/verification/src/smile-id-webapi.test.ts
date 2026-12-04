@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSmileIdEvidenceArchive, prepareSmileIdWebApiJob, submitSmileIdWebApiJob, submitSmileIdWebApiJobWithCustomerCallback, uploadSmileIdJobArchive, SmileIdWebApiError } from './smile-id-webapi.js';
-import { resolveTenantCallbackTarget } from './tenant-callback-configuration.js';
 
 const configuration = { partnerId: 'partner-123', apiKey: 'test-api-key', environment: 'sandbox' as const };
 const validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
@@ -46,13 +45,13 @@ test('submits upstream jobs with an encrypted MTS callback URL, never the custom
     mtsCallbackBaseUrl: 'https://mts.example.com',
     allowedMtsCallbackHosts: ['mts.example.com'],
     tenantId: 'tenant-789',
-    tenantCallback: resolveTenantCallbackTarget({
+    tenantCallbackRegistry: {
       'tenant-789': {
         callbackUrl: 'https://customer.example.com/identity/events',
         callbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
         allowedHosts: ['customer.example.com'],
       },
-    }, 'tenant-789'),
+    },
     correlationId: 'opaque-correlation-789',
     callbackExpiresAt: now.getTime() + 60_000,
   }, [{ imageTypeId: 2, imageBase64: validPngBase64 }], {
