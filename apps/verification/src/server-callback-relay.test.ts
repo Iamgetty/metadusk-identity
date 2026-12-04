@@ -82,6 +82,20 @@ test('internal callback ingress acknowledges only validated events and hides ups
   }, 'test', fetcher);
 });
 
+test('callback ingress asks the upstream sender to retry when customer delivery fails', async () => {
+  await withServer(async origin => {
+    const response = await fetch(`${origin}/internal/callbacks/${token()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(providerPayload()),
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('retry-after'), '5');
+    const body = await response.json() as { error: { code: string } };
+    assert.equal(body.error.code, 'callback_delivery_unavailable');
+  }, 'test', async () => new Response(null, { status: 503 }));
+});
+
 test('callback ingress is fail-closed in production', async () => {
   await withServer(async origin => {
     const response = await fetch(`${origin}/internal/callbacks/${token()}`, {
