@@ -93,6 +93,30 @@ test('relay rejects a signed assertion with the wrong purpose or audience', asyn
   assert.equal(wrongAudience.status, 401);
 });
 
+test('relay STS health validates a DII assertion and obtains temporary AWS credentials without sending email', async t => {
+  const calls = [];
+  const expiration = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const target = String(url);
+    calls.push(target);
+    if (target === tokenUrl) return Response.json({ id_token: 'synthetic-web-identity-token', expires_in: 120 });
+    if (target.startsWith('https://sts.eu-north-1.amazonaws.com/')) {
+      return new Response('<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials>' +
+        '<AccessKeyId>ASIA1234567890123456</AccessKeyId><SecretAccessKey>' + 'S'.repeat(40) +
+        '</SecretAccessKey><SessionToken>' + 'T'.repeat(160) + '</SessionToken><Expiration>' + expiration +
+        '</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>', { status: 200 });
+    }
+    throw new Error('Unexpected outbound request');
+  });
+  const response = await worker.fetch(new Request('https://relay.example/health/sts', {
+    headers: { authorization: relayAssertion('aws_sts_check') },
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { configured: true, awsStsAssumeRole: true });
+  assert.equal(calls.filter(url => url === tokenUrl).length, 1);
+  assert.equal(calls.filter(url => url.startsWith('https://sts.')).length, 1);
+});
+
 test('relay health confirms public DII signing keys and Access credentials without exposing them', async t => {
   const response = await worker.fetch(new Request('https://relay.example/health'), env);
   assert.equal(response.status, 200);
