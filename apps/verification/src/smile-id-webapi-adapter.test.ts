@@ -34,7 +34,7 @@ const callback = {
       allowedHosts: ['hooks.customer.example'],
     },
   },
-  expiresAt: Date.parse('2026-12-04T10:01:00.000Z'),
+  expiresAt: Date.now() + 60_000,
 };
 const context = {
   tenantId: 'tenant-01',
