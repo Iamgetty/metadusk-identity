@@ -23,6 +23,19 @@ test('accepts a minimal government ID request with bounded evidence', async () =
   assert.equal(result.evidence[0].data, validPdf);
 });
 
+test('accepts and strictly validates opaque asynchronous correlation identifiers', async () => {
+  const accepted = await validateCreateVerificationRequest({
+    ...valid,
+    correlationId: 'tenant.attempt:2026-0001_abc',
+  }, now);
+  assert.equal(accepted.correlationId, 'tenant.attempt:2026-0001_abc');
+  for (const correlationId of ['has spaces', 'contains/slash', 'contains?query', 'contains#fragment', 'contains\\nnewline']) {
+    await assert.rejects(() => validateCreateVerificationRequest({
+      ...valid, correlationId,
+    }, now), VerificationRequestValidationError);
+  }
+});
+
 test('requires evidence appropriate to the verification kind', async () => {
   await assert.rejects(() => validateCreateVerificationRequest({ ...valid, evidence: [] }, now), VerificationRequestValidationError);
   await assert.rejects(() => validateCreateVerificationRequest({
