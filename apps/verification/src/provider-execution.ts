@@ -169,7 +169,7 @@ export async function executeProviderCheck(
       outcome: result.outcome,
       reasonCodes: [...result.reasonCodes],
       checkedAt: new Date(result.checkedAt).toISOString(),
-      source: { provider: adapter.key },
+      source: { provider: 'metadusk-identity' },
     };
   } catch (error) {
     if (error instanceof OperationAbortedError || error instanceof ProviderExecutionError || error instanceof ProviderEvidenceValidationError) throw error;
