@@ -1,6 +1,6 @@
 # Metadusk Identity — MTS Release Blocker Closure Pack
 
-**Current release state:** blocked / non-production only  
+**Current release state:** blocked pending DII deployment, infrastructure evidence and independent security closure; MTS/Smile ID approval confirmed by project owner on 2026-12-04  
 **PR:** [#80](https://github.com/Iamgetty/metadusk-identity/pull/80) — open, draft, unmerged  
 **Production deployment:** not authorized  
 **Provider activation:** sandbox only; no real verification jobs have been submitted
@@ -12,9 +12,9 @@
 - Parser: separate networkless process/container, AF_UNIX socket in tmpfs, bounded resources, seccomp-denied network syscalls.
 - Smile ID: sandbox secret only; runtime file delivered through tmpfs; no credentials in Docker environment variables or command output.
 - CI: latest verified full workflow run on commit `46155ec0f92ceded270f5ff0cc32c4e36ec67ef1` passed all 10 verification-platform jobs and the GitHub-hosted staging smoke workflow. Documentation-only updates after that commit are awaiting their own CI run.
-- Qualification checklist: 123 of 130 evidenced; seven items remain open below.
+- Qualification checklist baseline: 123 of 130 evidenced. MTS-HQ-128 approval is now confirmed by the project owner; the other listed operational and independent-review gates remain open.
 
-## Seven remaining gates
+## Remaining MTS gates (MTS-HQ-128 approval confirmed)
 
 | Item | Required closure evidence | Owner / approval |
 |---|---|---|
@@ -23,7 +23,7 @@
 | MTS-HQ-040 — production data boundary | Verify restricted operator cannot read production provider secrets, evidence or customer data; include negative tests for future resources and privilege escalation | AWS account owner / security approver |
 | MTS-HQ-070 — parser boundary independent review | Independent reviewer inspects peer identity, socket path canonicalization, owner/mode checks, lifecycle, restart, stale socket and path-race behavior; reviewer signs test report | Independent application-security reviewer |
 | MTS-HQ-127 — host/parser independent review | Independent reviewer inspects the host, IAM boundary, container image, seccomp profile, runtime configuration and qualification evidence; issues findings and sign-off | Independent infrastructure/security reviewer |
-| MTS-HQ-128 — privacy/legal review | Review provider data processing and retention terms, international transfers, AWS command/audit logs, crash/swap/logging, customer authority and deletion boundaries; record accepted residual risks | Legal/privacy owner |
+| MTS-HQ-128 — privacy/legal review | **APPROVED — project owner confirmed MTS/Smile ID approval on 2026-12-04.** Attach the signed approval/provider terms and jurisdiction/product scope to the release evidence bundle for audit traceability. | Legal/privacy owner |
 | MTS-HQ-130 — release approval | Written approval for a specific commit, environment, enabled provider products, countries, operational owner, rollback plan and release window | Project owner / release authority |
 
 ## Existing artifacts
@@ -48,4 +48,4 @@
 
 ## Closure rule
 
-A gate closes only when its named evidence exists, is reviewed by the designated owner, and is linked to the checklist. No checklist item may be marked complete solely because a proposal, simulation, mock test or public policy page exists.
+A gate closes only when its named evidence exists, is reviewed by the designated owner, and is linked to the checklist. The project owner has confirmed MTS/Smile ID approval for MTS-HQ-128 on 2026-12-04; attach the signed approval and provider-term evidence to preserve the audit trail. No checklist item may be marked complete solely because a proposal, simulation, mock test or public policy page exists.
