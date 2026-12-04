@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DiiClient, DiiSdkError } from '../dist/index.js';
-const token='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature';
+const token='a'.repeat(40);
 test('DII client sends bearer token to identity API without caching it',async()=>{
  let calls=0,seen;
  const client=new DiiClient({baseUrl:'https://identity.example',getAccessToken:()=>{calls++;return token;},fetcher:async(input,init)=>{seen={url:String(input),init};return new Response(JSON.stringify({identity:{id:'mdi_test',email:null,displayName:null,status:'active'}}),{status:200});}});
