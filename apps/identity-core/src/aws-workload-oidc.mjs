@@ -94,6 +94,18 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       };
     },
     jwks() { return { keys: [{ ...jwk }] }; },
+    signRelayAssertion(purpose) {
+      if (!['email_verification', 'password_reset'].includes(purpose)) {
+        throw new TypeError('Unsupported DII email relay purpose.');
+      }
+      const now = clock();
+      if (!Number.isSafeInteger(now) || now < 1) throw new Error('AWS workload token clock is invalid.');
+      return signClaims({
+        iss: issuer, sub: 'metadusk-dii-identity', aud: 'metadusk-dii-email-relay',
+        purpose, iat: now, exp: now + 60,
+        jti: randomBytes(24).toString('base64url'),
+      });
+    },
     issueToken(accessAssertion) {
       if (!validateAccessAssertion(accessAssertion)) {
         throw Object.assign(new Error('Cloudflare Access workload authentication failed.'), { code: 'INVALID_CLIENT', status: 401 });
