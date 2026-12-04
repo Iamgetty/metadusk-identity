@@ -107,6 +107,26 @@ test('relays only normalized MTS event fields to the customer endpoint', async (
   ]);
 });
 
+test('unknown or unmapped upstream actions cannot produce an approval', async () => {
+  let deliveredBody = '';
+  await relayProviderCallback(providerConfiguration, key, stateToken(), {
+    ...callback(),
+    Actions: {
+      Verify_ID_Number: 'Verified',
+      Liveness_Check: 'Passed',
+      Unknown_Action: 'Failed',
+    },
+  }, {
+    now: () => now,
+    fetcher: async (_input, init) => {
+      deliveredBody = String(init?.body);
+      return new Response(null, { status: 204 });
+    },
+  });
+  const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
+  assert.equal(event.verification.outcome, 'inconclusive');
+});
+
 test('rejects altered, expired and malformed encrypted callback state', async () => {
   const token = stateToken();
   const tampered = (token[0] === 'A' ? 'B' : 'A') + token.slice(1);
