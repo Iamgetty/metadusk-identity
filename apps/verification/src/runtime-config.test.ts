@@ -48,6 +48,25 @@ test('runtime configuration accepts separately injected reviewed adapters', () =
   assert.equal(runtime.providerAdapters[0]?.status, 'disabled');
 });
 
+test('runtime configuration accepts only separately injected tenant callback registrations', () => {
+  const tenantCallbackRegistry = {
+    'tenant-123': {
+      callbackUrl: 'https://hooks.customer.example/events',
+      callbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
+      allowedHosts: ['hooks.customer.example'],
+    },
+  };
+  const runtime = loadVerificationRuntimeFromEnv(env, { tenantCallbackRegistry });
+  assert.ok(runtime);
+  assert.equal(runtime.tenantCallbackRegistry, tenantCallbackRegistry);
+  const fromEnvironment = loadVerificationRuntimeFromEnv({
+    ...env,
+    METADUSK_TENANT_CALLBACKS_JSON: JSON.stringify(tenantCallbackRegistry),
+  });
+  assert.ok(fromEnvironment);
+  assert.equal(fromEnvironment.tenantCallbackRegistry, undefined);
+});
+
 test('runtime configuration does not treat environment values as adapter module names', () => {
   const runtime = loadVerificationRuntimeFromEnv({
     ...env,
