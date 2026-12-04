@@ -99,6 +99,7 @@ test('relay STS health validates a DII assertion and obtains temporary AWS crede
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     const target = String(url);
     calls.push(target);
+    if (target === jwksUrl) return Response.json({ keys: [publicJwk] });
     if (target === tokenUrl) return Response.json({ id_token: 'synthetic-web-identity-token', expires_in: 120 });
     if (target.startsWith('https://sts.eu-north-1.amazonaws.com/')) {
       return new Response('<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials>' +
