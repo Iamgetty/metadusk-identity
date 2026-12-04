@@ -25,7 +25,7 @@ export class DiiSdkError extends Error {
     super(message); this.name = 'DiiSdkError';
   }
 }
-const TOKEN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const TOKEN = /^[A-Za-z0-9._~-]{40,128}$/;
 const ORG = /^mdi_org_[a-f0-9]{32}$/;
 const MAX = 1024 * 1024;
 
