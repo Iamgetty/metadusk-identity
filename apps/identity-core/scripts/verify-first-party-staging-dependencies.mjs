@@ -40,7 +40,7 @@ try {
   const email = await emailModule.createEmailDeliveryProvider({ env: process.env });
   report('mailpit', await email.healthCheck() === true ? null : new Error('health check false'));
 } catch (error) {
-  const message = String(error?.message ?? '').replace(/postgres(?:ql)?:\\/\\/\\S+/gi, '[database-url]').replace(/[A-Za-z0-9_-]{40,}/g, '[redacted]').slice(0, 180);
+  const message = String(error?.message ?? '').split('postgresql://')[0].replace(/[A-Za-z0-9_-]{40,}/g, '[redacted]').slice(0, 120);
   process.stdout.write(phase + ':failed (' + (error.code || error.name || 'UNKNOWN') + ') ' + message + '\\n');
   process.exitCode = 1;
 } finally {
