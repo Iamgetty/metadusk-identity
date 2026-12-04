@@ -36,14 +36,14 @@ export class MtsClient {
     if(!response.ok&&!(allowUnavailable&&response.status===503)){const e=payload as {error?:{code?:string;message?:string}};throw new MtsSdkError(response.status,e?.error?.code??'request_failed',e?.error?.message??'MTS request failed.');}
     return payload as T;
   }
-  async getLiveness():Promise<{status:'ok';service:string;requestId:string}>{return this.request('/health/live');}
-  async getReadiness():Promise<{status:'ready'|'not_ready';checks:{productCatalogue:'ok'|'unavailable'};verificationRuntime:'configured'|'disabled';requestId:string}>{return this.request('/health/ready','GET',undefined,true);}
-  async getVerificationReadiness():Promise<{status:'ready'|'not_ready';checks:{runtime:'configured'|'disabled';approvedLiveRoutes:number;releasePolicy:'blocked_no_persistence'|'not_applicable'};requestId:string}>{return this.request('/health/verification-ready','GET',undefined,true);}
-  async listProducts():Promise<Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>>{return (await this.request<{products:Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>}>('/v1/products')).products;}
-  async getProductCapabilities(id:string):Promise<unknown>{if(!/^[a-z][a-z0-9-]{1,63}$/.test(id))throw new TypeError('Invalid product ID.');return (await this.request<{capability:unknown}>(`/v1/products/${encodeURIComponent(id)}/capabilities`)).capability;}
+  async getLiveness():Promise<{status:'ok';service:string;requestId:string}>{return this.request('/mts/health/live');}
+  async getReadiness():Promise<{status:'ready'|'not_ready';checks:{productCatalogue:'ok'|'unavailable'};verificationRuntime:'configured'|'disabled';requestId:string}>{return this.request('/mts/health/ready','GET',undefined,true);}
+  async getVerificationReadiness():Promise<{status:'ready'|'not_ready';checks:{runtime:'configured'|'disabled';approvedLiveRoutes:number;releasePolicy:'blocked_no_persistence'|'not_applicable'};requestId:string}>{return this.request('/mts/health/verification-ready','GET',undefined,true);}
+  async listProducts():Promise<Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>>{return (await this.request<{products:Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>}>('/mts/v1/products')).products;}
+  async getProductCapabilities(id:string):Promise<unknown>{if(!/^[a-z][a-z0-9-]{1,63}$/.test(id))throw new TypeError('Invalid product ID.');return (await this.request<{capability:unknown}>(`/mts/v1/products/${encodeURIComponent(id)}/capabilities`)).capability;}
   async createVerification(productId:string,input:CreateVerificationRequest):Promise<MtsVerification>{
     if(!/^[a-z][a-z0-9-]{1,63}$/.test(productId))throw new TypeError('Invalid product ID.');
     if(!/^[A-Z]{2}$/.test(input.countryCode)||!input.consent?.captured||!input.consent.noticeVersion||!Array.isArray(input.evidence))throw new TypeError('A valid country, captured consent and evidence list are required.');
-    return (await this.request<{verification:MtsVerification}>(`/v1/products/${encodeURIComponent(productId)}/verifications`,'POST',input)).verification;
+    return (await this.request<{verification:MtsVerification}>(`/mts/v1/products/${encodeURIComponent(productId)}/verifications`,'POST',input)).verification;
   }
 }
