@@ -24,6 +24,7 @@ import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
 import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
+import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
@@ -613,13 +614,28 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
   const smileIdConfiguration = loadSmileIdConfiguration();
   if (smileIdConfiguration && smileIdConfiguration.environment !== 'sandbox') {
-    throw new Error('The dedicated MTS runtime is restricted to Smile ID sandbox credentials.');
+    throw new Error('The dedicated MTS runtime is restricted to sandbox provider credentials.');
   }
-  if (smileIdConfiguration) process.stdout.write('Smile ID sandbox credentials loaded from protected runtime configuration\\n');
-  const runtime = loadVerificationRuntimeFromEnv();
+  if (smileIdConfiguration) process.stdout.write('Sandbox verification credentials loaded from protected runtime configuration\\n');
+  const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(process.env, smileIdConfiguration);
   const callbackKey = loadCallbackStateKeyFromEnv();
-  const callbackRelay = smileIdConfiguration && callbackKey
-    ? { configuration: smileIdConfiguration, encryptionKey: callbackKey }
+  if (asyncProviderRuntime && !callbackKey) {
+    throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous callback configuration is present.');
+  }
+  const runtime = loadVerificationRuntimeFromEnv(process.env, asyncProviderRuntime ? {
+    providerAdapters: asyncProviderRuntime.providerAdapters,
+    tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry,
+  } : {});
+  if (asyncProviderRuntime && !runtime) {
+    throw new Error('OIDC and coverage configuration are required when asynchronous provider configuration is present.');
+  }
+  const callbackRelay = smileIdConfiguration && callbackKey && asyncProviderRuntime
+    ? {
+        configuration: smileIdConfiguration,
+        encryptionKey: callbackKey,
+        mtsCallbackBaseUrl: asyncProviderRuntime.mtsCallbackBaseUrl,
+        allowedMtsCallbackHosts: asyncProviderRuntime.allowedMtsCallbackHosts,
+      }
     : undefined;
   const server = createVerificationServer(runtime, callbackRelay);
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity service listening on ${host}:${port}\\n`));
