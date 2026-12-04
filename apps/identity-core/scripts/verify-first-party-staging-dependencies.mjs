@@ -34,7 +34,9 @@ try {
   phase = 'account-security rate limiter';
   const limiterModule = await import(process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE);
   const limiter = await limiterModule.createAccountSecurityRateLimiter({ env: process.env, pool });
-  report('rate-limiter', await limiter.healthCheck() === true ? null : new Error('health check false'));
+  report('rate-limiter-health', await limiter.healthCheck() === true ? null : new Error('health check false'));
+  await limiter({ action: 'identity_registration', subject: 'synthetic-dii-diagnostic', requestContext: { ipAddress: '127.0.0.1' } });
+  report('rate-limiter-write');
   phase = 'staging email provider';
   const emailModule = await import(process.env.IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE);
   const email = await emailModule.createEmailDeliveryProvider({ env: process.env });
