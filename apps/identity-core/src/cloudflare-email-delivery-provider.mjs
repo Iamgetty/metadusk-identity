@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 
-const clean = (value, fallback) => String(value ?? fallback).replace(/[\\r\\n\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 180);
+const clean = (value, fallback) => String(value ?? fallback).replace(/[\r\n\u0000-\u001f\u007f]/g, ' ').slice(0, 180);
 const validEmail = value => typeof value === 'string' && value.length <= 254 &&
-  /^[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\\.[A-Za-z]{2,}$/.test(value);
+  /^[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/.test(value);
 
 /** DII sends purpose-bound, short-lived assertions through its fixed Cloudflare-to-Resend relay. */
 export function createEmailDeliveryProvider({ env = process.env, fetchImpl = globalThis.fetch, oidcProvider } = {}) {
   const endpoint = env.IDENTITY_EMAIL_RELAY_URL;
   const oidc = oidcProvider ?? createAwsWorkloadOidc({ env });
   const validEndpoint = typeof endpoint === 'string' && (
-    /^https:\\/\\/[a-z0-9.-]+\\/send$/.test(endpoint) || endpoint === 'http://dii-email-egress:8080/send'
+    /^https:\/\/[a-z0-9.-]+\/send$/.test(endpoint) || endpoint === 'http://dii-email-egress:8080/send'
   );
   if (!validEndpoint || typeof fetchImpl !== 'function' || typeof oidc?.signRelayAssertion !== 'function') {
     throw new TypeError('A valid Cloudflare email relay URL and DII workload signer are required.');
@@ -29,7 +29,7 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
       '', 'Your one-time security token is: ' + payload.token,
       'Expires: ' + clean(payload.expiresAt, 'the stated expiry'), '',
       'If you did not request this, you can ignore this message.', 'Metadusk Identity'
-    ].join('\\n');
+    ].join('\n');
     // The opaque token is hashed, never persisted or logged, to make safe retries idempotent.
     const idempotencyKey = 'dii-' + createHash('sha256')
       .update(purpose + ':' + payload.email.toLowerCase() + ':' + payload.token)
@@ -58,7 +58,7 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
     async healthCheck() {
       try {
         const assertion = oidc.signRelayAssertion('email_provider_check');
-        const response = await fetchImpl(endpoint.replace(/\\/send$/, '/health/provider'), {
+        const response = await fetchImpl(endpoint.replace(/\/send$/, '/health/provider'), {
           headers: { authorization: 'Bearer ' + assertion },
           signal: AbortSignal.timeout(10000),
           redirect: 'error'
