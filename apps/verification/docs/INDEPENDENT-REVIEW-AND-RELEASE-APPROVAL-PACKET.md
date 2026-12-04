@@ -1,6 +1,6 @@
 # Metadusk Identity — Independent Review and Release Approval Packet
 
-**Status:** review packet prepared; approvals not obtained  
+**Status:** MTS/Smile ID approval confirmed by project owner on 2026-12-04; independent security and release approvals remain outstanding  
 **PR:** [#80 — Complete five-batch launch](https://github.com/Iamgetty/metadusk-identity/pull/80)  
 **Current qualification result:** 123/130 checks evidenced; 7 remain open  
 **Release state:** sandbox/non-production only; no production deployment or live provider activation authorized
@@ -105,7 +105,7 @@ Before additional host operations:
 | MTS-HQ-070 | Independent reviewer-approved tests for parser isolation and lifecycle |
 | MTS-HQ-124 | Closed: native x86_64 and AArch64 syscall-denial tests pass; full ARM64 container runtime qualification remains separate |
 | MTS-HQ-127 | Independent external security reviewer report and remediation closure |
-| MTS-HQ-128 | Privacy/legal approval, signed provider terms and country/product data-flow approval |
+| MTS-HQ-128 | **APPROVED per project-owner confirmation dated 2026-12-04.** Attach the signed provider terms, privacy/legal approval and approved country/product data-flow scope to the evidence bundle. |
 | MTS-HQ-130 | Explicit project-owner go/no-go approval for production deployment and provider/country activation |
 
 ## 9. Release restrictions
@@ -119,7 +119,7 @@ Until all gates are closed:
 - Do not weaken parser isolation, PostgreSQL RLS, append-only audit controls or release gates.
 - Do not claim SOC 2, ISO 27001, independent security certification or legal compliance based on internal tests.
 
-**This packet is ready for reviewers; it is not a sign-off.**
+**MTS/Smile ID approval has been confirmed by the project owner. This does not constitute independent security sign-off or final production release approval.**
 
 
 ## Native ARM64 syscall-denial gate closure — 2026-12-03
