@@ -92,7 +92,7 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
     },
     jwks() { return { keys: [{ ...jwk }] }; },
     signRelayAssertion(purpose) {
-      if (!['email_verification', 'password_reset', 'aws_sts_check'].includes(purpose)) {
+      if (!['email_verification', 'password_reset', 'email_provider_check', 'aws_sts_check'].includes(purpose)) {
         throw new TypeError('Unsupported DII email relay purpose.');
       }
       const now = clock();
