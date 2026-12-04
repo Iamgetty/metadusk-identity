@@ -84,6 +84,7 @@ export function createMtsCallbackStateToken(
   input: MtsCallbackStateInput,
   now = Date.now(),
 ): string {
+  if (!Number.isSafeInteger(now)) throw new ProviderCallbackRelayError();
   const callback = validCallbackUrl(input.callbackUrl, input.allowedCustomerCallbackHosts);
   if (typeof input.callbackSecret !== 'string' || Buffer.byteLength(input.callbackSecret) < 32 ||
       Buffer.byteLength(input.callbackSecret) > 256 ||
@@ -113,12 +114,15 @@ export function createMtsCallbackStateToken(
   }
   const token = Buffer.concat([nonce, tag, ciphertext]).toString('base64url');
   ciphertext.fill(0);
+  state.callbackSecret = '';
+  state.callbackUrl = '';
+  state.correlationId = '';
   if (token.length > MAX_STATE_TOKEN_CHARS) throw new ProviderCallbackRelayError();
   return token;
 }
 
 function decryptStateToken(key: Uint8Array, token: string, now: number): CallbackState {
-  if (typeof token !== 'string' || token.length < 40 || token.length > MAX_STATE_TOKEN_CHARS ||
+  if (!Number.isSafeInteger(now) || typeof token !== 'string' || token.length < 40 || token.length > MAX_STATE_TOKEN_CHARS ||
       !/^[A-Za-z0-9_-]+$/.test(token)) throw new ProviderCallbackRelayError();
   const bytes = Buffer.from(token, 'base64url');
   if (bytes.toString('base64url') !== token || bytes.length < 29) throw new ProviderCallbackRelayError();
@@ -279,6 +283,7 @@ export async function relayProviderCallback(
   try {
     const callback = normalizeSmileIdCallback(configuration, rawPayload);
     const currentTime = now();
+    if (!Number.isSafeInteger(currentTime)) throw new ProviderCallbackRelayError();
     const eventTime = Date.parse(callback.timestamp);
     if (!Number.isFinite(eventTime) || eventTime > currentTime + 5 * 60 * 1000 ||
         currentTime - eventTime > 24 * 60 * 60 * 1000 ||
