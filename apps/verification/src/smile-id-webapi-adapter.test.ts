@@ -88,6 +88,7 @@ test('submits provider jobs only with the MTS callback URL and clears provider j
   await adapter.validateEvidence(request);
   await adapter.submitAsync!(request, context);
   assert.equal(uploadCalls, 1);
+  assert.ok(submittedPayload);
   assert.match(submittedPayload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
   assert.equal(submittedPayload.callback_url.includes('customer.example'), false);
   assert.equal(JSON.stringify(submittedPayload).includes('customer-webhook-secret'), false);
@@ -100,7 +101,7 @@ test('rejects unknown tenant callback registrations before making provider netwo
     ...options,
     fetcher: async () => { calls += 1; return new Response(null, { status: 500 }); },
   });
-  await assert.rejects(() => adapter.submitAsync(request, {
+  await assert.rejects(() => adapter.submitAsync!(request, {
     ...context,
     callback: { ...callback, tenantCallbackRegistry: {} },
   }));
