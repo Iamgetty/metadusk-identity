@@ -5,6 +5,7 @@ import { createSmileIdSignature } from './smile-id-auth.js';
 import {
   createMtsCallbackStateToken,
   createMtsProviderCallbackUrl,
+  CustomerCallbackDeliveryError,
   isPublicCallbackAddress,
   ProviderCallbackRelayError,
   relayProviderCallback,
@@ -177,6 +178,6 @@ test('does not follow customer endpoint redirects and returns a generic failure'
       redirectMode = init?.redirect;
       return new Response(null, { status: 302, headers: { location: 'https://attacker.example/collect' } });
     },
-  }), ProviderCallbackRelayError);
+  }), CustomerCallbackDeliveryError);
   assert.equal(redirectMode, 'error');
 });
