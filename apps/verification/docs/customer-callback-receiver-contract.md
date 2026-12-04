@@ -31,7 +31,7 @@ Do not persist raw upstream callback JSON, government identifiers, document imag
 
 ## Current implementation boundary
 
-The current branch now contains a private callback ingress route at `POST /internal/callbacks/{encrypted-state-token}` and a provider-neutral relay helper. The route is available only in explicitly allowed non-production execution modes and only when sandbox provider credentials and the callback-state encryption key are configured. Production remains fail-closed under the existing no-persistence release gate.
+The current branch now contains a private callback ingress route at `POST /internal/callbacks/{encrypted-state-token}` and a provider-neutral relay helper. The route is available only in explicitly allowed non-production execution modes and only when sandbox credentials, the callback-state encryption key, the protected adapter metadata file, the protected tenant callback registry and the MTS callback origin are configured. Production remains fail-closed under the existing no-persistence release gate.
 
 The callback-state token uses AES-256-GCM with a 32-byte key loaded from a protected, owner-only runtime file named by `METADUSK_CALLBACK_STATE_KEY_FILE`; the file contains canonical base64 for exactly 32 bytes and is validated for ownership, permissions and symlink safety. The encrypted state carries the customer callback URL, the tenant's operator-provisioned delivery secret, opaque correlation value and expiry. The token is short-lived (maximum 24 hours), contains no plaintext destination or secret, and is sent only to the upstream callback endpoint. MTS does not write the token or its state to disk or a database.
 
@@ -39,7 +39,7 @@ The customer callback is signed over `timestamp + "." + raw_request_body` using 
 
 The ingress currently enforces a 64 KiB JSON body bound, a 24-hour provider-event freshness window, HTTPS-only exact-host allowlisting, no URL credentials/query/fragment/custom port, no redirects and an 8-second outbound timeout. Delivery is best-effort; the stateless runtime does not keep a retry ledger or guarantee exactly-once delivery. On a customer delivery failure, MTS returns a retryable 503 response with a short Retry-After hint to the upstream sender, but any upstream retry behavior is outside MTS control.
 
-The authenticated request path now recognizes adapters that implement the internal async submission method. It requires a customer correlation ID, passes the callback-state encryption key and MTS callback origin, and supplies the trusted tenant callback registry. The internal job-submission helper resolves the callback destination using the validated tenant ID and rejects unsafe registrations. A sandbox-only async adapter implementation is present and disabled by default; its country/product/job-type and evidence-image mappings must be explicitly supplied by trusted runtime composition. The current executable does not provision the callback origin or tenant registry, and no async provider adapter is activated; therefore this path is not available in the current production release. Remaining technical work includes qualifying the adapter's account-specific job and evidence mappings, verifying outbound DNS/IP controls under the real hosting network, and completing end-to-end staging tests. IPv6-only callback destinations are currently rejected.
+The authenticated request path now recognizes adapters that implement the internal async submission method. It requires a customer correlation ID, passes the callback-state encryption key and MTS callback origin, and supplies the trusted tenant callback registry. The internal job-submission helper resolves the callback destination using the validated tenant ID and rejects unsafe registrations. A sandbox-only async adapter implementation is present and disabled by default; its country/product/job-type and evidence-image mappings must be explicitly supplied by trusted runtime composition. The executable now loads the callback origin, protected tenant registry and adapter metadata through `loadAsyncProviderRuntimeFromEnv`. The adapter is deliberately constructed with status `disabled` and cannot be activated by environment configuration. Synthetic end-to-end tests exercise authenticated request submission, MTS callback ingress, provider signature verification, event normalization and customer delivery without contacting an upstream provider. Remaining release work is partner-account qualification of job/evidence mappings and independent verification of outbound DNS/IP controls in the intended hosting network. IPv6-only customer callback destinations are rejected.
 
 ## Trusted tenant callback configuration
 
@@ -50,7 +50,7 @@ Each registration contains exactly:
 - `callbackSecret`: a per-tenant HMAC secret of at least 32 UTF-8 bytes;
 - `allowedHosts`: one or more exact lowercase DNS hostnames, with no wildcard entries.
 
-Unknown tenants, inherited object properties, malformed registrations, duplicate hosts, weak secrets and destinations outside the exact host allowlist fail closed. The registry is a runtime dependency supplied by trusted deployment composition; it is not read from a customer request and is not stored by MTS. The authenticated request path is wired to pass this configuration to async-capable adapters, but the current executable does not provision it and no async provider adapter is activated.
+Unknown tenants, inherited object properties, malformed registrations, duplicate hosts, weak secrets and destinations outside the exact host allowlist fail closed. The registry is loaded only from the owner-only file named by `METADUSK_TENANT_CALLBACKS_FILE`; adapter metadata is loaded from `METADUSK_ASYNC_ADAPTER_CONFIG_FILE`, and the MTS callback origin comes from `METADUSK_CALLBACK_BASE_URL`. Startup validates all three together, snapshots and freezes each tenant registration, and passes the resulting configuration only to the internal adapter boundary. The adapter remains disabled by default.
 
 ## Stateless MTS constraints
 
@@ -58,16 +58,14 @@ The customer-installed MTS runtime remains headless, stateless and database-free
 
 ## Release gates
 
-Asynchronous routes remain unavailable until all of the following are implemented and independently tested:
+Asynchronous routes remain unavailable in this release. The following implementation and synthetic CI checks are now complete:
 
-- private MTS callback ingress and adapter-specific authenticity verification;
-- an approved async provider adapter that calls the callback-state job-submission helper;
-- correlation-token integrity and tenant-bound customer destination resolution;
-- provider-neutral event schema and strict allowlist mapping;
-- authenticated outbound delivery with redirect and SSRF protections;
-- bounded timeouts, payloads, concurrency and memory cleanup;
-- duplicate/out-of-order/finality behavior and customer-side idempotency contract;
-- security, privacy, provider, jurisdiction and operational approvals;
-- proof that no upstream provider identifier or payload can cross the customer boundary.
+- authenticated request-to-adapter submission and provider-neutral HTTP 202 response;
+- encrypted callback-state generation and MTS-owned upstream callback URL;
+- private callback ingress, signature verification and correlation matching;
+- provider-neutral event normalization and exact tenant-bound customer destination resolution;
+- signed outbound delivery with bounded HTTPS transport, redirect rejection and DNS/IP controls;
+- bounded payloads, concurrency, timeouts and best-effort memory cleanup;
+- synthetic end-to-end proof that provider identifiers, raw payloads and personal data do not cross the customer boundary.
 
-A callback normalizer or job-submission helper alone does not satisfy this contract.
+Remaining release gates are partner-account confirmation of job/evidence mappings, independent network/security qualification, approved runtime configuration, and explicit release authorization. The production no-persistence gate remains closed.
