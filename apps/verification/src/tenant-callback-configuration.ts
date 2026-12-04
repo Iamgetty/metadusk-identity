@@ -5,7 +5,7 @@
  */
 const TRUSTED_TARGET = Symbol('mts-trusted-callback-target');
 const TENANT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/;
+const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 export interface TenantCallbackRegistration {
   /** Fixed destination configured by the MTS operator for this tenant. */
@@ -28,7 +28,7 @@ export interface ResolvedTenantCallbackTarget {
 
 function validSecret(value: unknown): value is string {
   return typeof value === 'string' && Buffer.byteLength(value, 'utf8') >= 32 &&
-    Buffer.byteLength(value, 'utf8') <= 256 && !/[\\u0000-\\u001f\\u007f]/.test(value);
+    Buffer.byteLength(value, 'utf8') <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 function normalizeRegistration(value: unknown): TenantCallbackRegistration {
