@@ -11,17 +11,17 @@ test("liveness is local and does not require a backend", async () => {
 test("readiness fails closed when the service binding is absent", async () => {
   const response = await worker.fetch(new Request("https://identity.example/health/ready"), {});
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).reason, "identity_backend_binding_missing");
+  assert.equal((await response.json()).reason, "dii_backend_binding_missing");
 });
 
 test("readiness reflects backend health and does not leak backend response", async () => {
-  const env = { DII_BACKEND: { fetch: async request => {
-    assert.equal(new URL(request.url).pathname, "/health/ready");
-    return new Response("private backend detail", { status: 200 });
-  } } };
+  const env = {
+    DII_BACKEND: { fetch: async request => { assert.equal(new URL(request.url).pathname, "/health/ready"); return new Response("private DII detail", { status: 200 }); } },
+    MTS_BACKEND: { fetch: async request => { assert.equal(new URL(request.url).pathname, "/health/ready"); return new Response("private MTS detail", { status: 200 }); } },
+  };
   const response = await worker.fetch(new Request("https://identity.example/health/ready"), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { service: "metadusk-identity-edge", status: "ready" });
+  assert.deepEqual(await response.json(), { service: "metadusk-identity-edge", status: "ready", backends: { dii: "ready", mts: "ready" } });
 });
 
 test("API requests use only the fixed service binding and preserve auth/cookie headers", async () => {
