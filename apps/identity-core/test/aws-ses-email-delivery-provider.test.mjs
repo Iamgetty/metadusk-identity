@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmailDeliveryProvider } from '../deploy/production/aws-ses-email-delivery-provider.mjs';
+import { createEmailDeliveryProvider } from '../src/production-email-delivery-provider.mjs';
 
 const env = {
   AWS_REGION: 'eu-north-1',
@@ -21,14 +21,12 @@ test('AWS SES adapter signs requests and sends account security email', async ()
     },
   });
   await provider.sendEmailVerification({
-    email: 'person@example.test',
-    token: 'A'.repeat(48),
-    displayName: 'Test User',
-    expiresAt: '2026-12-04T13:00:00Z',
+    email: 'person@example.test', token: 'A'.repeat(48),
+    displayName: 'Test User', expiresAt: '2026-12-04T13:00:00Z',
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://email.eu-north-1.amazonaws.com/v2/email/outbound-emails');
-  assert.match(calls[0].options.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE\\//);
+  assert.match(calls[0].options.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE\//);
   assert.equal(calls[0].options.headers['x-amz-security-token'], env.AWS_SESSION_TOKEN);
   const payload = JSON.parse(calls[0].options.body);
   assert.deepEqual(payload.Destination.ToAddresses, ['person@example.test']);
@@ -36,7 +34,7 @@ test('AWS SES adapter signs requests and sends account security email', async ()
   assert.doesNotMatch(JSON.stringify(calls[0].options.headers), /example-secret-for-tests-only/);
 });
 
-test('AWS SES adapter reports account API availability without sending an email', async () => {
+test('AWS SES adapter checks account API without sending email', async () => {
   const calls = [];
   const provider = createEmailDeliveryProvider({
     env,
@@ -52,8 +50,10 @@ test('AWS SES adapter reports account API availability without sending an email'
 
 test('AWS SES adapter fails closed on missing credentials, invalid sender and failed delivery', async () => {
   assert.throws(() => createEmailDeliveryProvider({ env: { ...env, IDENTITY_EMAIL_FROM: 'invalid' } }), /valid verified sender/);
-  const noCredentials = createEmailDeliveryProvider({ env: { AWS_REGION: env.AWS_REGION, IDENTITY_EMAIL_FROM: env.IDENTITY_EMAIL_FROM } });
-  await assert.rejects(() => noCredentials.healthCheck(), /credentials are not configured/);
+  const noCredentials = createEmailDeliveryProvider({
+    env: { AWS_REGION: env.AWS_REGION, IDENTITY_EMAIL_FROM: env.IDENTITY_EMAIL_FROM },
+  });
+  assert.equal(await noCredentials.healthCheck(), false);
   const rejected = createEmailDeliveryProvider({
     env,
     fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({}) }),
