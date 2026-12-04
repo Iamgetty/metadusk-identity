@@ -32,8 +32,8 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     const metadata = service.metadata();
     assert.equal(metadata.issuer, issuer);
     assert.equal(metadata.jwks_uri, issuer + '/jwks');
-    assert.equal(metadata.token_endpoint, 'https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token');
     assert.deepEqual(metadata.id_token_signing_alg_values_supported, ['ES384']);
+    assert.deepEqual(metadata.claims_supported, ['aud', 'iat', 'iss', 'sub']);
     const jwk = service.jwks().keys[0];
     assert.equal(jwk.alg, 'ES384');
     assert.equal(jwk.crv, 'P-384');
