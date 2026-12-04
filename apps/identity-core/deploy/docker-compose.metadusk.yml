@@ -110,8 +110,9 @@ services:
     volumes:
       - ./staging/email-egress-proxy.mjs:/proxy/email-egress-proxy.mjs:ro
     networks:
-      - identity-private
-      - identity-egress
+      identity-private: {}
+      identity-egress:
+        gw_priority: 1
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=8m
