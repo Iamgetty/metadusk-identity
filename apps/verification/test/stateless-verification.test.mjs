@@ -68,7 +68,7 @@ test('selects a later approved adapter when the first lacks the requested kind',
     tenantId: 'tenant-1', productId: 'kyc', request,
     registry, adapters: [first, second], now: () => new Date(fixed),
   });
-  assert.equal(result.checks[0].source.provider, 'second');
+  assert.equal(result.checks[0].source.provider, 'metadusk-identity');
 });
 
 test('executes one approved verification in memory and returns a normalized result without subject evidence', async () => {
@@ -88,7 +88,8 @@ test('executes one approved verification in memory and returns a normalized resu
   assert.equal(result.outcome, 'verified');
   assert.equal(result.countryCode, 'NG');
   assert.equal(result.policyVersion, 'ng-kyc-v1');
-  assert.equal(result.checks[0].source.provider, 'approved-ng-kyc');
+  assert.equal(result.checks[0].source.provider, 'metadusk-identity');
+  assert.equal(JSON.stringify(result).includes('approved-ng-kyc'), false);
   assert.equal('reference' in result.checks[0].source, false);
   assert.equal(JSON.stringify(result).includes('integrator-customer-reference'), false);
   assert.equal(JSON.stringify(result).includes('must-not-escape'), false);
