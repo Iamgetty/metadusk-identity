@@ -29,18 +29,18 @@ test('email egress proxy forwards only the fixed relay health endpoint', async (
   });
 });
 
-test('email egress proxy forwards signed STS health checks to the fixed Worker endpoint', async () => {
+test('email egress proxy forwards signed Resend provider health checks', async () => {
   const calls = [];
   await withServer(async (url, options) => {
     calls.push({ url: String(url), options });
-    return Response.json({ configured: true, awsStsAssumeRole: true });
+    return Response.json({ configured: true, resendReady: true });
   }, async base => {
-    const response = await fetch(base + '/health/sts', {
+    const response = await fetch(base + '/health/provider', {
       headers: { authorization: 'Bearer ' + 'A'.repeat(160) },
     });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { configured: true, awsStsAssumeRole: true });
-    assert.equal(calls[0].url, 'https://metadusk-dii-email-relay.metadusk.workers.dev/health/sts');
+    assert.deepEqual(await response.json(), { configured: true, resendReady: true });
+    assert.equal(calls[0].url, 'https://metadusk-dii-email-relay.metadusk.workers.dev/health/provider');
   });
 });
 
