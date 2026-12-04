@@ -41,6 +41,17 @@ The ingress currently enforces a 64 KiB JSON body bound, a 24-hour provider-even
 
 Before any non-production or production route is enabled, the integration still needs: wiring token creation into the authenticated verification-job request path; binding the customer host allowlist to trusted tenant configuration rather than caller input; review of the public-IPv4 DNS pinning and egress policy under the actual hosting network; customer callback signature verification examples; and end-to-end staging qualification. IPv6-only callback destinations are currently rejected. The current helper and route are not a production release approval.
 
+## Trusted tenant callback configuration
+
+The async job-submission boundary now requires a resolved tenant callback target rather than separate URL, secret and host-list arguments. The target is constructed by `resolveTenantCallbackTarget` from an operator-injected, process-local tenant registry. Its tenant ID must match the tenant ID copied from the validated authorization context. The verification request body cannot choose or override the callback URL, signing secret or host allowlist.
+
+Each registration contains exactly:
+- `callbackUrl`: one fixed HTTPS destination with no URL credentials, query, fragment or non-standard port;
+- `callbackSecret`: a per-tenant HMAC secret of at least 32 UTF-8 bytes;
+- `allowedHosts`: one or more exact lowercase DNS hostnames, with no wildcard entries.
+
+Unknown tenants, inherited object properties, malformed registrations, duplicate hosts, weak secrets and destinations outside the exact host allowlist fail closed. The registry is a runtime dependency supplied by trusted deployment composition; it is not read from a customer request and is not stored by MTS. The current executable does not provision this registry, and no async verification route is wired or enabled yet.
+
 ## Stateless MTS constraints
 
 The customer-installed MTS runtime remains headless, stateless and database-free. Do not add callback databases, queues, caches, retry ledgers, object storage, durable files or persistent volumes. The relay may process an event and attempt outbound delivery only within the request lifecycle. If reliable retries are required, they must be owned by a customer-controlled system or separately approved external delivery service, not a hidden MTS persistence layer.
