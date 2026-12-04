@@ -5,10 +5,8 @@ import worker from '../cloudflare/metadusk-dii-email-relay.mjs';
 test('relay rejects unauthenticated and malformed requests before contacting AWS', async () => {
   const env = {
     RELAY_AUTH_TOKEN: 'R'.repeat(64),
-    DII_WORKLOAD_TOKEN_URL: 'https://dii-aws-oidc-token.staging.trademate.cfd/aws-email-oidc/token',
     CF_ACCESS_CLIENT_ID: 'client-id',
     CF_ACCESS_CLIENT_SECRET: 'client-secret',
-    AWS_ROLE_ARN: 'arn:aws:iam::661406600284:role/MetaduskDIISESSendEmailTaskRole',
   };
   const denied = await worker.fetch(new Request('https://relay.example/send', { method: 'POST', body: '{}' }), env);
   assert.equal(denied.status, 401);
