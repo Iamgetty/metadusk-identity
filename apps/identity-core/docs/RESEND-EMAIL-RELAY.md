@@ -10,19 +10,18 @@ DII sends email-verification and password-reset messages through the existing re
 4. The Worker calls the fixed Resend endpoint `https://api.resend.com/emails`.
 5. The Resend API key exists only as the Cloudflare Worker secret `RESEND_API_KEY`. It is not injected into DII, the EC2 host environment, Git, or the egress sidecar.
 
-The sender is fixed in the Worker to `Metadusk Identity <founder@trademate.cfd>`. The recipient is validated, and the caller cannot select an upstream URL or arbitrary sender. DII derives a stable idempotency key from the purpose, normalized recipient and one-time token; only the SHA-256 digest is sent to Resend.
+For this test phase, the sender is fixed to `Metadusk Identity <onboarding@resend.dev>` and the only permitted recipient is `delivered@resend.dev`. The Worker rejects all other recipients, even when the DII assertion is valid. This hard test-only restriction must remain until a verified sending domain and an explicitly approved production release. DII derives a stable idempotency key from the purpose, normalized recipient and one-time token; only the SHA-256 digest is sent to Resend.
 
 ## One-time Resend setup
 
 1. Create or use the Metadusk Resend account.
-2. In Resend, add the sending domain `trademate.cfd` (or an approved dedicated subdomain).
-3. Copy the exact DNS records Resend generates. Publish those records in the authoritative Cloudflare DNS zone. Do not guess or substitute DKIM/SPF/return-path values.
-4. Wait for Resend to mark the domain verified. Verify the intended From address is allowed by the verified domain.
-5. Create a restricted API key for sending transactional email only, if the account offers that permission scope.
-6. In Cloudflare Workers & Pages, open Worker `metadusk-dii-email-relay` → Settings → Variables and Secrets → Add secret. Set the name to `RESEND_API_KEY` and paste the key directly into the Cloudflare secret field. Do not put the key in GitHub, DII environment variables, a ticket, or chat.
-7. Deploy the Worker source from this branch after review. Confirm `GET /health` reports `configured: true`, `resendConfigured: true`, and `jwksAvailable: true`.
-8. Confirm the authenticated `/health/provider` check returns `resendReady: true`. This confirms configuration and DII assertion verification; it does not prove a message was delivered.
-9. Run provider tests, then an explicitly approved synthetic email test. Verify the Resend message ID and delivery event in the Resend dashboard.
+2. No sending domain or DNS changes are required for the current test-only phase. Use Resend's documented test sender `onboarding@resend.dev` and test recipient `delivered@resend.dev`.
+3. Create a restricted API key with **Sending access** only.
+4. In Cloudflare Workers & Pages, open Worker `metadusk-dii-email-relay` → Settings → Variables and Secrets. Set the secret name to `RESEND_API_KEY`; do not put the key in GitHub, DII environment variables, a ticket, or chat.
+5. Deploy the test-only Worker source from this branch after review. Confirm `GET /health` reports `configured: true`, `resendConfigured: true`, and `jwksAvailable: true`.
+6. Confirm the authenticated `/health/provider` check returns `resendReady: true`. This confirms configuration and DII assertion verification; it does not prove a message was delivered.
+7. Run provider tests, then an explicitly approved synthetic email test to `delivered@resend.dev`. Verify the Resend message ID and test delivery event in the Resend dashboard.
+8. Before real customer delivery, separately verify a sending domain, change the sender/recipient policy through review, and obtain explicit production release approval.
 
 ## Runtime configuration
 
