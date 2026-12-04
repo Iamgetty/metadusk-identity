@@ -1,5 +1,5 @@
 import { ALLOWED_OUTCOMES, type CreateVerificationRequest, type VerificationCheckResult } from './contracts.js';
-import { assertAdapterSupports, ProviderEvidenceValidationError, type ProviderAdapter, type ProviderAdapterCheckResult, type ProviderVerificationContext } from './provider-adapter.js';
+import { assertAdapterSupports, ProviderEvidenceValidationError, type ProviderAdapter, type ProviderAdapterCheckResult, type ProviderAsyncSubmissionContext, type ProviderVerificationContext } from './provider-adapter.js';
 import { OperationAbortedError, runWithTimeout } from './operation-timeout.js';
 
 export const DEFAULT_PROVIDER_CHECK_TIMEOUT_MS = 20_000;
@@ -177,5 +177,34 @@ export async function executeProviderCheck(
     throw new ProviderExecutionError();
   } finally {
     clearProviderOutput(providerResult);
+  }
+}
+
+
+/**
+ * Submit an asynchronous provider job without exposing upstream job identifiers.
+ * The callback target and signing secret are resolved from trusted tenant runtime
+ * configuration; the customer request contributes only its opaque correlation ID.
+ */
+export async function executeAsyncProviderSubmission(
+  adapter: ProviderAdapter,
+  request: CreateVerificationRequest,
+  context: ProviderAsyncSubmissionContext,
+  timeoutMs = 60_000,
+  signal?: AbortSignal,
+): Promise<void> {
+  assertAdapterSupports(adapter, request.countryCode, request.kind);
+  if (typeof adapter.submitAsync !== 'function') throw new ProviderExecutionError();
+
+  try {
+    await runWithTimeout(async (operationSignal) => {
+      if (operationSignal.aborted) throw new OperationAbortedError();
+      await adapter.validateEvidence(request, operationSignal);
+      if (operationSignal.aborted) throw new OperationAbortedError();
+      await adapter.submitAsync!(request, context, operationSignal);
+    }, timeoutMs, undefined, signal);
+  } catch (error) {
+    if (error instanceof OperationAbortedError || error instanceof ProviderEvidenceValidationError) throw error;
+    throw new ProviderExecutionError();
   }
 }
