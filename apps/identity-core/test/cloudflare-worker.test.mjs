@@ -36,7 +36,7 @@ test("API requests use only the fixed service binding and preserve auth/cookie h
     body: JSON.stringify({ email: "test@example.invalid" }),
   });
   const response = await worker.fetch(request, env);
-  assert.equal(new URL(observed.url).origin, "https://metadusk-dii-backend.internal");
+  assert.equal(new URL(observed.url).origin, "http://metadusk-dii-backend.internal");
   assert.equal(new URL(observed.url).pathname, "/v1/sessions");
   assert.equal(new URL(observed.url).search, "?source=web");
   assert.equal(observed.headers.get("authorization"), "Bearer synthetic-token");
@@ -84,7 +84,7 @@ test("path beginning with double slash cannot override the fixed backend origin"
   } } };
   const request = new Request("https://identity.example//attacker.example/collect?x=1");
   await worker.fetch(request, env);
-  assert.equal(new URL(observed.url).origin, "https://metadusk-dii-backend.internal");
+  assert.equal(new URL(observed.url).origin, "http://metadusk-dii-backend.internal");
   assert.equal(new URL(observed.url).pathname, "//attacker.example/collect");
 });
 
@@ -118,7 +118,7 @@ test("connection-nominated request and response headers are stripped", async () 
 test("internal backend redirects are rewritten to the public request origin", async () => {
   const env = { DII_BACKEND: { fetch: async () => new Response(null, {
     status: 302,
-    headers: { location: "https://metadusk-dii-backend.internal/authorize?client=web" },
+    headers: { location: "http://metadusk-dii-backend.internal/authorize?client=web" },
   }) } };
   const response = await worker.fetch(new Request("https://identity.example/login"), env);
   assert.equal(response.status, 302);
@@ -142,7 +142,7 @@ test("MTS-prefixed requests route only to the MTS service and strip the public p
   };
   const response = await worker.fetch(new Request("https://identity.example/mts/v1/products?x=1"),env);
   assert.equal(response.status,200);
-  assert.equal(new URL(seen.url).origin,"https://metadusk-mts-backend.internal");
+  assert.equal(new URL(seen.url).origin,"http://metadusk-mts-backend.internal");
   assert.equal(new URL(seen.url).pathname,"/v1/products");
   assert.equal(new URL(seen.url).search,"?x=1");
 });
