@@ -2,54 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmailDeliveryProvider } from '../src/cloudflare-email-delivery-provider.mjs';
 
-test('Cloudflare email provider signs purpose-bound relay requests with DII workload assertions', async () => {
+test('DII email verification uses a purpose-bound assertion and stable idempotency key', async () => {
   const calls = [];
   const provider = createEmailDeliveryProvider({
     env: { IDENTITY_EMAIL_RELAY_URL: 'https://relay.example/send' },
     oidcProvider: { signRelayAssertion: purpose => 'signed-' + purpose },
     fetchImpl: async (url, options) => {
       calls.push({ url, options });
-      return new Response(JSON.stringify({ accepted: true, messageId: 'synthetic-message' }), {
-        status: 200, headers: { 'content-type': 'application/json' },
-      });
+      return Response.json({ accepted: true, messageId: 'synthetic-message' });
     },
   });
-  const result = await provider.sendEmailVerification({
-    email: 'user@example.test', displayName: 'Test User',
-    token: 'A'.repeat(48), expiresAt: 'in 10 minutes',
-  });
+  const payload = { email: 'user@example.test', displayName: 'Test User', token: 'A'.repeat(48), expiresAt: 'in 10 minutes' };
+  const result = await provider.sendEmailVerification(payload);
   assert.deepEqual(result, { accepted: true, messageId: 'synthetic-message' });
   assert.equal(calls[0].url, 'https://relay.example/send');
   assert.equal(calls[0].options.headers.authorization, 'Bearer signed-email_verification');
-  const payload = JSON.parse(calls[0].options.body);
-  assert.equal(payload.to, 'user@example.test');
-  assert.equal(payload.purpose, 'email_verification');
-  assert.match(payload.text, /A{48}/);
+  const body = JSON.parse(calls[0].options.body);
+  assert.equal(body.to, payload.email);
+  assert.equal(body.purpose, 'email_verification');
+  assert.match(body.idempotencyKey, /^dii-[a-f0-9]{64}$/);
+  assert.match(body.text, /A{48}/);
+  await provider.sendEmailVerification(payload);
+  assert.equal(JSON.parse(calls[1].options.body).idempotencyKey, body.idempotencyKey);
 });
 
-test('Cloudflare email provider uses a separate password-reset assertion and health endpoint', async () => {
+test('DII password reset and readiness use separate purpose-bound assertions', async () => {
   const calls = [];
   const provider = createEmailDeliveryProvider({
-    env: { IDENTITY_EMAIL_RELAY_URL: 'https://relay.example/send' },
+    env: { IDENTITY_EMAIL_RELAY_URL: 'http://dii-email-egress:8080/send' },
     oidcProvider: { signRelayAssertion: purpose => 'signed-' + purpose },
     fetchImpl: async (url, options = {}) => {
       calls.push({ url, options });
-      if (url.endsWith('/health/sts')) return Response.json({ configured: true, awsStsAssumeRole: true });
-      return Response.json({ accepted: true, messageId: 'reset-message' });
+      return Response.json({ configured: true, resendReady: true });
     },
   });
-  await provider.sendPasswordReset({
-    email: 'user@example.test', displayName: 'Test User',
-    token: 'B'.repeat(48), expiresAt: 'in 10 minutes',
-  });
+  await provider.sendPasswordReset({ email: 'user@example.test', displayName: 'Test User', token: 'B'.repeat(48) });
   assert.equal(calls[0].options.headers.authorization, 'Bearer signed-password_reset');
   assert.equal(JSON.parse(calls[0].options.body).purpose, 'password_reset');
   assert.equal(await provider.healthCheck(), true);
-  assert.equal(calls[1].url, 'https://relay.example/health/sts');
-  assert.equal(calls[1].options.headers.authorization, 'Bearer signed-aws_sts_check');
+  assert.equal(calls[1].url, 'http://dii-email-egress:8080/health/provider');
+  assert.equal(calls[1].options.headers.authorization, 'Bearer signed-email_provider_check');
 });
 
-test('Cloudflare email provider rejects invalid payloads and relay URLs', async () => {
+test('DII email provider rejects invalid payloads and relay URLs', async () => {
   const provider = createEmailDeliveryProvider({
     env: { IDENTITY_EMAIL_RELAY_URL: 'https://relay.example/send' },
     oidcProvider: { signRelayAssertion: () => 'signed' },
