@@ -22,7 +22,7 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
-import { relayProviderCallback } from './provider-callback-relay.js';
+import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
@@ -399,8 +399,15 @@ async function route(
           { signal: abortController.signal, ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}) },
         );
         if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
-      } catch {
-        if (!response.destroyed) sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
+      } catch (error) {
+        if (!response.destroyed) {
+          if (error instanceof CustomerCallbackDeliveryError) {
+            response.setHeader('retry-after', '5');
+            sendError(response, 503, 'callback_delivery_unavailable', 'The notification destination is temporarily unavailable.', id);
+          } else {
+            sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
+          }
+        }
       } finally {
         request.removeListener('aborted', abortOnRequest);
         response.removeListener('close', abortOnResponseClose);
