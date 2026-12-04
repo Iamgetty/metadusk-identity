@@ -118,6 +118,7 @@ test('first-party DII staging image includes PostgreSQL and keeps the origin loo
   assert.doesNotMatch(dockerfile, /--omit=optional/);
   assert.match(dockerfile, /IDENTITY_AUTHORITY=metadusk/);
   assert.match(dockerfile, /IDENTITY_PERSISTENCE=postgres/);
+  assert.match(dockerfile, /COPY migrations \.\/migrations/);
   assert.match(compose, /dockerfile: Dockerfile\.metadusk/);
   assert.match(compose, /IDENTITY_AUTHORITY: metadusk/);
   assert.match(compose, /IDENTITY_PERSISTENCE: postgres/);
