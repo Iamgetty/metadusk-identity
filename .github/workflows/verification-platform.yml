@@ -484,3 +484,23 @@ jobs:
         run: sudo install -m 0644 apps/identity-core/deploy/identity-metadusk.env.example /etc/metadusk-identity/identity.env
       - name: Validate first-party Compose configuration
         run: docker compose -f apps/identity-core/deploy/docker-compose.metadusk.yml config --quiet
+
+  split-sdk-packages:
+    name: DII and MTS SDK typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dii-sdk, mts-sdk]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Install isolated SDK build dependencies
+        working-directory: packages/${{ matrix.package }}
+        run: npm install --no-audit --no-fund --ignore-scripts --no-package-lock
+      - name: Typecheck and build SDK
+        working-directory: packages/${{ matrix.package }}
+        run: npm run build
