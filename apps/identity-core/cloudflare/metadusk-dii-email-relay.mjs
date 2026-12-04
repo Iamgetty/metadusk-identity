@@ -7,7 +7,7 @@ const hmac = async (key, value) => crypto.subtle.sign("HMAC", await crypto.subtl
 const validEmail = v => typeof v === "string" && v.length <= 254 && /^[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/.test(v);
 
 async function sign(secret, date, stringToSign) {
-  const dateKey = await hmac(new TextEncoder().encode("AWS4" + secret), date);
+  const dateKey = await hmac(encoder.encode("AWS4" + secret), date);
   const regionKey = await hmac(dateKey, REGION);
   const serviceKey = await hmac(regionKey, "ses");
   const signingKey = await hmac(serviceKey, "aws4_request");
@@ -33,8 +33,7 @@ export default {
         typeof text !== "string" || text.length > 10000 ||
         !["email_verification", "password_reset"].includes(purpose)) return new Response("Invalid email payload", { status: 400 });
 
-    const now = new Date();
-    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
     const date = amzDate.slice(0, 8);
     const body = JSON.stringify({
       FromEmailAddress: FROM,
@@ -44,17 +43,23 @@ export default {
     });
     const host = "email." + REGION + ".amazonaws.com";
     const payloadHash = await sha256(body);
-    const headers = { "content-type": "application/json", host, "x-amz-date": amzDate, "x-amz-content-sha256": payloadHash };
-    const names = Object.keys(headers).sort();
-    const canonicalHeaders = names.map(n => n + ":" + headers[n].trim() + "\n").join("");
+    const canonicalHeadersMap = { "content-type": "application/json", host, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate };
+    const names = Object.keys(canonicalHeadersMap).sort();
+    const canonicalHeaders = names.map(n => n + ":" + canonicalHeadersMap[n].trim() + "\n").join("");
     const signedNames = names.join(";");
     const canonicalRequest = ["POST", "/v2/email/outbound-emails", "", canonicalHeaders, signedNames, payloadHash].join("\n");
     const scope = date + "/" + REGION + "/ses/aws4_request";
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonicalRequest)].join("\n");
-    headers.authorization = "AWS4-HMAC-SHA256 Credential=" + env.AWS_ACCESS_KEY_ID + "/" + scope +
-      ", SignedHeaders=" + signedNames + ", Signature=" + await sign(env.AWS_SECRET_ACCESS_KEY, date, stringToSign);
+    const signature = await sign(env.AWS_SECRET_ACCESS_KEY, date, stringToSign);
+    const headers = {
+      "content-type": "application/json",
+      "x-amz-date": amzDate,
+      "x-amz-content-sha256": payloadHash,
+      authorization: "AWS4-HMAC-SHA256 Credential=" + env.AWS_ACCESS_KEY_ID + "/" + scope +
+        ", SignedHeaders=" + signedNames + ", Signature=" + signature
+    };
 
-    const response = await fetch("https://" + host + "/v2/email/outbound-emails", { method: "POST", headers, body });
+    const response = await fetch("https://" + host + "/v2/email/outbound-emails", { method: "POST", headers, body, redirect: "error" });
     if (!response.ok) return new Response("SES rejected email (" + response.status + ")", { status: 502 });
     const result = await response.json();
     return Response.json({ accepted: true, messageId: result.MessageId || null });
