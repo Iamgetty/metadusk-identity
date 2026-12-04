@@ -24,6 +24,10 @@ export class ProviderEvidenceValidationError extends Error {
   }
 }
 
+export type ProviderAdapterCheckResult = Omit<VerificationCheckResult, 'source'> & {
+  source: { provider: string };
+};
+
 export interface ProviderAdapter {
   readonly key: string;
   readonly capabilities: ProviderCapabilities;
@@ -40,7 +44,7 @@ export interface ProviderAdapter {
     request: CreateVerificationRequest,
     context: ProviderVerificationContext,
     signal?: AbortSignal,
-  ): Promise<VerificationCheckResult>;
+  ): Promise<ProviderAdapterCheckResult>;
 }
 
 /**
