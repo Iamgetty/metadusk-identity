@@ -480,9 +480,7 @@ jobs:
         run: docker compose -f apps/identity-core/deploy/docker-compose.yml config --quiet
       - name: Build first-party PostgreSQL staging image
         run: docker build --pull --file apps/identity-core/Dockerfile.metadusk --tag metadusk-identity-first-party:ci apps/identity-core
-      - name: Prepare first-party example environment files
-        run: |
-          sudo install -m 0644 apps/identity-core/deploy/identity-metadusk.env.example /etc/metadusk-identity/identity.env
-          sudo install -m 0644 apps/identity-core/deploy/identity-metadusk.postgres.env.example /etc/metadusk-identity/postgres.env
+      - name: Prepare first-party example environment file
+        run: sudo install -m 0644 apps/identity-core/deploy/identity-metadusk.env.example /etc/metadusk-identity/identity.env
       - name: Validate first-party Compose configuration
         run: docker compose -f apps/identity-core/deploy/docker-compose.metadusk.yml config --quiet
