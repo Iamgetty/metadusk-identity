@@ -9,8 +9,8 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
   let sent: Record<string, unknown> | undefined;
   const result = await prepareSmileIdWebApiJob(configuration, {
     jobType: 4,
-    callbackUrl: 'https://customer.example.com/mts/smile-id/callback',
-    allowedCallbackHosts: ['customer.example.com'],
+    mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback',
+    allowedMtsCallbackHosts: ['mts.example.com'],
     correlationId: 'opaque-correlation-123',
   }, {
     now: () => new Date('2026-12-03T12:00:00.000Z'),
@@ -27,7 +27,7 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
   assert.equal(result.smileJobId, '0000000123');
   assert.equal(sent?.source_sdk, 'rest_api');
   assert.equal(sent?.smile_client_id, 'partner-123');
-  assert.equal(sent?.callback_url, 'https://customer.example.com/mts/smile-id/callback');
+  assert.equal(sent?.callback_url, 'https://mts.example.com/internal/provider-callback');
   const params = sent?.partner_params as Record<string, unknown>;
   assert.equal(params.job_type, 4);
   assert.equal(params.customer_correlation_id, 'opaque-correlation-123');
@@ -37,16 +37,16 @@ test('prepares a Smile ID Web API job using server-side signing and opaque refer
 
 test('rejects non-HTTPS callbacks and untrusted upload hosts', async () => {
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 2, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 2, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 5, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 5, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 4, callbackUrl: 'http://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
+    jobType: 4, mtsCallbackUrl: 'http://mts.example.com/internal/provider-callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
-    jobType: 4, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['other.example.com'], correlationId: 'opaque-1',
+    jobType: 4, mtsCallbackUrl: 'https://mts.example.com/internal/provider-callback', allowedMtsCallbackHosts: ['other.example.com'], correlationId: 'opaque-1',
   }), SmileIdWebApiError);
   await assert.rejects(() => prepareSmileIdWebApiJob(configuration, {
     jobType: 4, callbackUrl: 'https://customer.example.com/callback', allowedCallbackHosts: ['customer.example.com'], correlationId: 'opaque-1',
