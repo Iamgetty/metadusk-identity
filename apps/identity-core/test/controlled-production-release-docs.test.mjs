@@ -10,7 +10,7 @@ const smoke = await readFile(resolve(root, 'docs/operations/PRODUCTION-SMOKE-TES
 
 test('owner-authorized production release remains technically gated and attributable', () => {
   assert.match(release, /No production deployment, route activation/i);
-  assert.match(release, /explicit project-owner authorization/i);
+  assert.match(release, /project owner has explicitly granted production release authorization/i);
   assert.match(release, /exact release SHA, artifact digest, configuration revision/i);
   assert.match(release, /separate change, not an automatic consequence/i);
   assert.match(release, /If any item is missing, keep the route disabled/i);
