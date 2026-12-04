@@ -341,12 +341,25 @@ async function route(
         'The callback could not be accepted.', id);
       return;
     }
+    const abortController = new AbortController();
+    const abortOnRequest = () => abortController.abort();
+    const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
+    request.once('aborted', abortOnRequest);
+    response.once('close', abortOnResponseClose);
     try {
-      await relayProviderCallback(callbackRelay.configuration, callbackRelay.encryptionKey, providerCallbackMatch[1]!, body);
-      sendJson(response, 200, { status: 'accepted', requestId: id });
+      await relayProviderCallback(
+        callbackRelay.configuration,
+        callbackRelay.encryptionKey,
+        providerCallbackMatch[1]!,
+        body,
+        { signal: abortController.signal },
+      );
+      if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
     } catch {
-      sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
+      if (!response.destroyed) sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
     } finally {
+      request.removeListener('aborted', abortOnRequest);
+      response.removeListener('close', abortOnResponseClose);
       clearSensitiveRequest(body);
     }
     return;
