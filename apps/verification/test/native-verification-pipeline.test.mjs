@@ -31,7 +31,7 @@ test('requires all four native stages and returns normalized independent check r
   const request = makeRequest();
   const results = await executeNativeVerificationPipeline(request, makeStages(), () => new Date('2026-11-29T12:00:00.000Z'));
   assert.deepEqual(results.map(r => r.check), ['government_id', 'individual_identity', 'face_match', 'liveness']);
-  assert.ok(results.every(r => r.outcome === 'verified' && r.source.provider === 'metadusk-native'));
+  assert.ok(results.every(r => r.outcome === 'verified' && r.source.provider === 'metadusk-identity'));
   assert.equal(request.subject.reference, '');
   assert.equal(request.subject.type, '');
   assert.equal(request.kind, '');
