@@ -2,7 +2,8 @@ const OIDC_ISSUER = "https://dii-aws-oidc.trademate.cfd/aws-email-oidc";
 const JWKS_URL = OIDC_ISSUER + "/jwks";
 const RELAY_AUDIENCE = "metadusk-dii-email-relay";
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
-const FROM = "Metadusk Identity <founder@trademate.cfd>";
+const FROM = "Metadusk Identity <onboarding@resend.dev>";
+const TEST_RECIPIENT = "delivered@resend.dev";
 const encoder = new TextEncoder();
 let cachedJwks = null;
 let cachedJwksUntil = 0;
@@ -150,6 +151,8 @@ export default {
         typeof idempotencyKey !== "string" || !/^dii-[a-f0-9]{64}$/.test(idempotencyKey)) {
       return new Response("Invalid email payload", { status: 400 });
     }
+    // This branch is intentionally test-only: never send to a real mailbox before domain verification and release approval.
+    if (to.toLowerCase() !== TEST_RECIPIENT) return new Response("Test mode only: recipient is restricted.", { status: 403 });
     if (!await verifyRelayAssertion(request, purpose)) return new Response("Unauthorized", { status: 401 });
     try {
       return Response.json(await sendResend({ to, subject, text, purpose, idempotencyKey }, env));
