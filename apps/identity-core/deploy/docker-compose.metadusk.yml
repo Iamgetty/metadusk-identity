@@ -158,7 +158,7 @@ services:
       IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
       IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-staging/signing-key-provider.mjs
       IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-staging/account-security-rate-limiter.mjs
-      IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: /opt/metadusk-identity-staging/email-delivery-provider.mjs
+      IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: /app/src/cloudflare-email-delivery-provider.mjs
       IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE: /var/lib/metadusk-identity/signing-key.pem
       IDENTITY_STAGING_SMTP_HOST: mailpit
       IDENTITY_STAGING_SMTP_PORT: "1025"
