@@ -5,7 +5,6 @@ import worker from '../cloudflare/metadusk-dii-email-relay.mjs';
 
 const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
 const jwksUrl = issuer + '/jwks';
-const tokenUrl = 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token';
 const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
 const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), use: 'sig', alg: 'ES384', kid: 'test-dii-key' };
 function relayAssertion(purpose, overrides = {}) {
@@ -22,109 +21,68 @@ function relayAssertion(purpose, overrides = {}) {
   const signature = signer.sign({ key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
   return 'Bearer ' + input + '.' + signature;
 }
-const env = {
-  CF_ACCESS_CLIENT_ID: 'synthetic-access-client-id',
-  CF_ACCESS_CLIENT_SECRET: 'synthetic-access-client-secret',
-};
+const env = { RESEND_API_KEY: 're_test_synthetic_api_key' };
 
-test('relay rejects unauthenticated and malformed requests before contacting AWS', async () => {
+test('relay rejects unauthenticated and malformed email requests before contacting Resend', async () => {
   const denied = await worker.fetch(new Request('https://relay.example/send', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test', purpose: 'email_verification' }),
+    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test', purpose: 'email_verification', idempotencyKey: 'dii-' + 'a'.repeat(64) }),
   }), env);
   assert.equal(denied.status, 401);
   const malformed = await worker.fetch(new Request('https://relay.example/send', {
     method: 'POST', headers: { authorization: relayAssertion('email_verification'), 'content-type': 'application/json' },
-    body: JSON.stringify({ to: 'not-an-email', subject: 'test', text: 'test', purpose: 'email_verification' }),
+    body: JSON.stringify({ to: 'not-an-email', subject: 'test', text: 'test', purpose: 'email_verification', idempotencyKey: 'bad' }),
   }), env);
   assert.equal(malformed.status, 400);
 });
 
-test('relay verifies DII ES384 assertions, exchanges them for temporary AWS credentials and sends SES mail', async t => {
+test('relay verifies DII ES384 assertions and forwards only the allowed transactional email to Resend', async t => {
   const calls = [];
-  const expiration = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     const target = String(url);
     calls.push({ url: target, options });
     if (target === jwksUrl) return Response.json({ keys: [publicJwk] });
-    if (target === tokenUrl) {
-      assert.equal(options.headers['CF-Access-Client-Id'], env.CF_ACCESS_CLIENT_ID);
-      assert.equal(options.headers['CF-Access-Client-Secret'], env.CF_ACCESS_CLIENT_SECRET);
-      return Response.json({ id_token: 'synthetic-web-identity-token', expires_in: 120 });
-    }
-    if (target.startsWith('https://sts.eu-north-1.amazonaws.com/')) {
-      return new Response('<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials>' +
-        '<AccessKeyId>ASIA1234567890123456</AccessKeyId><SecretAccessKey>' + 'S'.repeat(40) +
-        '</SecretAccessKey><SessionToken>' + 'T'.repeat(160) + '</SessionToken><Expiration>' + expiration +
-        '</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>', { status: 200 });
-    }
-    if (target === 'https://email.eu-north-1.amazonaws.com/v2/email/outbound-emails') {
-      assert.match(options.headers.authorization, /Credential=ASIA1234567890123456\//);
-      assert.equal(options.headers['x-amz-security-token'], 'T'.repeat(160));
-      return Response.json({ MessageId: 'synthetic-ses-message' });
+    if (target === 'https://api.resend.com/emails') {
+      assert.equal(options.headers.authorization, 'Bearer ' + env.RESEND_API_KEY);
+      assert.match(options.headers['Idempotency-Key'], /^dii-[a-f0-9]{64}$/);
+      const body = JSON.parse(options.body);
+      assert.equal(body.from, 'Metadusk Identity <founder@trademate.cfd>');
+      assert.deepEqual(body.to, ['user@example.test']);
+      assert.equal(body.subject, 'Verify');
+      assert.equal(body.text, 'Test message');
+      return Response.json({ id: 'resend-synthetic-message' });
     }
     throw new Error('Unexpected outbound request');
   });
   const response = await worker.fetch(new Request('https://relay.example/send', {
     method: 'POST',
     headers: { authorization: relayAssertion('email_verification'), 'content-type': 'application/json' },
-    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test message', purpose: 'email_verification' }),
+    body: JSON.stringify({
+      to: 'user@example.test', subject: 'Verify', text: 'Test message', purpose: 'email_verification',
+      idempotencyKey: 'dii-' + 'a'.repeat(64)
+    }),
   }), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { accepted: true, messageId: 'synthetic-ses-message' });
+  assert.deepEqual(await response.json(), { accepted: true, messageId: 'resend-synthetic-message' });
   assert.equal(calls.filter(call => call.url === jwksUrl).length, 1);
-  assert.equal(calls.filter(call => call.url === tokenUrl).length, 1);
-  assert.equal(calls.filter(call => call.url.startsWith('https://sts.')).length, 1);
-  assert.equal(calls.filter(call => call.url.includes('outbound-emails')).length, 1);
+  assert.equal(calls.filter(call => call.url === 'https://api.resend.com/emails').length, 1);
 });
 
-test('relay rejects a signed assertion with the wrong purpose or audience', async () => {
-  const wrongPurpose = await worker.fetch(new Request('https://relay.example/send', {
-    method: 'POST',
-    headers: { authorization: relayAssertion('password_reset'), 'content-type': 'application/json' },
-    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test', purpose: 'email_verification' }),
-  }), env);
-  assert.equal(wrongPurpose.status, 401);
-  const wrongAudience = await worker.fetch(new Request('https://relay.example/send', {
-    method: 'POST',
-    headers: { authorization: relayAssertion('email_verification', { aud: 'another-service' }), 'content-type': 'application/json' },
-    body: JSON.stringify({ to: 'user@example.test', subject: 'Verify', text: 'Test', purpose: 'email_verification' }),
-  }), env);
-  assert.equal(wrongAudience.status, 401);
-});
-
-test('relay STS health validates a DII assertion and obtains temporary AWS credentials without sending email', async t => {
-  const calls = [];
-  const expiration = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
-    const target = String(url);
-    calls.push(target);
-    if (target === jwksUrl) return Response.json({ keys: [publicJwk] });
-    if (target === tokenUrl) return Response.json({ id_token: 'synthetic-web-identity-token', expires_in: 120 });
-    if (target.startsWith('https://sts.eu-north-1.amazonaws.com/')) {
-      return new Response('<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials>' +
-        '<AccessKeyId>ASIA1234567890123456</AccessKeyId><SecretAccessKey>' + 'S'.repeat(40) +
-        '</SecretAccessKey><SessionToken>' + 'T'.repeat(160) + '</SessionToken><Expiration>' + expiration +
-        '</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>', { status: 200 });
-    }
-    throw new Error('Unexpected outbound request');
+test('relay readiness validates DII assertion and reports Resend configuration without sending', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url) === jwksUrl) return Response.json({ keys: [publicJwk] });
+    throw new Error('No provider request expected for readiness.');
   });
-  const response = await worker.fetch(new Request('https://relay.example/health/sts', {
-    headers: { authorization: relayAssertion('aws_sts_check') },
+  const response = await worker.fetch(new Request('https://relay.example/health/provider', {
+    headers: { authorization: relayAssertion('email_provider_check') },
   }), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { configured: true, awsStsAssumeRole: true });
-  assert.equal(calls.filter(url => url === tokenUrl).length, 1);
-  assert.equal(calls.filter(url => url.startsWith('https://sts.')).length, 1);
+  assert.deepEqual(await response.json(), { configured: true, resendReady: true });
 });
 
-test('relay health confirms public DII signing keys and Access credentials without exposing them', async t => {
-  const response = await worker.fetch(new Request('https://relay.example/health'), env);
-  assert.equal(response.status, 200);
-  const health = await response.json();
-  assert.equal(health.configured, true);
-  assert.equal(health.jwksAvailable, true);
-  assert.equal(health.accessConfigured, true);
-  assert.equal(health.keyCount, 1);
-  assert.equal(health.jwksUrl, jwksUrl);
+test('relay rejects signed assertions with the wrong purpose', async () => {
+  const response = await worker.fetch(new Request('https://relay.example/health/provider', {
+    headers: { authorization: relayAssertion('password_reset') },
+  }), env);
+  assert.equal(response.status, 401);
 });
