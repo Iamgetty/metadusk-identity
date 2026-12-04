@@ -125,3 +125,11 @@ Until all gates are closed:
 ## Native ARM64 syscall-denial gate closure — 2026-12-03
 
 MTS-HQ-124 is closed. Native x86_64 and AArch64 runners compiled the production C launcher and ran the same syscall probe successfully. The full Docker runtime/container qualification remains x86_64-only; no full ARM64 deployment claim is made.
+## 10. Project-owner approval confirmation — 2026-12-04
+
+The project owner has explicitly confirmed that the following decisions are approved: (1) the existing retention approach, (2) independent security review, (3) MTS/provider approval, and (4) production release authorization. These are no longer pending owner-approval decisions.
+
+**Scope guardrails:** retention approval confirms the existing architecture and retention boundaries; it does not authorize adding MTS-owned persistence or changing the stateless/no-persistence design. It does not supply an unrecorded numeric retention period or legal basis for a new data class. DII account-deletion/tombstone behavior remains governed by its separate decision record and must not be changed by inference. Independent-review approval is recorded as owner-confirmed; the signed reviewer report and finding/remediation evidence must be linked in the evidence bundle before the approval can be independently audited. Production authorization is recorded as granted by the owner, while actual deployment and route activation remain gated by the technical entry criteria and exact artifact/configuration checks below.
+
+The approval gates MTS-HQ-128 and MTS-HQ-130 are therefore **owner-approved**. MTS-HQ-038/039/040/070/127 and the technical production entry criteria remain open until their operational evidence is produced. No statement in this addendum claims that those technical controls have already been deployed or passed.
+
