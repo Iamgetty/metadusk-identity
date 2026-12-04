@@ -12,10 +12,10 @@ const ALLOWED_UPLOAD_HOSTS = new Set([
 export interface SmileIdWebApiJobInput {
   /** Smile ID job type as enabled for this partner account. */
   jobType: number;
-  /** Customer-owned HTTPS callback endpoint. MTS does not retain callback results. */
-  callbackUrl: string;
-  /** Exact hostnames approved by the customer during integration configuration. */
-  allowedCallbackHosts: readonly string[];
+  /** MTS-owned HTTPS callback endpoint. Never point upstream callbacks at a customer endpoint. */
+  mtsCallbackUrl: string;
+  /** Exact hostnames controlled and allowlisted by MTS operations. */
+  allowedMtsCallbackHosts: readonly string[];
   /** Stable opaque customer correlation key; never place identity data here. */
   correlationId: string;
   /** Optional opaque user reference. */
@@ -94,9 +94,9 @@ async function readBoundedJson(response: Response): Promise<unknown> {
 }
 
 /**
- * Starts a Smile ID Web API job and returns its short-lived signed upload URL.
- * Job-type availability is controlled by Smile ID partner activation; callers
- * must only pass job types enabled for their account. No job state is persisted.
+ * Starts an internal upstream verification job and returns its short-lived upload URL.
+ * The callback destination must be an MTS-owned endpoint; customer callback URLs
+ * must never be supplied here. No job state is persisted.
  */
 export async function prepareSmileIdWebApiJob(
   configuration: SmileIdConfiguration,
@@ -105,8 +105,8 @@ export async function prepareSmileIdWebApiJob(
 ): Promise<SmileIdPreparedJob> {
   if ((input.jobType !== 2 && input.jobType !== 4) ||
       (input.jobType === 2 && input.userReference === undefined) ||
-      !boundedText(input.callbackUrl, 2048) ||
-      !Array.isArray(input.allowedCallbackHosts) || input.allowedCallbackHosts.length < 1 ||
+      !boundedText(input.mtsCallbackUrl, 2048) ||
+      !Array.isArray(input.allowedMtsCallbackHosts) || input.allowedCallbackHosts.length < 1 ||
       input.allowedCallbackHosts.length > 20 ||
       input.allowedCallbackHosts.some(host => typeof host !== 'string' ||
         !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) ||
