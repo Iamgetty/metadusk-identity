@@ -136,7 +136,7 @@
 111. [ ] Complete the data-flow and retention register for every launch operation.
 112. [ ] Complete DPIA and cross-border transfer assessments where required.
 113. [ ] Obtain controller/processor agreements and subprocessor approvals.
-114. [ ] Attach the now-confirmed MTS/Smile ID approval and verify its country/product scope; retain separate jurisdiction-specific data-flow and launch-market evidence.
+114. [x] Record project-owner confirmation on 2026-12-04 that MTS/Smile ID approval has been granted. [ ] Attach the approval artifact and verify its exact country/product scope; retain separate jurisdiction-specific data-flow and launch-market evidence.
 115. [ ] Verify deletion requests propagate to each applicable provider under contract.
 116. [ ] Verify incident response, breach notification and escalation owners are assigned.
 
