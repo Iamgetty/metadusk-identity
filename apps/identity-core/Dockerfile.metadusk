@@ -25,4 +25,4 @@ EXPOSE 8788
 HEALTHCHECK --interval=30s --timeout=6s --start-period=20s --retries=3 \
   CMD ["node", "scripts/verify-self-hosted-health.mjs"]
 
-ENTRYPOINT ["sh", "-c", "node scripts/self-hosted-preflight.mjs && exec node src/index.mjs"]
+ENTRYPOINT ["sh", "scripts/start-metadusk-staging.sh"]
