@@ -35,6 +35,8 @@ interface ProductCatalogue { schemaVersion: number; products: CatalogueProduct[]
 export interface ProviderCallbackRelayRuntime {
   configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
   encryptionKey: Uint8Array;
+  /** Test-only transport injection; production uses DNS-pinned HTTPS. */
+  fetcher?: typeof fetch;
 }
 
 export interface VerificationServerRuntime {
@@ -352,7 +354,7 @@ async function route(
         callbackRelay.encryptionKey,
         providerCallbackMatch[1]!,
         body,
-        { signal: abortController.signal },
+        { signal: abortController.signal, ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}) },
       );
       if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
     } catch {
