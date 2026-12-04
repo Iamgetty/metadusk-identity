@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path';
 const SUBJECT = 'metadusk-dii-email-relay';
 const AUDIENCE = 'sts.amazonaws.com';
 const TOKEN_TTL_SECONDS = 120;
+const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 function protectedFile(path, label) {
@@ -29,10 +30,15 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   if (privateKey.asymmetricKeyType !== 'ec' || privateKey.asymmetricKeyDetails?.namedCurve !== 'secp384r1') {
     throw new TypeError('AWS workload signing key must use ECDSA P-384.');
   }
-  const secretBytes = protectedFile(env.IDENTITY_AWS_WORKLOAD_CLIENT_SECRET_FILE, 'AWS workload client secret');
-  const secret = secretBytes.toString('utf8').trim();
-  secretBytes.fill(0);
-  if (!/^[A-Za-z0-9_-]{43,128}$/.test(secret)) throw new TypeError('AWS workload client secret file is invalid.');
+  const accessAudience = env.IDENTITY_AWS_WORKLOAD_ACCESS_AUD;
+  if (typeof accessAudience !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(accessAudience)) {
+    throw new TypeError('IDENTITY_AWS_WORKLOAD_ACCESS_AUD is required.');
+  }
+  const tokenEndpoint = env.IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT;
+  const tokenUrl = new URL(tokenEndpoint);
+  if (tokenUrl.protocol !== 'https:' || tokenUrl.pathname !== '/aws-email-oidc/token' || tokenUrl.search || tokenUrl.hash) {
+    throw new TypeError('AWS workload token endpoint must be a canonical HTTPS token URL.');
+  }
   const publicKey = createPublicKey(privateKey).export({ format: 'jwk' });
   const kid = 'aws-email-' + createHash('sha256')
     .update(Buffer.from(publicKey.x, 'base64url')).update(Buffer.from(publicKey.y, 'base64url'))
@@ -46,15 +52,16 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   const jwksPath = basePath + '/jwks';
   const tokenPath = basePath + '/token';
 
-  function authenticate(authorization) {
-    const match = typeof authorization === 'string' ? /^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(authorization) : null;
-    if (!match) return false;
-    const actual = Buffer.from(match[1]);
-    const expected = Buffer.from(secret);
-    const valid = actual.length === expected.length && timingSafeEqual(actual, expected);
-    actual.fill(0);
-    expected.fill(0);
-    return valid;
+  function validateAccessAssertion(assertion) {
+    if (typeof assertion !== 'string' || assertion.length > 8192) return false;
+    const parts = assertion.split('.');
+    if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
+    try {
+      const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      return claims.iss === ACCESS_ISSUER && audiences.includes(accessAudience) &&
+        Number.isSafeInteger(claims.exp) && claims.exp > clock();
+    } catch { return false; }
   }
 
   function signClaims(claims) {
@@ -77,7 +84,7 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       return {
         issuer,
         authorization_endpoint: issuer + '/authorize',
-        token_endpoint: issuer + '/token',
+        token_endpoint: tokenUrl.href,
         jwks_uri: issuer + '/jwks',
         response_types_supported: ['id_token'],
         subject_types_supported: ['public'],
