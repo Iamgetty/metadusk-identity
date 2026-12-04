@@ -103,10 +103,12 @@ export async function validateCreateVerificationRequest(
   signal?: AbortSignal,
 ): Promise<CreateVerificationRequest> {
   if (!plainRecord(value) ||
-      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip']) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip', 'correlationId']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
       (productId !== undefined && !isVerificationKindSupportedByProduct(productId, value.kind)) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
+      (value.correlationId !== undefined && (typeof value.correlationId !== 'string' || value.correlationId.length < 1 ||
+        value.correlationId.length > 128 || /[\u0000-\u001f\u007f]/.test(value.correlationId))) ||
       !plainRecord(value.subject) ||
       !hasOnlyKeys(value.subject, ['reference', 'type']) ||
       typeof value.subject.reference !== 'string' ||
@@ -193,6 +195,7 @@ export async function validateCreateVerificationRequest(
 
   return {
     kind: value.kind as CreateVerificationRequest['kind'],
+    ...(typeof value.correlationId === 'string' ? { correlationId: value.correlationId } : {}),
     countryCode: value.countryCode,
     subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' | 'transaction' },
     consent: {
