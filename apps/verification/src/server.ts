@@ -19,16 +19,23 @@ import { StatelessTenantConcurrencyLimiter } from './stateless-concurrency-limit
 import type { NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
-import { loadSmileIdConfiguration } from './smile-id-auth.js';
+import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
+import { relayProviderCallback } from './provider-callback-relay.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
 const MAX_REQUEST_BYTES = 26 * 1024 * 1024;
+const MAX_PROVIDER_CALLBACK_BYTES = 64 * 1024;
 const CATALOG_URL = new URL('../../../packages/verification-cli/catalog/products.json', import.meta.url);
 
 interface CatalogueRelease { version: string; status: string }
 interface CatalogueProduct { id: string; name: string; description: string; versions: CatalogueRelease[] }
 interface ProductCatalogue { schemaVersion: number; products: CatalogueProduct[] }
+
+export interface ProviderCallbackRelayRuntime {
+  configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
+  encryptionKey: Uint8Array;
+}
 
 export interface VerificationServerRuntime {
   oidcValidator: OidcTokenValidator;
@@ -103,13 +110,13 @@ function requestId(): string { return crypto.randomUUID(); }
 class RequestBodyTooLargeError extends Error {}
 class InvalidRequestBodyError extends Error {}
 
-async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+async function readJsonBody(request: IncomingMessage, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
   const contentType = request.headers['content-type'];
   if (typeof contentType !== 'string' || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
     throw new InvalidRequestBodyError();
   }
   const contentLength = request.headers['content-length'];
-  if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > MAX_REQUEST_BYTES)) {
+  if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes)) {
     throw new RequestBodyTooLargeError();
   }
 
@@ -119,7 +126,7 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
     for await (const chunk of request) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buffer.length;
-      if (total > MAX_REQUEST_BYTES) {
+      if (total > maxBytes) {
         buffer.fill(0);
         throw new RequestBodyTooLargeError();
       }
@@ -305,10 +312,45 @@ async function route(
   rateLimiter: StatelessTenantRateLimiter,
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
   productionNoPersistence: boolean,
+  callbackRelay?: ProviderCallbackRelayRuntime,
 ): Promise<void> {
   const id = requestId();
   const method = request.method ?? 'GET';
   const url = new URL(request.url ?? '/', 'http://localhost');
+
+  const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,8192})$/.exec(url.pathname);
+  if (providerCallbackMatch) {
+    if (method !== 'POST') {
+      closeRejectedRequest(request, response);
+      response.setHeader('allow', 'POST');
+      sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for callback delivery.', requestId: id } });
+      return;
+    }
+    if (productionNoPersistence || !callbackRelay) {
+      closeRejectedRequest(request, response);
+      sendError(response, 503, 'callback_relay_unavailable', 'Callback delivery is not enabled for this service instance.', id);
+      return;
+    }
+    let body: unknown;
+    try {
+      body = await readJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
+    } catch (error) {
+      closeRejectedRequest(request, response);
+      const tooLarge = error instanceof RequestBodyTooLargeError;
+      sendError(response, tooLarge ? 413 : 400, tooLarge ? 'callback_too_large' : 'invalid_callback',
+        'The callback could not be accepted.', id);
+      return;
+    }
+    try {
+      await relayProviderCallback(callbackRelay.configuration, callbackRelay.encryptionKey, providerCallbackMatch[1]!, body);
+      sendJson(response, 200, { status: 'accepted', requestId: id });
+    } catch {
+      sendError(response, 400, 'invalid_callback', 'The callback could not be accepted.', id);
+    } finally {
+      clearSensitiveRequest(body);
+    }
+    return;
+  }
 
   const verificationMatch = /^\/v1\/products\/([a-z][a-z0-9-]{1,63})\/verifications$/.exec(url.pathname);
   if (verificationMatch) {
@@ -425,7 +467,7 @@ export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.e
 }
 
 
-export function createVerificationServer(runtime?: VerificationServerRuntime): Server {
+export function createVerificationServer(runtime?: VerificationServerRuntime, callbackRelay?: ProviderCallbackRelayRuntime): Server {
   // Process-local controls are defense-in-depth only and make no fleet-wide
   // quota, cross-instance concurrency or durable replay-prevention guarantee.
   if (runtime?.abuseControlMode !== undefined && runtime.abuseControlMode !== 'process-local-single-instance') {
@@ -457,7 +499,7 @@ export function createVerificationServer(runtime?: VerificationServerRuntime): S
   const rateLimiter = new StatelessTenantRateLimiter();
   const concurrencyLimiter = effectiveRuntime?.concurrencyLimiter ?? new StatelessTenantConcurrencyLimiter();
   const server = createNodeServer((request, response) => {
-    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence).catch(() => {
+    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay).catch(() => {
       if (request.aborted || response.destroyed) return;
       closeRejectedRequest(request, response);
       if (!response.headersSent) {
@@ -486,9 +528,24 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   if (smileIdConfiguration) process.stdout.write('Smile ID sandbox credentials loaded from protected runtime configuration\\n');
   const runtime = loadVerificationRuntimeFromEnv();
-  const server = createVerificationServer(runtime);
+  const callbackKeyText = process.env.METADUSK_CALLBACK_STATE_KEY;
+  let callbackKey: Buffer | undefined;
+  if (callbackKeyText !== undefined) {
+    callbackKey = Buffer.from(callbackKeyText, 'base64');
+    if (callbackKey.length !== 32 || callbackKey.toString('base64') !== callbackKeyText) {
+      callbackKey.fill(0);
+      throw new Error('METADUSK_CALLBACK_STATE_KEY must be a canonical base64-encoded 32-byte key.');
+    }
+  }
+  const callbackRelay = smileIdConfiguration && callbackKey
+    ? { configuration: smileIdConfiguration, encryptionKey: callbackKey }
+    : undefined;
+  const server = createVerificationServer(runtime, callbackRelay);
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity service listening on ${host}:${port}\\n`));
-  const shutdown = () => server.close(() => process.exit(0));
+  const shutdown = () => server.close(() => {
+    callbackKey?.fill(0);
+    process.exit(0);
+  });
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }
