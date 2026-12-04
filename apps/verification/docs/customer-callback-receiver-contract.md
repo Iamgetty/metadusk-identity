@@ -1,59 +1,49 @@
-# Customer-owned Smile ID callback receiver contract
+# MTS normalized callback delivery contract
 
-Status: **MTS normalization support exists; the durable receiver belongs to the customer and is not implemented by MTS.**
-
-MTS remains headless, stateless and database-free. Smile ID callbacks must be delivered directly to a customer-operated HTTPS endpoint. Do not add a callback database, queue, cache, retry ledger or durable result store to the MTS installation.
+Status: **Not implemented or enabled.** This document defines the required boundary before any asynchronous verification route can be activated. The current customer-installed MTS runtime must not send upstream callback destinations directly to customers.
 
 ## Required flow
 
-1. The customer creates a durable verification-attempt record and an unpredictable opaque correlation ID before asking MTS to prepare a provider job.
-2. The customer calls the MTS job-preparation function with its fixed HTTPS callback URL, exact callback-host allowlist, job type and opaque correlation ID.
-3. MTS submits the provider job-preparation request and returns the provider upload details. MTS does not persist the attempt, callback URL, job identifiers or result.
-4. The customer atomically stores the returned provider job ID, provider user ID, SmileJobID (when returned) and correlation relationship before uploading evidence to the provider.
-5. Smile ID calls the customer receiver directly. The receiver reads the raw request only into bounded memory, verifies the provider signature with the customer's sandbox/production secret, and passes the payload through the MTS callback normalization logic (if integrated from reviewed source) or an equivalent pinned implementation.
-6. The receiver verifies that the callback job ID, user ID, job type and correlation ID match the stored attempt. Unknown or mismatched callbacks are rejected and alerted without logging payload contents.
-7. The receiver computes a cryptographic digest of the exact raw callback body and inserts a callback-receipt row under a unique constraint. In the same database transaction, it applies only a permitted state transition and records the normalized, allowlisted outcome.
-8. The receiver returns success only after the transaction commits. A duplicate delivery with the same receipt digest is acknowledged idempotently; a conflicting callback must not overwrite a terminal result.
+1. The customer creates its own durable verification-attempt record and unpredictable opaque correlation identifier.
+2. The customer submits the MTS verification request and its MTS callback destination using a future versioned MTS contract. The destination must be registered or allowlisted for that tenant; arbitrary caller-controlled callback URLs are not accepted.
+3. MTS selects an approved internal adapter. The adapter submits the upstream job with an MTS-owned callback URL, never the customer's URL.
+4. MTS receives the upstream event in a private callback route, validates its authenticity using the adapter's private protocol implementation, and rejects malformed, oversized, stale or unauthenticated events.
+5. MTS extracts and validates the opaque customer correlation identifier and maps only allowlisted event fields into the versioned MTS callback schema.
+6. MTS forwards the normalized event to the customer's registered callback destination. It does not forward raw upstream payloads, provider identifiers, job/user identifiers, signatures, result codes, headers or provider-specific errors.
+7. The customer validates the MTS callback authentication, matches the opaque correlation identifier against its own attempt record, and atomically records the receipt and permitted state transition.
+8. Duplicate, delayed, out-of-order, conflicting and non-final events are handled by the customer's durable idempotency and state machine. A non-final event must never overwrite a terminal decision.
 
 ## Customer persistence contract
 
-The customer owns the following records and retention policy:
+The customer owns its verification attempt, correlation, callback receipt, replay/idempotency and final decision records. MTS does not persist callback URLs, verification attempts, provider job identifiers, callback receipts, evidence, normalized results or transaction records.
 
-- Verification attempt: opaque customer attempt ID, correlation ID, provider job ID/user ID, SmileJobID, product/country/document-type approval version, current state, creation/expiry timestamps.
-- Callback receipt: provider identifier, provider job ID, raw-body digest, received timestamp, normalized result code/action set, final flag and processing status.
-- State transition: previous state, next state, decision policy version and commit timestamp.
+Do not persist raw upstream callback JSON, government identifiers, document images, selfie/biometric payloads or unfiltered provider messages. The customer stores only the minimum normalized MTS result and its own audit metadata under its approved retention policy.
 
-Do not persist raw callback JSON, national identifiers, document images, selfie/biometric payloads, arbitrary provider messages or unfiltered provider response fields. If the customer's lawful and contractual retention policy requires storing a decision, store only the minimum normalized result fields and the customer-owned audit metadata.
+## Callback security requirements
 
-The unique receipt key must be enforced by the customer's database, not by an in-memory MTS cache. The customer must define a state machine that rejects regressions (for example, a non-final event cannot overwrite a final decision) and handles multiple legitimate progress callbacks without treating them as duplicate final results.
+- MTS callback ingress is HTTPS-only, private to the MTS service and bounded by request size, header count/size, concurrency and deadline.
+- Adapter-specific signature verification happens only inside MTS. Customer systems authenticate only the MTS callback contract.
+- Customer destinations are tenant-bound and registered/allowlisted; redirects are disabled and outbound DNS/IP controls prevent SSRF and rebinding.
+- MTS callback delivery uses a versioned payload, a signed delivery envelope, timestamp and unique event identifier. The customer verifies the signature, timestamp window and event identifier.
+- MTS must not claim exactly-once delivery without durable state. Delivery is best-effort and customers must safely accept duplicate delivery.
+- No raw payload logging, body capture in APM, secret-bearing error responses or sensitive metrics labels.
+- Unknown, malformed, unauthenticated or uncorrelated events fail closed with generic responses.
 
-## Receiver security requirements
+## Stateless MTS constraints
 
-- HTTPS only; fixed hostname and strict ingress controls.
-- Bounded request body, header count/size, concurrency, and request deadline.
-- Provider signature verification before trusting any callback fields.
-- Timestamp freshness and replay policy based on current provider documentation and the customer's risk policy; do not assume signature verification alone prevents replay.
-- Durable correlation and receipt deduplication in one atomic customer-side transaction.
-- No redirects, public debug endpoints, payload logging, body capture in APM, or secrets in responses.
-- Generic rejection responses; no identity data or provider response text in logs.
-- Explicit handling for unknown job IDs, expired attempts, duplicate callbacks, out-of-order progress callbacks, conflicting terminal callbacks and provider retry delivery.
-- Secret rotation, audit access controls, deletion schedule and incident-response ownership.
+The customer-installed MTS runtime remains headless, stateless and database-free. Do not add callback databases, queues, caches, retry ledgers, object storage, durable files or persistent volumes. The relay may process an event and attempt outbound delivery only within the request lifecycle. If reliable retries are required, they must be owned by a customer-controlled system or separately approved external delivery service, not a hidden MTS persistence layer.
 
-## MTS callback helper boundary
+## Release gates
 
-The src/smile-id-callback.ts module verifies the callback signature and returns a frozen normalized object containing only the provider job/user identifiers, job type, optional customer correlation key, result code, final flag, timestamp and allowlisted action values.
+Asynchronous routes remain unavailable until all of the following are implemented and independently tested:
 
-It deliberately does not claim to provide durable replay prevention, customer identity matching, state transitions or exactly-once delivery. Those require the customer's persistent attempt/receipt store and atomic transaction. Do not expose the normalizer as a public webhook receiver or add persistence to MTS to close this gap.
+- private MTS callback ingress and adapter-specific authenticity verification;
+- correlation-token integrity and tenant-bound customer destination resolution;
+- provider-neutral event schema and strict allowlist mapping;
+- authenticated outbound delivery with redirect and SSRF protections;
+- bounded timeouts, payloads, concurrency and memory cleanup;
+- duplicate/out-of-order/finality behavior and customer-side idempotency contract;
+- security, privacy, provider, jurisdiction and operational approvals;
+- proof that no upstream provider identifier or payload can cross the customer boundary.
 
-## Acceptance evidence required from the customer
-
-- Integration test for successful signature verification and normalized callback handling.
-- Invalid signature, malformed payload, unknown job, mismatched correlation and expired attempt rejection tests.
-- Duplicate body digest test proving only one receipt/state transition is committed.
-- Concurrent duplicate delivery test proving the unique constraint and transaction prevent double application.
-- Out-of-order progress and conflicting final callback tests.
-- Crash between receipt handling and response test proving retry is idempotent.
-- Confirmation that raw callback payloads and personal data are not written to logs, traces or analytics.
-- Customer security owner approval and retention/deletion policy.
-
-No real Smile ID callback has been received or tested in this repository. Sandbox callback qualification remains blocked until the customer supplies explicit authorization and synthetic test identities.
+A callback normalizer or job-submission helper alone does not satisfy this contract.
