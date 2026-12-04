@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateVerificationRequest, VerificationResult } from './contracts.js';
 import { CoverageUnavailableError, resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
-import { executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
+import { AsyncCallbackUnavailableError, executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
 import type { ProviderAdapter, ProviderAsyncSubmissionContext } from './provider-adapter.js';
 import { validateCreateVerificationRequest } from './request-validation.js';
 import { aggregateNativeOutcome, executeNativeVerificationPipeline, type NativeVerificationStage } from './native-verification-pipeline.js';
@@ -139,7 +139,8 @@ export async function executeStatelessVerification(
     };
 
     if (adapter.submitAsync) {
-      if (!request.correlationId || !options.asyncCallback) throw new VerificationRequestValidationError();
+      if (!request.correlationId) throw new VerificationRequestValidationError();
+      if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
       await executeAsyncProviderSubmission(adapter, request, {
         ...providerContext,
         callback: { ...options.asyncCallback, correlationId: request.correlationId },
