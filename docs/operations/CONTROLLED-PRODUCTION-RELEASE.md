@@ -90,3 +90,10 @@ Rollback the application artifact/configuration to the last approved immutable r
 Retain the change record, approvals, exact SHA/artifact/SBOM, config revision, deployment logs, smoke results, monitoring snapshots, incident/rollback decisions and post-release review. Do not retain identity evidence, credentials, raw provider responses or prohibited personal data in the release evidence pack.
 
 **Current disposition: not authorized. Production remains NOT APPROVED.**
+
+## Project-owner authorization update — 2026-12-04
+
+The project owner has explicitly granted production release authorization and confirmed the retention, independent-review and provider-approval decisions. The owner-approval decision is therefore granted; the release procedure remains controlled by the technical entry criteria in this document. Authorization does not certify that the current PR head is the final approved production artifact, nor does it waive independent evidence attachment, exact-SHA review, infrastructure qualification, security controls, rollback/recovery tests, privacy/data-flow scope, or separate route/customer/provider configuration checks.
+
+Do not interpret the retention approval as permission to add MTS-owned persistence: the approved MTS boundary remains stateless and no-persistence. Do not activate production provider credentials or country/product routes until the exact processing scope and technical activation controls are verified. The current release state is **owner-authorized, technically gated**; it is not evidence that deployment or activation has occurred.
+
