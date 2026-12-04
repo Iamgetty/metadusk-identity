@@ -48,7 +48,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const body=await readBody(req);
     if(Object.keys(body).some(key=>key!=='grant_type')||body.grant_type!=='client_credentials')
       return send(res,400,{error:{code:'invalid_grant',message:'The workload token grant is invalid.'}});
-    return send(res,200,awsWorkloadOidc.issueToken(req.headers.authorization));
+    return send(res,200,awsWorkloadOidc.issueToken(req.headers['cf-access-jwt-assertion']));
   }
   if(method==='GET'&&path==='/oauth2/jwks'){const keyStores=[oauthServer?.keys,oidcServer?.keys,federationService?.keys].filter(Boolean);if(!keyStores.length)return send(res,404,{error:{code:'not_found',message:'The signing-key endpoint is not configured.'}});const keysById=new Map();for(const store of keyStores){for(const jwk of store.jwks().keys??[]){const fingerprint=[jwk.kty,jwk.crv,jwk.x,jwk.alg??'',jwk.use??''].join(':');const prior=keysById.get(jwk.kid);if(prior&&prior.fingerprint!==fingerprint)return send(res,503,{error:{code:'signing_key_configuration_conflict',message:'The signing-key configuration is temporarily unavailable.'}});keysById.set(jwk.kid,{fingerprint,jwk})}}return send(res,200,{keys:[...keysById.values()].map(value=>value.jwk)})}
   if(method==='GET'&&path==='/.well-known/oauth-authorization-server'){
