@@ -251,11 +251,18 @@ function buildPublicEvent(
   const hasInconclusive = callback.unrecognizedActionCount > 0 ||
     checks.length === 0 || checks.length < Object.keys(callback.actions).length ||
     checks.some(item => item.status === 'inconclusive');
+  // Both supported Smile ID SmartSelfie job types (2: authentication,
+  // 4: registration) require a successful liveness and face-match result.
+  // A partial callback must never become an approval merely because every
+  // action that happened to arrive was positive.
+  const hasLiveness = checks.some(item => item.type === 'liveness' && item.status === 'passed');
+  const hasFaceMatch = checks.some(item => item.type === 'face_match' && item.status === 'passed');
+  const missingRequiredCheck = !hasLiveness || !hasFaceMatch;
   const outcome: MtsVerificationEvent['verification']['outcome'] = !callback.final
     ? 'pending'
     : hasFailure ? 'rejected'
       : needsReview ? 'review_required'
-        : hasInconclusive ? 'inconclusive' : 'approved';
+        : hasInconclusive || missingRequiredCheck ? 'inconclusive' : 'approved';
   const eventFingerprint = createHash('sha256')
     .update(callback.jobId).update('\0').update(callback.timestamp).update('\0')
     .update(callback.final ? 'final' : 'interim').update('\0').update(callback.resultCode).update('\0')
