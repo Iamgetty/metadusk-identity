@@ -169,7 +169,7 @@ export default {
       } catch (error) {
         return Response.json({
           configured: false,
-          issuerConfigured: typeof env.DII_OIDC_ISSUER === "string",
+          issuerConfigured: isValidOidcIssuer(env),
           jwksAvailable: false,
           resendConfigured: configured,
           jwksUrl: oidcIssuer(env) + "/jwks",
