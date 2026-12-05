@@ -16,22 +16,28 @@ const key = Buffer.alloc(32, 7);
 const callbackSecret = 'customer-webhook-secret-with-at-least-32-bytes';
 const providerConfiguration = { partnerId: 'partner-123', apiKey: 'sandbox-only-test-key' };
 
-function callback(correlationId = 'opaque-correlation-1') {
+function callback(
+  correlationId = 'opaque-correlation-1',
+  options: { jobType?: 2 | 4; resultCode?: string; actions?: Record<string, string> } = {},
+) {
   const timestamp = '2026-12-04T09:59:00.000Z';
+  const jobType = options.jobType ?? 4;
   const signature = createSmileIdSignature(providerConfiguration, timestamp).signature;
   return {
     PartnerParams: {
       job_id: 'internal-job-123',
       user_id: 'internal-user-456',
-      job_type: 4,
+      job_type: jobType,
       customer_correlation_id: correlationId,
     },
     SmileJobID: 'upstream-job-789',
-    ResultCode: '0840',
+    ResultCode: options.resultCode ?? (jobType === 2 ? '0820' : '0840'),
     IsFinalResult: 'true',
     timestamp,
     signature,
-    Actions: { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed' },
+    Actions: options.actions ?? (jobType === 2
+      ? { Liveness_Check: 'Passed', Selfie_To_Registered_Selfie_Compare: 'Completed' }
+      : { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed', Register_Selfie: 'Approved' }),
     PersonalInfo: { fullName: 'Sensitive identity data' },
   };
 }
@@ -105,7 +111,9 @@ test('relays only normalized MTS event fields to the customer endpoint', async (
   assert.deepEqual((event.verification as { checks: unknown[] }).checks, [
     { type: 'document', status: 'passed' },
     { type: 'liveness', status: 'passed' },
+    { type: 'selfie_registration', status: 'passed' },
   ]);
+  assert.equal((event.verification as { outcome: string }).outcome, 'approved');
 });
 
 test('unknown or unmapped upstream actions cannot produce an approval', async () => {
@@ -182,17 +190,16 @@ test('does not follow customer endpoint redirects and returns a generic failure'
   assert.equal(redirectMode, 'error');
 });
 
-test('final SmartSelfie callbacks cannot approve without liveness and face-match checks', async () => {
+test('authentication callbacks require liveness and a successful enrolled-selfie comparison', async () => {
   const incompleteActions = [
-    { Verify_ID_Number: 'Verified', Selfie_Check: 'Passed' },
-    { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed' },
+    { Liveness_Check: 'Passed' },
+    { Selfie_To_Registered_Selfie_Compare: 'Completed' },
   ];
   for (const Actions of incompleteActions) {
     let deliveredBody = '';
-    await relayProviderCallback(providerConfiguration, key, stateToken(), {
-      ...callback(),
-      Actions,
-    }, {
+    await relayProviderCallback(providerConfiguration, key, stateToken(), callback('opaque-correlation-1', {
+      jobType: 2, resultCode: '0820', actions: Actions,
+    }), {
       now: () => now,
       fetcher: async (_input, init) => {
         deliveredBody = String(init?.body);
@@ -201,5 +208,51 @@ test('final SmartSelfie callbacks cannot approve without liveness and face-match
     });
     const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
     assert.equal(event.verification.outcome, 'inconclusive');
+  }
+});
+
+test('registration callbacks require liveness and successful selfie enrollment, not face matching', async () => {
+  let deliveredBody = '';
+  await relayProviderCallback(providerConfiguration, key, stateToken(), callback(), {
+    now: () => now,
+    fetcher: async (_input, init) => {
+      deliveredBody = String(init?.body);
+      return new Response(null, { status: 204 });
+    },
+  });
+  const event = JSON.parse(deliveredBody) as { verification: { outcome: string; checks: unknown[] } };
+  assert.equal(event.verification.outcome, 'approved');
+  assert.ok(event.verification.checks.some(check =>
+    (check as { type: string }).type === 'selfie_registration'));
+
+  let incompleteBody = '';
+  await relayProviderCallback(providerConfiguration, key, stateToken(), callback('opaque-correlation-1', {
+    jobType: 4, resultCode: '0840', actions: { Liveness_Check: 'Passed' },
+  }), {
+    now: () => now,
+    fetcher: async (_input, init) => {
+      incompleteBody = String(init?.body);
+      return new Response(null, { status: 204 });
+    },
+  });
+  assert.equal((JSON.parse(incompleteBody) as { verification: { outcome: string } }).verification.outcome, 'inconclusive');
+});
+
+test('provider rejection and provisional result codes override positive action values', async () => {
+  for (const [resultCode, expected] of ([['0821', 'rejected'], ['0822', 'review_required'], ['9999', 'inconclusive']] as const)) {
+    let deliveredBody = '';
+    await relayProviderCallback(providerConfiguration, key, stateToken(), callback('opaque-correlation-1', {
+      jobType: 2, resultCode, actions: {
+        Liveness_Check: 'Passed',
+        Selfie_To_Registered_Selfie_Compare: 'Completed',
+      },
+    }), {
+      now: () => now,
+      fetcher: async (_input, init) => {
+        deliveredBody = String(init?.body);
+        return new Response(null, { status: 204 });
+      },
+    });
+    assert.equal((JSON.parse(deliveredBody) as { verification: { outcome: string } }).verification.outcome, expected);
   }
 });
