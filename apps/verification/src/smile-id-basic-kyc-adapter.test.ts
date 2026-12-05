@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, verify } from 'node:crypto';
 import test from 'node:test';
 import { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
-import { createSmileIdBasicKycAdapter } from './smile-id-basic-kyc-adapter.js';
+import { createSmileIdBasicKycAdapter, SMILE_ID_BASIC_KYC_ADAPTER_KEY } from './smile-id-basic-kyc-adapter.js';
 import { ProviderEvidenceValidationError } from './provider-adapter.js';
 import { createSmileIdSignature } from './smile-id-auth.js';
 import type { CustomerSourceResolverTransport } from './customer-source-resolver.js';
