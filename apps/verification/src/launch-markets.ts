@@ -68,6 +68,15 @@ export function assertMivcLaunchCohortReady(
     throw new MivcLaunchCohortNotReadyError(MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => code));
   }
 
+  const countryCodes = readiness.countries.map(({ countryCode }) => countryCode);
+  const uniqueCountryCodes = new Set(countryCodes);
+  if (countryCodes.length !== MIVC_INITIAL_LAUNCH_COUNTRIES.length ||
+      uniqueCountryCodes.size !== MIVC_INITIAL_LAUNCH_COUNTRIES.length) {
+    throw new MivcLaunchCohortNotReadyError(
+      MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => code),
+    );
+  }
+
   const byCountry = new Map(readiness.countries.map((entry) => [entry.countryCode, entry]));
   const blocked = MIVC_INITIAL_LAUNCH_COUNTRIES
     .filter(({ code }) => {
