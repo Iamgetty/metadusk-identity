@@ -100,3 +100,59 @@ test('keeps an absent document-catalogue country distinct from an empty ID-type 
   assert.deepEqual(result.idTypes, []);
   assert.equal(result.documents, null);
 });
+
+
+test('preserves multiple ID-type variants when the provider publishes distinct validation patterns', async () => {
+  const variants = {
+    id_types: [
+      { ...idTypes.id_types[0], type: 'PHONE_NUMBER', label: 'Phone Number', regex: '^(233|0)24\\d{7}$' },
+      { ...idTypes.id_types[0], type: 'PHONE_NUMBER', label: 'Phone Number', regex: '^(233|0)20\\d{7}$' },
+    ],
+  };
+  const result = await fetchSmileIdPublicCatalogue('NG', {
+    fetcher: async input => String(input).includes('supported_id_types')
+      ? new Response(JSON.stringify(variants), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify(documents), { status: 200, headers: { 'content-type': 'application/json' } }),
+  });
+  assert.equal(result.idTypes.length, 2);
+  assert.equal(result.idTypes[0]?.type, 'PHONE_NUMBER');
+  assert.notEqual(result.idTypes[0]?.regex, result.idTypes[1]?.regex);
+});
+
+test('preserves the generic Others document entry and nested document subtypes', async () => {
+  const catalogue = {
+    valid_documents: [{
+      country: { code: 'ZA', name: 'South Africa', continent: 'AFRICA' },
+      id_types: [{
+        code: 'IDENTITY_CARD',
+        name: 'Identity Card',
+        example: ['National IDs'],
+        format: 1,
+        has_back: true,
+        sub_types: [{
+          id: 'green_book',
+          name: 'Green Book',
+          example: ['Green Book'],
+          format: 7,
+          has_back: false,
+          display_standalone: true,
+        }],
+      }, {
+        code: '',
+        name: 'Others',
+        example: ['My document is not listed'],
+        format: 1,
+        has_back: true,
+      }],
+    }],
+  };
+  const result = await fetchSmileIdPublicCatalogue('ZA', {
+    fetcher: async input => String(input).includes('supported_id_types')
+      ? new Response(JSON.stringify({ id_types: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify(catalogue), { status: 200, headers: { 'content-type': 'application/json' } }),
+  });
+  assert.equal(result.documents?.idTypes[0]?.subTypes?.[0]?.id, 'green_book');
+  assert.equal(result.documents?.idTypes[0]?.subTypes?.[0]?.format, 7);
+  assert.equal(result.documents?.idTypes[1]?.code, '');
+  assert.equal(result.documents?.idTypes[1]?.name, 'Others');
+});
