@@ -31,7 +31,11 @@ export function clearSensitiveMemory(value: unknown): void {
         return;
       }
       if (current instanceof Set) {
-        for (const item of current) clear(item, depth + 1);
+        for (const item of current) {
+          if (visited >= 10_000) break;
+          visited += 1;
+          clear(item, depth + 1);
+        }
         current.clear();
         return;
       }
