@@ -1,0 +1,130 @@
+# MTS production deployment proposal
+
+Status: **proposal only — not approved for provisioning or traffic**
+
+This document defines a reviewable deployment shape for a dedicated Metadusk Trust Services (MTS) production-host candidate. It deliberately does not contain an executable CloudFormation/CDK stack: the repository and current account evidence do not establish an approved production VPC, private subnet, egress path, image registry, Cloudflare hostname, instance class, availability target or monthly budget. Those inputs must be verified before infrastructure code can safely create resources.
+
+## 1. Current verified baseline
+
+The following are observations from the current repository and read-only account inspection, not deployment approvals:
+
+- AWS account: `661406600284`; inspected region: `eu-north-1` (Stockholm).
+- A Smile ID production secret exists at `metadusk/production/verification/smile-id`. Its value has not been read.
+- The currently identified MTS EC2 host is tagged `Environment=non-production`; it is not a production candidate.
+- The existing non-production MTS instance profile is scoped to the Smile ID sandbox secret. It must not be reused or expanded for production.
+- The inspected Stockholm account inventory did not identify a production MTS host, load balancer, ECS cluster, Lambda function, launch template, Auto Scaling group or CloudFormation stack. This is a regional finding only; it is not a statement about regions that could not be inspected.
+- The inspected Cloudflare tunnel currently has DII ingress entries but no MTS verification hostname/route.
+- MTS is designed to be stateless and must not gain a database, durable queue, evidence store, result cache or customer identity store as part of this deployment.
+
+## 2. Proposed target topology
+
+Use one dedicated EC2 host in a customer-approved private subnet, with no public IPv4 address and no inbound security-group rules.
+
+1. **MTS API container**
+   - Built from the reviewed MTS production image produced by the repository's CI pipeline.
+   - Non-root UID, read-only root filesystem, dropped Linux capabilities, no-new-privileges, bounded CPU/memory/PIDs/file descriptors, no core dumps, and only explicitly approved writable tmpfs mounts.
+   - No direct public ingress. The API listens only on the private container network/interface required by the local Cloudflare connector.
+   - Keep the existing production fail-closed behavior: verification POST remains HTTP 503 with `verification_disabled_by_no_persistence_policy` until a separate release decision explicitly resolves the policy gate.
+
+2. **Cloudflare Tunnel connector**
+   - Runs on the same dedicated host or on a separately approved connector host.
+   - Establishes outbound-only tunnel connectivity; no inbound public listener or public EC2 address is required.
+   - A dedicated MTS hostname and tunnel ingress mapping must be approved and tested. Do not assume the currently inspected DII tunnel is production-ready for MTS or reuse its token without a separate review.
+   - Route only the intended MTS API origin. Keep the origin unreachable except through the connector and local health/operations paths.
+
+3. **Isolated evidence parser**
+   - Remains a separate disposable parser process/container with no network, no provider credentials, no durable writable storage and bounded IPC.
+   - Preserve the parser socket ownership/mode checks and host-level systemd/cgroup restrictions already defined by the runtime qualification work.
+   - Do not treat passing CI container isolation tests as proof of host-level isolation.
+
+4. **AWS Systems Manager**
+   - Use SSM Session Manager for operator access; do not add SSH ingress or a long-lived EC2 key pair.
+   - Install and qualify the SSM agent and host logging/telemetry policy.
+   - Use a dedicated production instance profile. Grant only the minimum actions required for SSM, the exact production Smile ID secret ARN when explicitly approved, and the exact KMS key if a customer-managed key is used.
+   - Do not attach the non-production MTS role or grant wildcard Secrets Manager access.
+
+5. **Provider egress**
+   - Permit outbound HTTPS only to the approved Cloudflare tunnel endpoints, AWS control-plane endpoints needed by SSM/Secrets Manager/image retrieval, and Smile ID production endpoints documented by the partner.
+   - Security groups cannot express reliable FQDN allowlists. Enforce destination policy using an approved egress proxy/firewall or other reviewed network control; do not claim that a broad security-group egress rule is an FQDN restriction.
+   - Do not send identity evidence or execute live provider jobs during host qualification.
+
+## 3. Deployment boundary and release states
+
+The host deployment and the verification activation are separate changes.
+
+| State | Permitted behavior | Not permitted |
+| --- | --- | --- |
+| Host qualification | Boot the dedicated host, register with SSM, collect the fixed read-only qualification report, verify container hardening and tunnel connectivity to a non-sensitive health endpoint | Customer identity traffic, provider calls, evidence submission, country route activation |
+| Production service staged | Run the reviewed MTS image with the production policy forced; health/metadata endpoints only where approved; verification POST continues returning the existing 503 | Enabling verification by environment variable, bypassing the no-persistence gate, activating Smile ID |
+| Provider qualification | Only after separate approval: test approved provider configuration using partner-authorized synthetic fixtures and documented sandbox/production test procedure | Real customer identity checks or broad launch traffic |
+| Production activation | Only after independent security, privacy, legal, provider and operational sign-offs plus explicit change approval | Implicit activation caused by deployment, secret presence, country catalogue entries or successful health checks |
+
+The existence of a production Smile ID secret does not authorize its use. The host role must not receive access to that secret until the exact provider API identifiers, partner entitlements, legal terms, host controls and activation change are approved.
+
+## 4. Inputs required before executable infrastructure code
+
+These values must be confirmed from the actual AWS/Cloudflare configuration or approved by the infrastructure owner. Do not substitute guesses.
+
+| Input | Required evidence |
+| --- | --- |
+| VPC ID and private subnet ID(s) | Account inventory, route table and network ownership |
+| Availability target | Single-AZ acceptance or approved multi-AZ design |
+| Instance architecture and size | Load/resource profile, parser resource limits, supported image architecture and cost approval |
+| AMI | Supported OS image ID, patch baseline, architecture and hardening evidence |
+| Outbound network path | NAT or VPC endpoints, egress firewall/proxy, DNS and TLS policy |
+| Image registry | Approved registry/repository, immutable digest and image provenance |
+| Cloudflare tunnel | Dedicated tunnel identity, secret storage location, approved hostname and ingress mapping |
+| MTS origin port/health route | Verified runtime configuration and health semantics |
+| Production secret/KMS | Exact secret ARN, KMS key ARN, rotation owner and minimum IAM actions |
+| Logging/telemetry | Approved sinks, redaction behavior, retention, access controls and no-sensitive-data evidence |
+| Cost ceiling | Monthly budget including compute, EBS, NAT/egress, endpoints, logging and support |
+| Operations | On-call owner, patching, backup/snapshot policy, incident response and rollback owner |
+
+## 5. Host qualification acceptance criteria
+
+Before any provider activation:
+
+- A dedicated host is tagged and inventoried as production; it is not shared with TradeMate or non-production MTS.
+- The host has no public IP, no inbound security-group rules and no SSH access path.
+- SSM Session Manager access works for authorized operators, and no broad interactive role is attached to the application.
+- The production instance profile is separate from non-production and can access only approved resources.
+- The exact MTS image digest is verified; image scanning, SBOM and provenance are retained.
+- The host-level systemd, container, cgroup, swap, core-dump, filesystem, logging and telemetry settings pass the read-only qualification document.
+- The parser sidecar passes runtime tests for isolation, IPC ownership, restart behavior, resource exhaustion and timeout handling on the actual host.
+- Cloudflare can reach only the intended health endpoint; the origin is not directly reachable from the internet.
+- Logs, metrics, traces, crash reporting and support tooling are shown not to capture identity evidence, biometrics, identifiers, provider payloads, authorization headers or secret material.
+- A rollback to the disabled verification policy is rehearsed and evidenced.
+
+The SSM qualification document in this branch's companion work is a read-only evidence collector; it does not provision or harden the host.
+
+## 6. Smile ID activation prerequisites
+
+For each launch market — NG, KE, ZA, GH, EG, UG, RW and SN — retain partner-approved evidence for:
+
+- exact API `id_type` identifiers and product/job types;
+- enabled production entitlement for the Metadusk partner account;
+- supported verification method and biometric/liveness scope;
+- test procedure, callback behavior, rate limits and error semantics;
+- data-processing, retention, subprocessor, residency and cross-border terms;
+- country-specific field, image and usage restrictions.
+
+Do not derive API `id_type` values from public display labels. The public supported-document catalogue is not partner-account activation evidence.
+
+The current callback relay and async integration remain disabled. Customer-owned durable correlation, replay protection, idempotency and final decision records must be designed and tested before any asynchronous production route is enabled. MTS must not introduce durable customer identity state to solve this requirement.
+
+## 7. Change sequence
+
+1. Review and approve this topology and the cost/availability choices.
+2. Verify the exact VPC, subnet, route, egress, AMI and image-registry inputs.
+3. Submit a separate infrastructure-as-code PR with parameter validation, least-privilege IAM, security-group assertions and template tests.
+4. Independently review and merge that PR only after exact-head CI passes.
+5. Provision only after explicit approval of the exact resource plan and estimated recurring cost.
+6. Run the fixed SSM qualification document and close every host-level evidence gap.
+7. Qualify provider configuration using the approved partner evidence and test procedure.
+8. Resolve the production no-persistence release policy through a separately reviewed design and change; do not silently remove the 503 gate.
+9. Obtain security, privacy, legal, provider and operations sign-off.
+10. Request explicit approval for the exact production activation, country routes and traffic scope.
+
+## 8. Explicit non-goals
+
+This proposal does not create AWS resources, modify IAM, read secret values, create or update Cloudflare tunnels/DNS, change application runtime policy, activate Smile ID, enable customer callbacks, persist identity data, or send production verification traffic.
