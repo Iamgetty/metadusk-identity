@@ -1,7 +1,7 @@
 # No-Persistence Qualification — Current Status
 
 **Status date:** 2026-12-05  
-**Current main baseline:** `08a3b1768ee628310d1b91dec0d9bc159df992a5` (PR #103 merge)  
+**Current main baseline:** `5eb7868cb3752cd0cad56dc600851221de07a60d` (PR #105 merge)  
 **Production decision:** **NOT APPROVED**
 
 This document separates source-level controls that are present in the repository from operational evidence that cannot be established by GitHub CI alone. It supersedes the 2026-12-01 baseline in the earlier qualification index.
@@ -9,9 +9,10 @@ This document separates source-level controls that are present in the repository
 ## Current repository position
 
 - The verification service's bounded sensitive-memory traversal was hardened and merged in [PR #92](https://github.com/Iamgetty/metadusk-identity/pull/92). Its regression tests cover large Map/Set collections. This is source-level buffer/reference cleanup, not proof that JavaScript, native libraries, allocators, the kernel, or the host erase every copy.
-- Current `main` contains the hardened parser process/socket path and native launcher qualification work. The original [PR #40](https://github.com/Iamgetty/metadusk-identity/pull/40) remains open on an old base and must not be merged wholesale: its implementation overlaps code already present on `main`, and its remaining unique changes need a fresh diff review.
+- Current `main` contains the hardened parser process/socket path and native launcher qualification work. [PR #105](https://github.com/Iamgetty/metadusk-identity/pull/105) additionally rejects x32 syscall-number ABI values before native x86_64 syscall filtering; its native regression probe verifies that an x32-encoded socket syscall terminates with SIGSYS. Exact-head CI passed the x86_64 and AArch64 parser seccomp qualification jobs. This is source/CI evidence, not proof of the effective seccomp policy on a deployed host.
+- The original [PR #40](https://github.com/Iamgetty/metadusk-identity/pull/40) remains open on an old base and must not be merged wholesale: its implementation overlaps code already present on `main`, and its remaining unique changes need a fresh diff review.
 - The original qualification PRs #34–#40 still exist, but their recorded base is `cd2011a1babd439f3e0b7e62f9473045a46cf4aa`, which predates the current main line. GitHub reports them as non-mergeable. Treat them as historical work branches, not as a ready-to-merge stack. Reconcile any still-needed unique work onto a new branch from current `main`, one workstream at a time.
-- PR #103 updated SDK development tooling only; it does not change the no-persistence boundary or authorize a release.
+- PRs #103 and #104 updated SDK tooling and refreshed this qualification record respectively; neither changes the no-persistence boundary or authorizes a release.
 
 ## Workstream acceptance status
 
@@ -23,7 +24,7 @@ This document separates source-level controls that are present in the repository
 | NP-04 | Parser failure cleanup | [PR #37](https://github.com/Iamgetty/metadusk-identity/pull/37) is stale. | Reconcile unique changes against current parser implementation; exercise stream failure, premature close, timeout and restart behavior. |
 | NP-05 | Startup configuration | Covered in part by the stale [PR #38](https://github.com/Iamgetty/metadusk-identity/pull/38) branch. | Inventory all service-manager, container, embedded and custom launch paths; verify effective configuration and fail-closed behavior. |
 | NP-06 | Host memory, swap and crash dumps | [PR #39](https://github.com/Iamgetty/metadusk-identity/pull/39) is documentation/qualification work. | Verify cgroup limits, swap, hibernation, core dumps, systemd-coredump, snapshots/backups and monitoring agents on the qualification host. |
-| NP-07 | Parser process isolation | Hardened parser/socket and native-launcher controls are present on current main; [PR #40](https://github.com/Iamgetty/metadusk-identity/pull/40) remains a stale overlapping branch. | Review the current-main implementation, then verify effective systemd/socket ownership, peer identity, seccomp, capabilities, inherited FDs, restart and overload behavior on a dedicated host. |
+| NP-07 | Parser process isolation | Current `main` includes the native launcher, socket restrictions, x32 ABI rejection and x86_64/AArch64 CI probes; [PR #40](https://github.com/Iamgetty/metadusk-identity/pull/40) remains a stale overlapping branch. | Review current-main implementation, then verify effective systemd/socket ownership, peer identity, seccomp, capabilities, inherited FDs, restart and overload behavior on a dedicated host. |
 
 ## Required evidence boundary
 
