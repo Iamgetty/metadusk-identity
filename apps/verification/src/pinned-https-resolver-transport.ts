@@ -1,7 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest, type RequestOptions } from 'node:https';
 import { Readable } from 'node:stream';
-import type { LookupFunction } from 'node:dns';
 import type { CustomerSourceResolverTransport } from './customer-source-resolver.js';
 
 export type ResolverDnsLookup = (hostname: string) => Promise<readonly { address: string; family: number }[]>;
@@ -115,7 +114,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
         return;
       }
       callback(null, selected.address, selected.family);
-    }) as LookupFunction;
+    }) as NonNullable<RequestOptions['lookup']>;
 
     return await new Promise<Response>((resolve, reject) => {
       const options: RequestOptions = {
@@ -147,7 +146,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
           : Readable.toWeb(incoming) as ReadableStream<Uint8Array>;
         resolve(new Response(stream, {
           status: status === 101 ? 502 : status,
-          statusText: incoming.statusMessage,
+          ...(incoming.statusMessage === undefined ? {} : { statusText: incoming.statusMessage }),
           headers,
         }));
       });
