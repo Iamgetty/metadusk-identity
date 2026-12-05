@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPrivateKey, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAwsWorkloadOidc } from '../src/aws-workload-oidc.mjs';
+
+const accessAssertion = (audience, issuer = 'https://lucky-hall-c3f1.cloudflareaccess.com', exp = 1796400120) => {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ iss: issuer, aud: audience, exp })).toString('base64url');
+  return header + '.' + payload + '.synthetic-signature';
+};
+
+test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-lived tokens', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-'));
+  chmodSync(directory, 0o700);
+  const keyPath = join(directory, 'signing-key.pem');
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+      },
+      clock: () => 1796400000,
+    });
+    const metadata = service.metadata();
+    assert.equal(metadata.issuer, issuer);
+    assert.equal(metadata.jwks_uri, issuer + '/jwks');
+    assert.deepEqual(metadata.id_token_signing_alg_values_supported, ['ES384']);
+    assert.deepEqual(metadata.claims_supported, ['aud', 'iat', 'iss', 'sub']);
+    const jwk = service.jwks().keys[0];
+    assert.equal(jwk.alg, 'ES384');
+    assert.equal(jwk.crv, 'P-384');
+
+    const token = service.issueToken(accessAssertion('a'.repeat(64))).id_token;
+    const [header, payload, signature] = token.split('.');
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString('utf8')), {
+      alg: 'ES384', typ: 'JWT', kid: jwk.kid,
+    });
+    assert.equal(claims.iss, issuer);
+    assert.equal(claims.sub, 'metadusk-dii-email-relay');
+    assert.equal(claims.aud, 'sts.amazonaws.com');
+    assert.equal(claims.exp - claims.iat, 120);
+    assert.equal(verify('sha384', Buffer.from(header + '.' + payload), {
+      key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
+    }, Buffer.from(signature, 'base64url')), true);
+    const relay = service.signRelayAssertion('email_verification');
+    const [relayHeader, relayPayload, relaySignature] = relay.split('.');
+    const relayClaims = JSON.parse(Buffer.from(relayPayload, 'base64url').toString('utf8'));
+    assert.equal(relayClaims.iss, issuer);
+    assert.equal(relayClaims.sub, 'metadusk-dii-identity');
+    assert.equal(relayClaims.aud, 'metadusk-dii-email-relay');
+    assert.equal(relayClaims.purpose, 'email_verification');
+    assert.equal(relayClaims.exp - relayClaims.iat, 60);
+    assert.equal(verify('sha384', Buffer.from(relayHeader + '.' + relayPayload), {
+      key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
+    }, Buffer.from(relaySignature, 'base64url')), true);
+    assert.throws(() => service.issueToken('not-a-jwt'), /authentication failed/);
+    assert.throws(() => service.issueToken(accessAssertion('wrong-audience')), /authentication failed/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-'));
+  chmodSync(directory, 0o700);
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const keyPath = join(directory, 'signing-key.pem');
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const base = {
+      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://token.example/aws-email-oidc/token',
+    };
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'http://issuer.example/aws-email-oidc' },
+    }), /HTTPS/);
+    chmodSync(keyPath, 0o644);
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://issuer.example/aws-email-oidc' },
+    }), /owner-only/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
