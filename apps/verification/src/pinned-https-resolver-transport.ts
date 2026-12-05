@@ -27,7 +27,7 @@ function ipv6IsPublic(address: string): boolean {
       value.startsWith('fc') || value.startsWith('fd') ||
       value.startsWith('fe8') || value.startsWith('fe9') ||
       value.startsWith('fea') || value.startsWith('feb') ||
-      value.startsWith('ff') || !/^2[0-9a-f]{3}:/.test(value) ||
+      value.startsWith('ff') || !/^([23])[0-9a-f]{3}:/.test(value) ||
       value.startsWith('2001:db8:') || value.startsWith('2002:') ||
       value.startsWith('2001:10:') || value.startsWith('2001:20:')) return false;
   return true;
@@ -141,9 +141,12 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
           if (value === undefined) continue;
           headers.set(name, Array.isArray(value) ? value.join(', ') : String(value));
         }
-        const stream = Readable.toWeb(incoming) as ReadableStream<Uint8Array>;
+        const status = incoming.statusCode ?? 502;
+        const stream = [204, 205, 304].includes(status)
+          ? null
+          : Readable.toWeb(incoming) as ReadableStream<Uint8Array>;
         resolve(new Response(stream, {
-          status: incoming.statusCode ?? 502,
+          status: status === 101 ? 502 : status,
           statusText: incoming.statusMessage,
           headers,
         }));
