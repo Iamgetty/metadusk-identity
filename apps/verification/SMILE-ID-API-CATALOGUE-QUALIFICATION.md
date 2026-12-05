@@ -66,7 +66,44 @@ The client:
 - does not persist or replicate catalogue data;
 - does not activate a country, ID type, product or provider route.
 
-A live eight-country catalogue snapshot has **not** yet been retrieved in this environment. Synthetic tests are not evidence of live provider responses. Do not represent the catalogue as fetched until an outbound-enabled environment has successfully run the client and the results have been reviewed.
+A live public catalogue snapshot was retrieved successfully for all eight launch countries on 2026-12-05 between 08:44:44Z and 08:44:46Z, using an outbound-enabled GitHub Actions runner and no credentials. The reviewed raw normalized snapshot is committed at apps/verification/SMILE-ID-PUBLIC-CATALOGUE-SNAPSHOT-2026-12-05.json.
+
+The live response exposed schema variants that the first synthetic-only parser did not cover:
+- Ghana publishes three distinct PHONE_NUMBER validation variants with the same provider type identifier.
+- Document catalogues include an Others placeholder with an empty code.
+- South Africa's IDENTITY_CARD includes a green_book subtype.
+- Document entries include format and optional sub_types metadata.
+
+The parser now preserves distinct validation variants, the generic Others entry, document formats and nested subtypes while still rejecting exact duplicate entries and malformed data.
+
+
+## Live public catalogue findings (2026-12-05)
+
+All 16 public endpoint calls (two per country) returned HTTP 200 and were parsed successfully without credentials. The public V3 ID-type and document catalogues returned:
+
+| Country | Supported ID-type entries | Document entries |
+|---|---:|---:|
+| Nigeria (NG) | 11 | 8 |
+| Kenya (KE) | 8 | 8 |
+| South Africa (ZA) | 4 | 7 |
+| Ghana (GH) | 10 | 11 |
+| Egypt (EG) | 0 | 10 |
+| Uganda (UG) | 2 | 7 |
+| Rwanda (RW) | 0 | 6 |
+| Senegal (SN) | 0 | 7 |
+
+Notable technical identifiers returned by the public ID-type catalogue:
+
+- **NG:** BANK_ACCOUNT, BVN, BVN_MFA, DRIVERS_LICENSE, NATIONAL_ID, NIN, NIN_SLIP, NIN_V2, PASSPORT, PHONE_NUMBER, VOTER_ID.
+- **KE:** ALIEN_CARD, DRIVERS_LICENSE, KRA_PIN, NATIONAL_ID, NATIONAL_ID_NO_PHOTO, PASSPORT, PHONE_NUMBER, TAX_INFORMATION.
+- **ZA:** NATIONAL_ID, NATIONAL_ID_NO_PHOTO, PHONE_NUMBER, REFUGEE_ID.
+- **GH:** DRIVERS_LICENSE, GHANA_CARD, GHANA_CARD_NO_PHOTO, NEW_VOTER_ID, PASSPORT, three PHONE_NUMBER variants with different regex patterns, SSNIT, VOTER_ID.
+- **UG:** NATIONAL_ID_NO_PHOTO, PHONE_NUMBER.
+- **EG, RW and SN:** the public supported-ID-type endpoint returned an empty id_types array for each country at snapshot time.
+
+The public document catalogue separately listed document categories for all eight countries. The generic Others entry is a provider placeholder, not a usable ID-type identifier. South Africa's IDENTITY_CARD included the green_book subtype.
+
+**Important:** the zero-entry result for Egypt, Rwanda and Senegal is a public-catalogue observation, not proof that the partner account has no entitlement. Conversely, the non-empty lists for the other five countries are not proof that the partner account is enabled. The authenticated account-specific id_status endpoint must be checked for each intended identifier before activation. No production credential was read and no authenticated status request was made in this research run.
 
 ## Verification and activation boundaries
 
