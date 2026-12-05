@@ -78,7 +78,7 @@ export interface CreateVerificationRequest {
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
-  /** Empty for reference-based checks; evidence is never required for age, address, phone or email checks. */
+  /** Empty for reference-based checks, including customer-resolved government ID number checks; age, address, phone and email checks are also evidence-free. */
   evidence: readonly VerificationEvidence[];
   transaction?: TransactionVerificationContext;
   passportChip?: PassportChipBundle;
