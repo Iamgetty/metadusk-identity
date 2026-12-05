@@ -61,6 +61,7 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
   return Object.freeze({
     healthCheck,
+    ...(typeof provider.close === 'function' ? { close: () => provider.close() } : {}),
     applicationRegistry: createDelegatedGroup(provider, 'applications', context),
     organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
     serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),

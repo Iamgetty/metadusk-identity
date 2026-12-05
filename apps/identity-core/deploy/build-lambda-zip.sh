@@ -20,7 +20,7 @@ cd "$APP_DIR"
 npm ci --omit=dev --no-audit --no-fund
 
 mkdir -p "$STAGE/apps/identity-core" "$OUTPUT_DIR"
-cp -R src scripts adapters node_modules package.json package-lock.json "$STAGE/apps/identity-core/"
+cp -R src scripts node_modules package.json package-lock.json "$STAGE/apps/identity-core/"
 mkdir -p "$STAGE/certs"
 if [[ -d "$APP_DIR/certs" ]]; then cp -R "$APP_DIR/certs/." "$STAGE/certs/"; fi
 
