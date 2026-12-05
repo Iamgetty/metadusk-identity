@@ -8,3 +8,4 @@ c5a860d27adcad2cde6a6896268b78932801da2:packages/mts-sdk/test/client.test.mjs:ge
 3eb5fbd32d2725b550a80fdcb5823cdcb96192cb:apps/verification/scripts/qualify-arm64-parser-sidecar.sh:generic-api-key:8
 60d6ed78b7c266240376d5582468dd20a0f6770f:apps/verification/scripts/qualify-arm64-parser-sidecar.sh:generic-api-key:8
 60d6ed78b7c266240376d5582468dd20a0f6770f:apps/verification/scripts/qualify-arm64-parser-sidecar.sh:generic-api-key:33
+# Exact fingerprints below are synthetic test fixtures, not live credentials.
