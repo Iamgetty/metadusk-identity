@@ -9,9 +9,11 @@ This document is the release scope and evidence matrix. It deliberately distingu
 Metadusk Identity is the umbrella platform and developer-facing identity/security infrastructure. Its services are grouped into two independently governed product families:
 
 1. **Identity Infrastructure (DII / IAM):** customer and workforce identity, authentication, authorization, organizations, teams, application/service identities, SSO/federation, lifecycle, policy and protocol services.
-2. **Metadusk Trust Services (MTS) (Metadusk Trust Services (MTS)):** identity/business verification and compliance products such as KYC, KYB, AML and screening. These are separate verification services, not authentication methods and not proof of a successful DII login.
+2. **Metadusk Trust Services (MTS):** identity/business verification and compliance products such as KYC, KYB, AML and screening. These are separate verification services, not authentication methods and not proof of a successful DII login.
 
 Metadusk Authenticator remains a separate product. It is not a dependency that must be bundled into Metadusk Identity.
+
+**MTS deployment and data boundary:** MTS is headless, stateless and database-free. It does not own or persist customer identity records, credentials, sessions, MFA secrets, verification evidence, biometric data, screening results, case histories or transaction payloads. MTS processes approved inputs transiently and returns outcomes through its API/callback contract. The customer’s identity or verification authority retains responsibility for durable records, audit history, case state, retention and deletion.
 
 ## 2. Identity Infrastructure — launch service inventory
 
@@ -67,7 +69,7 @@ The repository currently describes these as selectable catalogue releases, not l
 - Keep product contracts provider-neutral. A third-party provider may be used only after an explicit product decision, contract, privacy/legal review, security assessment, country coverage review and operational qualification.
 - Do not publish unsupported countries, assurance levels, data sources, certifications, uptime commitments or live product capabilities.
 - Keep evidence, biometrics, national identifiers, credentials, tokens and raw provider payloads out of logs and telemetry.
-- Resolve the current no-persistence policy before implementing products that require durable case state, evidence retention, audit history or transaction monitoring. Do not silently relax the policy; obtain an explicit privacy/security/product decision and define the permitted data lifecycle.
+- Keep MTS stateless and database-free. For products requiring durable case state, evidence retention, audit history or transaction monitoring, define the customer-owned callback/API contract so the customer's authority persists the permitted records. Do not add MTS persistence; any change to this boundary requires an explicit privacy/security/product decision.
 - Product selection in the CLI is local configuration only. Remote tenant entitlement, API authorization and product activation must be enforced server-side.
 
 ## 5. Release phases and acceptance
@@ -76,12 +78,12 @@ The repository currently describes these as selectable catalogue releases, not l
 - Approve the complete service/product inventory in sections 2 and 3.
 - Define GA versus preview versus catalogue-only status for each service.
 - Define product owners, data controllers/processors, jurisdiction matrix, supported assurance levels, pricing/cost model and customer support responsibility.
-- Resolve the no-persistence conflict for verification products requiring durable workflows.
+- Confirm customer-owned callback/API contracts for verification products requiring durable workflows; do not introduce MTS-owned persistence.
 
 ### Phase B — implementation completion
 - Complete provider-neutral IAM control plane, tenant/app management, organization/team and role/policy APIs.
 - Complete authentication, MFA, recovery, session lifecycle, OAuth/OIDC, federation and service identity paths.
-- Complete durable metadata/OAuth state, signing custody and distributed rate limiting.
+- Complete customer-owned durable metadata/OAuth state, managed signing custody and distributed rate limiting, with conformance evidence for the supported delegated/customer-owned deployment modes.
 - Complete developer portal/dashboard, public API documentation, SDK release process and CLI remote-management lifecycle.
 - Implement and qualify every verification catalogue product or explicitly keep it unavailable. A catalogue placeholder is not a launchable product.
 - Complete service-level audit, support, entitlement, usage and operational controls.
@@ -102,7 +104,7 @@ The repository currently describes these as selectable catalogue releases, not l
 
 ## 6. Current blockers and verified constraints
 
-- The production verification route is intentionally disabled by the current no-persistence release policy.
+- The production verification route remains disabled until customer-owned callback, correlation, replay, idempotency and durable-result handling are qualified. This does not authorize MTS to persist customer records.
 - The release-gates document says the platform is **not approved for production**; independent security, privacy/legal, parser/engine, operational and deployment evidence remains outstanding.
 - The headless foundation does not currently ship a customer-facing dashboard, login/onboarding portal or developer portal. This conflicts with a full self-service SaaS launch unless those are delivered or explicitly scoped out.
 - The product catalogue has 13 entries but the repository expressly says they are catalogue selections, not implemented/live products.
