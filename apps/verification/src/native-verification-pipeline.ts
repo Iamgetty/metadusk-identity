@@ -78,7 +78,12 @@ function clearStageOutput(
       return;
     }
     if (value instanceof Map) {
-      for (const [key, item] of value) { clearStageOutput(key, seen, depth + 1, budget); clearStageOutput(item, seen, depth + 1, budget); }
+      for (const [key, item] of value) {
+        if (budget.visited >= 10_000) break;
+        budget.visited += 1;
+        clearStageOutput(key, seen, depth + 1, budget);
+        clearStageOutput(item, seen, depth + 1, budget);
+      }
       value.clear();
       return;
     }
