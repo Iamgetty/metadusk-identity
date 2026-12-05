@@ -19,13 +19,13 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
+    const issuer = 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc';
     const service = createAwsWorkloadOidc({
       env: {
         IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
         IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
         IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
       },
       clock: () => 1796400000,
     });
@@ -79,7 +79,7 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
     const base = {
       IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
       IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://token.example/aws-email-oidc/token',
+      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
     };
     assert.throws(() => createAwsWorkloadOidc({
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'http://issuer.example/aws-email-oidc' },
@@ -88,6 +88,31 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
     assert.throws(() => createAwsWorkloadOidc({
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://issuer.example/aws-email-oidc' },
     }), /owner-only/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('AWS workload OIDC rejects issuer and token endpoints outside the shared Metadusk hostname', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-domain-'));
+  chmodSync(directory, 0o700);
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const keyPath = join(directory, 'signing-key.pem');
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const base = {
+      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
+    };
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc' },
+    }), /shared Metadusk Workers hostname/);
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token' },
+    }), /shared Metadusk Workers hostname/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
