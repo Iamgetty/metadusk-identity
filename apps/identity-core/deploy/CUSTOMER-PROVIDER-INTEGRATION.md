@@ -30,6 +30,16 @@ The provider must implement:
 - `updateProfile(subject, patch, context)`: apply the supported profile update and return the updated public identity record.
 - `healthCheck(context)`: required by the self-hosted profile; return exactly `true` only when the identity/session dependency is healthy.
 
+### Authentication ownership and credential handling
+
+The customer remains the authentication authority in this integration. The customer's provider performs password verification and issues, verifies, and revokes the customer-owned session. Metadusk Identity does not create password hashes, retain credential records, or become the account system of record. MAS is a separate future opt-in service and is not part of this provider contract.
+
+In the current HTTP adapter flow, a client submits credentials to `POST /v1/sessions`; the Identity HTTP layer forwards the request data to the trusted customer's `authenticate(credentials, context)` module method. The customer provider must perform the actual verification against the customer's own authentication system and return a customer-issued session. Identity does not persist the credentials or session authority. The returned customer session is then used for subsequent verification and revocation through the same customer provider.
+
+Because this flow transiently relays credentials through the Identity process, deployments must use authenticated TLS on every network hop, restrict access to the customer provider, and ensure reverse proxies, application performance monitoring, traces, crash reports, and provider diagnostics never capture request bodies or credential values. The HTTP request logger must remain metadata-only. Provider errors exposed to clients and logs must not include submitted credentials or secrets.
+
+This contract describes credential delegation through the Identity endpoint; it does not claim that credentials bypass the Identity process. If a customer requires credentials never to transit Identity, that is a different integration mode and must be designed and reviewed explicitly rather than assumed to be supported by this contract.
+
 The session returned by `authenticate` must contain:
 
 ```js

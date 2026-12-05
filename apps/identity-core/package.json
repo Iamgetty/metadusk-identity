@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "First-party Metadusk Identity account and session core",
+  "description": "Delegated, headless digital identity infrastructure core",
   "engines": {
     "node": ">=24"
   },
@@ -18,6 +18,6 @@
     "maintenance:prune": "node scripts/prune-expired-state.mjs"
   },
   "optionalDependencies": {
-    "pg": "8.16.3"
+    "pg": "8.23.1"
   }
 }

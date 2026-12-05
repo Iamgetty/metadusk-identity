@@ -55,3 +55,32 @@ test('clears sensitive Map and Set containers and recursively clears their objec
   assert.equal(nested.evidenceReference, '');
   assert.deepEqual([...bytes], [0, 0, 0]);
 });
+
+test('bounds Map and Set cleanup by counting primitive entries against the traversal budget', () => {
+  class CountingMap extends Map {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  class CountingSet extends Set {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  const map = new CountingMap(Array.from({ length: 12_000 }, (_, index) => [index, index]));
+  const set = new CountingSet(Array.from({ length: 12_000 }, (_, index) => index));
+  clearSensitiveMemory({ container: map });
+  clearSensitiveMemory({ container: set });
+  assert.ok(map.iterated <= 9_998);
+  assert.ok(set.iterated <= 9_998);
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+});

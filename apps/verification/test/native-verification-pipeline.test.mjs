@@ -244,3 +244,38 @@ test('scrubs Map and Set values from native-stage output graphs', async () => {
   assert.equal(nested.privateStageValue, '');
   assert.deepEqual([...bytes], [0, 0, 0]);
 });
+
+test('bounds native-stage Map and Set cleanup when entries are primitive values', async () => {
+  class CountingMap extends Map {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  class CountingSet extends Set {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  const map = new CountingMap(Array.from({ length: 12_000 }, (_, index) => [index, index]));
+  const set = new CountingSet(Array.from({ length: 12_000 }, (_, index) => index));
+  for (const container of [map, set]) {
+    const stages = makeStages();
+    stages[0] = {
+      key: 'document_detection',
+      run: async () => ({ outcome: 'verified', reasonCodes: ['DOCUMENT_VALID'], rawPayload: { container } }),
+    };
+    await executeNativeVerificationPipeline(makeRequest(), stages);
+  }
+  assert.ok(map.iterated <= 9_996);
+  assert.ok(set.iterated <= 9_996);
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+});
