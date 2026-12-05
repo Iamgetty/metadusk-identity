@@ -106,3 +106,17 @@ test('TradeMate database provider rejects unverified TLS configuration', async (
     PoolClass: class {},
   }), /TLS verify-full/);
 });
+
+test('TradeMate database provider rejects an invalid injected CA reader before opening a pool', async () => {
+  await assert.rejects(() => createCustomerDatabaseAuthenticationProvider({
+    tenantId: 'trademate-sandbox',
+    env: {
+      TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://identity_login:synthetic@db.example.test:5432/trademate',
+      TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
+      TRADEMATE_IDENTITY_PGSSLROOTCERT: '/synthetic/customer-ca.pem',
+      IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
+    },
+    PoolClass: class {},
+    readFileImpl: null,
+  }), /readFileImpl must be a function/);
+});
