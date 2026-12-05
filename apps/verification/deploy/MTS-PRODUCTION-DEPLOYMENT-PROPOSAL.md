@@ -2,7 +2,7 @@
 
 Status: **proposal only — not approved for provisioning or traffic**
 
-This document defines a reviewable deployment shape for a dedicated Metadusk Trust Services (MTS) production-host candidate. It deliberately does not contain an executable CloudFormation/CDK stack: the repository and current account evidence do not establish an approved production VPC, private subnet, egress path, image registry, Cloudflare hostname, instance class, availability target or monthly budget. Those inputs must be verified before infrastructure code can safely create resources.
+This document defines the deployment shape for a dedicated Metadusk Trust Services (MTS) production-host candidate. The zero-hourly-cost production VPC foundation has now been created in `eu-north-1`; it has isolated subnets, an egress-only IPv6 gateway and narrowly scoped Cloudflare Tunnel egress rules. It has no compute, no public IPv4, no inbound rules, no NAT gateway and no VPC endpoints. This does not yet provide a running production service. Remaining inputs include approved compute cost, AMI, image registry, dedicated Cloudflare hostname/tunnel, SSM access path, provider destinations and operational budget.
 
 ## 1. Current verified baseline
 
@@ -14,6 +14,7 @@ The following are observations from the current repository and read-only account
 - The existing non-production MTS instance profile is scoped to the Smile ID sandbox secret. It must not be reused or expanded for production.
 - The inspected Stockholm account inventory did not identify a production MTS host, load balancer, ECS cluster, Lambda function, launch template, Auto Scaling group or CloudFormation stack. This is a regional finding only; it is not a statement about regions that could not be inspected.
 - The inspected Cloudflare tunnel currently has DII ingress entries but no MTS verification hostname/route.
+- A separate MTS production VPC foundation now exists in `eu-north-1` as recorded in section 10. It is not connected to a workload yet.
 - MTS is designed to be stateless and must not gain a database, durable queue, evidence store, result cache or customer identity store as part of this deployment.
 
 ## 2. Proposed target topology
@@ -67,11 +68,11 @@ These values must be confirmed from the actual AWS/Cloudflare configuration or a
 
 | Input | Required evidence |
 | --- | --- |
-| VPC ID and private subnet ID(s) | Account inventory, route table and network ownership |
+| VPC ID and private subnet ID(s) | Created and verified; see section 10 |
 | Availability target | Single-AZ acceptance or approved multi-AZ design |
 | Instance architecture and size | Load/resource profile, parser resource limits, supported image architecture and cost approval |
 | AMI | Supported OS image ID, patch baseline, architecture and hardening evidence |
-| Outbound network path | NAT or VPC endpoints, egress firewall/proxy, DNS and TLS policy |
+| Outbound network path | IPv6 egress-only route and Cloudflare Tunnel-only SG egress are configured; provider/SSM/image-registry egress still needs an approved design |
 | Image registry | Approved registry/repository, immutable digest and image provenance |
 | Cloudflare tunnel | Dedicated tunnel identity, secret storage location, approved hostname and ingress mapping |
 | MTS origin port/health route | Verified runtime configuration and health semantics |
@@ -127,7 +128,7 @@ The current callback relay and async integration remain disabled. Customer-owned
 
 ## 8. Explicit non-goals
 
-This proposal does not create AWS resources, modify IAM, read secret values, create or update Cloudflare tunnels/DNS, change application runtime policy, activate Smile ID, enable customer callbacks, persist identity data, or send production verification traffic.
+The VPC foundation recorded in section 10 has been created. This proposal does not provision compute, modify IAM, read secret values, create or update Cloudflare tunnels/DNS, change application runtime policy, activate Smile ID, enable customer callbacks, persist identity data, or send production verification traffic.
 
 
 ## 9. Read-only AWS network findings (eu-north-1)
@@ -147,3 +148,26 @@ A targeted EC2 inventory was completed after this proposal was opened. These fac
 The inventory also identified recent Amazon Linux 2023 x86_64 AMI candidates, but no AMI is selected here. An AMI must be pinned only after its kernel line, patch baseline, SSM agent, hardening and application compatibility are validated. Likewise, `t3.small` is a non-production observation, not a production sizing recommendation.
 
 These findings are scoped to `eu-north-1`; they do not establish the state of regions unavailable to the inspection role.
+
+
+## 10. Production VPC foundation — created and read-back verified
+
+The following zero-hourly-cost network foundation was created in AWS account `661406600284`, region `eu-north-1`. It is separate from the existing non-production MTS VPC.
+
+| Resource | ID / configuration |
+| --- | --- |
+| VPC | `vpc-001e54d388e980760`, `10.81.0.0/16` |
+| IPv6 allocation | Amazon-provided `2a05:d016:f85:f600::/56` |
+| Subnet A | `subnet-021937fc2abbf6746`, `10.81.0.0/20`, `2a05:d016:f85:f600::/64`, eu-north-1a |
+| Subnet B | `subnet-0f36b688f2be08ad7`, `10.81.16.0/20`, `2a05:d016:f85:f601::/64`, eu-north-1b |
+| Egress-only Internet Gateway | `eigw-002742bf971bb5d65` |
+| Security group | `sg-08cb9539138a80869` |
+| Route tables | `rtb-07ee6bef17666a3f1` and `rtb-01ef8bf5ed54953b0` |
+
+Both subnet route tables have only the VPC-local routes plus IPv6 `::/0` through the egress-only Internet Gateway. There is no IPv4 default route. Public IPv4 auto-assignment and automatic IPv6 assignment are disabled. No Internet Gateway, NAT gateway, interface/gateway endpoint, EC2 instance, load balancer or public IPv4 address was created.
+
+The security group has no ingress rules. Its only egress is TCP and UDP port 7844 to the two Cloudflare Tunnel IPv6 endpoint ranges `2606:4700:a0::/124` and `2606:4700:a8::/124`. It has no IPv4 egress and no port 443 egress. This is the documented Cloudflare Tunnel transport path; the endpoint ranges and ports are sourced from Cloudflare's [Tunnel firewall documentation](https://developers.cloudflare.com/tunnel/configuration/). Cloudflare documents TCP/UDP 7844 as required for Tunnel operation and port 443 as optional for update checks and Access JWT validation.
+
+**Cost boundary:** the VPC, subnets, route tables, security group, Amazon-provided IPv6 allocation and egress-only Internet Gateway do not add hourly resource charges. Data transfer charges may apply if a workload sends traffic; this is not a guarantee of zero total AWS bill. No workload has been attached, so no traffic or data-transfer charge has been initiated by this setup.
+
+**Remaining constraints:** the security group intentionally does not yet permit SSM, ECR/image pulls, Secrets Manager/KMS or Smile ID. Do not broaden egress to `0.0.0.0/0` or `::/0`. Before compute is launched, design a zero-recurring-cost-compatible and auditable SSM/image delivery path, confirm whether IPv6-only operation is supported by the selected AMI and all required AWS/provider endpoints, and obtain explicit approval for any unavoidable compute, storage, logging or data-transfer charges. No production host is running in this VPC yet.
