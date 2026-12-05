@@ -313,3 +313,31 @@ The following items remain open. A code change or passing CI is not a substitute
 ### Closure rule
 
 Close a row only when its implementation is merged through normal review and its stated evidence is attached to the release record. Do not mark a blocker complete because a document exists, a resource is merely present, a health endpoint responds, or CI passes. Keep verification POST disabled until the production activation decision is independently reviewed and explicitly approved.
+
+
+## 15. Operator access alternative — Cloudflare Access for Infrastructure
+
+A current Cloudflare design may avoid adding AWS SSM endpoint egress to the production security group. Cloudflare Access for Infrastructure supports SSH access through Cloudflare Tunnel, short-lived SSH certificates based on Access authentication, per-target/per-username policies and SSH command logging. Cloudflare documents that the tunnel connector establishes outbound connections and does not require inbound firewall ports. See [SSH with Access for Infrastructure](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/ssh-infrastructure-access/), [Tunnel connectivity](https://developers.cloudflare.com/cloudflare-one/networks/connectivity-options/) and [published application protocols](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/).
+
+### Candidate model
+
+- Install a pinned, verified `cloudflared` connector on the dedicated production host; it uses the already-qualified outbound Cloudflare TCP/UDP 7844 path.
+- Keep the SSH daemon bound only to loopback or the private host interface reachable by the local connector. Do not add a security-group ingress rule, public IP, public SSH listener or reusable SSH key.
+- Publish a dedicated MTS administration hostname on a dedicated tunnel identity or separately approved tunnel route. Put it behind Cloudflare Access for Infrastructure; enforce named operator identities, MFA/IdP posture, device posture where available, per-target and per-username rules, and short-lived SSH certificates.
+- Restrict the SSH account to a non-root operator with audited elevation. Disable password authentication and direct root login. Use a narrowly scoped sudo policy for the read-only qualification commands; do not expose a general root shell by default.
+- Send SSH command audit records to an approved sink with explicit retention and redaction controls. Prove that command logging does not capture secrets or customer identity data.
+- Keep the MTS API hostname and administration hostname as separate Access applications and policies. Do not reuse an API policy for operator access.
+
+### Trade-offs and gates
+
+This is an alternative operator access plane, not AWS Systems Manager. It does not register the host as an SSM managed node, provide SSM Run Command/State Manager/Patch Manager, or make the existing SSM qualification SSM document runnable. If this option is selected, create a separately reviewed read-only qualification runner (or retain a separately approved SSM path) and preserve the same fixed command allowlist and evidence integrity requirements.
+
+The Cloudflare account currently inspected has no MTS production hostname/route, and the existing tunnel ingress was configured for DII. Therefore no tunnel route, DNS record, Access application, SSH daemon or host configuration is changed by this proposal. The domain and Zero Trust entitlement, hostname ownership, connector placement, Access policy, audit sink, operator identities and operational ownership must be confirmed before implementation. Do not assume that a healthy tunnel or a public hostname alone provides authorization.
+
+### SSM IPv6 qualification note
+
+AWS documents IPv6-only SSM operation using dual-stack endpoints and SSM Agent version 3.3270.0 or later, configured with `UseDualStackEndpoint: true`; this establishes client capability, not an egress policy. AWS still requires the instance to reach the regional SSM and ssmmessages endpoints over HTTPS. The current security group has no TCP 443 egress and the account inspection found no matching AWS-managed IPv6 SSM prefix list. Do not open broad IPv6 HTTPS egress to make SSM work. See [AWS IPv6-only SSM patching tutorial](https://docs.aws.amazon.com/systems-manager/latest/userguide/patch-manager-server-patching-iPv6-tutorial.html), [SSM endpoints](https://docs.aws.amazon.com/general/latest/gr/ssm.html) and [SSM connectivity troubleshooting](https://docs.aws.amazon.com/systems-manager/latest/userguide/troubleshooting-ssm-agent.html).
+
+### Decision
+
+Cloudflare Access for Infrastructure is the leading zero-new-AWS-endpoint-cost candidate for operator shell access, subject to account entitlement and policy validation. It must not be silently substituted for SSM in the deployment plan. Choose one explicitly, then build and review its least-privilege access configuration and a qualification evidence path. No Cloudflare or host changes are authorized here.
