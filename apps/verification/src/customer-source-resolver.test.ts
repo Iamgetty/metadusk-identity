@@ -116,3 +116,36 @@ test('rejects a response with extra source attributes', async () => {
     CustomerSourceResolutionError,
   );
 });
+
+test('rejects duplicate JSON keys in the signed resolver response', async () => {
+  const f = fixture();
+  const transport: CustomerSourceResolverTransport = {
+    async post(_url, body) {
+      const envelope = JSON.parse(Buffer.from(body).toString('utf8')) as { payload: Record<string, unknown> };
+      const challenge = envelope.payload;
+      const payload = {
+        version: 1,
+        challengeId: challenge.challengeId,
+        tenantId: challenge.tenantId,
+        subjectReference: challenge.subjectReference,
+        productId: 'kyc',
+        countryCode: 'NG',
+        consentNoticeVersion: challenge.consentNoticeVersion,
+        expiresAt: challenge.expiresAt,
+        attributes: { countryCode: 'NG', idType: 'NIN', idNumber: 'SYNTHETIC-0001' },
+      };
+      const signature = sign(null, Buffer.from(JSON.stringify(payload)), f.responseKeys.privateKey).toString('base64url');
+      const json = JSON.stringify({ payload, signature }).replace(
+        '"idNumber":"SYNTHETIC-0001"',
+        '"idNumber":"SYNTHETIC-0001","idNumber":"SYNTHETIC-0002"',
+      );
+      return new Response(json, { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  await assert.rejects(
+    resolveCustomerBasicKycSource(request, f.tenant,
+      { requestSigningKey: f.requestKeys.privateKey }, transport,
+      { audience: 'metadusk-mts-test', now: () => new Date('2026-12-05T10:00:01.000Z') }),
+    CustomerSourceResolutionError,
+  );
+});
