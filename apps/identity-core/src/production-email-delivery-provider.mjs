@@ -10,6 +10,9 @@ async function credentialsFrom(env, fetchImpl) {
   const secretAccessKey = env.AWS_SECRET_ACCESS_KEY;
   const sessionToken = env.AWS_SESSION_TOKEN;
   if (accessKeyId || secretAccessKey) {
+    if (env.NODE_ENV === 'production') {
+      throw new Error('Static AWS credentials are prohibited in production; use the isolated workload role.');
+    }
     if (!accessKeyId || !secretAccessKey) throw new Error('Both AWS access key fields are required.');
     return { accessKeyId, secretAccessKey, sessionToken };
   }
