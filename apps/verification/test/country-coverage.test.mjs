@@ -129,3 +129,23 @@ test('transaction routes require explicit transaction subject approval', () => {
   });
   assert.equal(result.adapter.adapterKey, 'provider-travel-rule');
 });
+
+
+test('provider priority follows the country policy, not adapter registration order', () => {
+  const preferred = {
+    ...adapter,
+    adapterKey: 'provider-preferred',
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id'] },
+  };
+  const secondary = {
+    ...adapter,
+    adapterKey: 'provider-secondary',
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id'] },
+  };
+  const policy = { ...live, approvedAdapterKeys: ['provider-preferred', 'provider-secondary'] };
+  const result = resolveCountryCoverage({ version: '1', entries: [policy] }, [secondary, preferred], {
+    countryCode: 'NG', productId: 'kyc', subjectType: 'person',
+    assuranceLevel: 'standard', verificationKind: 'government_id', now,
+  });
+  assert.equal(result.adapter.adapterKey, 'provider-preferred');
+});

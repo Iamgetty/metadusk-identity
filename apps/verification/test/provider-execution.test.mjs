@@ -366,3 +366,50 @@ test('normalizes transaction monitoring and travel-rule provider results', async
     assert.equal(result.reasonCodes[0], reasonCode);
   }
 });
+
+
+test('scrubs Map and Set values from provider-owned output graphs', async () => {
+  const nested = { rawIdentity: 'sensitive-map-identity' };
+  const binary = new Uint8Array([4, 3, 2, 1]);
+  const map = new Map([['provider-key', nested], ['binary', binary]]);
+  const set = new Set(['sensitive-set-result', nested]);
+  const retainedResponse = {
+    ...structuredClone(validResult),
+    rawPayload: { map, set },
+  };
+  const result = await executeProviderCheck(mockAdapter(async () => retainedResponse), request, context);
+  assert.equal(result.outcome, 'verified');
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.rawIdentity, '');
+  assert.deepEqual([...binary], [0, 0, 0, 0]);
+});
+
+test('bounds provider-output Map and Set cleanup when entries are primitive values', async () => {
+  class CountingMap extends Map {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  class CountingSet extends Set {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  const map = new CountingMap(Array.from({ length: 12_000 }, (_, index) => [index, index]));
+  const set = new CountingSet(Array.from({ length: 12_000 }, (_, index) => index));
+  await executeProviderCheck(mockAdapter(async () => ({ ...structuredClone(validResult), rawPayload: { container: map } })), request, context);
+  await executeProviderCheck(mockAdapter(async () => ({ ...structuredClone(validResult), rawPayload: { container: set } })), request, context);
+  assert.ok(map.iterated <= 9_996);
+  assert.ok(set.iterated <= 9_996);
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+});

@@ -19,6 +19,7 @@ export interface CountryProductCoverage {
   status: CoverageStatus;
   supportedSubjectTypes: readonly ('person' | 'business' | 'transaction')[];
   assuranceLevels: readonly string[];
+  /** Explicit provider selection order. The first compatible enabled adapter wins. */
   approvedAdapterKeys: readonly string[];
   policyVersion: string;
   effectiveFrom: string;
@@ -146,13 +147,18 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
     throw new CoverageUnavailableError();
   }
 
-  const adapter = adapters.find((candidate) =>
-    coverage.approvedAdapterKeys.includes(candidate.adapterKey) &&
-    candidate.status === 'enabled' &&
-    candidate.countryCodes.includes(coverage.countryCode) &&
-    candidate.productIds.includes(coverage.productId) &&
-    candidate.assuranceLevels.includes(request.assuranceLevel) &&
-    (request.verificationKind === undefined || candidate.capabilities?.verificationKinds.includes(request.verificationKind) === true));
+  // The coverage record, not runtime array order, owns provider priority.
+  // This keeps routing deterministic when adapters are registered in a different
+  // order across otherwise equivalent service instances.
+  const adapter = coverage.approvedAdapterKeys
+    .map((adapterKey) => adapters.find((candidate) => candidate.adapterKey === adapterKey))
+    .find((candidate) => candidate !== undefined &&
+      candidate.status === 'enabled' &&
+      candidate.countryCodes.includes(coverage.countryCode) &&
+      candidate.productIds.includes(coverage.productId) &&
+      candidate.assuranceLevels.includes(request.assuranceLevel) &&
+      (request.verificationKind === undefined ||
+        candidate.capabilities?.verificationKinds.includes(request.verificationKind) === true));
   if (!adapter) throw new CoverageUnavailableError();
   return { coverage, adapter };
 }

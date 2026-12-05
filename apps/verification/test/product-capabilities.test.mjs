@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { PRODUCT_CAPABILITIES, getProductCapability, getPublicProductCapability } from '../dist/product-capabilities.js';
+import { PRODUCT_CAPABILITIES, getProductCapability, getPublicProductCapability, validateProductCapabilityRegistry } from '../dist/product-capabilities.js';
 import { createVerificationServer } from '../dist/server.js';
 
 const CATALOG_URL = new URL('../../../packages/verification-cli/catalog/products.json', import.meta.url);
@@ -27,6 +27,13 @@ test('capabilities distinguish partial implementations from request-contract-onl
     assert.equal(item.operationalStatus, 'disabled');
     assert.ok(item.supportedOperations.length > 0);
     assert.ok(item.supportedVerificationKinds.length > 0);
+    assert.ok(item.supportedSubjectTypes.length > 0);
+    assert.equal(item.supportedOperations.length, 1);
+    assert.equal(item.supportedOperations[0], item.requiredScope);
+    assert.equal(item.consentRequired, true);
+    assert.equal(item.countryApprovalRequired, true);
+    assert.equal(item.providerApprovalRequired, true);
+    assert.equal(item.customerDataRetention, 'none');
   }
 });
 
@@ -34,7 +41,9 @@ test('public capability responses are defensive copies', () => {
   const copy = getPublicProductCapability('kyc');
   assert.ok(copy);
   copy.supportedVerificationKinds.push('unexpected');
+  copy.supportedSubjectTypes.push('transaction');
   assert.equal(getProductCapability('kyc')?.supportedVerificationKinds.includes('unexpected'), false);
+  assert.equal(getProductCapability('kyc')?.supportedSubjectTypes.includes('transaction'), false);
 });
 
 test('capability endpoint returns truthful implementation and provider status', async (t) => {
@@ -51,6 +60,11 @@ test('capability endpoint returns truthful implementation and provider status', 
   assert.equal(payload.capability.providerIntegrationStatus, 'not_configured');
   assert.equal(payload.capability.operationalStatus, 'disabled');
   assert.deepEqual(payload.capability.supportedOperations, ['verification:email']);
+  assert.equal(payload.capability.requiredScope, 'verification:email');
+  assert.deepEqual(payload.capability.supportedSubjectTypes, ['individual']);
+  assert.equal(payload.capability.evidencePolicy, 'reference_only');
+  assert.equal(payload.capability.customerDataRetention, 'none');
+  assert.equal(payload.capability.providerApprovalRequired, true);
 });
 
 test('capability endpoint rejects products absent from the catalogue', async (t) => {
@@ -62,4 +76,28 @@ test('capability endpoint rejects products absent from the catalogue', async (t)
   const response = await fetch(`http://127.0.0.1:${address.port}/v1/products/not-a-product/capabilities`);
   assert.equal(response.status, 404);
   assert.equal((await response.json()).error.code, 'product_not_found');
+});
+
+
+test('capability registry rejects scope drift and unsafe activation claims', () => {
+  assert.doesNotThrow(() => validateProductCapabilityRegistry());
+  const original = getPublicProductCapability('email-verification');
+  assert.ok(original);
+  assert.throws(() => validateProductCapabilityRegistry([{
+    ...original,
+    requiredScope: 'verification:create',
+    supportedOperations: ['verification:create'],
+  }]), /invalid or unsafe entry/);
+  assert.throws(() => validateProductCapabilityRegistry([{
+    ...original,
+    operationalStatus: 'enabled',
+  }]), /invalid or unsafe entry/);
+});
+
+test('capability policies distinguish evidence, reference-only and transaction products', () => {
+  assert.equal(getProductCapability('kyc')?.evidencePolicy, 'required');
+  assert.equal(getProductCapability('age-verification')?.evidencePolicy, 'reference_only');
+  assert.equal(getProductCapability('transaction-monitoring')?.evidencePolicy, 'transaction_context');
+  assert.deepEqual(getProductCapability('kyb')?.supportedSubjectTypes, ['business']);
+  assert.deepEqual(getProductCapability('travel-rule')?.supportedSubjectTypes, ['transaction']);
 });
