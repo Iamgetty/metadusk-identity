@@ -4,12 +4,15 @@ import { readFile } from 'node:fs/promises';
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
 
-async function credentialsFrom(env, fetchImpl) {
+async function credentialsFrom(env, fetchImpl, now = new Date()) {
   // Explicit static credentials remain supported for controlled local tests only.
   const accessKeyId = env.AWS_ACCESS_KEY_ID;
   const secretAccessKey = env.AWS_SECRET_ACCESS_KEY;
   const sessionToken = env.AWS_SESSION_TOKEN;
   if (accessKeyId || secretAccessKey) {
+    if (env.NODE_ENV === 'production') {
+      throw new Error('Static AWS credentials are prohibited in production; use the isolated workload role.');
+    }
     if (!accessKeyId || !secretAccessKey) throw new Error('Both AWS access key fields are required.');
     return { accessKeyId, secretAccessKey, sessionToken };
   }
@@ -51,7 +54,7 @@ async function credentialsFrom(env, fetchImpl) {
   const value = await response.json();
   if (!value?.AccessKeyId || !value?.SecretAccessKey || !value?.Token ||
       !value?.Expiration || !Number.isFinite(Date.parse(value.Expiration)) ||
-      Date.parse(value.Expiration) <= Date.now() + 30000) {
+      Date.parse(value.Expiration) <= now.getTime() + 30000) {
     throw new Error('ECS task-role credential response is incomplete or expired.');
   }
   return {
@@ -109,7 +112,7 @@ export function createEmailDeliveryProvider({ env = process.env, fetchImpl = glo
   const endpoint = new URL('https://email.' + region + '.amazonaws.com');
 
   const request = async ({ method = 'POST', path, payload = {} }) => {
-    const credentials = await credentialsFrom(env, fetchImpl);
+    const credentials = await credentialsFrom(env, fetchImpl, clock());
     const body = method === 'GET' ? '' : JSON.stringify(payload);
     const url = new URL(path, endpoint);
     const headers = signedHeaders({ method, url, body, region, credentials, now: clock() });
