@@ -7,29 +7,29 @@
       "name": "readOnlyMTSProductionHostQualification",
       "inputs": {
         "runCommand": [
-          "set +e",
+          "set +e\nset -o pipefail",
           "echo MTS_RUNTIME_UNIT",
-          "systemctl show mts-runtime.service --no-pager --property=LoadState,ActiveState,SubState,User,Group,NoNewPrivileges,ProtectSystem,ProtectHome,PrivateTmp,PrivateDevices,PrivateNetwork,RestrictAddressFamilies,IPAddressDeny,LimitCORE,MemoryMax,MemorySwapMax,CPUQuota,TasksMax,UMask,FragmentPath",
+          "systemctl show mts-runtime.service --no-pager --property=LoadState,ActiveState,SubState,User,Group,NoNewPrivileges,ProtectSystem,ProtectHome,PrivateTmp,PrivateDevices,PrivateNetwork,RestrictAddressFamilies,IPAddressDeny,LimitCORE,MemoryMax,MemorySwapMax,CPUQuota,TasksMax,UMask,FragmentPath || echo MTS_PROBE_ERROR:systemd_runtime_unit",
           "echo MTS_CONTAINER_METADATA",
-          "docker inspect mts-production-qualification mts-parser-sidecar | python3 -c 'import json,sys; [print(x[\"Name\"], \"state=\"+x[\"State\"][\"Status\"], \"health=\"+(x[\"State\"].get(\"Health\",{}).get(\"Status\",\"not-configured\")), \"image=\"+x[\"Config\"][\"Image\"], \"log_driver=\"+x[\"HostConfig\"][\"LogConfig\"][\"Type\"], \"readonly_rootfs=\"+str(x[\"HostConfig\"][\"ReadonlyRootfs\"]), \"network=\"+x[\"HostConfig\"][\"NetworkMode\"], \"memory_bytes=\"+str(x[\"HostConfig\"][\"Memory\"]), \"memory_swap_bytes=\"+str(x[\"HostConfig\"][\"MemorySwap\"]), \"pids_limit=\"+str(x[\"HostConfig\"][\"PidsLimit\"])) for x in json.load(sys.stdin)]'",
+          "docker inspect mts-production-qualification mts-parser-sidecar | python3 -c 'import json,sys; [print(x[\"Name\"], \"state=\"+x[\"State\"][\"Status\"], \"health=\"+(x[\"State\"].get(\"Health\",{}).get(\"Status\",\"not-configured\")), \"image=\"+x[\"Config\"][\"Image\"], \"log_driver=\"+x[\"HostConfig\"][\"LogConfig\"][\"Type\"], \"readonly_rootfs=\"+str(x[\"HostConfig\"][\"ReadonlyRootfs\"]), \"network=\"+x[\"HostConfig\"][\"NetworkMode\"], \"memory_bytes=\"+str(x[\"HostConfig\"][\"Memory\"]), \"memory_swap_bytes=\"+str(x[\"HostConfig\"][\"MemorySwap\"]), \"pids_limit=\"+str(x[\"HostConfig\"][\"PidsLimit\"])) for x in json.load(sys.stdin)]' || echo MTS_PROBE_ERROR:container_metadata",
           "echo HOST_KERNEL_AND_ARCHITECTURE",
-          "uname -srm",
+          "uname -srm || echo MTS_PROBE_ERROR:host_kernel",
           "echo TRANSIENT_FILESYSTEMS",
-          "findmnt -n -o TARGET,FSTYPE,OPTIONS --target /run",
-          "findmnt -n -o TARGET,FSTYPE,OPTIONS --target /tmp",
+          "findmnt -n -o TARGET,FSTYPE,OPTIONS --target /run || echo MTS_PROBE_ERROR:run_filesystem",
+          "findmnt -n -o TARGET,FSTYPE,OPTIONS --target /tmp || echo MTS_PROBE_ERROR:tmp_filesystem",
           "echo HOST_SWAP_METADATA",
-          "cat /proc/swaps",
+          "cat /proc/swaps || echo MTS_PROBE_ERROR:host_swap",
           "echo CGROUP_SWAP_LIMIT",
-          "cat /sys/fs/cgroup/memory.swap.max",
+          "cat /sys/fs/cgroup/memory.swap.max || echo MTS_PROBE_ERROR:cgroup_swap_limit",
           "echo CORE_DUMP_POLICY",
-          "sysctl -n kernel.core_pattern fs.suid_dumpable",
-          "systemd-analyze cat-config systemd/coredump.conf | grep -E '^[[:space:]]*(Storage|ProcessSizeMax|ExternalSizeMax|JournalSizeMax|MaxUse)='",
+          "sysctl -n kernel.core_pattern fs.suid_dumpable || echo MTS_PROBE_ERROR:kernel_core_dump_policy",
+          "systemd-analyze cat-config systemd/coredump.conf | grep -E '^[[:space:]]*(Storage|ProcessSizeMax|ExternalSizeMax|JournalSizeMax|MaxUse)=' || echo MTS_PROBE_ERROR:systemd_coredump_config",
           "echo LOGGING_AND_TELEMETRY_SERVICES",
           "systemctl is-active systemd-journald rsyslog syslog-ng amazon-cloudwatch-agent fluent-bit",
           "echo LISTENING_SOCKET_METADATA",
-          "ss -lntup",
+          "ss -lntup || echo MTS_PROBE_ERROR:listening_sockets",
           "echo SYSTEMD_VERSION",
-          "systemctl --version"
+          "systemctl --version || echo MTS_PROBE_ERROR:systemd_version"
         ]
       }
     }
