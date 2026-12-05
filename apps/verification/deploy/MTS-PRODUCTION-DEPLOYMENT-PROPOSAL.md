@@ -171,3 +171,40 @@ The security group has no ingress rules. Its only egress is TCP and UDP port 784
 **Cost boundary:** the VPC, subnets, route tables, security group, Amazon-provided IPv6 allocation and egress-only Internet Gateway do not add hourly resource charges. Data transfer charges may apply if a workload sends traffic; this is not a guarantee of zero total AWS bill. No workload has been attached, so no traffic or data-transfer charge has been initiated by this setup.
 
 **Remaining constraints:** the security group intentionally does not yet permit SSM, ECR/image pulls, Secrets Manager/KMS or Smile ID. Do not broaden egress to `0.0.0.0/0` or `::/0`. Before compute is launched, design a zero-recurring-cost-compatible and auditable SSM/image delivery path, confirm whether IPv6-only operation is supported by the selected AMI and all required AWS/provider endpoints, and obtain explicit approval for any unavoidable compute, storage, logging or data-transfer charges. No production host is running in this VPC yet.
+
+
+## 11. IPv6-only control-plane and image-delivery qualification
+
+A documentation review of current AWS service endpoint support establishes that several required services have IPv6-capable public endpoints:
+
+- **Systems Manager:** AWS documents IPv6-only outbound endpoints as `ssm.${region}.api.aws`, `ssmmessages.${region}.api.aws` and `ec2messages.${region}.api.aws`. SSM Agent initiates these connections; no inbound instance rule is required. In eu-north-1, the required operational path must at minimum cover SSM and ssmmessages; ec2messages applicability depends on the agent/region behavior. See [AWS SSM VPC connectivity guidance](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html) and [message API behavior](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-setting-up-messageAPIs.html).
+- **Private ECR image pulls:** AWS documents IPv6 dual-stack API endpoint `ecr.eu-north-1.api.aws` and OCI/Docker registry endpoint `<registry-id>.dkr-ecr.eu-north-1.on.aws`. AWS states that ECR access over IPv6 has no additional IPv6 access charge. See [ECR IPv6 request guidance](https://docs.aws.amazon.com/AmazonECR/latest/userguide/ecr-requests.html) and [regional endpoint list](https://docs.aws.amazon.com/general/latest/gr/ecr.html).
+- **S3:** AWS documents dual-stack S3 endpoints for IPv6 requests, which may be relevant to agent updates or image/layer delivery dependencies. See [S3 IPv6 access](https://docs.aws.amazon.com/AmazonS3/latest/developerguide/ipv6-access.html).
+- **Secrets Manager:** AWS documents dual-stack public endpoints supporting IPv4 and IPv6, including the regional endpoint naming pattern used by Secrets Manager. See [Secrets Manager access](https://docs.aws.amazon.com/secretsmanager/latest/userguide/asm_access.html).
+
+**This is service capability evidence, not a tested host connectivity result.** No production host exists in this VPC, and no live endpoint reachability test has been run from its subnets.
+
+### Security-group constraint and decision
+
+The current production security group deliberately allows only Cloudflare Tunnel TCP/UDP 7844. The documented AWS service endpoints require HTTPS/TCP 443. Security groups accept IP/CIDR destinations, not hostname-based allowlists; adding broad `::/0` TCP 443 would defeat the current egress boundary. AWS endpoint IPv6 address sets can change, so hard-coding a few DNS answers is not an acceptable durable allowlist.
+
+The following options are therefore **not approved or implemented**:
+
+1. Broad IPv6 TCP 443 egress.
+2. Paid interface VPC endpoints or NAT/network firewall resources, because they introduce recurring charges and conflict with the zero-recurring-cost constraint.
+3. A host-based proxy as a presumed solution: it still needs a separately reviewed, enforceable network path and cannot be treated as a secure boundary merely because it applies hostname rules.
+4. Adding AWS service CIDRs or DNS-resolved addresses to the security group without an update/rotation mechanism and explicit security review.
+
+### Current qualification result
+
+| Capability | Documentation status | Production VPC status |
+| --- | --- | --- |
+| Cloudflare Tunnel transport | IPv6 endpoint ranges and TCP/UDP 7844 documented | Narrow egress configured; no workload test |
+| SSM Session Manager | IPv6-only service endpoints documented | Blocked by current SG egress policy; not tested |
+| Private ECR pulls | IPv6 dual-stack API and OCI endpoints documented | Blocked by current SG egress policy; not tested |
+| S3 dependencies | IPv6 dual-stack endpoints documented | Blocked by current SG egress policy; not tested |
+| Secrets Manager | IPv6-capable dual-stack endpoint documented | Blocked by current SG egress policy; not tested |
+| KMS | Exact production call path and IPv6 policy not qualified | Not allowed; not tested |
+| Smile ID production API | Partner endpoint IPv6 capability not evidenced | Not allowed; not tested |
+
+**Decision:** there is not yet a qualified zero-recurring-cost path for SSM administration, private image pulls and production secret retrieval that preserves the current deny-by-default egress boundary. Do not launch an EC2 host into this VPC on the assumption that IPv6 support alone solves network access. First obtain an approved design that provides narrowly enforceable HTTPS egress without broad CIDR access, or revise the budget constraint explicitly. Smile ID endpoint IPv6 support must be verified against partner documentation or a partner-approved endpoint test before it is included in any network policy.
