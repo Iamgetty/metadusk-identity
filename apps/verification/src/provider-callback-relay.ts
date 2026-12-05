@@ -172,7 +172,7 @@ function mapAction(action: string, value: string): MtsVerificationEvent['verific
   else return undefined;
 
   const normalized = value.toLowerCase();
-  const status = ['verified', 'passed', 'approved'].includes(normalized)
+  const status = ['verified', 'passed', 'approved', 'completed'].includes(normalized)
     ? 'passed'
     : ['failed', 'rejected'].includes(normalized)
       ? 'failed'
