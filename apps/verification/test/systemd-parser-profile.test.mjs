@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const socketUnit = readFileSync(new URL('../deploy/systemd/metadusk-evidence-parser.socket', import.meta.url), 'utf8');
 const serviceUnit = readFileSync(new URL('../deploy/systemd/metadusk-evidence-parser@.service', import.meta.url), 'utf8');
 const journalProfile = readFileSync(new URL('../deploy/systemd/60-metadusk-no-persistence-journald.conf.example', import.meta.url), 'utf8');
+const coredumpProfile = readFileSync(new URL('../deploy/systemd/90-metadusk-no-coredump.conf.example', import.meta.url), 'utf8');
 
 function section(source, name) {
   const start = source.indexOf(`[${name}]`);
@@ -83,6 +84,17 @@ test('production parser API requires the isolated socket and rejects inline-mode
   assert.equal(source.includes("METADUSK_PARSER_ALLOW_INLINE_CHILD !== 'true'"), false);
   assert.ok(source.includes('validateEvidenceViaSocket'));
   assert.ok(source.includes('isTrustedParserSocket'));
+});
+
+test('dedicated-host coredump profile disables persistent and journal-backed dumps', () => {
+  const coredump = section(coredumpProfile, 'Coredump');
+  for (const directive of [
+    'Storage=none',
+    'ProcessSizeMax=0',
+    'ExternalSizeMax=0',
+    'JournalSizeMax=0',
+    'MaxUse=0',
+  ]) assert.ok(coredump.includes(directive), 'missing coredump directive: ' + directive);
 });
 
 test('dedicated-host journal profile disables storage and all configured forwarding', () => {
