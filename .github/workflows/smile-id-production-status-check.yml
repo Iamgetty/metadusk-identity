@@ -1,0 +1,118 @@
+name: Smile ID production authority status check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: smile-id-production-status-check
+  cancel-in-progress: false
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::661406600284:role/MetaduskSmileIdStatusCheckTemporary
+          aws-region: eu-north-1
+          role-duration-seconds: 900
+      - name: Query Smile ID status without exposing credentials
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.parse, urllib.request, urllib.error, subprocess
+
+          secret_text = subprocess.check_output([
+              "aws", "secretsmanager", "get-secret-value",
+              "--secret-id", "metadusk/production/verification/smile-id",
+              "--query", "SecretString", "--output", "text"
+          ], text=True)
+          secret = json.loads(secret_text)
+          secret_text = None
+
+          def normalize(k):
+              return re.sub(r"[^a-z0-9]", "", k.lower())
+
+          normalized = {normalize(k): v for k, v in secret.items()}
+          def pick(candidates):
+              for key in candidates:
+                  if key in normalized and isinstance(normalized[key], (str, int)):
+                      return str(normalized[key])
+              return None
+
+          partner_id = pick(["partnerid", "smileidpartnerid", "smilepartnerid"])
+          api_key = pick(["apikey", "smileidapikey", "smileapikey"])
+          if not partner_id or not api_key:
+              print("STOP: expected partner ID/API key fields were not identified; no provider call made.")
+              sys.exit(2)
+
+          base = "https://api.smileidentity.com"
+          req = urllib.request.Request(
+              base + "/v3/token",
+              data=None,
+              headers={
+                  "SmileID-Partner-ID": partner_id,
+                  "SmileID-API-Key": api_key,
+                  "Accept": "application/json"
+              },
+              method="POST"
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  token_body = json.loads(response.read())
+          except Exception as exc:
+              print("STOP: token exchange failed; HTTP detail suppressed (" + type(exc).__name__ + ").")
+              sys.exit(3)
+
+          token = token_body.get("token")
+          if not isinstance(token, str) or not token:
+              print("STOP: token response did not contain a usable token.")
+              sys.exit(4)
+
+          targets = [
+              ("NG","BANK_ACCOUNT"),("NG","BVN"),("NG","BVN_MFA"),("NG","DRIVERS_LICENSE"),
+              ("NG","NATIONAL_ID"),("NG","NIN"),("NG","NIN_SLIP"),("NG","NIN_V2"),
+              ("NG","PASSPORT"),("NG","PHONE_NUMBER"),("NG","VOTER_ID"),
+              ("KE","ALIEN_CARD"),("KE","DRIVERS_LICENSE"),("KE","KRA_PIN"),("KE","NATIONAL_ID"),
+              ("KE","NATIONAL_ID_NO_PHOTO"),("KE","PASSPORT"),("KE","PHONE_NUMBER"),("KE","TAX_INFORMATION"),
+              ("ZA","NATIONAL_ID"),("ZA","NATIONAL_ID_NO_PHOTO"),("ZA","PHONE_NUMBER"),("ZA","REFUGEE_ID"),
+              ("GH","DRIVERS_LICENSE"),("GH","GHANA_CARD"),("GH","GHANA_CARD_NO_PHOTO"),("GH","NEW_VOTER_ID"),
+              ("GH","PASSPORT"),("GH","PHONE_NUMBER"),("GH","SSNIT"),("GH","VOTER_ID"),
+              ("UG","NATIONAL_ID_NO_PHOTO"),("UG","PHONE_NUMBER")
+          ]
+
+          results = []
+          for country, id_type in targets:
+              query = urllib.parse.urlencode({"country": country, "id_type": id_type})
+              status_req = urllib.request.Request(
+                  base + "/v3/services/id_status?" + query,
+                  headers={"SmileID-Token": token, "Accept":"application/json"},
+                  method="GET"
+              )
+              try:
+                  with urllib.request.urlopen(status_req, timeout=20) as response:
+                      payload = json.loads(response.read())
+                      results.append({
+                          "country":country, "id_type":id_type, "http_status":response.status,
+                          "last_checked":payload.get("last_checked"),
+                          "last_check_status":payload.get("last_check_status"),
+                          "last_known_status":payload.get("last_known_status"),
+                          "last_hour_success_rate":payload.get("last_hour_success_rate"),
+                          "last_check_success_rate":payload.get("last_check_success_rate")
+                      })
+              except urllib.error.HTTPError as exc:
+                  results.append({"country":country,"id_type":id_type,"http_status":exc.code,"status":"unavailable_or_unrecognized"})
+              except Exception as exc:
+                  results.append({"country":country,"id_type":id_type,"status":"request_error","error_type":type(exc).__name__})
+
+          token = None
+          partner_id = None
+          api_key = None
+          print(json.dumps({"scope":"ID authority availability only; not partner product entitlement or verification","results":results}, indent=2))
+          PY
