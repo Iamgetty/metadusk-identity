@@ -100,6 +100,47 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  dii-email-egress:
+    image: node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+    container_name: metadusk-dii-email-egress
+    user: "1000:1000"
+    command:
+      - node
+      - /proxy/email-egress-proxy.mjs
+    volumes:
+      - ./staging/email-egress-proxy.mjs:/proxy/email-egress-proxy.mjs:ro
+    networks:
+      identity-private: {}
+      identity-egress:
+        gw_priority: 1
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
   identity:
     build:
       context: ..
@@ -118,7 +159,7 @@ services:
       IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
       IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-staging/signing-key-provider.mjs
       IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-staging/account-security-rate-limiter.mjs
-      IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: /opt/metadusk-identity-staging/email-delivery-provider.mjs
+      IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: /app/src/cloudflare-email-delivery-provider.mjs
       IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE: /var/lib/metadusk-identity/signing-key.pem
       IDENTITY_STAGING_SMTP_HOST: mailpit
       IDENTITY_STAGING_SMTP_PORT: "1025"
@@ -132,6 +173,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      dii-email-egress:
+        condition: service_healthy
     networks:
       - identity-private
     volumes:
@@ -166,6 +209,9 @@ networks:
   identity-private:
     name: metadusk-dii-private
     internal: true
+  identity-egress:
+    name: metadusk-dii-egress
+    driver: bridge
 
 volumes:
   metadusk_identity_pgdata:
