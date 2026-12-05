@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, createServer as createNetServer } from 'node:net';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createSyntheticPdf } from './synthetic-pdf.mjs';
 import { createSyntheticMrzPng } from './synthetic-mrz-png.mjs';
 import { createSmileIdWebApiAdapter } from '../dist/smile-id-webapi-adapter.js';
 import { createSmileIdSignature } from '../dist/smile-id-auth.js';
-import { createVerificationServer } from '../dist/server.js';
+import { createVerificationServer, enforceProductionLaunchPolicy } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
 process.env.NODE_ENV = 'test';
@@ -33,6 +36,90 @@ async function withServer(fn) {
   try { await fn(`http://127.0.0.1:${address.port}`); }
   finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 }
+
+
+test('standalone launch policy overrides inherited development, test and unset environments', () => {
+  const development = { NODE_ENV: 'development' };
+  enforceProductionLaunchPolicy(development);
+  assert.equal(development.NODE_ENV, 'production');
+
+  const testEnvironment = { NODE_ENV: 'test' };
+  enforceProductionLaunchPolicy(testEnvironment);
+  assert.equal(testEnvironment.NODE_ENV, 'production');
+
+  const unsetEnvironment = {};
+  enforceProductionLaunchPolicy(unsetEnvironment);
+  assert.equal(unsetEnvironment.NODE_ENV, 'production');
+});
+
+test('standalone executable enforces production no-persistence policy for hostile or missing NODE_ENV', async () => {
+  const cases = ['development', 'test', undefined];
+  for (const inheritedNodeEnv of cases) {
+    const portReservation = createNetServer();
+    await new Promise((resolve, reject) => portReservation.listen(0, '127.0.0.1', error => error ? reject(error) : resolve()));
+    const address = portReservation.address();
+    if (!address || typeof address === 'string') throw new Error('Could not reserve a loopback port.');
+    const port = address.port;
+    await new Promise((resolve, reject) => portReservation.close(error => error ? reject(error) : resolve()));
+
+    const childEnv = { ...process.env, HOST: '127.0.0.1', PORT: String(port) };
+    if (inheritedNodeEnv === undefined) delete childEnv.NODE_ENV;
+    else childEnv.NODE_ENV = inheritedNodeEnv;
+
+    const entrypoint = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/server.js');
+    const child = spawn(process.execPath, [entrypoint], {
+      env: childEnv,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4_096); });
+    let exited = false;
+    child.once('exit', () => { exited = true; });
+
+    try {
+      let baseUrl;
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        if (exited) throw new Error(`Standalone service exited before readiness (NODE_ENV=${inheritedNodeEnv ?? 'unset'}): ${stderr}`);
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/health/live`, { signal: AbortSignal.timeout(500) });
+          if (response.ok) { baseUrl = `http://127.0.0.1:${port}`; break; }
+        } catch { /* The child may still be starting. */ }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.ok(baseUrl, `Standalone service did not become live (NODE_ENV=${inheritedNodeEnv ?? 'unset'}): ${stderr}`);
+
+      const readiness = await fetch(`${baseUrl}/health/verification-ready`);
+      assert.equal(readiness.status, 503);
+      const readinessBody = await readiness.json();
+      assert.equal(readinessBody.checks.releasePolicy, 'blocked_no_persistence');
+
+      const verification = await fetch(`${baseUrl}/v1/products/kyc/verifications`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${'a'.repeat(40)}`,
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(verification.status, 503);
+      assert.equal((await verification.json()).error.code, 'verification_disabled_by_no_persistence_policy');
+    } finally {
+      if (!exited) {
+        child.kill('SIGTERM');
+        let stopTimer;
+        try {
+          await Promise.race([
+            once(child, 'exit'),
+            new Promise((_, reject) => { stopTimer = setTimeout(() => reject(new Error('Standalone service did not stop after SIGTERM.')), 5_000); }),
+          ]);
+        } finally {
+          if (stopTimer) clearTimeout(stopTimer);
+        }
+      }
+    }
+  }
+});
 
 test('configures bounded HTTP header, body and keep-alive deadlines', () => {
   const server = createVerificationServer();
