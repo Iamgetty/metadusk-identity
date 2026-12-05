@@ -1,91 +1,97 @@
-# Smile ID API catalogue and integration qualification
+# Smile ID reference catalogue for MTS
 
-Status: **research completed; no production activation or provider configuration changed.**
+Status: **provider-integration research only; no production activation or provider configuration changed.**
 
-Research date: 2026-12-05  
-Repository baseline: `3483ac2d8aa83f584e6399a4506b3d25b189a445`
+Research date: 2026-12-05
 
-## Executive finding
+## Architecture decision
 
-The earlier request for a manually supplied list of document identifiers was too broad. Smile ID exposes unauthenticated service-catalogue endpoints for supported ID types and supported document types. These should be queried and recorded as the public technical catalogue rather than asking the customer to transcribe values from a dashboard.
+Metadusk Trust Services (MTS) is Metadusk's provider-independent verification infrastructure. It is **not a clone of Smile ID**, and this project does not intend to reproduce Smile ID's customer database, dashboard, account model, commercial workflows, or full product suite.
 
-The public catalogue is not the same as the partner account's entitlement. The authenticated ID-status endpoint and a controlled sandbox qualification are needed to establish which ID authorities are currently available to this partner account. Production account access must not be inferred from public catalogue presence.
+Smile ID is an external verification source. MTS may use:
+- Smile ID's public reference catalogue to discover supported identity/document types and their technical identifiers.
+- Smile ID's verification service to submit an authorized verification request and receive its result.
+- Other approved verification sources through separate provider adapters when required.
 
-## Relevant Smile ID service endpoints
+MTS owns the provider-neutral integration boundary, request validation, policy enforcement, normalized result contract, error handling and operational controls. It must not claim that a person is verified merely because an ID type appears in a public catalogue.
 
-The current Smile ID V3 server SDK documents these service endpoints:
+MTS remains stateless under the current architecture decision. Durable identity profiles, verification evidence, case state, audit records and retention/deletion obligations remain with the customer-owned authority. Do not introduce an MTS-owned identity database or copy Smile ID's private customer data.
 
-- `GET /v3/services/supported_id_types?country=NG` — supported KYC ID types, including type identifier, label, validation regex, required fields and optional bank code. The endpoint is unauthenticated.
-- `GET /v3/services/supported_documents?country_code=NG` — public document catalogue. The endpoint is unauthenticated.
-- `GET /v3/services/id_status?country=NG&id_type=NIN` — ID authority availability/status. This endpoint is authenticated.
+## Scope of this change
 
-Repeat the first two requests for each launch country: `NG`, `KE`, `ZA`, `GH`, `EG`, `UG`, `RW`, and `SN`.
+This pull request adds a **read-only discovery client** for Smile ID's public technical reference catalogue. It does not implement a new verification workflow, copy a database, enable a provider, or change runtime behavior.
 
-Official/maintained references:
-- Smile ID Go SDK service API documentation: https://pkg.go.dev/github.com/smileidentity/smileid-sdk-go/v12
-- Smile ID Go SDK supported-ID response model: https://pkg.go.dev/github.com/smileidentity/smileid-sdk-go/v12/generated/models
-- Smile ID supported-document catalogue: https://smile.id/supported-documents
-- Smile ID Kenya National ID technical example (`NATIONAL_ID`): https://docs.usesmileid.com/supported-id-types/for-individuals-kyc/backed-by-id-authority/supported-countries/kenya/national-id
+The client is useful for resolving exact provider identifiers and document metadata without hardcoding guessed values. The returned catalogue is reference data only; it is not a verification result and does not grant entitlement.
 
-The SDK describes the public service catalogue endpoints as unauthenticated and the ID-status endpoint as authenticated. Public catalogue results are technical discovery only; they do not establish partner-account production entitlement.
+## Smile ID public reference endpoints
 
-## What the current Metadusk code actually implements
+The maintained Smile ID server SDK documents these unauthenticated service endpoints:
 
-### Basic KYC
+- `GET /v3/services/supported_id_types?country=NG` — supported KYC ID types, including provider identifier, label, validation regex, required fields and optional bank code.
+- `GET /v3/services/supported_documents?country_code=NG` — public document reference catalogue.
 
-`apps/verification/src/smile-id-client.ts` implements a Basic KYC request to:
+The authenticated `GET /v3/services/id_status?country=NG&id_type=NIN` endpoint reports partner-account ID authority status. It is separate from the public catalogue and is not called by this client.
+
+Repeat the public catalogue requests for the agreed launch countries: `NG`, `KE`, `ZA`, `GH`, `EG`, `UG`, `RW`, and `SN`.
+
+Maintained references:
+- Smile ID Go SDK service API: https://pkg.go.dev/github.com/smileidentity/smileid-sdk-go/v12
+- Smile ID Go SDK response models: https://pkg.go.dev/github.com/smileidentity/smileid-sdk-go/v12/generated/models
+- Smile ID supported-document reference page: https://smile.id/supported-documents
+
+## Existing Smile ID verification adapter
+
+The repository already contains a Basic KYC integration in `apps/verification/src/smile-id-client.ts`:
 
 - `POST /v1/id_verification`
 - `partner_params.job_type: 5`
-- `country`, `id_type`, and `id_number`
-- optional name, date-of-birth and gender comparison fields
+- country, ID type and ID number, with optional comparison fields.
 
-It accepts an `idType` only when `SmileIdIdTypeRegistry.isEnabled(countryCode, idType)` returns true.
+The adapter checks the fail-closed `SmileIdIdTypeRegistry` before submitting an ID type. The registry is configuration/policy, not a mirror of Smile ID's database.
 
-### ID-type activation guard
+The separate legacy WebAPI integration in `smile-id-webapi.ts` and `smile-id-webapi-adapter.ts` uses `/v1/upload` for SmartSelfie registration/authentication. It is not the Basic KYC ID-number verification request. Keep these distinct.
 
-`apps/verification/src/smile-id-id-types.ts` loads `SMILE_ID_ENABLED_ID_TYPES_JSON`. Each country entry requires exact `idTypes`, an explicit partner activation assertion, opaque evidence reference, UTC confirmation date and `partner_admin` confirmation source. The default registry is empty and fail-closed.
+The V3 token helper currently targets sandbox. This catalogue client does not change that helper or the existing verification adapter.
 
-### Legacy WebAPI SmartSelfie
+## Catalogue client and safeguards
 
-`apps/verification/src/smile-id-webapi.ts` and `smile-id-webapi-adapter.ts` implement the legacy `/v1/upload` flow. The configured job types are 2 (SmartSelfie authentication) and 4 (SmartSelfie registration), and the image type IDs are 0 or 2. This is not the Basic KYC ID-number request and must not be treated as document KYC activation.
+`apps/verification/src/smile-id-public-catalogue.ts` retrieves the two public catalogue endpoints for one of the eight agreed launch countries. It validates response content type and size, country binding, identifier shape, duplicate identifiers and document metadata. It uses bounded timeouts, rejects redirects and disables caching.
 
-### V3 token helper
+`apps/verification/src/smile-id-public-catalogue.test.ts` contains synthetic tests for valid results, invalid countries, malformed/duplicate/cross-country entries, HTTP/content-type/size errors and absent country entries.
 
-`apps/verification/src/smile-id-v3-auth.ts` currently mints V3 tokens against the sandbox origin only. It does not implement production V3 verification requests or public service-catalogue retrieval.
+The client:
+- sends no credentials or identity data;
+- does not call the authenticated ID-status endpoint;
+- does not submit verification jobs;
+- does not persist or replicate catalogue data;
+- does not activate a country, ID type, product or provider route.
 
-## Public catalogue client added in this change
+A live eight-country catalogue snapshot has **not** yet been retrieved in this environment. Synthetic tests are not evidence of live provider responses. Do not represent the catalogue as fetched until an outbound-enabled environment has successfully run the client and the results have been reviewed.
 
-`apps/verification/src/smile-id-public-catalogue.ts` now implements a read-only client for both unauthenticated V3 catalogue endpoints. It is limited to the eight agreed launch countries and validates the response content type, body size, country binding, identifier formats, duplicate identifiers and document metadata. It uses bounded timeouts, rejects redirects, disables caching, and has no credential, persistence or activation path.
+## Verification and activation boundaries
 
-`apps/verification/src/smile-id-public-catalogue.test.ts` adds synthetic tests for valid results, invalid countries, malformed and duplicate entries, country mismatches, HTTP/content-type/size failures, and missing document-catalogue results.
+A public catalogue entry only tells us that Smile ID documents a technical identifier. It does not prove that a particular partner account has access to that authority or product, nor does it prove a submitted identity is valid.
 
-The client is implemented but the live public endpoint responses have not yet been retrieved in this environment. Therefore no actual eight-country catalogue snapshot is claimed or embedded in source control. The client must be run in an approved environment and its output reviewed before a country/document matrix is accepted.
+Actual verification must use the approved Smile ID verification endpoint through the existing provider adapter, with:
+- exact identifiers taken from the provider's current catalogue;
+- the agreed partner authorization and account configuration;
+- input validation and consent/legal basis enforced by the calling product;
+- normalized provider outcomes, with unavailable, inconclusive and failed outcomes kept distinct from verified;
+- no raw identity documents, ID numbers, credentials or provider payloads written to logs.
 
-## What cannot be inferred from public data
+Do not build a parallel MTS identity database, copy Smile ID's private database, or make MTS's public API mimic Smile ID's API. Keep Smile-specific request/response handling inside the Smile ID adapter and expose only MTS's provider-neutral contract to callers.
 
-- Whether an ID type is enabled for Metadusk's partner account in sandbox or production.
-- Whether an ID authority is currently reachable for this partner account.
-- Whether Basic KYC, Enhanced KYC, Biometric KYC, document verification, face matching and liveness are all entitled for each country.
-- Whether production credentials are accepted by a particular endpoint.
-- Whether the current customer contract and country-specific processing terms authorize each intended use.
+## Release decision
 
-The authenticated `id_status` endpoint and approved partner-account configuration are the proper sources for account-specific status. Production credentials must not be read, copied into source control, logged, or exposed to retrieve these values without a separately approved secret-use procedure.
+- Keep the existing provider and country gates fail-closed until exact catalogue identifiers and applicable account configuration have been verified.
+- Do not derive activation settings from labels or public catalogue presence alone.
+- Do not switch sandbox to production or change the production no-persistence gate in this PR.
+- Do not submit real identity documents or live verification jobs as part of catalogue research.
+- Do not add MTS-owned persistence or recurring infrastructure as part of this work.
 
-## Release and safety decision
+## Remaining work
 
-- Do not populate `SMILE_ID_ENABLED_ID_TYPES_JSON` from guessed mappings or display labels.
-- Do not convert public document catalogue presence into a live country/product route.
-- Do not change the production no-persistence gate.
-- Do not switch the Smile ID runtime from sandbox to production.
-- Do not submit real identity documents or live jobs as part of catalogue research.
-- Keep the eight-country launch cohort disabled until the public catalogue snapshot, account-specific authority status, product entitlements, security qualification and independent review are complete.
-
-## Remaining qualification work
-
-1. Execute the public catalogue client for all eight countries from an environment with outbound access to Smile ID's public API and review the returned snapshot.
-2. Separately qualify authenticated `id_status` results and partner-account product entitlements through the approved partner account. This step requires an approved, narrowly scoped use of the production credential; no secret value should be displayed or committed.
-3. Compare the account-specific ID-type and product results against the intended launch scope, then record only non-sensitive evidence metadata.
-4. Keep the country/product registry disabled until the account-specific results, product entitlements, security qualification and independent review are complete.
-
-Do not silently auto-enable any provider route from public catalogue results.
+1. Run the public catalogue client for all eight countries in an outbound-enabled environment and review the real response snapshot.
+2. Confirm that the existing Smile ID adapter's configured identifiers match the provider's current reference catalogue and the partner-approved scope.
+3. Exercise the existing adapter in sandbox using synthetic/test identities and verify normalized outcomes, failure handling and logging redaction.
+4. Keep production activation, secrets access, deployment and customer traffic as separately controlled operations requiring their own authorization and security qualification.
