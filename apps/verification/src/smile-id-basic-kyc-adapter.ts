@@ -55,7 +55,7 @@ export function createSmileIdBasicKycAdapter(
           tenant,
           resolverRuntime.signing,
           resolverTransport,
-          { audience: options.audience ?? 'metadusk-mts-basic-kyc', signal },
+          { audience: options.audience ?? 'metadusk-mts-basic-kyc', ...(signal ? { signal } : {}) },
         );
         const providerResult = await submitSmileIdBasicKyc(configuration, attributes, {
           idTypeRegistry,
