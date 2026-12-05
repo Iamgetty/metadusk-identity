@@ -27,7 +27,8 @@ function ipv6IsPublic(address: string): boolean {
       value.startsWith('fe8') || value.startsWith('fe9') ||
       value.startsWith('fea') || value.startsWith('feb') ||
       value.startsWith('ff') || !/^([23])[0-9a-f]{3}:/.test(value) ||
-      value.startsWith('2001:db8:') || value.startsWith('2002:') ||
+      value.startsWith('2001:0:') || value.startsWith('2001:2:') ||
+      value.startsWith('2001:db8:') || value.startsWith('2002:') || value.startsWith('3fff:') ||
       value.startsWith('2001:10:') || value.startsWith('2001:20:')) return false;
   return true;
 }
@@ -157,6 +158,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
         reject(error);
       });
       req.once('close', () => signal.removeEventListener('abort', abort));
+      if (signal.aborted) { abort(); reject(abortError()); return; }
       req.setTimeout(5_000, () => req.destroy(new Error('Customer resolver timed out.')));
       req.end(body);
     });
