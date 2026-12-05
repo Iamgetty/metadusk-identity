@@ -124,7 +124,7 @@ export async function validateCreateVerificationRequest(
       Date.parse(value.consent.capturedAt) > now.getTime() + MAX_FUTURE_CONSENT_SKEW_MS ||
       typeof value.consent.noticeVersion !== 'string' ||
       value.consent.noticeVersion.length < 1 || value.consent.noticeVersion.length > MAX_NOTICE_VERSION ||
-      !Array.isArray(value.evidence) || value.evidence.length < (EVIDENCE_FREE_KINDS.has(value.kind) ? 0 : 1) ||
+      !Array.isArray(value.evidence) || value.evidence.length < (EVIDENCE_FREE_KINDS.has(value.kind) || value.kind === 'government_id' ? 0 : 1) ||
       value.evidence.length > MAX_EVIDENCE_ITEMS || !value.evidence.every(validEvidence)) {
     throw new VerificationRequestValidationError();
   }
@@ -166,7 +166,7 @@ export async function validateCreateVerificationRequest(
     if (totalBytes > MAX_TOTAL_EVIDENCE_BYTES) throw new VerificationRequestValidationError();
   }
 
-  const requiresFront = value.kind === 'individual_identity' || value.kind === 'government_id' || value.kind === 'face_match';
+  const requiresFront = value.kind === 'individual_identity' || value.kind === 'face_match';
   const evidenceFreePersonalCheck = PERSONAL_IDENTITY_KINDS.has(value.kind);
   const requiresSelfie = value.kind === 'face_match' || value.kind === 'liveness';
   const requiresBusinessDocument = value.kind === 'business_registry' || value.kind === 'business_ownership';
