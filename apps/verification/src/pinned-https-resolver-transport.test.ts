@@ -11,7 +11,7 @@ test('rejects private, loopback, link-local and special-use IPv4 destinations', 
 
 test('accepts global IPv6 and rejects private or special-use IPv6', () => {
   assert.equal(isPublicResolverAddress('2606:4700:4700::1111', 6), true);
-  for (const address of ['::1', 'fc00::1', 'fd00::1', 'fe80::1', 'ff02::1', '2001:db8::1', '::ffff:127.0.0.1']) {
+  for (const address of ['::1', 'fc00::1', 'fd00::1', 'fe80::1', 'ff02::1', '2001:db8::1', '2001:0db8:0000:0000:0000:0000:0000:0001', '2001:0000::1', '2002::1', '3fff::1', '::ffff:127.0.0.1']) {
     assert.equal(isPublicResolverAddress(address, 6), false, address);
   }
 });
