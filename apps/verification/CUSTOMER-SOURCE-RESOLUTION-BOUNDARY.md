@@ -19,9 +19,9 @@ Introduce a **customer-controlled, tenant-bound source resolver** as a private s
 1. The integrator submits the existing public request with its opaque subject reference and consent.
 2. MTS authenticates the tenant and validates product, country, consent, route and scope gates before resolution.
 3. A resolver endpoint and authentication material are provisioned out-of-band in trusted tenant runtime configuration. The request cannot supply or override a resolver URL, credential, header or callback destination.
-4. MTS sends a minimal resolution request containing a random one-time resolution ID, opaque subject reference, requested attribute set, product, country, consent timestamp and notice version. It does not send a provider name or ask the resolver to return unrelated profile data.
-5. The customer-controlled resolver authenticates MTS, verifies that the tenant owns the reference and that the recorded consent authorizes this specific purpose, then returns only the allowlisted attributes required for the selected route.
-6. MTS validates the response against a strict product/provider input schema and immediately passes the values to the selected internal provider adapter in the same request lifecycle.
+4. MTS creates a short-lived, cryptographically random challenge and sends a signed resolution request containing the challenge ID, expiry, audience, opaque subject reference, requested attribute set, product, country and consent timestamp/notice version. It does not send a provider name or ask the resolver to return unrelated profile data.
+5. The customer-controlled resolver authenticates MTS, verifies the request signature/audience/expiry, verifies that the tenant owns the reference and that the recorded consent authorizes this specific purpose, then atomically marks the challenge consumed in the customer's own authority before returning only the allowlisted attributes.
+6. The resolver returns a signed response envelope bound to the exact challenge ID, tenant, subject reference, product, country, consent version and expiry. MTS verifies the resolver signature against a pre-registered tenant key and validates the response against a strict product/provider input schema before immediately passing the values to the selected internal provider adapter in the same request lifecycle.
 7. The provider adapter returns a provider-neutral normalized result. MTS discards the resolver response, provider request and raw provider response on completion or failure.
 8. The customer receives only the normal MTS result and remains responsible for durable correlation, audit, retention, deletion, appeals and downstream decisions.
 
@@ -33,7 +33,7 @@ This is a proposed interface boundary, not permission to activate any resolver, 
 - Never request a complete customer profile, identity-document image or biometric unless a separately approved product contract explicitly requires it.
 - Resolver response must be bounded by a small configured byte limit, strict content type, strict UTF-8/JSON parsing, schema validation, duplicate-key rejection where supported, and a short timeout.
 - Reject redirects. Use authenticated TLS server-to-server transport; credentials are selected from trusted tenant configuration, never caller input.
-- Bind each response to the one-time resolution ID, tenant, subject reference, product, country, consent record and expiry. Reject replay, stale responses, mismatches and extra fields.
+- Use a signed, short-lived challenge with a unique ID and explicit audience. The customer's resolver must atomically consume each challenge in its own authority before releasing attributes; MTS must verify the signed response binds to that challenge and reject stale, mismatched or extra fields. Because MTS is stateless, it must not claim fleet-wide replay prevention from a process-local nonce cache. The customer-owned challenge-consumption record is the authoritative single-use control.
 - Require a purpose-specific consent assertion and ensure the customer resolver re-checks the consent record at resolution time. Consent captured in the MTS request is not proof that the customer's own consent record is valid.
 - Do not put source attributes in URLs, query strings, logs, traces, metrics, exception messages, callback payloads, analytics or support telemetry.
 - Do not persist resolver requests/responses, provider payloads, evidence, or raw identifiers. No database, queue, object store, cache, filesystem spool or process-restart recovery is introduced.
@@ -76,7 +76,7 @@ Not sufficient for providers such as Smile ID Basic KYC that require the actual 
 ## Security and privacy gates before implementation
 
 - Threat model covering tenant isolation, SSRF, resolver endpoint takeover, credential rotation, replay, confused-deputy attacks, consent revocation, response substitution, timing and denial of service.
-- SSRF controls: resolver destinations must be provisioned and allowlisted by trusted operations; reject loopback, link-local, private and metadata-service destinations unless an explicitly reviewed private network route is configured; pin DNS resolution safely and revalidate redirects (which should be rejected).
+- SSRF controls: resolver destinations must be provisioned by trusted operations, use HTTPS, and match an exact tenant-bound host/port/path policy. Reject redirects, URL user-info, IP-literal hosts, loopback, link-local, multicast, unspecified and cloud metadata destinations. Resolve DNS at connection time, validate every returned address against the approved egress policy, and pin the validated address for that connection while preserving TLS hostname verification. Private destinations are denied by default; any private-network route requires an explicitly reviewed network path and exact destination allowlist. Do not permit arbitrary customer-supplied URLs.
 - Independent review of the tenant configuration model, authentication, schema validation, redaction and memory lifecycle.
 - Data protection assessment and customer contract language establishing controller/processor roles, purpose limitation, lawful basis, retention and deletion responsibilities.
 - Provider contract and country/ID-type entitlement checks remain separate. A public catalogue entry or customer resolver response does not prove provider entitlement.
@@ -89,7 +89,7 @@ MTS can orchestrate provider-specific checks without becoming the source of iden
 
 ## Implementation sequence if separately approved
 
-1. Define versioned resolver request/response schemas and attribute allowlists.
+1. Define versioned signed challenge/response envelopes, atomic customer-side challenge consumption, resolver key registration/rotation, and attribute allowlists.
 2. Threat-model and independently review tenant-bound endpoint configuration and authentication.
 3. Implement a resolver client with bounded transport, strict validation, cancellation, redaction and best-effort cleanup; keep it unregistered by default.
 4. Add synthetic tests for tenant/subject/product/country/consent binding, replay, malformed/oversized responses, redirects, timeouts, cancellation and secret/data leakage.
