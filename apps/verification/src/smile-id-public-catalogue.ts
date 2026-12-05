@@ -13,11 +13,22 @@ export interface SmileIdPublicIdType {
   bankCode?: string;
 }
 
+export interface SmileIdPublicDocumentSubtype {
+  id: string;
+  name: string;
+  example: readonly string[];
+  format: number;
+  hasBack: boolean;
+  displayStandalone: boolean;
+}
+
 export interface SmileIdPublicDocumentType {
   code: string;
   name: string;
   example: readonly string[];
   hasBack: boolean;
+  format?: number;
+  subTypes?: readonly SmileIdPublicDocumentSubtype[];
 }
 
 export interface SmileIdPublicDocumentCountry {
@@ -107,7 +118,6 @@ function parseIdTypes(value: unknown, countryCode: MivcLaunchCountryCode): reado
     if (!isRecord(entry) ||
         entry.country !== countryCode ||
         typeof entry.type !== 'string' || !/^[A-Z][A-Z0-9_-]{0,63}$/.test(entry.type) ||
-        seen.has(entry.type) ||
         typeof entry.label !== 'string' || entry.label.length < 1 || entry.label.length > 160 ||
         typeof entry.regex !== 'string' || entry.regex.length > 512 ||
         !Array.isArray(entry.required_fields) || entry.required_fields.length > 64 ||
@@ -115,7 +125,9 @@ function parseIdTypes(value: unknown, countryCode: MivcLaunchCountryCode): reado
         (entry.bank_code !== undefined && typeof entry.bank_code !== 'string')) {
       throw new SmileIdPublicCatalogueError();
     }
-    seen.add(entry.type);
+    const uniqueKey = JSON.stringify([entry.type, entry.regex, entry.required_fields, entry.bank_code ?? null]);
+    if (seen.has(uniqueKey)) throw new SmileIdPublicCatalogueError();
+    seen.add(uniqueKey);
     return Object.freeze({
       country: countryCode,
       type: entry.type,
