@@ -59,8 +59,11 @@ The DII email relay still has an outstanding Metadusk-domain issue:
 - `apps/identity-core/cloudflare/metadusk-dii-email-relay.mjs` hardcodes the AWS workload OIDC issuer as `https://dii-aws-oidc.trademate.cfd/aws-email-oidc` and derives its JWKS URL from that issuer.
 - The dedicated Cloudflare tunnel currently has separate `dii-aws-oidc.trademate.cfd` and `dii-aws-oidc-token.trademate.cfd` ingress rules; the token route has an Access audience restriction.
 - This is not the DII/MTS shared application hostname, but it still uses a TradeMate domain for Metadusk infrastructure and must be migrated before DII launch.
-- The likely shared-host path shape is `/aws-email-oidc/.well-known/openid-configuration`, `/aws-email-oidc/jwks` and `/aws-email-oidc/token` on the existing Metadusk Worker hostname. Before implementation, verify the Worker forwards the Access assertion header and protect only the token path with an equivalent Cloudflare Access service-auth policy. Do not remove the existing tunnel routes until the new path is deployed and end-to-end verified.
-- No tunnel, Access application, DNS, relay Worker or email configuration was changed during this work.
+- The shared-host path shape is confirmed by the live DII backend router: `/aws-email-oidc/.well-known/openid-configuration`, `/aws-email-oidc/jwks` and `/aws-email-oidc/token` route to DII at the existing shared hostname. The live edge Worker forwards `Cf-Access-Jwt-Assertion` because it copies incoming headers and does not strip that header.
+- Cloudflare documents path-based Access protection for a specific `workers.dev` hostname/path. A new self-hosted Access application can therefore protect only `metadusk-identity.metadusk.workers.dev/aws-email-oidc/token`, preserving public DII root/JWKS and MTS `/mts/` paths.
+- [PR #128](https://github.com/Iamgetty/metadusk-identity/pull/128) implements the code/template side of this migration and fails closed unless the exact shared Metadusk issuer is configured. It is stacked on PR #126 and remains open, unmerged and awaiting independent review.
+- The new Access application/audience and runtime configuration have not been created. Do not remove the existing tunnel routes or Access application until the shared-host JWKS, Access denial and authorized service-token token request are verified end to end.
+- No tunnel, Access application, DNS, relay Worker deployment or email configuration was changed during this work.
 
 The relay remains test-only: the Worker source fixes the sender to `onboarding@resend.dev` and the recipient to `delivered@resend.dev`. This is not production email delivery.
 
