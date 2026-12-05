@@ -1,6 +1,6 @@
 # Smile ID public country/document catalogue — qualification record
 
-Status: **public catalogue presence confirmed for all eight planned markets. The project owner has confirmed partner approval for the eight launch countries and intended ID/biometric checks. Exact account-level API ID-type identifiers and evidence references have not yet been recorded in the protected runtime configuration; no country or ID type is activated by this document alone.**
+Status: **public catalogue presence confirmed for all eight planned markets. The project owner confirmed on 2026-12-04 that Smile ID partner approval covers all eight launch countries, intended identity document types and biometric checks. Exact machine-readable country-to-API-ID mappings, partner evidence references and authenticated partner entitlement checks remain unverified; no country or ID type is activated by this document alone.**
 
 Checked: 2026-12-03.
 
@@ -67,9 +67,10 @@ The project owner has confirmed that partner approval has been granted for all e
 ## Release decision
 
 - Public catalogue presence: **confirmed for all eight countries**.
-- Partner approval for the eight-country cohort: **confirmed by project owner**.
-- Exact API ID-type identifiers in runtime configuration: **not yet recorded/qualified**.
-- Product/biometric/liveness coverage: **partner approval confirmed by project owner; exact per-country technical mappings remain to be recorded**.
+- Partner approval: **owner-confirmed for all eight countries, intended identity document types and biometric checks (2026-12-04); signed partner evidence not attached**.
+- Exact API ID-type identifiers: **not yet mapped to the approved partner scope or recorded in protected runtime configuration**.
+- Authenticated partner entitlement / ID authority status: **not yet verified**.
+- Product/biometric/liveness coverage: **owner-confirmed in scope; exact per-country API job mappings still require qualification**.
 - Sandbox execution: **not performed**.
 - MTS provider/country activation: **disabled**.
 
