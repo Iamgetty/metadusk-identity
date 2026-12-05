@@ -2,6 +2,9 @@ name: Smile ID production authority status check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ops/smile-id-production-status-check-20261205
 
 permissions:
   contents: read
