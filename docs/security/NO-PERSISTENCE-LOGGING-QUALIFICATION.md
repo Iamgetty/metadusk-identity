@@ -2,7 +2,7 @@
 
 Status: **OPEN — deployment evidence required**
 Last reconciled: 2026-12-05
-Current source baseline: `fc9566aac05fe8a6bde82ee4ed5f2a474a6e7683` (PR #110 merge)
+Current source baseline: `579a84fd4e48bb30d44efa308ceb75e39a14c983` (PR #114 merge)
 
 ## Objective
 
@@ -17,16 +17,20 @@ Reviewed the current `main` versions of:
 - `apps/verification/src/server.ts`
 - `apps/verification/src/provider-execution.ts`
 - `apps/verification/src/sensitive-memory.ts`
+- `apps/verification/src/provider-callback-relay.ts`
+- `apps/verification/src/smile-id-webapi.ts`
+- `apps/identity-core/src/http-server.mjs` (reviewed separately as the DII service, not as part of the MTS verification workload)
 - `apps/verification/deploy/systemd/60-metadusk-no-persistence-journald.conf.example`
 - `apps/identity-core/deploy/nginx/metadusk-identity.conf.example`
 
 Findings:
 
-1. The verification HTTP server has no request-body, authorization-header, raw-provider-response or raw-error logging call. Its normal startup message contains only the bind host and port.
-2. Provider errors are normalized to a generic error; arbitrary provider exception text is not copied into the HTTP response. Provider results are reduced to an allowlisted response shape.
-3. The reference Nginx configuration disables access logging.
-4. The example journald drop-in disables persistent journal storage and forwarding to syslog, kernel log, console and wall.
-5. The evidence parser systemd unit sends stderr to null and uses the socket for stdout.
+1. The MTS verification HTTP server has no per-request access-log call and does not log request bodies, authorization headers, raw provider responses or raw provider errors. It includes a random request ID in responses, but does not write request-level records. Its standalone startup path writes fixed status messages to stdout: one when sandbox credentials are loaded and one with the configured bind host and port. These messages do not include credential values; the effective stdout/stderr sink still requires host-level verification.
+2. MTS provider errors are normalized to generic errors; arbitrary provider exception text is not copied into HTTP responses. Provider results are reduced to an allowlisted response shape. The Smile ID provider-response readers are bounded, and the callback relay forwards only normalized events; these source controls do not prove external logging/telemetry sinks are disabled.
+3. DII is a separate service. Its HTTP server's default structured request logger writes only a generated request ID, method, status code and duration. It does not include request path/query, headers, IP address, request body, identity claims or tokens. This is DII operational metadata, not MTS verification evidence; its stdout destination and retention must be reviewed independently.
+4. The reference Nginx configuration disables access logging.
+5. The example journald drop-in disables persistent journal storage and forwarding to syslog, kernel log, console and wall.
+6. The evidence parser systemd unit sends stderr to null and uses the socket for stdout.
 
 These are source/template observations only, not proof of deployed configuration. The current qualification baseline includes the dedicated-host-only coredump example added in PR #110; it remains reference-only and has not been installed. No running service, host, Cloudflare zone, AWS account, logging backend or telemetry vendor was inspected.
 
