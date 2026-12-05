@@ -90,6 +90,16 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
     assert.ok(cleanupCalls.filter(call => call.sql.includes('customer_identity_oauth_codes')).length >= 2,
       'pending and authorization-code creation must both clean expired codes');
     assert.ok(cleanupCalls.every(call => call.values[0] === 'trademate-sandbox'), 'expiry cleanup must remain tenant-scoped');
+    await store.oauthState.revokeConsent('mdi_ext_subject', 'mdi_app_test');
+    const consentRevocation = FakePool.instance.calls.find(call =>
+      call.sql.includes("SELECT tenant_id,jti,client_id,'oidc_access'") &&
+      call.sql.includes('customer_identity_oauth_issued'),
+    );
+    assert.deepEqual(consentRevocation.values, [
+      'trademate-sandbox', 'mdi_ext_subject', 'mdi_app_test', Math.floor(Date.now() / 1000),
+    ], 'consent revocation must bind tenant, identity, client and expiry placeholders');
+    assert.ok(FakePool.instance.calls.some(call => call.sql === 'COMMIT'),
+      'consent revocation must commit after inserting tenant-scoped token revocations');
     assert.equal(await store.healthCheck(), true);
     await store.close();
   } finally {
