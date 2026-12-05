@@ -22,6 +22,8 @@ export function clearSensitiveMemory(value: unknown): void {
       }
       if (current instanceof Map) {
         for (const [key, item] of current) {
+          if (visited >= 10_000) break;
+          visited += 1;
           clear(key, depth + 1);
           clear(item, depth + 1);
         }
