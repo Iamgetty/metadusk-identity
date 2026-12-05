@@ -17,7 +17,7 @@ AWS Secrets Manager already contains `metadusk/identity/providers/smileid/sandbo
 Never place credential values in source, command arguments, logs, CI output or ordinary environment variables.
 
 The existing `deploy/prepare-smileid-secret-runtime.sh` streams the secret directly into a protected file on host `/run` tmpfs. The application reads it as UID 65532, read-only. Use:
-- `SMILE_ID_CREDENTIALS_FILE=/run/metadusk-secrets/smile-id.json`
+- `SMILE_ID_CREDENTIALS_FILE=/run/metadusk-mts-secrets/smile-id.json`
 - `SMILE_ID_ENVIRONMENT=sandbox`
 
 Do not also set `SMILE_ID_PARTNER_ID` or `SMILE_ID_API_KEY` when using the credential file.
@@ -26,6 +26,11 @@ Do not also set `SMILE_ID_PARTNER_ID` or `SMILE_ID_API_KEY` when using the crede
 Sandbox origin: `https://testapi.smileidentity.com`.
 
 Existing Basic KYC uses `POST /v1/id_verification`, with V1 HMAC signing. Do not switch it to V3 by changing the hostname or adding a V3 token header; V3 requires a separate product adapter and contract qualification.
+
+## Provider sandbox access restrictions
+Smile ID's current sandbox guidance states that sandbox jobs are free, but NIN and BVN ID types remain restricted until the Smile ID account's KYC is complete and its wallet is funded; the restriction applies in both sandbox and production. Where those account prerequisites are not complete, Smile ID documents `VOTER_ID` as the sandbox test alternative. This is a provider-side access rule and does not override project-owner approval for the launch-country scope.
+
+Before selecting the sandbox fixture, the operator must confirm the exact ID type exposed to this partner account in its sandbox portal. Do not assume that NIN/BVN access is enabled merely because partner approval was confirmed, and do not silently substitute VOTER_ID for a launch-country production ID type. Official guidance: https://help.usesmileid.com/hc/en-us/articles/52752790849681-Sandbox-Access-and-Testing and https://docs.usesmileid.com/developer-resources/essentials/testing-in-sandbox.
 
 ## Basic KYC activation prerequisites
 The adapter stays disabled unless all of these are satisfied:
@@ -68,7 +73,7 @@ It is constructed disabled by default. Do not enable jobs until product entitlem
 3. Validate resolver key files and tenant registrations without logging endpoints or key material.
 4. Validate country/type activation JSON against the fail-closed registry.
 5. Run unit and contract tests with synthetic fixtures.
-6. Submit a provider-approved sandbox fixture only after the provider's sandbox test identity/document and permitted test procedure are confirmed.
+6. Confirm the partner-account sandbox ID type and follow Smile ID's current sandbox testing guide; use only provider-approved test data (never real customer identity data).
 7. Verify response signature, correlation, normalized outcome and sensitive-data scrubbing.
 8. For async products, qualify callback signature, replay/correlation and customer relay with synthetic callback fixtures before a provider job.
 9. Capture redacted evidence only: image digest, config version, sandbox environment, non-PII fixture reference, timestamp, normalized outcome and test run. Never capture credentials, raw identity values, images, selfies or full provider payloads.
