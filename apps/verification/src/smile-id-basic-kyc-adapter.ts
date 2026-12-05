@@ -1,5 +1,5 @@
 import type { SmileIdConfiguration } from './smile-id-auth.js';
-import { submitSmileIdBasicKyc } from './smile-id-client.js';
+import { submitSmileIdBasicKyc, type SmileIdFetch } from './smile-id-client.js';
 import type { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import type { CreateVerificationRequest } from './contracts.js';
@@ -21,7 +21,7 @@ export function createSmileIdBasicKycAdapter(
   idTypeRegistry: SmileIdIdTypeRegistry,
   resolverRuntime: CustomerSourceResolverRuntime,
   resolverTransport: CustomerSourceResolverTransport,
-  options: { enabled?: boolean; audience?: string } = {},
+  options: { enabled?: boolean; audience?: string; fetcher?: SmileIdFetch } = {},
 ): RuntimeProviderAdapter | undefined {
   const countryCodes = idTypeRegistry.getConfiguredCountries();
   if (countryCodes.length === 0) return undefined;
@@ -60,6 +60,7 @@ export function createSmileIdBasicKycAdapter(
         const providerResult = await submitSmileIdBasicKyc(configuration, attributes, {
           idTypeRegistry,
           ...(signal ? { signal } : {}),
+          ...(options.fetcher ? { fetcher: options.fetcher } : {}),
         });
         const reasonCode = providerResult.outcome === 'verified'
           ? 'IDENTITY_MATCH'
