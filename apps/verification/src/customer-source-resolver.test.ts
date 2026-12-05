@@ -115,7 +115,7 @@ test('rejects a response with extra source attributes', async () => {
         expiresAt: challenge.expiresAt,
         attributes: { countryCode: 'NG', idType: 'NIN', idNumber: 'SYNTHETIC-0001', fullProfile: 'must-not-pass' },
       };
-      return new Response(JSON.stringify({ payload, signature: sign(null, Buffer.from(JSON.stringify(payload)), f.responseKeys.privateKey).toString('base64url') }),
+      return new Response(JSON.stringify({ payload, signature: sign(null, Buffer.from(canonicalJson(payload)), f.responseKeys.privateKey).toString('base64url') }),
         { status: 200, headers: { 'content-type': 'application/json' } });
     },
   };
@@ -144,7 +144,7 @@ test('rejects duplicate JSON keys in the signed resolver response', async () => 
         expiresAt: challenge.expiresAt,
         attributes: { countryCode: 'NG', idType: 'NIN', idNumber: 'SYNTHETIC-0001' },
       };
-      const signature = sign(null, Buffer.from(JSON.stringify(payload)), f.responseKeys.privateKey).toString('base64url');
+      const signature = sign(null, Buffer.from(canonicalJson(payload)), f.responseKeys.privateKey).toString('base64url');
       const json = JSON.stringify({ payload, signature }).replace(
         '"idNumber":"SYNTHETIC-0001"',
         '"idNumber":"SYNTHETIC-0001","idNumber":"SYNTHETIC-0002"',
