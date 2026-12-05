@@ -56,7 +56,8 @@ function validPartnerId(value: string): boolean {
  * endpoint. The token is returned to the caller and is never cached,
  * persisted, logged, or shared with another verification request.
  *
- * This adapter is deliberately sandbox-only and does not submit a job.
+ * This helper supports the explicitly selected sandbox or production environment.
+ * It only mints authentication tokens and does not submit a verification job.
  */
 export async function mintSmileIdV3Token(
   configuration: SmileIdConfiguration,
