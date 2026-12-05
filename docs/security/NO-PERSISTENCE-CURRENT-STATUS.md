@@ -1,7 +1,7 @@
 # No-Persistence Qualification — Current Status
 
 **Status date:** 2026-12-05  
-**Current main baseline:** `2b52038086dce232d489abf289b00e73ec777300` (PR #113 merge)  
+**Current main baseline:** `9cde632a26dae5a39447b0a0f66837db7c2d06af` (PR #115 merge)  
 **Production decision:** **NOT APPROVED**
 
 This record distinguishes repository-level implementation and CI evidence from effective deployment and host evidence. A passing test or container build is not proof that a deployed host, kernel, cloud account, proxy or telemetry vendor enforces the same controls.
@@ -9,6 +9,7 @@ This record distinguishes repository-level implementation and CI evidence from e
 ## Current repository position
 
 - [PR #111](https://github.com/Iamgetty/metadusk-identity/pull/111) reconciled the NP-01 logging and telemetry qualification procedure. Synthetic-canary instructions are documented, but no actual host, Cloudflare, AWS, proxy or telemetry-vendor configuration was inspected. NP-01 remains operationally open.
+- [PR #115](https://github.com/Iamgetty/metadusk-identity/pull/115) reconciled the NP-01 source review against current `main`: MTS has no per-request access-log call and emits only fixed startup status messages; DII has a separate minimal structured request metadata logger (generated request ID, method, status and duration). MTS and DII are distinct workloads. Effective stdout/stderr destinations and all host/cloud/vendor telemetry sinks remain unverified. The PR passed all 11 exact-head CI jobs and received independent approval; it did not close NP-01 or establish deployment evidence.
 - [PR #112](https://github.com/Iamgetty/metadusk-identity/pull/112) merged the NP-02 runtime gate and NP-05 standalone startup qualification. It adds inherited-environment unit and child-process tests, explains the standalone executable versus reusable server factory, and documents the launch-path evidence inventory. All 12 exact-head checks passed and independent approval was recorded. This is source/CI evidence, not effective-host evidence.
 - [PR #113](https://github.com/Iamgetty/metadusk-identity/pull/113) reconciled the NP-03 memory-lifecycle and NP-04 parser failure-path qualification records. The underlying source cleanup was already present on main; the PR added qualification records and refreshed this status. All 12 exact-head checks passed and independent approval was recorded.
 - The parser implementation on current `main` includes bounded mutable-buffer lifecycle handling in `apps/verification/src/evidence-validation-process.ts` and `apps/verification/src/evidence-validation-child.ts`. JavaScript immutable strings, V8/native allocations, allocator reuse and host-level copies cannot be proven erased by these source changes.
