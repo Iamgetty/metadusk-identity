@@ -52,6 +52,18 @@ The inspection was limited to `eu-north-1`. It does not assert that no resources
 - The V3 token API specification documents 400/401/415/500 responses, not 403. The V3 Basic KYC synchronous endpoint documents 403 for product/ID-type authorization, source-IP allowlisting and production access. Provider confirmation is required before activation.
 - PR #125 adds environment-aware V3 token support and an authenticated ID-status client, with synthetic tests. It does not submit a live token request, ID-status query or verification job.
 
+## DII email relay domain boundary
+
+The DII email relay still has an outstanding Metadusk-domain issue:
+
+- `apps/identity-core/cloudflare/metadusk-dii-email-relay.mjs` hardcodes the AWS workload OIDC issuer as `https://dii-aws-oidc.trademate.cfd/aws-email-oidc` and derives its JWKS URL from that issuer.
+- The dedicated Cloudflare tunnel currently has separate `dii-aws-oidc.trademate.cfd` and `dii-aws-oidc-token.trademate.cfd` ingress rules; the token route has an Access audience restriction.
+- This is not the DII/MTS shared application hostname, but it still uses a TradeMate domain for Metadusk infrastructure and must be migrated before DII launch.
+- The likely shared-host path shape is `/aws-email-oidc/.well-known/openid-configuration`, `/aws-email-oidc/jwks` and `/aws-email-oidc/token` on the existing Metadusk Worker hostname. Before implementation, verify the Worker forwards the Access assertion header and protect only the token path with an equivalent Cloudflare Access service-auth policy. Do not remove the existing tunnel routes until the new path is deployed and end-to-end verified.
+- No tunnel, Access application, DNS, relay Worker or email configuration was changed during this work.
+
+The relay remains test-only: the Worker source fixes the sender to `onboarding@resend.dev` and the recipient to `delivered@resend.dev`. This is not production email delivery.
+
 ## MTS
 
 - The customer-owned source resolver and sandbox Basic KYC adapter are in PR #124, open and unmerged, with independent review requested.
