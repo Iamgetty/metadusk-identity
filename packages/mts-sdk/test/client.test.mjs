@@ -10,6 +10,21 @@ test('MTS SDK prefixes calls so shared gateway routes them to MTS',async()=>{
  assert.equal(new Headers(seen.init.headers).get('authorization'),`Bearer ${token}`);
  assert.equal(seen.init.cache,'no-store');
 });
+test('MTS SDK returns the typed product capability contract',async()=>{
+ const capability={
+  id:'kyc',implementationStatus:'partial',providerIntegrationStatus:'not_configured',
+  operationalStatus:'disabled',requiredScope:'verification:kyc',
+  supportedOperations:['verification:kyc'],supportedVerificationKinds:['government_id'],
+  supportedSubjectTypes:['individual'],evidencePolicy:'required',consentRequired:true,
+  countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',
+  notes:'Provider approval and production qualification remain outstanding.',
+ };
+ const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async(input)=>{
+  assert.equal(String(input),'https://identity.example/mts/v1/products/kyc/capabilities');
+  return new Response(JSON.stringify({capability}),{status:200});
+ }});
+ assert.deepEqual(await client.getProductCapabilities('kyc'),capability);
+});
 test('MTS SDK does not retry a disabled verification submission',async()=>{
  let calls=0;
  const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async()=>{calls++;return new Response(JSON.stringify({error:{code:'verification_disabled_by_no_persistence_policy',message:'Disabled'}}),{status:503});}});
