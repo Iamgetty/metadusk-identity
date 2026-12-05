@@ -6,6 +6,7 @@ import type { CustomerSourceResolverTransport } from './customer-source-resolver
 export type ResolverDnsLookup = (hostname: string) => Promise<readonly { address: string; family: number }[]>;
 
 function ipv4IsPublic(address: string): boolean {
+  if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(address)) return false;
   const parts = address.split('.').map(Number);
   if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
   const [a, b, c] = parts as [number, number, number, number];
@@ -17,19 +18,33 @@ function ipv4IsPublic(address: string): boolean {
   return true;
 }
 
-function ipv6IsPublic(address: string): boolean {
+function expandIpv6(address: string): number[] | undefined {
   const value = address.toLowerCase().split('%')[0]!;
-  // Only global unicast space is accepted. Special-purpose and transition
-  // ranges are denied conservatively rather than attempting to enumerate them.
-  if (!/^[0-9a-f:]+$/.test(value) || value.includes('.') ||
-      value === '::' || value === '::1' || value.startsWith('::ffff:') ||
-      value.startsWith('fc') || value.startsWith('fd') ||
-      value.startsWith('fe8') || value.startsWith('fe9') ||
-      value.startsWith('fea') || value.startsWith('feb') ||
-      value.startsWith('ff') || !/^([23])[0-9a-f]{3}:/.test(value) ||
-      value.startsWith('2001:0:') || value.startsWith('2001:2:') ||
-      value.startsWith('2001:db8:') || value.startsWith('2002:') || value.startsWith('3fff:') ||
-      value.startsWith('2001:10:') || value.startsWith('2001:20:')) return false;
+  if (!/^[0-9a-f:]+$/.test(value) || value.includes('.') || value.split('::').length > 2) return undefined;
+  const halves = value.split('::');
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const parse = (part: string): number | undefined =>
+    /^[0-9a-f]{1,4}$/.test(part) ? Number.parseInt(part, 16) : undefined;
+  const leftWords = left.map(parse);
+  const rightWords = right.map(parse);
+  if (leftWords.some(word => word === undefined) || rightWords.some(word => word === undefined)) return undefined;
+  const zeros = halves.length === 2 ? 8 - leftWords.length - rightWords.length : 0;
+  if ((halves.length === 1 && leftWords.length !== 8) || (halves.length === 2 && zeros < 1)) return undefined;
+  return [...leftWords as number[], ...Array(zeros).fill(0), ...rightWords as number[]];
+}
+
+function ipv6IsPublic(address: string): boolean {
+  const words = expandIpv6(address);
+  if (!words || words.length !== 8) return false;
+  const first = words[0]!;
+  // Only global unicast 2000::/3 is eligible. Reject the IANA special-purpose
+  // 2001::/23 block, 6to4, and the 3fff::/20 documentation prefix conservatively.
+  if (first < 0x2000 || first > 0x3fff ||
+      (first === 0x2001 && words[1]! <= 0x01ff) ||
+      first === 0x2002 || first === 0x3fff) return false;
+  // IPv4-mapped IPv6 is denied rather than reclassifying embedded addresses.
+  if (words.slice(0, 5).every(word => word === 0) && words[5] === 0xffff) return false;
   return true;
 }
 
