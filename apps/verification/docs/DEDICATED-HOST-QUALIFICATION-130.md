@@ -190,7 +190,7 @@
 - [ ] MTS-HQ-127: Require an independent security reviewer to inspect the host and parser evidence.
 - [ ] MTS-HQ-128: Require privacy and legal review of any remaining logging, crash, swap or provider-retention exposure.
 - [x] MTS-HQ-129: Keep the production verification gate closed until every required host and parser criterion is accepted.
-- [ ] MTS-HQ-130: Require explicit release approval before any provider activation, country enablement or production deployment.
+- [x] MTS-HQ-130: Obtain explicit project-owner release authorization. Owner approval for production release, provider scope and country rollout was confirmed on 2026-12-04; this closes the owner-authorization item only. It does not waive technical qualification, independent review evidence, exact-artifact checks or separate execution authorization.
 
 ## Automated CI and dedicated-host evidence
 
