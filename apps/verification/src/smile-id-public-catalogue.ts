@@ -156,7 +156,7 @@ function parseDocuments(value: unknown, countryCode: MivcLaunchCountryCode): Smi
     throw new SmileIdPublicCatalogueError();
   }
   const seen = new Set<string>();
-  const idTypes = entry.id_types.map((item: unknown) => {
+  const idTypes: SmileIdPublicDocumentType[] = entry.id_types.map((item: unknown): SmileIdPublicDocumentType => {
     if (!isRecord(item) ||
         typeof item.code !== 'string' ||
         (!(item.code === '' && item.name === 'Others') && !/^[A-Z][A-Z0-9_-]{0,63}$/.test(item.code)) ||
@@ -165,18 +165,18 @@ function parseDocuments(value: unknown, countryCode: MivcLaunchCountryCode): Smi
         !Array.isArray(item.example) || item.example.length > 20 ||
         !item.example.every((example: unknown) => typeof example === 'string' && example.length <= 160) ||
         typeof item.has_back !== 'boolean' ||
-        (item.format !== undefined && (!Number.isInteger(item.format) || item.format < 0 || item.format > 100)) ||
+        (item.format !== undefined && (typeof item.format !== 'number' || !Number.isInteger(item.format) || item.format < 0 || item.format > 100)) ||
         (item.sub_types !== undefined && (!Array.isArray(item.sub_types) || item.sub_types.length > 100))) {
       throw new SmileIdPublicCatalogueError();
     }
     seen.add(item.code);
-    const subTypes = item.sub_types?.map((subtype: unknown) => {
+    const subTypes: SmileIdPublicDocumentSubtype[] | undefined = (item.sub_types as unknown[] | undefined)?.map((subtype: unknown): SmileIdPublicDocumentSubtype => {
       if (!isRecord(subtype) ||
           typeof subtype.id !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(subtype.id) ||
           typeof subtype.name !== 'string' || subtype.name.length < 1 || subtype.name.length > 160 ||
           !Array.isArray(subtype.example) || subtype.example.length > 20 ||
           !subtype.example.every((example: unknown) => typeof example === 'string' && example.length <= 160) ||
-          !Number.isInteger(subtype.format) || subtype.format < 0 || subtype.format > 100 ||
+          typeof subtype.format !== 'number' || !Number.isInteger(subtype.format) || subtype.format < 0 || subtype.format > 100 ||
           typeof subtype.has_back !== 'boolean' ||
           typeof subtype.display_standalone !== 'boolean') {
         throw new SmileIdPublicCatalogueError();
@@ -185,7 +185,7 @@ function parseDocuments(value: unknown, countryCode: MivcLaunchCountryCode): Smi
         id: subtype.id,
         name: subtype.name,
         example: Object.freeze([...subtype.example] as string[]),
-        format: subtype.format,
+        format: subtype.format as number,
         hasBack: subtype.has_back,
         displayStandalone: subtype.display_standalone,
       });
