@@ -130,6 +130,65 @@ function readAttributes(value: unknown, countryCode: string): BasicKycSourceAttr
   };
 }
 
+function assertNoDuplicateJsonKeys(source: string): void {
+  let index = 0;
+  const whitespace = () => { while (/[\\s]/.test(source[index] ?? '')) index += 1; };
+  const stringToken = (): string => {
+    const start = index;
+    if (source[index] !== '"') throw new Error('Invalid JSON string.');
+    index += 1;
+    while (index < source.length) {
+      const char = source[index++]!;
+      if (char === '"') return JSON.parse(source.slice(start, index)) as string;
+      if (char === '\\\\') index += 1;
+    }
+    throw new Error('Unterminated JSON string.');
+  };
+  const value = (): void => {
+    whitespace();
+    if (source[index] === '{') {
+      index += 1;
+      whitespace();
+      const keys = new Set<string>();
+      if (source[index] === '}') { index += 1; return; }
+      while (index < source.length) {
+        whitespace();
+        const key = stringToken();
+        if (keys.has(key)) throw new Error('Duplicate JSON object key.');
+        keys.add(key);
+        whitespace();
+        if (source[index++] !== ':') throw new Error('Invalid JSON object.');
+        value();
+        whitespace();
+        const separator = source[index++];
+        if (separator === '}') return;
+        if (separator !== ',') throw new Error('Invalid JSON object.');
+      }
+      throw new Error('Unterminated JSON object.');
+    }
+    if (source[index] === '[') {
+      index += 1;
+      whitespace();
+      if (source[index] === ']') { index += 1; return; }
+      while (index < source.length) {
+        value();
+        whitespace();
+        const separator = source[index++];
+        if (separator === ']') return;
+        if (separator !== ',') throw new Error('Invalid JSON array.');
+      }
+      throw new Error('Unterminated JSON array.');
+    }
+    if (source[index] === '"') { stringToken(); return; }
+    const start = index;
+    while (index < source.length && !/[\\s,\\]}]/.test(source[index]!)) index += 1;
+    if (start === index) throw new Error('Invalid JSON value.');
+  };
+  value();
+  whitespace();
+  if (index !== source.length) throw new Error('Trailing JSON data.');
+}
+
 async function readBoundedJson(response: Response): Promise<unknown> {
   const type = response.headers.get('content-type') ?? '';
   const length = response.headers.get('content-length');
@@ -159,7 +218,7 @@ async function readBoundedJson(response: Response): Promise<unknown> {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     try {
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);\n      const parsed = JSON.parse(text) as unknown;\n      assertNoDuplicateJsonKeys(text);\n      return parsed;
     } catch { throw new CustomerSourceResolutionError(); }
     finally { bytes.fill(0); }
   } finally {
