@@ -181,3 +181,25 @@ test('does not follow customer endpoint redirects and returns a generic failure'
   }), CustomerCallbackDeliveryError);
   assert.equal(redirectMode, 'error');
 });
+
+test('final SmartSelfie callbacks cannot approve without liveness and face-match checks', async () => {
+  const incompleteActions = [
+    { Verify_ID_Number: 'Verified', Selfie_Check: 'Passed' },
+    { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed' },
+  ];
+  for (const Actions of incompleteActions) {
+    let deliveredBody = '';
+    await relayProviderCallback(providerConfiguration, key, stateToken(), {
+      ...callback(),
+      Actions,
+    }, {
+      now: () => now,
+      fetcher: async (_input, init) => {
+        deliveredBody = String(init?.body);
+        return new Response(null, { status: 204 });
+      },
+    });
+    const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
+    assert.equal(event.verification.outcome, 'inconclusive');
+  }
+});
