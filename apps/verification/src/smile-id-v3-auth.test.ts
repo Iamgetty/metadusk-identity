@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mintSmileIdV3SandboxToken, buildSmileIdV3RequestHeaders, SmileIdV3AuthenticationError, verifySmileIdV3ResponseSignature } from './smile-id-v3-auth.js';
+import { mintSmileIdV3Token, mintSmileIdV3SandboxToken, buildSmileIdV3RequestHeaders, SmileIdV3AuthenticationError, verifySmileIdV3ResponseSignature } from './smile-id-v3-auth.js';
 import { createSmileIdSignature } from './smile-id-auth.js';
 
 const configuration = {
@@ -278,4 +278,47 @@ test('rejects malformed or production-environment V3 response signature inputs',
     verifySmileIdV3ResponseSignature({ ...configuration, apiKey: ' bad ' }, timestamp, signature),
     false,
   );
+});
+
+
+const productionConfiguration = { ...configuration, environment: 'production' as const };
+
+test('mints a V3 production token only against the production origin', async () => {
+  let requestedUrl = '';
+  let request: RequestInit | undefined;
+  const token = await mintSmileIdV3Token(productionConfiguration, {
+    fetcher: async (input, init) => {
+      requestedUrl = String(input);
+      request = init;
+      return new Response(JSON.stringify({ token: jwt }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  assert.equal(token, jwt);
+  assert.equal(requestedUrl, 'https://api.smileidentity.com/v3/token');
+  assert.equal(request?.method, 'POST');
+  assert.equal(request?.redirect, 'error');
+  assert.equal(request?.cache, 'no-store');
+  assert.equal(request?.body, undefined);
+  const headers = request?.headers as Record<string, string>;
+  assert.equal(headers['smileid-partner-id'], '9691');
+  assert.equal(headers['smileid-api-key'], 'synthetic-test-key');
+});
+
+test('production V3 resource headers and response signatures are supported', () => {
+  assert.deepEqual(buildSmileIdV3RequestHeaders(productionConfiguration, jwt, { includePartnerIdHeader: true }), {
+    'SmileID-Partner-ID': '9691', 'SmileID-Token': jwt, accept: 'application/json',
+  });
+  const timestamp = '2026-12-05T10:00:00.000Z';
+  const signature = createSmileIdSignature(productionConfiguration, timestamp).signature;
+  assert.equal(verifySmileIdV3ResponseSignature(productionConfiguration, timestamp, signature), true);
+});
+
+test('sandbox-only V3 entry point continues to reject production configuration', async () => {
+  let calls = 0;
+  await assert.rejects(mintSmileIdV3SandboxToken(productionConfiguration, {
+    fetcher: async () => { calls += 1; return new Response(JSON.stringify({ token: jwt }), { status: 200, headers: { 'content-type': 'application/json' } }); },
+  }), SmileIdV3AuthenticationError);
+  assert.equal(calls, 0);
 });
