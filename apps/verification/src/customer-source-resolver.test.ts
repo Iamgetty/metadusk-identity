@@ -4,6 +4,16 @@ import test from 'node:test';
 import type { CreateVerificationRequest } from './contracts.js';
 import { CustomerSourceResolutionError, resolveCustomerBasicKycSource, type CustomerSourceResolverTransport } from './customer-source-resolver.js';
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  const record = value as Record<string, unknown>;
+  return '{' + Object.keys(record).sort().map(key =>
+    JSON.stringify(key) + ':' + canonicalJson(record[key])).join(',') + '}';
+}
+
 const request: CreateVerificationRequest = {
   kind: 'government_id',
   countryCode: 'NG',
@@ -21,7 +31,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
       assert.equal(url.toString(), 'https://resolver.customer.example/v1/mts/source');
       capturedRequest = JSON.parse(Buffer.from(body).toString('utf8')) as Record<string, unknown>;
       const challenge = capturedRequest.payload as Record<string, unknown>;
-      assert.equal(verify(null, Buffer.from(JSON.stringify(challenge)), requestKeys.publicKey, Buffer.from(String(capturedRequest.signature), 'base64url')), true);
+      assert.equal(verify(null, Buffer.from(canonicalJson(challenge)), requestKeys.publicKey, Buffer.from(String(capturedRequest.signature), 'base64url')), true);
       const payload = {
         version: 1,
         challengeId: challenge.challengeId,
@@ -36,7 +46,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
       };
       const envelope = {
         payload,
-        signature: sign(null, Buffer.from(JSON.stringify(payload)), responseKeys.privateKey).toString('base64url'),
+        signature: sign(null, Buffer.from(canonicalJson(payload)), responseKeys.privateKey).toString('base64url'),
       };
       return new Response(JSON.stringify(envelope), { status: 200, headers: { 'content-type': 'application/json' } });
     },
