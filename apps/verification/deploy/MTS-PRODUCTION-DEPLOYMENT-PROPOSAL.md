@@ -208,3 +208,23 @@ The following options are therefore **not approved or implemented**:
 | Smile ID production API | Partner endpoint IPv6 capability not evidenced | Not allowed; not tested |
 
 **Decision:** there is not yet a qualified zero-recurring-cost path for SSM administration, private image pulls and production secret retrieval that preserves the current deny-by-default egress boundary. Do not launch an EC2 host into this VPC on the assumption that IPv6 support alone solves network access. First obtain an approved design that provides narrowly enforceable HTTPS egress without broad CIDR access, or revise the budget constraint explicitly. Smile ID endpoint IPv6 support must be verified against partner documentation or a partner-approved endpoint test before it is included in any network policy.
+
+
+## 12. Account-level AWS-managed prefix-list inspection
+
+A read-only inspection of AWS-managed prefix lists in account `661406600284`, region `eu-north-1`, was completed after section 11. This narrows which service destinations can be referenced in security-group rules without maintaining raw IP ranges manually.
+
+| AWS-managed prefix list | Address family | Account observation | Relevance |
+| --- | --- | --- | --- |
+| `com.amazonaws.eu-north-1.ipv6.s3` | IPv6 | Present; one entry: `2a05:d030:6000::/40` | Candidate for narrowly scoped S3 IPv6 egress |
+| `com.amazonaws.eu-north-1.ipv6.ec2-instance-connect` | IPv6 | Present | EC2 Instance Connect service only; not a substitute for SSM Session Manager |
+| `com.amazonaws.global.ipv6.cloudfront.origin-facing` | IPv6 | Present | CloudFront origin-facing traffic; not an SSM/ECR endpoint allowlist |
+| `com.amazonaws.eu-north-1.secretsmanager-managed-external-secrets` | IPv4 | Present | External-secrets managed integration; not a general IPv6 Secrets Manager prefix list |
+
+No AWS-managed IPv6 prefix list for SSM, ssmmessages, ec2messages, ECR API or ECR OCI registry was returned by the regional inventory. No matching IPv6 AWS-managed prefix list was identified for KMS. This does not mean the public dual-stack endpoints are unavailable; it means there is no matching AWS-managed IPv6 prefix-list object available in this account/region inventory to reference directly in the security group.
+
+The IPv6 S3 prefix-list entry is AWS-managed and can be referenced by security-group rules. AWS also documents IPv6 support for S3 gateway endpoints in commercial regions. A gateway endpoint is a distinct option from a billed interface endpoint; AWS gateway endpoints have no hourly or data-processing charge, although ordinary S3 request/storage/transfer charges and applicable data transfer still need review. Sources: [AWS-managed prefix lists](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-aws-managed-prefix-lists.html), [S3 gateway endpoint IPv6 announcement](https://aws.amazon.com/about-aws/whats-new/2025/11/ipv6-amazon-s3-gateway-interface-vpc-endpoints/), [gateway endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html).
+
+**Potential zero-hourly-cost improvement, not yet implemented:** an IPv6 S3 gateway endpoint associated with both production route tables, paired with the AWS-managed IPv6 S3 prefix list for TCP 443, may provide a narrow path for S3-hosted artifacts or ECR image layers. This does not solve ECR authentication/manifest access, SSM control channels, Secrets Manager or KMS. It is not a complete production bootstrap or operator-access path.
+
+**No AWS resource was changed during this inspection.** The production VPC route tables and security group remain exactly as documented in section 10. Any S3 endpoint creation or SG rule addition requires a separate reviewed change and explicit authorization.
