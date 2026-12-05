@@ -50,7 +50,7 @@ test('self-hosted environment example selects delegated staging and loopback', (
 
 test('PostgreSQL remains optional for delegated self-hosted runtime installs', () => {
   assert.equal(packageJson.dependencies, undefined);
-  assert.equal(packageJson.optionalDependencies.pg, '8.16.3');
+  assert.equal(packageJson.optionalDependencies.pg, '8.23.1');
   assert.equal(packageJson.scripts.preflight, 'node scripts/self-hosted-preflight.mjs');
 });
 
