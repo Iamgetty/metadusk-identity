@@ -239,7 +239,7 @@ test('registration callbacks require liveness and successful selfie enrollment, 
 });
 
 test('provider rejection and provisional result codes override positive action values', async () => {
-  for (const [resultCode, expected] of [['0821', 'rejected'], ['0822', 'review_required'], ['9999', 'inconclusive']]) {
+  for (const [resultCode, expected] of ([['0821', 'rejected'], ['0822', 'review_required'], ['9999', 'inconclusive']] as const)) {
     let deliveredBody = '';
     await relayProviderCallback(providerConfiguration, key, stateToken(), callback('opaque-correlation-1', {
       jobType: 2, resultCode, actions: {
