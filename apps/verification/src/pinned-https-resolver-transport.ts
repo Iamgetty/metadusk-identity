@@ -41,7 +41,7 @@ function ipv6IsPublic(address: string): boolean {
   // Only global unicast 2000::/3 is eligible. Reject the IANA special-purpose
   // 2001::/23 block, 6to4, and the 3fff::/20 documentation prefix conservatively.
   if (first < 0x2000 || first > 0x3fff ||
-      (first === 0x2001 && words[1]! <= 0x01ff) ||
+      (first === 0x2001 && (words[1]! <= 0x01ff || words[1] === 0x0db8)) ||
       first === 0x2002 || first === 0x3fff) return false;
   // IPv4-mapped IPv6 is denied rather than reclassifying embedded addresses.
   if (words.slice(0, 5).every(word => word === 0) && words[5] === 0xffff) return false;
