@@ -2,6 +2,8 @@ import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { submitSmileIdBasicKyc } from './smile-id-client.js';
 import type { SmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
+import type { CreateVerificationRequest } from './contracts.js';
+import type { ProviderVerificationContext } from './provider-adapter.js';
 import type { CustomerSourceResolverRuntime } from './customer-source-resolver-config.js';
 import { resolveCustomerBasicKycSource, type CustomerSourceResolverTransport } from './customer-source-resolver.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
@@ -35,13 +37,13 @@ export function createSmileIdBasicKycAdapter(
       countryCodes,
       verificationKinds: ['government_id' as const],
     },
-    async validateEvidence(request, signal) {
+    async validateEvidence(request: CreateVerificationRequest, signal?: AbortSignal) {
       if (signal?.aborted || request.kind !== 'government_id' ||
           request.subject.type !== 'individual' || request.evidence.length !== 0) {
         throw new ProviderEvidenceValidationError();
       }
     },
-    async verify(request, context, signal): Promise<ProviderAdapterCheckResult> {
+    async verify(request: CreateVerificationRequest, context: ProviderVerificationContext, signal?: AbortSignal): Promise<ProviderAdapterCheckResult> {
       const tenant = resolverRuntime.tenants.get(context.tenantId);
       if (!tenant || signal?.aborted) {
         throw new Error('Customer source resolution is unavailable.');
