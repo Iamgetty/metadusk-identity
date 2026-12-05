@@ -121,9 +121,13 @@ test('builds V3 resource headers with the short-lived token and partner identity
     'SmileID-Token': jwt,
     accept: 'application/json',
   });
-  assert.throws(
-    () => buildSmileIdV3RequestHeaders({ ...configuration, environment: 'production' }, jwt, { includePartnerIdHeader: true }),
-    SmileIdV3AuthenticationError,
+  assert.deepEqual(
+    buildSmileIdV3RequestHeaders({ ...configuration, environment: 'production' }, jwt, { includePartnerIdHeader: true }),
+    {
+      'SmileID-Partner-ID': '9691',
+      'SmileID-Token': jwt,
+      accept: 'application/json',
+    },
   );
   assert.throws(
     () => buildSmileIdV3RequestHeaders(configuration, 'not-a-jwt', { includePartnerIdHeader: true }),
