@@ -228,3 +228,88 @@ The IPv6 S3 prefix-list entry is AWS-managed and can be referenced by security-g
 **Potential zero-hourly-cost improvement, not yet implemented:** an IPv6 S3 gateway endpoint associated with both production route tables, paired with the AWS-managed IPv6 S3 prefix list for TCP 443, may provide a narrow path for S3-hosted artifacts or ECR image layers. This does not solve ECR authentication/manifest access, SSM control channels, Secrets Manager or KMS. It is not a complete production bootstrap or operator-access path.
 
 **No AWS resource was changed during this inspection.** The production VPC route tables and security group remain exactly as documented in section 10. Any S3 endpoint creation or SG rule addition requires a separate reviewed change and explicit authorization.
+
+
+## 13. Narrow S3 artifact-delivery path — proposal only
+
+The AWS-managed IPv6 S3 prefix list identified in section 12 creates a possible low-fixed-cost artifact path that does not require opening general HTTPS egress from the production host. This section defines a candidate design; it does not create an S3 bucket, endpoint, IAM role, object, route or security-group rule.
+
+### 13.1 Delivery model
+
+Prefer a CI-produced, immutable OCI image archive in a dedicated private S3 bucket over a direct ECR pull for the first production bootstrap iteration.
+
+1. CI builds the reviewed MTS API and parser images from a pinned source commit and records their immutable digests.
+2. CI produces an OCI image layout/archive (not a mutable tag-only reference), an SBOM, vulnerability-scan report, provenance/attestation and a SHA-256 manifest.
+3. A release job signs the manifest/attestation using the repository's approved signing identity. The signing private key must remain in the CI trust boundary; it must not be copied to the EC2 host or committed to the repository.
+4. CI uploads the release bundle to a dedicated private S3 bucket under a content-addressed key, for example `releases/sha256/<manifest-digest>/mts-release.tar`. Bucket versioning and object lock are separate governance decisions; do not enable object lock without retention/legal approval.
+5. The production instance role receives read-only access to the exact release prefix. The host downloads through an IPv6 S3 gateway endpoint, verifies the manifest signature and every artifact digest locally, then imports the OCI archive into the pinned container runtime.
+6. The host starts only the image digests explicitly approved by the release record. Rollback uses a previously approved immutable digest, never a mutable `latest` tag.
+
+### 13.2 Required AWS controls
+
+- Create a dedicated bucket in the approved region with Block Public Access enabled, bucket-owner-enforced object ownership, TLS-only access, encryption at rest, and no public ACL/policy.
+- Prefer SSE-S3 for the initial artifact bundle if the threat model and compliance owner approve it; this avoids making KMS a bootstrap dependency. If SSE-KMS is required, separately qualify the KMS IPv6 path and key policy before implementation.
+- Create an IPv6 S3 gateway endpoint and associate it with both production route tables. Apply an endpoint policy restricted to the exact bucket and required read actions.
+- Add outbound TCP 443 to the production security group only for the AWS-managed IPv6 S3 prefix list `pl-682cc901` (regional entry `2a05:d030:6000::/40`). Do not add `::/0` egress.
+- The instance profile must be a new production-only role. Scope `s3:GetObject` to the exact release prefix and `s3:GetObjectVersion` only if version-pinned retrieval requires it. Scope `s3:ListBucket` to the exact prefix only if the client genuinely needs listing; prefer passing the exact object key and omitting list permission.
+- Enforce the endpoint path in the bucket policy using the exact VPC endpoint ID after creation. Deny non-TLS requests. Do not rely on security-group rules as a substitute for IAM/bucket policy.
+- Do not grant the host `s3:PutObject`, bucket administration, delete, ACL mutation or access to unrelated buckets.
+- Avoid logging signed URLs, authorization headers, object payloads or sensitive build metadata.
+
+### 13.3 What this does and does not solve
+
+| Requirement | Candidate result |
+| --- | --- |
+| Download an immutable release bundle from S3 | Supported in principle through the IPv6 S3 gateway endpoint |
+| Avoid a recurring gateway-endpoint hourly charge | Yes; S3 requests, storage and transfer can still cost |
+| ECR API authentication and OCI manifest lookup | Not solved; this design bypasses ECR at runtime |
+| SSM Session Manager | Not solved |
+| Secrets Manager and KMS retrieval | Not solved |
+| Smile ID production API egress | Not solved |
+| Host bootstrap / OS package installation | Not solved; use a prequalified AMI with required runtime and SSM agent baked in, or separately qualify an update path |
+| Artifact authenticity | Only solved when signature verification is enforced on-host against a pinned trust root and CI provenance is independently verified |
+
+The S3 gateway endpoint is a route-table construct; it is not an interface endpoint and does not create a private IP address for S3. IPv6 route behavior, endpoint policy, bucket policy, role policy and actual host connectivity must all be verified after an approved implementation. S3 gateway endpoints do not provide general internet access.
+
+### 13.4 Acceptance tests before use
+
+- Endpoint is attached to both intended route tables and only the production VPC.
+- The S3 managed prefix-list route is present; no IPv4 or general IPv6 default route is introduced.
+- Security-group egress contains only the approved Cloudflare Tunnel ranges and the S3 managed prefix list on TCP 443.
+- A test role can fetch one exact test object and cannot list unrelated prefixes, write, delete or read another bucket.
+- Bucket policy rejects requests not using the expected VPC endpoint and rejects non-TLS transport.
+- Host retrieves the exact object by key, validates signature and SHA-256 digest, and rejects tampered, truncated, stale or unsigned artifacts.
+- No artifact payload, signed URL, credential, secret or customer data appears in logs.
+- CI retains the SBOM, provenance, scan result and signed release manifest for the approved retention period.
+- Rollback to a prior approved digest is rehearsed without opening provider traffic.
+
+### 13.5 Decision
+
+This is the preferred next network implementation candidate because it can solve one bounded requirement without a recurring endpoint-hourly charge. It is not a production-ready path until the bucket, endpoint, IAM role, policy and tests are implemented in a separate reviewed infrastructure PR and the owner approves any S3 storage/request/transfer costs. No resource changes are authorized by this proposal.
+
+## 14. Remaining blockers and evidence owners
+
+The following items remain open. A code change or passing CI is not a substitute for host/provider evidence.
+
+| ID | Unresolved item | What must be implemented or evidenced | Why it is not closed here |
+| --- | --- | --- | --- |
+| NET-01 | S3 artifact delivery | Separate IaC PR for private bucket, IPv6 gateway endpoint, narrow SG rule, least-privilege role/policies, signed OCI release pipeline and integration tests | Requires resource creation and incurs S3 storage/request/transfer costs; not authorized by this proposal |
+| NET-02 | Operator administration | Choose and qualify SSM IPv6 egress with an enforceable dynamic destination policy, or approve a Cloudflare Access SSH/TCP administration design with dedicated hostname, identity policy and audited operator workflow | No SSM IPv6 prefix list was found; no MTS Cloudflare hostname/route exists; tunnel/DNS changes are explicitly gated |
+| NET-03 | Production compute and AMI | Approve instance family/size, EBS size/encryption, architecture, pinned AMI, patch baseline and monthly cost; prove SSM agent/runtime compatibility | Compute and storage have recurring charges; zero-cost VPC does not supply a running host |
+| NET-04 | Provider network | Obtain Smile ID's documented production API hostnames and IPv6/IPv4 support; qualify exact outbound policy without broad egress | Partner endpoint and network behavior have not been evidenced |
+| ID-01 | Country and document mapping | Record partner-approved exact API `id_type` and job/product identifiers for each of NG, KE, ZA, GH, EG, UG, RW and SN, with dashboard/export or partner confirmation | Display names and country approval do not prove API identifiers; do not guess |
+| ID-02 | Provider entitlement and test protocol | Retain partner approval, production entitlement, biometric/liveness scope, rate limits, callback semantics and synthetic test procedure | Production secret existence is not proof of runtime entitlement or permission to use it |
+| DATA-01 | Customer-owned async state | Specify customer-side durable correlation, idempotency, replay protection, callback receipt and final decision records; define the stateless MTS contract | MTS must not introduce a database, durable queue, result cache or identity store |
+| SEC-01 | NP-01 logging and telemetry | On the dedicated host, enumerate journald, CloudWatch/agent, Cloudflare, reverse-proxy, APM, crash and support sinks; demonstrate redaction and access/retention settings | Source docs and tests exist; actual host/sink evidence is absent |
+| SEC-02 | NP-02 runtime policy gate | Exercise all startup/bootstrap paths on the approved host and prove production policy is forced before config; test inherited environment and override attempts | Source-level gate/tests exist; actual host paths are unverified |
+| SEC-03 | NP-03 sensitive memory | Capture bounded runtime evidence for cleanup paths and document unavoidable JS/V8/native allocator copies; prove identifiers never enter logs/errors | Source-level cleanup exists; runtime evidence is absent and JS strings cannot be reliably zeroized |
+| SEC-04 | NP-04 parser failure cleanup | Run parser timeout, malformed input, crash, restart and resource exhaustion tests on the actual host; verify process/cgroup cleanup | Source-level cleanup exists; host behavior is unverified |
+| SEC-05 | NP-05 startup policy | Verify the installed systemd unit, container entrypoint, standalone and embedded/custom launch paths force production policy | Source-level policy exists; actual service/container state is unverified |
+| SEC-06 | NP-06 host data remnants | Verify swap, coredumps, hibernation, kernel crash dumps, snapshots/backups, EBS encryption and host/agent memory capture; collect read-only evidence | Example coredump policy exists; host-wide controls and external capture paths are unverified |
+| SEC-07 | NP-07 parser isolation | Verify actual socket peer/process identity, root-owned runtime directory, systemd sandbox, namespaces, seccomp, capabilities, inherited FDs, restart and overload behavior | Native launcher/tests exist; effective host configuration and peer identity evidence are absent |
+| REL-01 | Release qualification | Pin image digest, scan and sign artifacts, retain SBOM/provenance, run host qualification and rollback rehearsal | No production host or immutable release artifact has been qualified |
+| REL-02 | Production activation | Independent security, privacy, legal, provider and operations sign-off plus explicit country/traffic change approval | Production POST must remain HTTP 503 under the no-persistence policy until a separate reviewed decision |
+
+### Closure rule
+
+Close a row only when its implementation is merged through normal review and its stated evidence is attached to the release record. Do not mark a blocker complete because a document exists, a resource is merely present, a health endpoint responds, or CI passes. Keep verification POST disabled until the production activation decision is independently reviewed and explicitly approved.
