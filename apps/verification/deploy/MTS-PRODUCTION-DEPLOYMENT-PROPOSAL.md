@@ -128,3 +128,22 @@ The current callback relay and async integration remain disabled. Customer-owned
 ## 8. Explicit non-goals
 
 This proposal does not create AWS resources, modify IAM, read secret values, create or update Cloudflare tunnels/DNS, change application runtime policy, activate Smile ID, enable customer callbacks, persist identity data, or send production verification traffic.
+
+
+## 9. Read-only AWS network findings (eu-north-1)
+
+A targeted EC2 inventory was completed after this proposal was opened. These facts materially narrow the deployment decision:
+
+- The only identified MTS VPC is `vpc-07d8cf9f4f9a6ea1f`, CIDR `10.80.0.0/16`, tagged `Environment=non-production` and `CostLimit=USD-5-monthly`.
+- Its only identified MTS subnet is `subnet-00cd6eedd1ae2dcbe` in `eu-north-1a`, tagged non-production, with `MapPublicIpOnLaunch=false`. Its associated route table `rtb-01a9f024579c3c363` nevertheless has a default route to Internet Gateway `igw-0a56dd0d4f55355d2`.
+- The running MTS non-production instance `i-0ecdbd413082e2c08` is a `t3.small` in that subnet and currently has public IPv4 `13.60.48.144`. Its attached security group is `sg-0cd149c7d254fdb7f`.
+- That attached MTS security group has no ingress rules. Its egress allows Cloudflare Tunnel TCP/UDP 7844 to the two configured Cloudflare IPv4 ranges, plus TCP 443 to `0.0.0.0/0` for SSM/maintenance. The latter is broad HTTPS egress, not an FQDN allowlist.
+- The MTS VPC has no VPC endpoints in the inspected inventory. Its subnet uses the default network ACL, which permits all inbound and outbound IPv4 traffic.
+- A separate, currently unattached security group `sg-073d2c835e311926a` in the same VPC allows TCP 22 from `0.0.0.0/0`. It is not attached to the identified running MTS instance, but it is an unsafe reusable configuration and must not be selected for production.
+- The VPC has an attached Internet Gateway. No NAT gateway or production private-egress design was established by this targeted inspection.
+
+**Decision:** do not promote or relabel this VPC, subnet, instance, security group or instance profile as production. Build a separately approved production network boundary, or obtain explicit architecture approval for a new isolated production VPC with private subnets and reviewed egress controls. The existing non-production subnet is not a private production subnet merely because automatic public-IP assignment is disabled.
+
+The inventory also identified recent Amazon Linux 2023 x86_64 AMI candidates, but no AMI is selected here. An AMI must be pinned only after its kernel line, patch baseline, SSM agent, hardening and application compatibility are validated. Likewise, `t3.small` is a non-production observation, not a production sizing recommendation.
+
+These findings are scoped to `eu-north-1`; they do not establish the state of regions unavailable to the inspection role.
