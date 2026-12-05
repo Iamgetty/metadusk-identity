@@ -12,6 +12,7 @@
 
 #if defined(__x86_64__)
 #define METADUSK_AUDIT_ARCH AUDIT_ARCH_X86_64
+#define METADUSK_X32_SYSCALL_BIT 0x40000000U
 #elif defined(__aarch64__)
 #define METADUSK_AUDIT_ARCH AUDIT_ARCH_AARCH64
 #else
@@ -33,6 +34,11 @@ static int apply_network_seccomp(void) {
     BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, METADUSK_AUDIT_ARCH, 1, 0),
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
     BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (unsigned int)offsetof(struct seccomp_data, nr)),
+#if defined(__x86_64__)
+    /* Reject the alternate x32 syscall ABI before checking native syscall numbers. */
+    BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, METADUSK_X32_SYSCALL_BIT, 0, 1),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+#endif
     /* No network socket can be created, connected, bound, or accepted. */
     DENY_SYSCALL(SYS_socket),
     /* socketpair and its send/receive operations remain available for local IPC. */
