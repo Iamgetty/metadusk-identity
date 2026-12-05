@@ -132,7 +132,7 @@ function readAttributes(value: unknown, countryCode: string): BasicKycSourceAttr
 
 function assertNoDuplicateJsonKeys(source: string): void {
   let index = 0;
-  const whitespace = () => { while (/[\\s]/.test(source[index] ?? '')) index += 1; };
+  const whitespace = () => { while (/\s/.test(source[index] ?? '')) index += 1; };
   const stringToken = (): string => {
     const start = index;
     if (source[index] !== '"') throw new Error('Invalid JSON string.');
@@ -140,7 +140,7 @@ function assertNoDuplicateJsonKeys(source: string): void {
     while (index < source.length) {
       const char = source[index++]!;
       if (char === '"') return JSON.parse(source.slice(start, index)) as string;
-      if (char === '\\\\') index += 1;
+      if (char === '\\') index += 1;
     }
     throw new Error('Unterminated JSON string.');
   };
@@ -181,7 +181,7 @@ function assertNoDuplicateJsonKeys(source: string): void {
     }
     if (source[index] === '"') { stringToken(); return; }
     const start = index;
-    while (index < source.length && !/[\\s,\\]}]/.test(source[index]!)) index += 1;
+    while (index < source.length && !/[\s,\]}]/.test(source[index]!)) index += 1;
     if (start === index) throw new Error('Invalid JSON value.');
   };
   value();
