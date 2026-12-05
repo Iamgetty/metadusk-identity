@@ -7,6 +7,22 @@ export interface CreateVerificationRequest {
   evidence:readonly VerificationEvidence[];
 }
 export interface MtsVerification { id:string; status:'accepted'|'processing'|'completed'|'failed'; outcome?:'verified'|'not_verified'|'inconclusive'|'manual_review'|'not_supported'; countryCode:string; policyVersion:string; createdAt:string; updatedAt:string; }
+export interface ProductCapability {
+  id: string;
+  implementationStatus: 'partial' | 'contract_only';
+  providerIntegrationStatus: 'not_configured';
+  operationalStatus: 'disabled';
+  requiredScope: string;
+  supportedOperations: string[];
+  supportedVerificationKinds: VerificationKind[];
+  supportedSubjectTypes: Array<'individual' | 'business' | 'transaction'>;
+  evidencePolicy: 'required' | 'reference_only' | 'transaction_context';
+  consentRequired: true;
+  countryApprovalRequired: true;
+  providerApprovalRequired: true;
+  customerDataRetention: 'none';
+  notes: string;
+}
 export interface MtsClientOptions { baseUrl:string; getAccessToken:()=>string|Promise<string>; fetcher?:typeof fetch; timeoutMs?:number; }
 export class MtsSdkError extends Error {
   constructor(readonly status:number,readonly code:string,message:string){super(message);this.name='MtsSdkError';}
@@ -45,7 +61,7 @@ export class MtsClient {
   async getReadiness():Promise<{status:'ready'|'not_ready';checks:{productCatalogue:'ok'|'unavailable'};verificationRuntime:'configured'|'disabled';requestId:string}>{return this.request('/mts/health/ready','GET',undefined,true);}
   async getVerificationReadiness():Promise<{status:'ready'|'not_ready';checks:{runtime:'configured'|'disabled';approvedLiveRoutes:number;releasePolicy:'blocked_no_persistence'|'not_applicable'};requestId:string}>{return this.request('/mts/health/verification-ready','GET',undefined,true);}
   async listProducts():Promise<Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>>{return (await this.request<{products:Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>}>('/mts/v1/products')).products;}
-  async getProductCapabilities(id:string):Promise<unknown>{if(!/^[a-z][a-z0-9-]{1,63}$/.test(id))throw new TypeError('Invalid product ID.');return (await this.request<{capability:unknown}>(`/mts/v1/products/${encodeURIComponent(id)}/capabilities`)).capability;}
+  async getProductCapabilities(id:string):Promise<ProductCapability>{if(!/^[a-z][a-z0-9-]{1,63}$/.test(id))throw new TypeError('Invalid product ID.');return (await this.request<{capability:ProductCapability}>(`/mts/v1/products/${encodeURIComponent(id)}/capabilities`)).capability;}
   async createVerification(productId:string,input:CreateVerificationRequest):Promise<MtsVerification>{
     if(!/^[a-z][a-z0-9-]{1,63}$/.test(productId))throw new TypeError('Invalid product ID.');
     if(!/^[A-Z]{2}$/.test(input.countryCode)||!input.consent?.captured||!input.consent.noticeVersion||!Array.isArray(input.evidence))throw new TypeError('A valid country, captured consent and evidence list are required.');
