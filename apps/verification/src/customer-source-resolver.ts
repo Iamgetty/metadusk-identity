@@ -218,7 +218,10 @@ async function readBoundedJson(response: Response): Promise<unknown> {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     try {
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);\n      const parsed = JSON.parse(text) as unknown;\n      assertNoDuplicateJsonKeys(text);\n      return parsed;
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      const parsed = JSON.parse(text) as unknown;
+      assertNoDuplicateJsonKeys(text);
+      return parsed;
     } catch { throw new CustomerSourceResolutionError(); }
     finally { bytes.fill(0); }
   } finally {
