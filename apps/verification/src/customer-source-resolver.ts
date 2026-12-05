@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, sign, verify, type KeyObject } from 'node:crypto';
+import { randomUUID, sign, verify, type KeyObject } from 'node:crypto';
 import type { CreateVerificationRequest } from './contracts.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
 
