@@ -86,7 +86,7 @@ function identityRecord(row) {
  * No application tables are queried directly; this adapter invokes narrowly
  * scoped SECURITY DEFINER functions only.
  */
-export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env, PoolClass } = {}) {
+export async function createCustomerDatabaseAuthenticationProvider({ tenantId, env = process.env, PoolClass, readFileImpl = readFile } = {}) {
   if (typeof tenantId !== 'string' || !tenantId) throw new TypeError('tenantId is required.');
   const connectionString = env.TRADEMATE_IDENTITY_DATABASE_URL ?? env.IDENTITY_CUSTOMER_DATABASE_URL;
   const encryptionKeyHex = env.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY;
@@ -101,7 +101,8 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   if (sslMode !== 'verify-full' || typeof caPath !== 'string' || !caPath.startsWith('/')) {
     throw new TypeError('TradeMate Identity database access requires TLS verify-full and an absolute customer CA certificate path.');
   }
-  const ca = await readFile(caPath, 'utf8');
+  if (typeof readFileImpl !== 'function') throw new TypeError('readFileImpl must be a function.');
+  const ca = await readFileImpl(caPath, 'utf8');
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) {
     throw new TypeError('TradeMate Identity database CA certificate is invalid.');
   }
