@@ -98,7 +98,17 @@ function validEndpoint(value: string): URL {
 }
 
 function canonicalJson(value: unknown): Buffer {
-  return Buffer.from(JSON.stringify(value), 'utf8');
+  const encode = (item: unknown): string => {
+    if (item === null || typeof item === 'string' || typeof item === 'boolean') return JSON.stringify(item);
+    if (typeof item === 'number' && Number.isFinite(item)) return JSON.stringify(item);
+    if (Array.isArray(item)) return '[' + item.map(encode).join(',') + ']';
+    if (isRecord(item)) {
+      return '{' + Object.keys(item).sort().map(key =>
+        JSON.stringify(key) + ':' + encode(item[key])).join(',') + '}';
+    }
+    throw new CustomerSourceResolutionError();
+  };
+  return Buffer.from(encode(value), 'utf8');
 }
 
 function validText(value: unknown, max: number): value is string {
@@ -108,85 +118,18 @@ function validText(value: unknown, max: number): value is string {
 
 function readAttributes(value: unknown, countryCode: string): BasicKycSourceAttributes {
   if (!isRecord(value)) throw new CustomerSourceResolutionError();
-  const allowed = ['countryCode', 'idType', 'idNumber', 'firstName', 'lastName', 'dateOfBirth', 'gender'];
+  const allowed = ['countryCode', 'idType', 'idNumber'];
   if (Object.keys(value).some(key => !allowed.includes(key)) ||
       value.countryCode !== countryCode ||
       !validText(value.idType, 64) || !ID_TYPE.test(value.idType) ||
-      !validText(value.idNumber, 128) ||
-      (value.firstName !== undefined && !validText(value.firstName, 128)) ||
-      (value.lastName !== undefined && !validText(value.lastName, 128)) ||
-      (value.dateOfBirth !== undefined && (!validText(value.dateOfBirth, 10) || !/^\d{4}-\d{2}-\d{2}$/.test(value.dateOfBirth))) ||
-      (value.gender !== undefined && !['M', 'F', 'O'].includes(String(value.gender)))) {
+      !validText(value.idNumber, 128)) {
     throw new CustomerSourceResolutionError();
   }
   return {
     countryCode,
     idType: value.idType,
     idNumber: value.idNumber,
-    ...(value.firstName === undefined ? {} : { firstName: value.firstName as string }),
-    ...(value.lastName === undefined ? {} : { lastName: value.lastName as string }),
-    ...(value.dateOfBirth === undefined ? {} : { dateOfBirth: value.dateOfBirth as string }),
-    ...(value.gender === undefined ? {} : { gender: value.gender as string }),
   };
-}
-
-function assertNoDuplicateJsonKeys(source: string): void {
-  let index = 0;
-  const whitespace = () => { while (/\s/.test(source[index] ?? '')) index += 1; };
-  const stringToken = (): string => {
-    const start = index;
-    if (source[index] !== '"') throw new Error('Invalid JSON string.');
-    index += 1;
-    while (index < source.length) {
-      const char = source[index++]!;
-      if (char === '"') return JSON.parse(source.slice(start, index)) as string;
-      if (char === '\\') index += 1;
-    }
-    throw new Error('Unterminated JSON string.');
-  };
-  const value = (): void => {
-    whitespace();
-    if (source[index] === '{') {
-      index += 1;
-      whitespace();
-      const keys = new Set<string>();
-      if (source[index] === '}') { index += 1; return; }
-      while (index < source.length) {
-        whitespace();
-        const key = stringToken();
-        if (keys.has(key)) throw new Error('Duplicate JSON object key.');
-        keys.add(key);
-        whitespace();
-        if (source[index++] !== ':') throw new Error('Invalid JSON object.');
-        value();
-        whitespace();
-        const separator = source[index++];
-        if (separator === '}') return;
-        if (separator !== ',') throw new Error('Invalid JSON object.');
-      }
-      throw new Error('Unterminated JSON object.');
-    }
-    if (source[index] === '[') {
-      index += 1;
-      whitespace();
-      if (source[index] === ']') { index += 1; return; }
-      while (index < source.length) {
-        value();
-        whitespace();
-        const separator = source[index++];
-        if (separator === ']') return;
-        if (separator !== ',') throw new Error('Invalid JSON array.');
-      }
-      throw new Error('Unterminated JSON array.');
-    }
-    if (source[index] === '"') { stringToken(); return; }
-    const start = index;
-    while (index < source.length && !/[\s,\]}]/.test(source[index]!)) index += 1;
-    if (start === index) throw new Error('Invalid JSON value.');
-  };
-  value();
-  whitespace();
-  if (index !== source.length) throw new Error('Trailing JSON data.');
 }
 
 async function readBoundedJson(response: Response): Promise<unknown> {
