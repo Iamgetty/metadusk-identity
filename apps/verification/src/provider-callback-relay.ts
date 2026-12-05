@@ -35,7 +35,7 @@ export interface MtsVerificationEvent {
   verification: {
     status: 'processing' | 'completed';
     outcome: 'pending' | 'approved' | 'rejected' | 'review_required' | 'inconclusive';
-    checks: ReadonlyArray<{ type: 'document' | 'liveness' | 'face_match' | 'manual_review'; status: 'passed' | 'failed' | 'pending' | 'inconclusive' }>;
+    checks: ReadonlyArray<{ type: 'document' | 'liveness' | 'face_match' | 'selfie_registration' | 'manual_review'; status: 'passed' | 'failed' | 'pending' | 'inconclusive' }>;
   };
 }
 
@@ -164,9 +164,10 @@ function decryptStateToken(key: Uint8Array, token: string, now: number): Callbac
 function mapAction(action: string, value: string): MtsVerificationEvent['verification']['checks'][number] | undefined {
   let type: MtsVerificationEvent['verification']['checks'][number]['type'];
   if (action === 'Verify_ID_Number') type = 'document';
-  else if (action === 'Liveness_Check' || action === 'Human_Review_Liveness_Check') type = 'liveness';
-  else if (['Selfie_Check', 'Selfie_To_ID_Card_Compare', 'Selfie_To_ID_Authority_Compare',
-    'Selfie_To_Registered_Selfie_Compare', 'Human_Review_Selfie_Check', 'Human_Review_Compare'].includes(action)) type = 'face_match';
+  else if (action === 'Liveness_Check' || action === 'Selfie_Check' || action === 'Human_Review_Liveness_Check') type = 'liveness';
+  else if (action === 'Register_Selfie') type = 'selfie_registration';
+  else if (['Selfie_To_ID_Card_Compare', 'Selfie_To_ID_Authority_Compare',
+    'Selfie_To_Registered_Selfie_Compare', 'Human_Review_Compare'].includes(action)) type = 'face_match';
   else if (action.startsWith('Human_Review')) type = 'manual_review';
   else return undefined;
 
@@ -238,6 +239,19 @@ async function postPinnedCallback(
   });
 }
 
+const APPROVED_RESULT_CODES: Readonly<Record<2 | 4, ReadonlySet<string>>> = {
+  2: new Set(['0820', '1220']),
+  4: new Set(['0840', '1240']),
+};
+const REJECTED_RESULT_CODES: Readonly<Record<2 | 4, ReadonlySet<string>>> = {
+  2: new Set(['0821', '0823', '0921', '0922', '1221', '1222']),
+  4: new Set(['0841', '0941', '0942', '1241', '1242']),
+};
+const REVIEW_RESULT_CODES: Readonly<Record<2 | 4, ReadonlySet<string>>> = {
+  2: new Set(['0822', '0824', '0825']),
+  4: new Set(['0844', '0846']),
+};
+
 function buildPublicEvent(
   callback: ReturnType<typeof normalizeSmileIdCallback>,
   correlationId: string,
@@ -251,21 +265,31 @@ function buildPublicEvent(
   const hasInconclusive = callback.unrecognizedActionCount > 0 ||
     checks.length === 0 || checks.length < Object.keys(callback.actions).length ||
     checks.some(item => item.status === 'inconclusive');
-  // Both supported Smile ID SmartSelfie job types (2: authentication,
-  // 4: registration) require a successful liveness and face-match result.
-  // A partial callback must never become an approval merely because every
-  // action that happened to arrive was positive.
-  const hasLiveness = checks.some(item => item.type === 'liveness' && item.status === 'passed');
-  const hasFaceMatch = checks.some(item => item.type === 'face_match' && item.status === 'passed');
-  const missingRequiredCheck = !hasLiveness || !hasFaceMatch;
-  const outcome: MtsVerificationEvent['verification']['outcome'] = !callback.final
-    ? 'pending'
-    : hasFailure ? 'rejected'
-      : needsReview ? 'review_required'
-        : hasInconclusive || missingRequiredCheck ? 'inconclusive' : 'approved';
+
+  // Smile ID's overall result code is authoritative. Never infer approval from
+  // positive individual actions when the provider reports a rejection,
+  // provisional result, general error, or an unknown code.
+  let outcome: MtsVerificationEvent['verification']['outcome'];
+  if (!callback.final) {
+    outcome = 'pending';
+  } else if (REJECTED_RESULT_CODES[callback.jobType].has(callback.resultCode) || hasFailure) {
+    outcome = 'rejected';
+  } else if (REVIEW_RESULT_CODES[callback.jobType].has(callback.resultCode) || needsReview) {
+    outcome = 'review_required';
+  } else if (!APPROVED_RESULT_CODES[callback.jobType].has(callback.resultCode) || hasInconclusive) {
+    outcome = 'inconclusive';
+  } else {
+    const hasLiveness = checks.some(item => item.type === 'liveness' && item.status === 'passed');
+    const hasAuthenticationMatch = checks.some(item => item.type === 'face_match' && item.status === 'passed');
+    const hasRegistration = checks.some(item => item.type === 'selfie_registration' && item.status === 'passed');
+    const requiredEvidencePresent = callback.jobType === 2
+      ? hasLiveness && hasAuthenticationMatch
+      : hasLiveness && hasRegistration;
+    outcome = requiredEvidencePresent ? 'approved' : 'inconclusive';
+  }
   const eventFingerprint = createHash('sha256')
-    .update(callback.jobId).update('\0').update(callback.timestamp).update('\0')
-    .update(callback.final ? 'final' : 'interim').update('\0').update(callback.resultCode).update('\0')
+    .update(callback.jobId).update(' ').update(callback.timestamp).update(' ')
+    .update(callback.final ? 'final' : 'interim').update(' ').update(callback.resultCode).update(' ')
     .update(JSON.stringify(Object.entries(callback.actions).sort(([a], [b]) => a.localeCompare(b)))).digest('hex');
   return Object.freeze({
     apiVersion: 'v1',
@@ -280,7 +304,6 @@ function buildPublicEvent(
     }),
   });
 }
-
 /**
  * Validates an upstream event privately and sends only the MTS event schema to the
  * customer destination embedded in the authenticated, encrypted callback state.
