@@ -1,7 +1,8 @@
 /**
  * Best-effort clearing of request-owned strings and binary buffers.
  * JavaScript strings are immutable and managed runtimes may retain copies;
- * this only overwrites writable references and mutable byte buffers.
+ * this only overwrites writable references and mutable byte buffers. The 10,000-node
+ * traversal budget also counts Map/Set entries, including primitive entries.
  */
 export function clearSensitiveMemory(value: unknown): void {
   const seen = new WeakSet<object>();
