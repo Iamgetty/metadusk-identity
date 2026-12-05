@@ -74,7 +74,14 @@ jobs:
               with urllib.request.urlopen(req, timeout=20) as response:
                   token_body = json.loads(response.read())
           except urllib.error.HTTPError as exc:
-              print("STOP: Smile ID token endpoint returned HTTP " + str(exc.code) + "; no ID status calls were made.")
+              detail = ""
+              try:
+                  error_body = json.loads(exc.read().decode("utf-8", "replace"))
+                  detail = str(error_body.get("message") or error_body.get("error") or "")
+              except Exception:
+                  pass
+              detail = detail.replace(partner_id, "[redacted]").replace(api_key, "[redacted]")[:240]
+              print("STOP: Smile ID token endpoint returned HTTP " + str(exc.code) + "; provider message: " + (detail or "not supplied") + "; no ID status calls were made.")
               sys.exit(3)
           except Exception as exc:
               print("STOP: token exchange failed (" + type(exc).__name__ + "); no ID status calls were made.")
