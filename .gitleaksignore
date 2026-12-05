@@ -9,3 +9,4 @@ cc58dc2e7e20caad7071216173ba137fc0217468:packages/verification-sdk/test/client.t
 # Synthetic SDK test bearer-token fixtures only; values are non-secret placeholders.
 73772f625671c254ab835b69cfdbd12ef657b96a:packages/dii-sdk/test/client.test.mjs:generic-api-key:4
 c5a860d27adcad2cde6a6896268b78932801da2e:packages/mts-sdk/test/client.test.mjs:generic-api-key:4
+
