@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import worker from '../cloudflare/metadusk-dii-email-relay.mjs';
 
-const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
+const issuer = 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc';
 const jwksUrl = issuer + '/jwks';
 const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
 const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), use: 'sig', alg: 'ES384', kid: 'test-dii-key' };
@@ -21,7 +21,7 @@ function relayAssertion(purpose, overrides = {}) {
   const signature = signer.sign({ key: pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
   return 'Bearer ' + input + '.' + signature;
 }
-const env = { RESEND_API_KEY: 're_test_synthetic_api_key' };
+const env = { RESEND_API_KEY: 're_test_synthetic_api_key', DII_OIDC_ISSUER: issuer };
 
 test('relay rejects unauthenticated and malformed email requests before contacting Resend', async () => {
   const denied = await worker.fetch(new Request('https://relay.example/send', {
@@ -114,4 +114,30 @@ test('relay enforces the request body limit when Content-Length is absent', asyn
     duplex: 'half',
   }), env);
   assert.equal(response.status, 413);
+});
+
+
+test('relay fails closed when the shared Metadusk OIDC issuer is missing or misconfigured', async () => {
+  const missing = await worker.fetch(new Request('https://relay.example/health'), {
+    RESEND_API_KEY: env.RESEND_API_KEY,
+  });
+  assert.equal(missing.status, 503);
+  const missingBody = await missing.json();
+  assert.equal(missingBody.jwksAvailable, false);
+  assert.equal(missingBody.issuerConfigured, false);
+
+  const legacy = await worker.fetch(new Request('https://relay.example/health'), {
+    ...env,
+    DII_OIDC_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+  });
+  assert.equal(legacy.status, 503);
+  const legacyBody = await legacy.json();
+  assert.equal(legacyBody.jwksAvailable, false);
+});
+
+test('relay rejects assertions signed with a non-shared issuer', async () => {
+  const response = await worker.fetch(new Request('https://relay.example/health/provider', {
+    headers: { authorization: relayAssertion('email_provider_check', { iss: 'https://wrong.example/aws-email-oidc' }) },
+  }), env);
+  assert.equal(response.status, 401);
 });
