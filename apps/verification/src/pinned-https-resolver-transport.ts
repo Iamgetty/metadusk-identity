@@ -1,0 +1,162 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { request as httpsRequest, type RequestOptions } from 'node:https';
+import { Readable } from 'node:stream';
+import type { LookupFunction } from 'node:dns';
+import type { CustomerSourceResolverTransport } from './customer-source-resolver.js';
+
+export type ResolverDnsLookup = (hostname: string) => Promise<readonly { address: string; family: number }[]>;
+
+function ipv4IsPublic(address: string): boolean {
+  const parts = address.split('.').map(Number);
+  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b, c] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 168 || (b === 0 && c <= 2) || (b === 88 && c === 99))) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113)) return false;
+  return true;
+}
+
+function ipv6IsPublic(address: string): boolean {
+  const value = address.toLowerCase().split('%')[0]!;
+  // Only global unicast space is accepted. Special-purpose and transition
+  // ranges are denied conservatively rather than attempting to enumerate them.
+  if (!/^[0-9a-f:]+$/.test(value) || value.includes('.') ||
+      value === '::' || value === '::1' || value.startsWith('::ffff:') ||
+      value.startsWith('fc') || value.startsWith('fd') ||
+      value.startsWith('fe8') || value.startsWith('fe9') ||
+      value.startsWith('fea') || value.startsWith('feb') ||
+      value.startsWith('ff') || !/^2[0-9a-f]{3}:/.test(value) ||
+      value.startsWith('2001:db8:') || value.startsWith('2002:') ||
+      value.startsWith('2001:10:') || value.startsWith('2001:20:')) return false;
+  return true;
+}
+
+export function isPublicResolverAddress(address: string, family: number): boolean {
+  return family === 4 ? ipv4IsPublic(address) : family === 6 ? ipv6IsPublic(address) : false;
+}
+
+const defaultLookup: ResolverDnsLookup = async hostname => {
+  const results = await dnsLookup(hostname, { all: true, verbatim: true });
+  return results.map(({ address, family }) => ({ address, family }));
+};
+
+function abortError(): Error {
+  const error = new Error('Resolver connection was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+async function lookupWithAbort(
+  lookup: ResolverDnsLookup,
+  hostname: string,
+  signal: AbortSignal,
+): Promise<readonly { address: string; family: number }[]> {
+  if (signal.aborted) throw abortError();
+  return await new Promise((resolve, reject) => {
+    const abort = () => reject(abortError());
+    signal.addEventListener('abort', abort, { once: true });
+    lookup(hostname).then(
+      value => { signal.removeEventListener('abort', abort); resolve(value); },
+      error => { signal.removeEventListener('abort', abort); reject(error); },
+    );
+  });
+}
+
+/**
+ * HTTPS transport for customer source resolvers. The complete URL (origin and
+ * path) must be provisioned in the allowlist. Every DNS answer is checked and
+ * the selected public address is pinned through the TLS connection's lookup
+ * callback; TLS still verifies the original hostname.
+ */
+export class PinnedHttpsResolverTransport implements CustomerSourceResolverTransport {
+  readonly #allowedEndpoints: ReadonlySet<string>;
+  readonly #lookup: ResolverDnsLookup;
+
+  constructor(
+    allowedEndpoints: readonly string[],
+    options: { lookup?: ResolverDnsLookup } = {},
+  ) {
+    if (!Array.isArray(allowedEndpoints) || allowedEndpoints.length < 1 || allowedEndpoints.length > 128) {
+      throw new Error('Customer resolver endpoint allowlist is invalid.');
+    }
+    const normalized = new Set<string>();
+    for (const value of allowedEndpoints) {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+          !url.hostname || url.port && url.port !== '443' ||
+          /^\d+(?:\.\d+){3}$/.test(url.hostname) || url.hostname.startsWith('[') ||
+          url.hostname === 'localhost' || url.hostname.endsWith('.')) {
+        throw new Error('Customer resolver endpoint allowlist is invalid.');
+      }
+      normalized.add(url.toString());
+    }
+    this.#allowedEndpoints = normalized;
+    this.#lookup = options.lookup ?? defaultLookup;
+  }
+
+  async post(url: URL, body: Uint8Array, signal: AbortSignal): Promise<Response> {
+    const exactUrl = url.toString();
+    if (!this.#allowedEndpoints.has(exactUrl) || url.protocol !== 'https:' || signal.aborted) {
+      throw abortError();
+    }
+    const addresses = await lookupWithAbort(this.#lookup, url.hostname, signal);
+    if (!addresses.length || addresses.length > 32 ||
+        addresses.some(item => !isPublicResolverAddress(item.address, item.family))) {
+      throw new Error('Customer resolver destination is not permitted.');
+    }
+    const selected = addresses[0]!;
+    const pinnedLookup = ((hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+      if (hostname.toLowerCase() !== url.hostname.toLowerCase()) {
+        const error = new Error('Unexpected resolver hostname') as NodeJS.ErrnoException;
+        error.code = 'ENOTFOUND';
+        callback(error, '', 0);
+        return;
+      }
+      callback(null, selected.address, selected.family);
+    }) as LookupFunction;
+
+    return await new Promise<Response>((resolve, reject) => {
+      const options: RequestOptions = {
+        protocol: 'https:',
+        hostname: url.hostname,
+        port: 443,
+        path: url.pathname,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          'content-length': String(body.byteLength),
+          connection: 'close',
+        },
+        agent: false,
+        servername: url.hostname,
+        lookup: pinnedLookup,
+        maxHeaderSize: 8 * 1024,
+      };
+      const req = httpsRequest(options, incoming => {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          if (value === undefined) continue;
+          headers.set(name, Array.isArray(value) ? value.join(', ') : String(value));
+        }
+        const stream = Readable.toWeb(incoming) as ReadableStream<Uint8Array>;
+        resolve(new Response(stream, {
+          status: incoming.statusCode ?? 502,
+          statusText: incoming.statusMessage,
+          headers,
+        }));
+      });
+      const abort = () => req.destroy(abortError());
+      signal.addEventListener('abort', abort, { once: true });
+      req.once('error', error => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      });
+      req.once('close', () => signal.removeEventListener('abort', abort));
+      req.setTimeout(5_000, () => req.destroy(new Error('Customer resolver timed out.')));
+      req.end(body);
+    });
+  }
+}
