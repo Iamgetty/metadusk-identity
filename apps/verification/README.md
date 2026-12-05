@@ -27,6 +27,10 @@ The service listens on `0.0.0.0:8080` by default. Set `PORT` and `HOST` to overr
 
 ## Runtime and release gate
 
+The standalone `npm start` entrypoint forces `NODE_ENV=production` before loading runtime configuration or binding the HTTP listener. This makes the standalone service fail closed even if its supervisor inherits `NODE_ENV=development`, `test` or an unset value. In production mode, verification readiness remains blocked and verification POST requests return HTTP 503 with `verification_disabled_by_no_persistence_policy`.
+
+The exported `createVerificationServer()` factory is also used for local development/test and explicitly approved isolated staging (`NODE_ENV=staging` with `METADUSK_VERIFICATION_STAGING_APPROVED=true`). A custom or embedded production bootstrap must not invoke the factory under a permissive environment; it must use the hardened standalone entrypoint or establish an independently reviewed production policy before server construction. Deployment launch paths still require host-level qualification.
+
 The production verification POST route intentionally returns HTTP 503 with `verification_disabled_by_no_persistence_policy`, regardless of runtime/provider configuration. Do not override this gate or introduce persistent coordination state. Process-local rate and concurrency controls are bounded defense-in-depth only; they do not provide fleet-wide quotas, distributed concurrency limits or durable replay prevention.
 
 The production parser requires a separately approved isolated parser socket. Reference systemd units are templates only, not an approved or deployed configuration. No host, provider, country route, issuer, production key or infrastructure change is authorized by this repository.
