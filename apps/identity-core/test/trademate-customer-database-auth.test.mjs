@@ -75,6 +75,11 @@ test('TradeMate database provider enforces verify-full TLS and uses the shared c
         IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
       },
       PoolClass: FakePool,
+      readFileImpl: async (path, encoding) => {
+        assert.equal(path, caPath);
+        assert.equal(encoding, 'utf8');
+        return ca;
+      },
     });
     assert.equal(poolConfig.ssl.rejectUnauthorized, true);
     assert.equal(poolConfig.ssl.ca, ca);
