@@ -88,7 +88,11 @@ function clearStageOutput(
       return;
     }
     if (value instanceof Set) {
-      for (const item of value) clearStageOutput(item, seen, depth + 1, budget);
+      for (const item of value) {
+        if (budget.visited >= 10_000) break;
+        budget.visited += 1;
+        clearStageOutput(item, seen, depth + 1, budget);
+      }
       value.clear();
       return;
     }
