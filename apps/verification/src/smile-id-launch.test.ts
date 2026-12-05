@@ -46,6 +46,15 @@ test('launch gate requires all eight markets in the same cohort', () => {
   }), MivcLaunchCohortNotReadyError);
 });
 
+test('launch gate rejects duplicate country entries even when every market is represented', () => {
+  const countries = MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => readyCountry(code));
+  assert.throws(() => assertMivcLaunchCohortReady({
+    cohortId: MIVC_LAUNCH_COHORT_ID,
+    provider: MIVC_PRIMARY_KYC_PROVIDER,
+    countries: [...countries, readyCountry('NG')],
+  }), MivcLaunchCohortNotReadyError);
+});
+
 test('launch gate does not mistake document support for biometric readiness', () => {
   const countries = MIVC_INITIAL_LAUNCH_COUNTRIES.map(({ code }) => readyCountry(code));
   const senegal = countries.find(({ countryCode }) => countryCode === 'SN')!;
