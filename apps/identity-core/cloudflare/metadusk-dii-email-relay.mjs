@@ -172,7 +172,7 @@ export default {
           issuerConfigured: isValidOidcIssuer(env),
           jwksAvailable: false,
           resendConfigured: configured,
-          jwksUrl: oidcIssuer(env) + "/jwks",
+          jwksUrl: isValidOidcIssuer(env) ? oidcIssuer(env) + "/jwks" : null,
           error: "DII OIDC issuer or public signing keys are unavailable."
         }, { status: 503 });
       }
