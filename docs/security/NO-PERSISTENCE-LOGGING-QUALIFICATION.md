@@ -1,0 +1,135 @@
+# NP-01 — No-persistence logging and telemetry qualification
+
+Status: **OPEN — deployment evidence required**
+Last reconciled: 2026-12-05
+Current source baseline: `fc9566aac05fe8a6bde82ee4ed5f2a474a6e7683` (PR #110 merge)
+
+## Objective
+
+Demonstrate that identity evidence, biometric material, document images, extracted identifiers, authentication tokens, provider request/response bodies and sensitive verification outcomes are not retained or exported by application logs, host logs, reverse proxies, container runtimes, telemetry agents, crash reporting or cloud logging services.
+
+This is a qualification procedure and deployment standard. It is not evidence that any existing host or cloud account is configured this way.
+
+## Code review performed
+
+Reviewed the current `main` versions of:
+
+- `apps/verification/src/server.ts`
+- `apps/verification/src/provider-execution.ts`
+- `apps/verification/src/sensitive-memory.ts`
+- `apps/verification/deploy/systemd/60-metadusk-no-persistence-journald.conf.example`
+- `apps/identity-core/deploy/nginx/metadusk-identity.conf.example`
+
+Findings:
+
+1. The verification HTTP server has no request-body, authorization-header, raw-provider-response or raw-error logging call. Its normal startup message contains only the bind host and port.
+2. Provider errors are normalized to a generic error; arbitrary provider exception text is not copied into the HTTP response. Provider results are reduced to an allowlisted response shape.
+3. The reference Nginx configuration disables access logging.
+4. The example journald drop-in disables persistent journal storage and forwarding to syslog, kernel log, console and wall.
+5. The evidence parser systemd unit sends stderr to null and uses the socket for stdout.
+
+These are source/template observations only, not proof of deployed configuration. The current qualification baseline includes the dedicated-host-only coredump example added in PR #110; it remains reference-only and has not been installed. No running service, host, Cloudflare zone, AWS account, logging backend or telemetry vendor was inspected.
+
+## Required deployment controls
+
+### A. Verification application and process
+
+- Do not add request/response logging middleware to verification endpoints.
+- Never log request bodies, evidence, image/PDF bytes, OCR/MRZ text, biometric templates, tokens, authorization headers, provider payloads, provider exception messages or full verification result objects.
+- Do not include raw URL paths or query strings in access records. Use fixed route templates only if operational metadata is explicitly approved.
+- Send application stdout and stderr to a discard sink for the strict no-persistence verification process. Do not rely on application developers remembering not to log sensitive fields.
+- Keep error responses generic and correlation identifiers random. Never use document numbers, user identifiers, tenant identifiers or provider reference values as request IDs.
+
+### B. Container runtime
+
+For a Docker-hosted verification service, configure the container with the `none` logging driver. Do not use the daemon default `json-file`, `local`, journald, syslog, Fluentd, GELF, Splunk, or a cloud logging driver for this workload.
+
+Example deployment flag:
+
+```sh
+docker run --log-driver=none \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  --pids-limit=64 --memory=768m --cpus=1 \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+  --env NODE_ENV=production \
+  <approved-image-reference>
+```
+
+This is an illustrative policy fragment, not a complete production deployment command. The approved image, network, secrets, health checks, resource limits and parser socket must be supplied and reviewed for the dedicated host. Do not run this command against a production or shared host as part of this audit.
+
+Verify the effective container logging configuration using `docker inspect` and confirm `HostConfig.LogConfig.Type` is `none`. Capture the sanitized output as evidence; do not include environment variables, mounts containing secrets or full inspect output.
+
+### C. systemd and journald
+
+- Apply the dedicated-host journald profile only on a dedicated Metadusk verification host; never install its host-wide settings on a shared TradeMate host.
+- Confirm the effective journal configuration, not just the presence of the example drop-in.
+- Set the verification service's stdout and stderr to `null` (or an independently reviewed non-retaining socket) so the service does not depend on global journal defaults.
+- Confirm there is no forwarding to syslog, rsyslog, journald remote, console, kernel log or a third-party agent.
+- Confirm core dumps are disabled and no service manager captures process output elsewhere.
+
+The existing `60-metadusk-no-persistence-journald.conf.example` is only a template. `Storage=none` alone is not sufficient evidence of the effective host configuration.
+
+### D. Reverse proxy, CDN and edge
+
+- Keep reverse-proxy access logs disabled for verification routes.
+- Route error logs for the verification virtual host to a discard sink; do not retain request headers, body fragments, URLs, client IPs or upstream error details.
+- Review CDN/edge request logging, Workers tailing, Logpush, request tracing, firewall event exports and analytics for the verification hostname and routes.
+- Disable body/header capture and request sampling. Do not export raw client IPs or full URLs unless a separately approved legal/security requirement exists and the data is demonstrably outside the identity-evidence no-persistence boundary.
+- Confirm edge logs are not copied to customer support tools, SIEM, analytics, alert payloads or third-party observability platforms.
+
+### E. Cloud and third-party observability
+
+Inventory every service that can observe or export runtime activity, including:
+
+- AWS CloudWatch Logs, CloudWatch Agent, X-Ray, OpenTelemetry collectors, SSM session logging and host monitoring agents.
+- Cloudflare Logpush, Workers observability/tail consumers, analytics exports and security-event integrations.
+- Syslog/rsyslog, Fluent Bit/Fluentd, Vector, Datadog, New Relic, Sentry, Honeycomb, Grafana Loki/Tempo and any customer-operated SIEM.
+- Container orchestration events, crash reporting, APM profilers, memory snapshots and backup systems.
+
+For each service, record its owner, data fields, sampling, destination, retention, access roles and deletion behaviour. Disable payload capture and sensitive request attributes. Control-plane audit records may be retained only after a privacy/security review confirms that they contain no identity evidence, authentication material or sensitive verification output.
+
+## Evidence collection procedure
+
+Run only on a dedicated, approved non-production qualification host with synthetic evidence. Do not use real identity documents, real biometric data, customer tokens or production credentials.
+
+1. Record host identity, OS/image version, deployment commit and configuration version.
+2. Export effective (not merely source-file) systemd, journald, container logging, reverse-proxy and edge logging configuration. Redact secrets and unrelated infrastructure details.
+3. Send synthetic canary requests containing unique markers in a fake document field, fake authorization token and fake provider error. Ensure all fixtures are synthetic and disposable.
+4. Exercise success, validation failure, timeout, parser failure, provider failure, oversized body, client disconnect, process restart and host restart paths.
+5. Search every accessible local and remote log, event, trace, metric label, alert, crash report, support export and backup destination for the canary markers and for evidence-like payloads.
+6. Verify that container logs are unavailable because the runtime logging driver is `none`, and that no alternate stdout/stderr collector exists.
+7. Verify that reverse-proxy and edge request logging are disabled or demonstrably exclude all sensitive fields and identifiers.
+8. Verify access controls and retention/deletion settings for any approved operational metadata.
+9. Repeat after restart and redeployment; check rotated logs, journal persistence, container log files, temporary files and external destinations.
+10. Have an independent security/privacy reviewer sign the evidence pack and record any residual metadata collection.
+
+## Evidence record (must be completed by the host owner)
+
+| Evidence | Required record | Status |
+|---|---|---|
+| Dedicated host | Host ID, OS, owner, isolation proof | NOT PROVIDED |
+| Container logging | Sanitized inspect result showing driver `none` | NOT PROVIDED |
+| systemd/journald | Effective config and service stdout/stderr policy | NOT PROVIDED |
+| Reverse proxy | Effective virtual-host config and log destination | NOT PROVIDED |
+| Cloudflare/edge | Zone/hostname settings, Logpush and tail inventory | NOT PROVIDED |
+| AWS/host agents | CloudWatch, X-Ray, SSM, agent and SIEM inventory | NOT PROVIDED |
+| Canary test | Synthetic test matrix and search results across all sinks | NOT PROVIDED |
+| Crash/swap/snapshot | Effective core dump, swap and snapshot policy | NOT PROVIDED |
+| Retention/access | Destination inventory, access controls and retention proof | NOT PROVIDED |
+| Independent review | Named reviewer, date, exceptions and sign-off | NOT PROVIDED |
+
+Do not attach raw inspect output, environment dumps, tokens, identity data or production identifiers to the repository. Store evidence in an approved restricted location and link only to its sanitized evidence reference.
+
+## Acceptance criteria
+
+NP-01 can be marked closed only when:
+
+- Every host, proxy, container, edge, cloud and third-party telemetry sink is inventoried.
+- The effective configuration is verified on the dedicated non-production host.
+- Synthetic canary tests show no sensitive marker or evidence payload in any sink, including after restart and rotation.
+- The verification process has no alternate stdout/stderr, crash, trace, profiling or support export path that retains sensitive data.
+- An independent security/privacy reviewer signs the evidence pack and all residual metadata is explicitly approved.
+
+## Current decision
+
+**NP-01 remains OPEN. Production remains NOT APPROVED.** This repository change does not prove that any deployed environment meets the policy. No production host, provider, credential, key, trust anchor or live customer data was accessed or changed.
