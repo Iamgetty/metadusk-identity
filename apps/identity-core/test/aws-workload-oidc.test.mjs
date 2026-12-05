@@ -86,7 +86,7 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
     }), /HTTPS/);
     chmodSync(keyPath, 0o644);
     assert.throws(() => createAwsWorkloadOidc({
-      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://issuer.example/aws-email-oidc' },
+      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc' },
     }), /owner-only/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
