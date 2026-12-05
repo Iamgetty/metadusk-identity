@@ -54,13 +54,13 @@ It accepts an `idType` only when `SmileIdIdTypeRegistry.isEnabled(countryCode, i
 
 `apps/verification/src/smile-id-v3-auth.ts` currently mints V3 tokens against the sandbox origin only. It does not implement production V3 verification requests or public service-catalogue retrieval.
 
-## What can be completed without partner secrets
+## Public catalogue client added in this change
 
-1. Retrieve and archive the public supported-ID and supported-document catalogues for the eight launch countries.
-2. Normalize the returned identifiers into a country/document matrix while preserving the provider's original values.
-3. Compare public catalogue identifiers with the code's accepted ID-type syntax and Basic KYC request contract.
-4. Add tests for catalogue parsing, country coverage, duplicate identifiers, malformed responses, response-size limits, timeouts and fail-closed behavior.
-5. Keep public catalogue metadata separate from partner activation evidence and live capability metadata.
+`apps/verification/src/smile-id-public-catalogue.ts` now implements a read-only client for both unauthenticated V3 catalogue endpoints. It is limited to the eight agreed launch countries and validates the response content type, body size, country binding, identifier formats, duplicate identifiers and document metadata. It uses bounded timeouts, rejects redirects, disables caching, and has no credential, persistence or activation path.
+
+`apps/verification/src/smile-id-public-catalogue.test.ts` adds synthetic tests for valid results, invalid countries, malformed and duplicate entries, country mismatches, HTTP/content-type/size failures, and missing document-catalogue results.
+
+The client is implemented but the live public endpoint responses have not yet been retrieved in this environment. Therefore no actual eight-country catalogue snapshot is claimed or embedded in source control. The client must be run in an approved environment and its output reviewed before a country/document matrix is accepted.
 
 ## What cannot be inferred from public data
 
@@ -81,6 +81,11 @@ The authenticated `id_status` endpoint and approved partner-account configuratio
 - Do not submit real identity documents or live jobs as part of catalogue research.
 - Keep the eight-country launch cohort disabled until the public catalogue snapshot, account-specific authority status, product entitlements, security qualification and independent review are complete.
 
-## Required next engineering batch
+## Remaining qualification work
 
-Implement a read-only, bounded Smile ID V3 service-catalogue client for `supported_id_types` and `supported_documents`, with no credentials and no persistence. Generate a reviewed country/document snapshot from actual endpoint responses. Separately qualify the authenticated `id_status` lookup through the approved partner account and record account-specific results as evidence metadata. Do not silently auto-enable any provider route from catalogue results.
+1. Execute the public catalogue client for all eight countries from an environment with outbound access to Smile ID's public API and review the returned snapshot.
+2. Separately qualify authenticated `id_status` results and partner-account product entitlements through the approved partner account. This step requires an approved, narrowly scoped use of the production credential; no secret value should be displayed or committed.
+3. Compare the account-specific ID-type and product results against the intended launch scope, then record only non-sensitive evidence metadata.
+4. Keep the country/product registry disabled until the account-specific results, product entitlements, security qualification and independent review are complete.
+
+Do not silently auto-enable any provider route from public catalogue results.
