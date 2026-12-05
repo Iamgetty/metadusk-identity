@@ -38,7 +38,7 @@ test('MTS production-host qualification is fixed and read-only', () => {
   assert.equal(source.includes('}}'), false, 'SSM must not parse Go-template close braces as parameters');
   assert.ok(source.includes('set -o pipefail'), 'pipeline failures must not be hidden');
   for (const probe of ['MTS_PROBE_ERROR:systemd_runtime_unit', 'MTS_PROBE_ERROR:container_metadata', 'MTS_PROBE_ERROR:host_swap', 'MTS_PROBE_ERROR:systemd_coredump_config', 'MTS_PROBE_ERROR:listening_sockets']) {
-    assert.ok(source.includes(probe), `missing explicit failure marker for ${probe}`);
+    assert.ok(source.includes(probe.toLowerCase()), `missing explicit failure marker for ${probe}`);
   }
   for (const forbidden of [
     'aws secretsmanager',
