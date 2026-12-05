@@ -39,7 +39,7 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   }
   const tokenEndpoint = env.IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT;
   const tokenUrl = new URL(tokenEndpoint);
-  if (tokenUrl.protocol !== 'https:' || tokenUrl.origin !== SHARED_OIDC_ORIGIN || tokenUrl.pathname !== SHARED_OIDC_PATH + '/token' || tokenUrl.search || tokenUrl.hash) {
+  if (tokenUrl.protocol !== 'https:' || tokenUrl.origin !== SHARED_OIDC_ORIGIN || tokenUrl.username || tokenUrl.password || tokenUrl.pathname !== SHARED_OIDC_PATH + '/token' || tokenUrl.search || tokenUrl.hash) {
     throw new TypeError('AWS workload token endpoint must use the shared Metadusk Workers hostname and path.');
   }
   const publicKey = createPublicKey(privateKey).export({ format: 'jwk' });
