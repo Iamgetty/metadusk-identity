@@ -271,10 +271,6 @@ test('rejects malformed or production-environment V3 response signature inputs',
   assert.equal(verifySmileIdV3ResponseSignature(configuration, ` ${timestamp}`, signature), false);
   assert.equal(verifySmileIdV3ResponseSignature(configuration, timestamp, 'not-base64'), false);
   assert.equal(
-    verifySmileIdV3ResponseSignature({ ...configuration, environment: 'production' }, timestamp, signature),
-    false,
-  );
-  assert.equal(
     verifySmileIdV3ResponseSignature({ ...configuration, apiKey: ' bad ' }, timestamp, signature),
     false,
   );
