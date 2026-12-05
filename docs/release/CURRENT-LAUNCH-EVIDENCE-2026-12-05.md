@@ -27,6 +27,22 @@ The DII staging issuer was corrected to the shared hostname in the existing non-
 
 The JWKS key identifier remains staging-prefixed. These checks are staging evidence only, not production signing-key, database, backup or recovery qualification.
 
+## AWS production resource inventory — eu-north-1
+
+A fresh read-only inventory on 2026-12-05 found:
+
+| Resource | Current result | Launch implication |
+|---|---|---|
+| EC2 | `metadusk-mts-nonprod` and a separate TradeMate staging host | No dedicated Metadusk production DII/MTS runtime identified |
+| RDS | Only `trademate-db`, tagged TradeMate / Staging | Must not be reused for DII |
+| S3 | No buckets | No Metadusk backup/evidence bucket available |
+| AWS Backup | No backup plans | No qualified automated backup plan |
+| KMS aliases | TradeMate DB alias and AWS-managed aliases; no Metadusk production alias | No qualified DII production key alias |
+| SES identities | Only `founder@trademate.cfd` | Not a Metadusk sender identity; do not reuse |
+| CloudWatch alarms | No metric, composite or log alarms | No production alert qualification |
+
+The inspection was limited to `eu-north-1`. It does not assert that no resources exist in other regions. Some Lambda and CloudFormation inventory operations in other regions are denied by an AWS Organizations service-control policy.
+
 ## Smile ID
 
 - The production secret's structure was validated previously without displaying credential values.
