@@ -66,7 +66,6 @@ test('AWS SES adapter fails closed on missing credentials, invalid sender and fa
 
 test('AWS SES adapter retrieves short-lived credentials from an isolated ECS task endpoint', async () => {
   const calls = [];
-  const expiration = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const taskEnv = {
     AWS_REGION: 'eu-north-1',
     AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: '/v2/credentials/task',
@@ -85,7 +84,7 @@ test('AWS SES adapter retrieves short-lived credentials from an isolated ECS tas
             AccessKeyId: 'ASIAEXAMPLE',
             SecretAccessKey: 'temporary-secret',
             Token: 'temporary-session-token',
-            Expiration: expiration,
+            Expiration: '2026-12-04T13:00:00.000Z',
           }),
         };
       }
@@ -122,4 +121,32 @@ test('AWS SES adapter rejects arbitrary credential endpoints and expired task cr
       }),
     }),
   }).healthCheck(), false);
+});
+
+
+test('AWS SES adapter rejects complete and partial static credentials in production', async () => {
+  const production = {
+    AWS_REGION: 'eu-north-1',
+    NODE_ENV: 'production',
+    IDENTITY_EMAIL_FROM: 'founder@trademate.cfd',
+    AWS_ACCESS_KEY_ID: 'AKIASTATIC',
+    AWS_SECRET_ACCESS_KEY: 'static-secret',
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: '/v2/credentials/task',
+  };
+  const staticOnly = createEmailDeliveryProvider({
+    env: production,
+    fetchImpl: async () => { throw new Error('production must reject static credentials before fetching'); },
+  });
+  assert.equal(await staticOnly.healthCheck(), false);
+
+  for (const partial of [
+    { AWS_ACCESS_KEY_ID: 'AKIASTATIC' },
+    { AWS_SECRET_ACCESS_KEY: 'static-secret' },
+  ]) {
+    const provider = createEmailDeliveryProvider({
+      env: { ...production, AWS_SECRET_ACCESS_KEY: undefined, AWS_ACCESS_KEY_ID: undefined, ...partial },
+      fetchImpl: async () => { throw new Error('partial static credentials must fail before fetching'); },
+    });
+    assert.equal(await provider.healthCheck(), false);
+  }
 });
