@@ -13,11 +13,22 @@ export interface SmileIdPublicIdType {
   bankCode?: string;
 }
 
+export interface SmileIdPublicDocumentSubtype {
+  id: string;
+  name: string;
+  example: readonly string[];
+  format: number;
+  hasBack: boolean;
+  displayStandalone: boolean;
+}
+
 export interface SmileIdPublicDocumentType {
   code: string;
   name: string;
   example: readonly string[];
   hasBack: boolean;
+  format?: number;
+  subTypes?: readonly SmileIdPublicDocumentSubtype[];
 }
 
 export interface SmileIdPublicDocumentCountry {
@@ -107,7 +118,6 @@ function parseIdTypes(value: unknown, countryCode: MivcLaunchCountryCode): reado
     if (!isRecord(entry) ||
         entry.country !== countryCode ||
         typeof entry.type !== 'string' || !/^[A-Z][A-Z0-9_-]{0,63}$/.test(entry.type) ||
-        seen.has(entry.type) ||
         typeof entry.label !== 'string' || entry.label.length < 1 || entry.label.length > 160 ||
         typeof entry.regex !== 'string' || entry.regex.length > 512 ||
         !Array.isArray(entry.required_fields) || entry.required_fields.length > 64 ||
@@ -115,7 +125,9 @@ function parseIdTypes(value: unknown, countryCode: MivcLaunchCountryCode): reado
         (entry.bank_code !== undefined && typeof entry.bank_code !== 'string')) {
       throw new SmileIdPublicCatalogueError();
     }
-    seen.add(entry.type);
+    const uniqueKey = JSON.stringify([entry.type, entry.regex, entry.required_fields, entry.bank_code ?? null]);
+    if (seen.has(uniqueKey)) throw new SmileIdPublicCatalogueError();
+    seen.add(uniqueKey);
     return Object.freeze({
       country: countryCode,
       type: entry.type,
@@ -144,22 +156,47 @@ function parseDocuments(value: unknown, countryCode: MivcLaunchCountryCode): Smi
     throw new SmileIdPublicCatalogueError();
   }
   const seen = new Set<string>();
-  const idTypes = entry.id_types.map((item: unknown) => {
+  const idTypes: SmileIdPublicDocumentType[] = entry.id_types.map((item: unknown): SmileIdPublicDocumentType => {
     if (!isRecord(item) ||
-        typeof item.code !== 'string' || !/^[A-Z][A-Z0-9_-]{0,63}$/.test(item.code) ||
+        typeof item.code !== 'string' ||
+        (!(item.code === '' && item.name === 'Others') && !/^[A-Z][A-Z0-9_-]{0,63}$/.test(item.code)) ||
         seen.has(item.code) ||
         typeof item.name !== 'string' || item.name.length < 1 || item.name.length > 160 ||
         !Array.isArray(item.example) || item.example.length > 20 ||
         !item.example.every((example: unknown) => typeof example === 'string' && example.length <= 160) ||
-        typeof item.has_back !== 'boolean') {
+        typeof item.has_back !== 'boolean' ||
+        (item.format !== undefined && (typeof item.format !== 'number' || !Number.isInteger(item.format) || item.format < 0 || item.format > 100)) ||
+        (item.sub_types !== undefined && (!Array.isArray(item.sub_types) || item.sub_types.length > 100))) {
       throw new SmileIdPublicCatalogueError();
     }
     seen.add(item.code);
+    const subTypes: SmileIdPublicDocumentSubtype[] | undefined = (item.sub_types as unknown[] | undefined)?.map((subtype: unknown): SmileIdPublicDocumentSubtype => {
+      if (!isRecord(subtype) ||
+          typeof subtype.id !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(subtype.id) ||
+          typeof subtype.name !== 'string' || subtype.name.length < 1 || subtype.name.length > 160 ||
+          !Array.isArray(subtype.example) || subtype.example.length > 20 ||
+          !subtype.example.every((example: unknown) => typeof example === 'string' && example.length <= 160) ||
+          typeof subtype.format !== 'number' || !Number.isInteger(subtype.format) || subtype.format < 0 || subtype.format > 100 ||
+          typeof subtype.has_back !== 'boolean' ||
+          typeof subtype.display_standalone !== 'boolean') {
+        throw new SmileIdPublicCatalogueError();
+      }
+      return Object.freeze({
+        id: subtype.id,
+        name: subtype.name,
+        example: Object.freeze([...subtype.example] as string[]),
+        format: subtype.format as number,
+        hasBack: subtype.has_back,
+        displayStandalone: subtype.display_standalone,
+      });
+    });
     return Object.freeze({
       code: item.code,
       name: item.name,
       example: Object.freeze([...item.example] as string[]),
       hasBack: item.has_back,
+      ...(item.format === undefined ? {} : { format: item.format as number }),
+      ...(subTypes === undefined ? {} : { subTypes: Object.freeze(subTypes) }),
     });
   });
 
