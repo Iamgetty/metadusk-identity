@@ -128,7 +128,7 @@ Do not build a parallel MTS identity database, copy Smile ID's private database,
 
 ## Remaining work
 
-1. Run the public catalogue client for all eight countries in an outbound-enabled environment and review the real response snapshot.
-2. Confirm that the existing Smile ID adapter's configured identifiers match the provider's current reference catalogue and the partner-approved scope.
-3. Exercise the existing adapter in sandbox using synthetic/test identities and verify normalized outcomes, failure handling and logging redaction.
-4. Keep production activation, secrets access, deployment and customer traffic as separately controlled operations requiring their own authorization and security qualification.
+1. **Completed:** retrieved and reviewed both public catalogues for all eight countries; committed the 2026-12-05 snapshot and updated parser/tests for the live response schema.
+2. Perform authenticated account-specific id_status checks for each intended ID type, reconcile the empty public ID-type catalogues for EG/RW/SN, and compare results with the partner-approved scope. This requires authorized access to the appropriate provider credential; no credential was read in this research.
+3. Exercise the real sandbox provider endpoint with approved synthetic/test identities and verify normalized outcomes, failure handling and logging redaction. The current end-to-end automated test uses synthetic resolver and provider responses; it is not a live Smile ID sandbox job.
+4. Keep production activation, production secret access, deployment and customer traffic as separately controlled operations requiring their own authorization and security qualification.
