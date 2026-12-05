@@ -2,28 +2,45 @@
 
 ## Status
 
-NOT STARTED. This batch establishes the independent assessment protocol and evidence register. No independent assessor has been engaged or signed a report. The stacked PR series is not yet an integrated release candidate.
+NOT STARTED. A current integrated `main` baseline now exists, but no independent assessor has been engaged, no signed assessment report exists, and no production approval has been granted.
+
+The assessment protocol is proposed in draft PR #52 and has not been merged. This report records the distinction between an integrated repository baseline, a proposed assessment process and an assessment actually performed.
 
 ## Gap B11-001 — No release-specific independent production assessment
 
 **Severity:** High (production assurance / governance)
 
 ### Evidence
-The repository has CI, source-level hardening reports, provider conformance harnesses, privacy/legal templates, operational runbooks and deployment reference configurations. These do not independently establish deployed no-persistence, actual host/edge hardening, provider/KMS/HSM security, legal acceptance, customer recovery or end-to-end production readiness. There is no signed independent assessment for one exact integrated release SHA.
+
+The repository contains CI, source-level hardening reports, provider conformance harnesses, privacy/legal templates, operational runbooks and deployment reference configurations. These do not independently establish deployed no-persistence, actual host/edge hardening, provider/KMS/HSM security, legal acceptance, customer recovery or end-to-end production readiness. There is no signed independent assessment for an exact integrated release SHA.
 
 ### Candidate remediation
-- Add an independent assessment protocol across application security, cryptography/trust, parser/verification, privacy/no-persistence, infrastructure/operations and customer/external integrations.
-- Define entry criteria, exact SHA/artifact/SBOM scope lock, synthetic-only rules, independence/conflict declaration, findings register, independent retest and acceptance criteria.
-- Require no unresolved Critical/High findings for a proceed recommendation; require explicit risk-owner acceptance for Moderate findings.
-- Link the protocol and terms of reference into production release gates.
+
+PR #52 proposes an independent assessment protocol across:
+
+- Application security
+- Identity and OIDC
+- Cryptography and trust
+- Parser and verification
+- Privacy and no-persistence
+- Infrastructure and operations
+- Customer and external integrations
+
+It also proposes entry criteria, exact SHA/artifact/SBOM scope lock, synthetic-only rules, independence/conflict declaration, findings register, independent retest and acceptance criteria.
 
 ## Current evidence status
-- PRs for Batches 01–10 remain subject to review, acceptance and integration. The final integrated main SHA does not yet exist.
+
+- Current `main` provides an integrated repository baseline; its exact SHA must be re-identified and locked when an assessor is formally engaged.
+- PR #52 remains draft/unmerged and is process documentation only.
 - CI validates repository code/configuration and selected test environments, not customer host, edge, KMS/HSM, provider or backup systems.
-- No customer production data, real identity documents, production signing keys or production provider credentials are required or authorized.
+- No customer production data, real identity documents, production signing keys or production provider credentials are required or authorized for the assessment.
 - Production verification remains disabled.
+- No assessor engagement, signed rules of engagement, signed findings register, independent retest or signed conclusion is evidenced.
 
 ## Decision
-Batch 11 remains OPEN until an independent assessor is selected, independence and scope are documented, assessment is performed against the exact integrated candidate, findings are independently retested and a signed conclusion is received. This report establishes the process only; it is not the assessment.
+
+Batch 11 remains OPEN until an independent assessor is selected, independence and scope are documented, the assessment is performed against one exact integrated candidate and immutable artifact, findings are independently retested and a signed conclusion is received.
+
+This report establishes status and process only; it is not an assessment, certification, legal opinion or production approval.
 
 **Production remains NOT APPROVED.**
