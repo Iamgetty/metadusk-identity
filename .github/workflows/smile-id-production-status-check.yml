@@ -19,6 +19,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Inspect non-secret GitHub OIDC claims
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, urllib.request, json, base64
+          req = urllib.request.Request(
+              os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"],
+              headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}
+          )
+          with urllib.request.urlopen(req, timeout=15) as response:
+              jwt = json.loads(response.read()).get("value","")
+          parts = jwt.split(".")
+          claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+          print(json.dumps({k:claims.get(k) for k in ("sub","aud","repository","ref","workflow_ref","job_workflow_ref")}, indent=2))
+          jwt = None
+          PY
       - name: Configure temporary AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
