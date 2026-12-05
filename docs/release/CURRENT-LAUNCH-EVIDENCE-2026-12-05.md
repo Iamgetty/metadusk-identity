@@ -1,0 +1,84 @@
+# Metadusk Identity — Current Launch Evidence (2026-12-05)
+
+## Executive state
+
+The DII/MTS implementation foundation is integrated into `main` through PR #80 (merge commit `cd2b630dbeded47bcb0a4bbeddabc258fd3273de`). This does not mean the services are production-launched.
+
+The existing shared Metadusk Workers hostname is:
+
+`https://metadusk-identity.metadusk.workers.dev`
+
+DII serves at the root. MTS serves under `/mts/`. No TradeMate hostname is used for this shared entry point.
+
+## Live non-production smoke evidence
+
+The existing non-production host and Cloudflare gateway were checked on 2026-12-05:
+
+| Endpoint | Result |
+|---|---|
+| `/.well-known/openid-configuration` | HTTP 200; issuer and endpoints use the shared Metadusk hostname |
+| `/oauth2/jwks` | HTTP 200; key identifier is staging-prefixed |
+| `/health/live` | HTTP 200 |
+| `/health/ready` | HTTP 200; DII and MTS backends ready |
+| `/mts/health/live` | HTTP 200 |
+| `/mts/health/ready` | HTTP 200; product catalogue ready, verification runtime disabled |
+
+The DII staging issuer was corrected to the shared hostname in the existing non-production environment. The old environment file was backed up with root ownership and mode 0600. Only the DII identity container was recreated; it returned healthy. The configuration change is tracked in PR #126 and must be reviewed before merging its repository templates.
+
+The JWKS key identifier remains staging-prefixed. These checks are staging evidence only, not production signing-key, database, backup or recovery qualification.
+
+## Smile ID
+
+- The production secret's structure was validated previously without displaying credential values.
+- No successful authenticated production V3 token or ID-status response has been recorded.
+- A prior production authentication attempt returned HTTP 403. The exact cause is unresolved.
+- The currently identified non-production EC2 host egresses through an automatically assigned public IPv4 address, not an Elastic IP. It is not a durable production allowlist address.
+- The V3 token API specification documents 400/401/415/500 responses, not 403. The V3 Basic KYC synchronous endpoint documents 403 for product/ID-type authorization, source-IP allowlisting and production access. Provider confirmation is required before activation.
+- PR #125 adds environment-aware V3 token support and an authenticated ID-status client, with synthetic tests. It does not submit a live token request, ID-status query or verification job.
+
+## MTS
+
+- The customer-owned source resolver and sandbox Basic KYC adapter are in PR #124, open and unmerged, with independent review requested.
+- The MTS executable forces production launch policy and leaves production verification disabled under the current no-persistence release gate.
+- MTS remains stateless and database-free. No bypass of the release gate is approved.
+- The asynchronous callback relay is also disabled in production under the current gate. Do not enable it until the exact production stateless callback path and independent qualification are approved.
+- The existing host is non-production and carries sandbox Smile ID credentials only.
+
+## DII
+
+- The running DII service is staging, with a local PostgreSQL container and staging signing keys.
+- The shared issuer correction is in PR #126; its CI passed, but the PR is open and unmerged.
+- Production DII database, signing-key custody, MFA encryption-key custody, email delivery, backup/restore and recovery evidence remain outstanding.
+
+## AWS operator boundary
+
+- The active connector principal is `AccountFullAccessRole` with `AdministratorAccess`.
+- No IAM Identity Center instance and no named restricted operator principal were found.
+- `MTS-ReadOnly-Qualification-Document` exists in `eu-north-1`, version 1, status Active, with SHA-256 `2e1541de049fc0fcf03c337f93b00cf80c0360d9598a41ecc3a0ad739d5af609`.
+- The document has not been executed on the host. Do not run it through the broad administrator principal.
+- MTS-HQ-038 and MTS-HQ-040 remain open until a named restricted role, trust policy, permissions boundary, connector switch and live negative-access tests exist.
+- MTS-HQ-039 remains open pending explicit approval of Run Command output access/retention and Session Manager logging policy.
+- The staging issuer correction was executed through SSM using the broad administrator principal. This is an operational exception recorded in PR #126. No further host commands should run until the restricted operator boundary is established.
+
+## Current implementation PRs
+
+- PR #121 — public Smile ID catalogue qualification; open.
+- PR #122 — Basic KYC result-normalization tests; open.
+- PR #123 — customer-owned source-resolution boundary; open.
+- PR #124 — customer source resolver and sandbox Basic KYC adapter; open, independent review requested.
+- PR #125 — production-capable V3 authentication and ID-status client; CI passed, open, independent review requested.
+- PR #126 — DII shared issuer correction; CI passed, open, independent review requested.
+
+## Release decision
+
+**Not production-ready.** Do not enable provider routes, submit real verification jobs, route customer traffic or deploy production services until:
+
+1. Smile ID confirms the 403 cause, production access and exact product/ID-type entitlements.
+2. A secure, approved production egress and credential-execution path exists.
+3. MTS customer resolver/provider code receives independent review and exact-head qualification.
+4. MTS no-persistence, callback and abuse-control release gates are independently accepted.
+5. DII production database, keys, email, backups and recovery are qualified.
+6. The named AWS operator boundary and output-retention policy are deployed and tested.
+7. Exact-artifact release and rollback evidence is complete.
+
+No new paid infrastructure was created for this evidence refresh.
