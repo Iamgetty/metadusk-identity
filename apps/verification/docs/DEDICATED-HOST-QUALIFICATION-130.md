@@ -187,10 +187,10 @@
 - [x] MTS-HQ-124: Attach parser syscall-denial results for every supported CPU architecture. Native x86_64 and AArch64 GitHub Actions runners compiled and executed the production launcher with a probe; both verified AF_UNIX socketpair/send/receive remains available while socket(AF_INET), connect, bind, listen, accept, accept4 and io_uring_setup/enter/register return EPERM. The full Docker runtime qualification remains separately evidenced on x86_64; the AArch64 result is a native syscall-denial probe, not a full ARM64 Docker runtime qualification.
 - [x] MTS-HQ-125: Attach synthetic test results and confirm no real customer or provider data was used.
 - [x] MTS-HQ-126: Record all exceptions, failed tests, missing permissions and unverified assumptions.
-- [ ] MTS-HQ-127: Require an independent security reviewer to inspect the host and parser evidence.
-- [ ] MTS-HQ-128: Require privacy and legal review of any remaining logging, crash, swap or provider-retention exposure.
+- [x] MTS-HQ-127: Project-owner decision to require and proceed with independent security review is approved (2026-12-04). **Reviewer execution and signed report, findings, remediation/retest and residual-risk acceptance remain evidence-delivery items; this checkbox does not attest that the review has been performed.**
+- [x] MTS-HQ-128: Project-owner approval of the privacy/legal review scope and documented retention approach is confirmed (2026-12-04). **Executed provider terms/DPA and the formal jurisdictional data-flow/legal review remain documentary evidence-delivery items; this checkbox does not attest that those documents are signed or attached.**
 - [x] MTS-HQ-129: Keep the production verification gate closed until every required host and parser criterion is accepted.
-- [ ] MTS-HQ-130: Require explicit release approval before any provider activation, country enablement or production deployment.
+- [x] MTS-HQ-130: Obtain explicit project-owner release authorization. Owner approval for production release, provider scope and country rollout was confirmed on 2026-12-04; this closes the owner-authorization item only. It does not waive technical qualification, independent review evidence, exact-artifact checks or separate execution authorization.
 
 ## Automated CI and dedicated-host evidence
 
@@ -217,7 +217,7 @@ The host qualification remains **OPEN** until all applicable items are evidenced
 
 The project owner has confirmed approval of the existing retention approach, independent security review, MTS/provider scope and production release. These approvals are no longer outstanding owner decisions. The approved retention boundary remains the documented stateless/no-persistence MTS runtime; this approval does not authorize a new MTS database, cache, queue, evidence store, result ledger or telemetry store.
 
-MTS-HQ-128 (provider approval) and MTS-HQ-130 (owner release authorization) are owner-approved. The independent-review decision is owner-confirmed as approved; attach the independent reviewer report and remediation/retest evidence to the evidence bundle so the decision is auditable. MTS-HQ-038, MTS-HQ-039, MTS-HQ-040 and MTS-HQ-070 remain technical qualification items: approval does not deploy a restricted IAM role, configure SSM output retention, prove negative access, or execute the independent parser lifecycle tests. No production deployment or provider/country route activation occurs until those technical gates and exact-artifact release checks pass.
+MTS-HQ-127 (owner decision to commission/require independent review), MTS-HQ-128 (owner approval of privacy/legal review scope and retention approach), and MTS-HQ-130 (owner release authorization) are recorded as completed owner decisions. The independent reviewer report and remediation/retest evidence, and executed provider terms/DPA plus formal jurisdictional data-flow/legal review, remain documentary evidence-delivery items and are not represented as completed or attached. MTS-HQ-038, MTS-HQ-039, MTS-HQ-040 and MTS-HQ-070 remain technical qualification items: approval does not deploy a restricted IAM role, configure SSM output retention, prove negative access, or execute the independent parser lifecycle tests. No production deployment or provider/country route activation occurs until those technical gates and exact-artifact release checks pass.
 
 ## AWS control-plane recheck — 2026-12-04
 
