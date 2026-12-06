@@ -91,7 +91,8 @@ export function createCustomerAccountDeletionServices({ provider, tenantId }) {
           result.subject.length < 1 || result.subject.length > 256 ||
           typeof result.sessionToken !== 'string' || !TOKEN.test(result.sessionToken) ||
           !validTimestamp(result.expiresAt) || Date.parse(result.expiresAt) <= Date.now() ||
-          !validTimestamp(result.authTime) || Date.parse(result.authTime) > Date.now()) {
+          !validTimestamp(result.authTime) || Date.parse(result.authTime) > Date.now() ||
+          Date.now() - Date.parse(result.authTime) > 10 * 60 * 1000) {
         if (typeof result?.sessionToken === 'string' && TOKEN.test(result.sessionToken) &&
             typeof provider.revokeSession === 'function') {
           try { await provider.revokeSession(result.sessionToken, context); } catch {}
@@ -100,7 +101,9 @@ export function createCustomerAccountDeletionServices({ provider, tenantId }) {
       }
       let identity = null;
       try { identity = await provider.getIdentity(result.subject, context); } catch {}
-      if (!identity || identity.subject !== result.subject || identity.status !== 'active') {
+      if (!identity || identity.subject !== result.subject || identity.status !== 'active' ||
+          identity.email !== undefined && identity.email !== null && (typeof identity.email !== 'string' || identity.email.length > 254) ||
+          identity.displayName !== undefined && identity.displayName !== null && (typeof identity.displayName !== 'string' || identity.displayName.length > 100)) {
         if (typeof provider.revokeSession === 'function') {
           try { await provider.revokeSession(result.sessionToken, context); } catch {}
         }
