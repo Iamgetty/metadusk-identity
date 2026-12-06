@@ -1,4 +1,4 @@
-import { customerIdentitySubject } from './customer-identity-provider.mjs';
+import { customerIdentityId, customerIdentitySubject } from './customer-identity-provider.mjs';
 
 const TOKEN = /^[A-Za-z0-9._~-]{40,128}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -98,7 +98,8 @@ export function createCustomerAccountDeletionServices({ provider, tenantId }) {
         }
         throw fail('The account recovery details are invalid.', 'INVALID_DELETION_RECOVERY', 401);
       }
-      const identity = await provider.getIdentity(result.subject, context).catch?.(() => null);
+      let identity = null;
+      try { identity = await provider.getIdentity(result.subject, context); } catch {}
       if (!identity || identity.subject !== result.subject || identity.status !== 'active') {
         if (typeof provider.revokeSession === 'function') {
           try { await provider.revokeSession(result.sessionToken, context); } catch {}
@@ -107,7 +108,7 @@ export function createCustomerAccountDeletionServices({ provider, tenantId }) {
       }
       return {
         cancelled: true,
-        identity: { id: customerIdentitySubject(result.subject, tenantId) ? identityIdFor(result.subject, tenantId) : null,
+        identity: { id: customerIdentityId(tenantId, result.subject),
           email: typeof identity.email === 'string' ? identity.email : null,
           displayName: typeof identity.displayName === 'string' ? identity.displayName : null,
           status: 'active' },
@@ -119,7 +120,3 @@ export function createCustomerAccountDeletionServices({ provider, tenantId }) {
   });
 }
 
-function identityIdFor(subject, tenantId) {
-  return 'mdi_ext_' + Buffer.from(tenantId, 'utf8').toString('base64url') + '.' +
-    Buffer.from(subject, 'utf8').toString('base64url');
-}
