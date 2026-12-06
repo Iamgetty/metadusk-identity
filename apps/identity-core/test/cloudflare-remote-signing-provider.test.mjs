@@ -87,7 +87,7 @@ test('remote signer does not send private key material to Identity or leak signe
 
 
 test('remote signer rejects a well-formed Ed25519 signature from the wrong private key', async () => {
-  const { env, pair, kid } = fixture();
+  const { env, kid } = fixture();
   const attacker = generateKeyPairSync('ed25519');
   const provider = createCloudflareRemoteSigningKeyProvider({
     env,
