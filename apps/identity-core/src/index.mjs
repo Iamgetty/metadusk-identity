@@ -18,7 +18,7 @@ import { OpenIdConnectServer } from './oidc-server.mjs';
 import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
-import { migrate } from './migrations.mjs';
+import { migrate, verifyMigrations } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createFirstPartyAccountSecurityService } from './first-party-account-security.mjs';
@@ -115,7 +115,7 @@ async function main() {
     if (!preflight.ok) throw Object.assign(new Error('Self-hosted runtime preflight failed.'), { code: 'SELF_HOSTED_PREFLIGHT_FAILED' });
   }
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
+    throw new Error('Production startup remains gated until the signed release authorization and all technical, security, legal and provider controls are approved.');
   }
 
   const authority = process.env.IDENTITY_AUTHORITY ?? 'customer';
@@ -130,8 +130,13 @@ async function main() {
         process.env.IDENTITY_CUSTOMER_TENANT_ID) {
       throw new Error('Metadusk authority cannot load customer-owned identity or metadata providers.');
     }
-    if (mode !== 'postgres' || process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
-      throw new Error('Metadusk authority requires PostgreSQL persistence and explicit staging migrations.');
+    const production = process.env.NODE_ENV === 'production';
+    if (mode !== 'postgres' || (production
+      ? process.env.IDENTITY_AUTO_MIGRATE !== 'false'
+      : process.env.IDENTITY_AUTO_MIGRATE !== 'true')) {
+      throw new Error(production
+        ? 'Production Metadusk authority requires PostgreSQL and pre-applied migrations; automatic migration is prohibited.'
+        : 'Metadusk authority requires PostgreSQL persistence and explicit staging migrations.');
     }
     if (!process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || !process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE) {
       throw new Error('Metadusk authority requires managed signing-key and distributed rate-limiter providers.');
@@ -147,9 +152,18 @@ async function main() {
   let pool = null;
   let persistence = null;
   if (mode === 'postgres') {
-    if (process.env.IDENTITY_AUTO_MIGRATE !== 'true') throw new Error('PostgreSQL development mode requires explicit IDENTITY_AUTO_MIGRATE=true; migrations are never run implicitly.');
     pool = await createPostgresPool();
-    await migrate(pool);
+    if (process.env.NODE_ENV === 'production') {
+      if (process.env.IDENTITY_AUTO_MIGRATE !== 'false') {
+        throw new Error('Automatic PostgreSQL migrations are prohibited in production.');
+      }
+      await verifyMigrations(pool);
+    } else {
+      if (process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
+        throw new Error('PostgreSQL staging mode requires explicit IDENTITY_AUTO_MIGRATE=true.');
+      }
+      await migrate(pool);
+    }
     persistence = createPostgresPersistence(pool);
   }
 
