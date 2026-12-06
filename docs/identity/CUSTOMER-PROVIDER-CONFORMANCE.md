@@ -135,3 +135,14 @@ Required environment:
 The fixture factory returns the provider, synthetic subject/email identifiers, synthetic recovery/MFA token fixtures and the four observation callbacks required by the account-security runner. The module is trusted deployment code; it must source test tokens from a dedicated synthetic mail sink and must not use production identities, credentials, MFA secrets or sessions. The CLI clears fixture token objects after execution and invokes an optional fixture `close()`.
 
 These commands make the provider tests runnable; they do not mean any customer provider has passed. Retain the redacted reports and separately verify restart durability, cross-instance concurrency, recovery, revocation and provider-outage behavior against the actual selected implementation.
+
+
+## Latest CLI safety hardening — 2026-12-06
+
+The metadata/OAuth and signing conformance commands now validate all safety gates before importing the customer-supplied provider module.
+
+For metadata conformance, the CLI requires an absolute trusted module path, staging/test mode, explicit write authorization, a reserved `mdi-conformance-*` tenant, an identity ID whose encoded tenant matches that tenant and whose subject is synthetic, and a dedicated `mdi_app_conformance_*` client ID. An optional provider `close()` is called after the run.
+
+For signing conformance, the CLI requires staging/test mode, explicit signing and rotation authorization, an absolute trusted module path, a reserved synthetic tenant, and a key namespace exactly matching that tenant. The factory receives `{ tenantId, keyNamespace, env }`; an optional provider `close()` is called after the run. Never point the namespace at production keys.
+
+The new CLI tests verify production refusal, missing authorization and invalid/mismatched tenant or namespace are rejected before provider module code is imported. These are guard tests, not evidence that an actual customer metadata or KMS/HSM provider has passed conformance.
