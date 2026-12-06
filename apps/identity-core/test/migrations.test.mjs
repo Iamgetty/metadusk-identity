@@ -19,7 +19,7 @@ function fakePool(initialRows = [], tableExists = true) {
     events,
     async query(sql) {
       const normalized = sql.trim().toUpperCase();
-      events.push(normalized.split(/\\s+/).slice(0, 3).join(' '));
+      events.push(normalized.split(/\s+/).slice(0, 3).join(' '));
       if (normalized.startsWith("SELECT TO_REGCLASS")) {
         return { rows: [{ name: tableExists ? 'identity_schema_migrations' : null }] };
       }
