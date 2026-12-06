@@ -47,7 +47,7 @@ function startWorker(env) {
     child.stdin.write(JSON.stringify({ id, type, ...(payload === undefined ? {} : { payload }) }) + '\n');
   });
   const client = async payload => request('limit', payload);
-  client.healthCheck = async () => request('health') === true;
+  client.healthCheck = async () => (await request('health')) === true;
   client.close = async () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.stdin.end();
