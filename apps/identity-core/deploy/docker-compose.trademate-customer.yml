@@ -38,8 +38,8 @@ services:
       TRADEMATE_IDENTITY_PGSSLROOTCERT: /etc/metadusk-identity/certs/rds-global-bundle.pem
       NODE_OPTIONS: --max-old-space-size=384
     volumes:
-      - /etc/metadusk-identity:/etc/metadusk-identity:ro
-      - /var/lib/metadusk-identity:/var/lib/metadusk-identity:ro
+      - /etc/metadusk-identity/certs:/etc/metadusk-identity/certs:ro
+      - /var/lib/metadusk-identity/aws-workload-signing-key.pem:/var/lib/metadusk-identity/aws-workload-signing-key.pem:ro
     networks:
       identity-private:
         aliases:
