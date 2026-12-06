@@ -715,10 +715,6 @@ export function loadConfiguredVerificationRuntime(
   };
 }
 
-/** Force the executable service entrypoint into its fail-closed production policy. */
-export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.env): void {
-  env.NODE_ENV = 'production';
-}
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // The production entrypoint always forces production policy before loading config.
