@@ -85,3 +85,21 @@ The account-security conformance runner is exported from `apps/identity-core/src
 The harness requires synthetic reset, expired-reset, email-verification, TOTP enrollment, TOTP disable and expired-MFA-challenge fixtures. Reset and verification tokens must be obtained from a dedicated synthetic mail sink. It also requires callbacks that verify pre-existing synthetic sessions are invalid after password reset and MFA disablement. The runner exercises generic recovery response parity for known/unknown email addresses, tenant and purpose binding, expired-token rejection, concurrent single-use redemption, replay rejection, MFA challenge tenant/subject binding, challenge expiry, TOTP step-up replay and session revocation. It records only check IDs and outcomes; fixture tokens, email addresses, tenant IDs, subject IDs and provider errors are never included in the report.
 
 A successful fixture test proves the harness detects the defined contract behavior; it does not prove a customer-owned provider has passed. The provider must run the harness in its isolated non-production tenant and retain evidence. WebAuthn cryptographic origin/RP ID/signature/counter policy and recovery-code issuance/consumption still require separate provider-specific conformance evidence; the generic adapter does not claim to validate those cryptographic operations.
+
+
+## Distributed account-security rate-limiter conformance
+
+The guarded command is `npm run conformance:rate-limiter` from `apps/identity-core`. It must run against the actual isolated non-production rate-limiter provider, not the process-local test fixture.
+
+Required environment:
+- `NODE_ENV=staging` or `test`;
+- `IDENTITY_CONFORMANCE_RATE_LIMITER_MODULE` pointing to a trusted module exporting `createAccountSecurityRateLimiter()` or a default factory;
+- `IDENTITY_CONFORMANCE_TENANT_ID` set to a reserved `mdi-conformance-*` tenant identifier;
+- `IDENTITY_CONFORMANCE_RATE_LIMIT_SUBJECT` set to a `synthetic-*` or `conformance-*` subject;
+- `IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES=true` to explicitly authorize the synthetic counter writes.
+
+The runner requires a health check that returns exactly `true`. It issues concurrent synthetic attempts for the `authentication_login` and `password_reset_request` policies and verifies the configured subject and IP thresholds are enforced atomically. It also verifies that unknown actions are rejected. The reports contain check IDs and outcomes only; the tenant, subject and TEST-NET IP addresses are never emitted.
+
+The runner deliberately leaves only hashed rate-limit bucket counters in the selected customer-owned test authority until their configured expiry. The current PostgreSQL adapter expires counters after two policy windows. Run it only against a dedicated isolated non-production schema/tenant; do not use a production account or a shared live customer namespace. Repeat the command from separate processes or service instances against the same provider to collect multi-instance evidence.
+
+A passing in-memory unit fixture proves the conformance harness behaves as intended. Only a successful run against the actual customer-owned distributed provider, combined with cross-instance and outage tests, qualifies the provider. The HTTP server must continue to fail closed with HTTP 503 when the configured rate limiter throws or is unavailable; HTTP tests cover that boundary.
