@@ -5,16 +5,17 @@
 
 ## Product and architecture baseline
 
-Metadusk Identity remains a provider-neutral, headless Digital Identity Infrastructure (DII) service.
+Metadusk Identity is a headless Digital Identity Infrastructure (DII) service and Metadusk's first-party identity authority. It also supports a separate customer-delegated integration profile for customers that choose to retain their own identity authority. These profiles must remain explicit and must not be mixed implicitly.
 
-- Customer identity systems own customer credentials, password hashes, MFA/recovery factors, sessions and account lifecycle.
-- Customer-owned metadata stores own tenant metadata and durable OAuth/OIDC state.
-- Customer-selected KMS/HSM or remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
+- **Metadusk first-party authority profile:** DII is authoritative for identities issued within the Metadusk ecosystem, including the applicable account lifecycle, authentication/session and account-security state. The existing Identity Core first-party profile uses PostgreSQL persistence. A production deployment of this profile therefore requires a dedicated, approved PostgreSQL environment, least-privilege database roles, RLS where required by the schema, migration/drift controls, encryption, signing/MFA key custody, backup/restore and recovery qualification.
+- **Customer-delegated integration profile:** where a customer elects to retain its own identity authority, the customer's identity provider owns that customer's credentials, password hashes, MFA/recovery factors, sessions and account lifecycle. The customer's metadata provider owns that tenant's durable metadata and OAuth/OIDC state. This profile must not silently fall back to Metadusk-owned credential or metadata persistence.
+- The first-party and delegated profiles are distinct deployment choices. Their environment templates, runtime guards, provider modules, data-flow records and release evidence must identify the selected profile.
+- Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
 - A shared/distributed rate limiter or approved edge control is required for production.
-- PostgreSQL remains optional for development and is not a production prerequisite.
-- Do not introduce a Metadusk-owned customer credential database, first-party authentication mode, or TradeMate infrastructure to complete this release.
+- PostgreSQL is not a universal requirement for every delegated customer integration, but it is required by the existing Metadusk first-party authority profile unless that profile is deliberately redesigned and independently reviewed.
+- Do not introduce an unreviewed schema, credential store, authentication mode, or TradeMate infrastructure to complete this release. Use the existing first-party profile and its controls when launching Metadusk as the identity authority.
 - The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
-- The MCS verification route is a separate activation decision. Launching Identity Core does not automatically authorize document/biometric verification or external evidence processing.
+- The MTS verification route is a separate activation decision. Launching DII does not automatically authorize document/biometric verification or external evidence processing.
 
 ## What is already present in the release candidate
 
