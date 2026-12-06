@@ -2,7 +2,7 @@
 
 Status: executable procedures documented; live provider qualification is **not complete** until each report is produced against isolated customer staging resources.
 
-This runbook is for the optional DII provider adapters only. It does not apply to MTS, which remains stateless and database-free. DII's default database-free mode remains supported. Do not use TradeMate infrastructure, databases, tenants, keys, Redis instances, credentials, or domains.
+This runbook is for optional DII provider adapters only. TradeMate has been selected as DII's first customer. Its existing AWS RDS instance `trademate-db` is the customer-owned staging integration target; it is not a Metadusk-owned database. Use only an isolated synthetic TradeMate staging tenant and never production customer data. Do not create another database for this integration. MTS remains stateless and database-free, and DII's database-free mode remains supported.
 
 ## Qualification rules
 
@@ -25,7 +25,51 @@ npm test
 
 Set `NODE_ENV=staging` and the reserved synthetic tenant. Keep provider credentials outside shell history where possible; use the organization's secret manager injection mechanism.
 
-## 1. Customer-owned PostgreSQL metadata store
+## 1. TradeMate first-customer integration (staging only)
+
+The TradeMate repository already contains the customer-side integration migrations and DII contains the matching adapters. The live AWS inventory confirms that `trademate-db` is PostgreSQL 18.1, available, private, encrypted and tagged TradeMate/Staging. This confirms the resource exists; it does **not** prove that the customer migrations, role grants or DII network access are present.
+
+Customer-side prerequisites (TradeMate database owner approval required):
+- Confirm this is the isolated TradeMate staging database, not production.
+- Review and apply the existing TradeMate migrations `063_customer_identity_authentication_adapter.sql`, `064_customer_identity_distributed_rate_limit.sql` and `065_customer_identity_metadata_oauth_state.sql` through TradeMate's normal migration process. Do not run these from DII and do not auto-migrate.
+- Confirm the reviewed role bootstrap provisions `trademate_identity` as NOLOGIN and `trademate_identity_login` as LOGIN/NOINHERIT, with membership only in the capability role and no superuser, create-role, create-db or BYPASSRLS privileges.
+- Confirm the role grants from migrations 063–065 are present. Do not use `trademate_app`, an administrator login or a database superuser.
+- Confirm private network reachability from the actual DII staging workload to the private RDS endpoint. Do not open the database publicly or change security groups as part of this qualification.
+- Inject the customer connection and existing TradeMate TOTP encryption key through the approved secret manager. Require PostgreSQL TLS `verify-full` and the current RDS CA certificate.
+
+DII adapter modules:
+- Authentication: `apps/identity-core/adapters/trademate-customer-database-auth.mjs`
+- Metadata/OAuth state: `apps/identity-core/src/trademate-postgres-metadata-store.mjs`
+- Distributed account-security limiter: `apps/identity-core/src/trademate-postgres-rate-limiter.mjs`
+
+Required environment:
+- `NODE_ENV=staging`
+- `IDENTITY_PERSISTENCE=memory`
+- `IDENTITY_CUSTOMER_TENANT_ID=mdi-conformance-<unique>`
+- `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE=/app/adapters/trademate-customer-database-auth.mjs`
+- `IDENTITY_CUSTOMER_METADATA_STORE_MODULE=/app/src/trademate-postgres-metadata-store.mjs`
+- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE=/app/src/trademate-postgres-rate-limiter.mjs`
+- `TRADEMATE_IDENTITY_DATABASE_URL`, `TRADEMATE_IDENTITY_PGSSLMODE=verify-full`, and `TRADEMATE_IDENTITY_PGSSLROOTCERT` supplied securely.
+- `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` supplied securely from TradeMate's existing key custody. This key is present in the DII process memory during local TOTP verification; use a customer-controlled remote verifier instead if TradeMate does not approve that trust boundary.
+
+Authentication conformance uses a dedicated synthetic account whose email ends in `.invalid`. Never use an existing TradeMate user:
+- `IDENTITY_TRADEMATE_AUTH_CONFORMANCE_APPROVED=true`
+- `IDENTITY_ALLOW_CONFORMANCE_WRITES=true`
+- `IDENTITY_TRADEMATE_CONFORMANCE_EMAIL`, `IDENTITY_TRADEMATE_CONFORMANCE_SUBJECT`, and `IDENTITY_TRADEMATE_CONFORMANCE_PASSWORD` injected securely.
+- If the synthetic account has MFA enabled, inject its current test-only `IDENTITY_TRADEMATE_CONFORMANCE_TOTP_CODE` securely.
+
+Run from `apps/identity-core`:
+```sh
+npm run conformance:trademate-auth
+npm run conformance:metadata
+npm run conformance:rate-limiter
+```
+
+The authentication runner verifies the synthetic account's TradeMate scrypt credential, customer-owned MFA/session issuance, persisted session validation and revocation. It creates and revokes only the reserved synthetic session and emits a redacted report. Metadata and rate-limiter runners exercise the same customer-owned database from separate processes, including cross-process atomicity and restart durability. A green local/unit test is not a live-provider pass: retain the redacted reports and provider-side evidence after running against the actual isolated RDS staging database.
+
+The TradeMate PostgreSQL rate-limiter adapter is the selected first-customer path. Redis/Valkey is an alternative adapter, not an additional prerequisite; do not provision Redis just to satisfy this runbook.
+
+## 2. Generic customer-owned PostgreSQL metadata store (non-TradeMate adapters)
 
 Preconditions:
 - Dedicated customer-owned staging PostgreSQL database with TLS certificate verification.
@@ -50,7 +94,7 @@ npm run conformance:metadata
 
 Pass criteria: provider health check, tenant-bound access, isolation, state/registry contract checks, atomic one-time operations, and cleanup all pass. Record the report and verify the synthetic fixture rows are removed or expired under the test's cleanup contract.
 
-## 2. OIDC authorization-code provider
+## 3. OIDC authorization-code provider
 
 Preconditions:
 - Customer staging OIDC issuer with discovery, authorization, token, JWKS and userinfo endpoints; authorization-code + PKCE S256; RS256 ID tokens.
@@ -77,7 +121,7 @@ Open the authorization URL printed by the runner and authenticate only with the 
 
 Pass criteria: authorization-code exchange, PKCE S256, one-time state, nonce, ID-token signature/claims, userinfo subject match, durable session verification, DII session revocation, and synthetic identity cleanup. The runner is interactive and has a five-minute callback timeout.
 
-## 3. AWS KMS Ed25519 signing provider
+## 4. AWS KMS Ed25519 signing provider
 
 Preconditions:
 - Customer-owned AWS staging account and dedicated workload role.
@@ -104,7 +148,7 @@ npm run conformance:signing
 
 Pass criteria: provider health, key metadata/tag validation, signing and local signature verification, public-key retrieval, rotation to the pre-provisioned key, and verification across the configured key set. This command does not create or mutate AWS keys. Record the key ARNs/IDs in restricted evidence storage, not in public logs.
 
-## 4. Redis / Valkey distributed rate limiter
+## 5. Redis / Valkey distributed rate limiter (alternative to TradeMate PostgreSQL)
 
 Preconditions:
 - Customer-owned staging Redis/Valkey endpoint reachable over TLS (`rediss://`) with certificate verification.
@@ -142,4 +186,4 @@ For each provider, store a signed or access-controlled evidence record containin
 
 A provider is not qualified if its command was not run against the actual isolated staging provider, if any check failed, or if evidence is missing. Unit tests, mocks, GitHub CI, and local emulators are supporting evidence only.
 
-Production remains blocked pending all four real-provider staging reports, independent security/privacy review, legal/privacy acceptance, documented operational ownership and recovery/rotation exercises, and explicit written production authorization. Do not merge or deploy solely because this runbook or the automated checks pass.
+Production remains blocked pending real-provider staging reports for the selected customer profile, independent security/privacy review, legal/privacy acceptance, documented operational ownership and recovery/rotation exercises, and explicit written production authorization. For TradeMate, the customer-owned PostgreSQL adapter can provide metadata and distributed rate limiting; Redis/Valkey is not separately required if the TradeMate PostgreSQL limiter passes. Do not merge or deploy solely because this runbook or the automated checks pass.
