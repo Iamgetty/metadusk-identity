@@ -59,6 +59,24 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   const context = Object.freeze({ tenantId });
   const baseOauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
   const optionalOauthMethods = ['getAuthorizationCodeChallenge','createRefreshToken','rotateRefreshToken','revokeRefreshToken','listConsents'];
+  const applicationRegistry = Object.freeze({
+    ...createDelegatedGroup(provider, 'applications', context),
+    updateScopes: async (...args) => {
+      if (typeof provider.applications?.updateScopes !== 'function') throw new TypeError('Customer application registry must implement updateScopes().');
+      return provider.applications.updateScopes(...args, context);
+    },
+  });
+  const serviceIdentityRegistry = Object.freeze({
+    ...createDelegatedGroup(provider, 'serviceIdentities', context),
+    list: async (...args) => {
+      if (typeof provider.serviceIdentities?.list !== 'function') throw new TypeError('Customer service-identity registry must implement list().');
+      return provider.serviceIdentities.list(...args, context);
+    },
+    updateScopes: async (...args) => {
+      if (typeof provider.serviceIdentities?.updateScopes !== 'function') throw new TypeError('Customer service-identity registry must implement updateScopes().');
+      return provider.serviceIdentities.updateScopes(...args, context);
+    },
+  });
   const oauthStateStore = Object.freeze({
     ...baseOauthStateStore,
     ...Object.fromEntries(optionalOauthMethods.map(method => [method, async (...args) => {
@@ -69,9 +87,9 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
   return Object.freeze({
     healthCheck,
-    applicationRegistry: createDelegatedGroup(provider, 'applications', context),
+    applicationRegistry,
     organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
-    serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),
+    serviceIdentityRegistry,
     federationRegistry: createDelegatedGroup(provider, 'federation', context),
     oauthStateStore,
     revocationStore: oauthStateStore,
