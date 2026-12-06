@@ -21,7 +21,8 @@ if (!/^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/.test(roleArn)) 
   throw new TypeError('DII KMS role ARN is invalid.');
 }
 const issuerUrl = new URL(issuer);
-if (issuerUrl.protocol !== 'https:' || issuerUrl.pathname !== '/aws-email-oidc' || issuerUrl.search || issuerUrl.hash) {
+if (issuerUrl.protocol !== 'https:' || !issuerUrl.hostname || issuerUrl.username || issuerUrl.password ||
+    issuerUrl.pathname !== '/aws-email-oidc' || issuerUrl.search || issuerUrl.hash) {
   throw new TypeError('DII workload issuer is invalid.');
 }
 
@@ -40,6 +41,7 @@ const databaseServer = net.createServer(client => {
   client.on('close', () => upstream.destroy());
   upstream.on('close', () => client.destroy());
 });
+databaseServer.maxConnections = 64;
 databaseServer.listen(5432, '0.0.0.0');
 
 const stsServer = http.createServer(async (request, response) => {
@@ -99,15 +101,21 @@ const stsServer = http.createServer(async (request, response) => {
       response.end();
       return;
     }
+    let header;
     let claims;
-    try { claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); }
+    try {
+      header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+      claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    }
     catch {
       response.writeHead(400, { 'cache-control': 'no-store' });
       response.end();
       return;
     }
     const now = Math.floor(Date.now() / 1000);
-    if (claims.iss !== issuer || claims.sub !== 'metadusk-dii-identity' ||
+    if (header.alg !== 'ES384' || header.typ !== 'JWT' || typeof header.kid !== 'string' ||
+        !/^aws-email-[a-f0-9]{24}$/.test(header.kid) ||
+        claims.iss !== issuer || claims.sub !== 'metadusk-dii-identity' ||
         claims.aud !== 'sts.amazonaws.com' || !Number.isSafeInteger(claims.iat) || claims.iat > now + 60 ||
         !Number.isSafeInteger(claims.exp) || claims.exp <= now || claims.exp <= claims.iat ||
         claims.exp - claims.iat > 120 || typeof claims.jti !== 'string' || claims.jti.length < 16 || claims.jti.length > 128) {
