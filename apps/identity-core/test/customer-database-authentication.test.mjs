@@ -177,11 +177,17 @@ test('tenant-scoped identity identifiers cannot be resolved by another tenant', 
 });
 
 
-test('pending customer-owned identities are not exposed as invalid DII identity records', async () => {
+test('TradeMate lifecycle statuses map safely into the customer identity contract', async () => {
   const { provider, identities } = fixture();
-  identities.get('user-1').status = 'pending';
   const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
   const identityId = customerIdentityId('tenant-a', 'user-1');
+
+  assert.equal((await services.identityService.getById(identityId)).status, 'active');
+  identities.get('user-1').status = 'suspended';
+  assert.equal((await services.identityService.getById(identityId)).status, 'suspended');
+  identities.get('user-1').status = 'closed';
+  assert.equal((await services.identityService.getById(identityId)).status, 'closed');
+  identities.get('user-1').status = 'pending';
   assert.equal(await services.identityService.getById(identityId), null);
 });
 
