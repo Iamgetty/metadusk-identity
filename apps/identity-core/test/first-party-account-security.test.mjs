@@ -11,7 +11,7 @@ test('first-party MFA pauses password login before issuing a session', async () 
   let sessionCreates = 0;
   const service = new AuthenticationService({
     identityRepository: { async findByEmail() { return record; }, async findById() { return record; } },
-    identityService: { async getById() { return { id: record.id, email: record.email }; } },
+    identityService: { async getById() { return { id: record.id, email: record.email, status: 'active' }; } },
     sessions: { async create() { sessionCreates++; return { token: 'x'.repeat(43), expiresAt: new Date(Date.now()+3600000).toISOString() }; } },
     accountSecurityService: {
       async isMfaEnabled(id) { assert.equal(id, record.id); return true; },
@@ -23,7 +23,7 @@ test('first-party MFA pauses password login before issuing a session', async () 
   assert.equal(result.mfaRequired, true);
   assert.equal(sessionCreates, 0);
   const completed = await service.completeMfaLogin(result.challengeToken, '123456');
-  assert.deepEqual(completed.identity, { id: record.id, email: record.email });
+  assert.deepEqual(completed.identity, { id: record.id, email: record.email, status: 'active' });
 });
 
 test('invalid MFA login challenge does not issue a session', async () => {
