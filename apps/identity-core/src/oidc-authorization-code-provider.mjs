@@ -1,0 +1,201 @@
+import { createCipheriv, createDecipheriv, createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
+
+const b64 = value => Buffer.from(value).toString('base64url');
+const sha = value => createHash('sha256').update(value).digest('hex');
+const fail = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
+const SESSION = /^[A-Za-z0-9_-]{43}$/;
+const STATE = /^[A-Za-z0-9_-]{43}$/;
+const VERIFIER = /^[A-Za-z0-9_-]{43,128}$/;
+const secureUrl = (value, name) => {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new TypeError(name + ' must be an HTTPS URL without credentials or fragment.');
+  return url.href;
+};
+const decodeKey = value => {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new TypeError('IDENTITY_OIDC_SESSION_ENCRYPTION_KEY must be 32-byte base64url.');
+  const key = Buffer.from(value, 'base64url');
+  if (key.length !== 32 || b64(key) !== value) throw new TypeError('OIDC session encryption key is invalid.');
+  return key;
+};
+const encrypt = (key, value) => {
+  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return { iv: b64(iv), ciphertext: b64(ciphertext), tag: b64(cipher.getAuthTag()) };
+};
+const decrypt = (key, value) => {
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(value.iv, 'base64url'));
+  decipher.setAuthTag(Buffer.from(value.tag, 'base64url'));
+  return Buffer.concat([decipher.update(Buffer.from(value.ciphertext, 'base64url')), decipher.final()]).toString('utf8');
+};
+const constantEqual = (a, b) => {
+  const left = Buffer.from(String(a)), right = Buffer.from(String(b));
+  return left.length === right.length && timingSafeEqual(left, right);
+};
+
+export async function createOidcAuthorizationCodeProvider({ env = process.env, stateStore, fetchImpl = fetch } = {}) {
+  const issuer = secureUrl(env.IDENTITY_OIDC_ISSUER, 'IDENTITY_OIDC_ISSUER').replace(/\/$/, '');
+  const clientId = env.IDENTITY_OIDC_CLIENT_ID;
+  const clientSecret = env.IDENTITY_OIDC_CLIENT_SECRET;
+  const redirectUri = secureUrl(env.IDENTITY_OIDC_REDIRECT_URI, 'IDENTITY_OIDC_REDIRECT_URI');
+  const tenantId = env.IDENTITY_CUSTOMER_TENANT_ID;
+  if (typeof clientId !== 'string' || !clientId || typeof clientSecret !== 'string' || !clientSecret ||
+      typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) {
+    throw new TypeError('OIDC client credentials and a valid customer tenant are required.');
+  }
+  for (const method of ['saveOidcLoginState','consumeOidcLoginState','saveOidcSession','getOidcSession','deleteOidcSession']) {
+    if (typeof stateStore?.[method] !== 'function') throw new TypeError('Durable customer OIDC state store is missing ' + method + '().');
+  }
+  if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  const encryptionKey = decodeKey(env.IDENTITY_OIDC_SESSION_ENCRYPTION_KEY);
+  const discoveryUrl = issuer + '/.well-known/openid-configuration';
+  const response = await fetchImpl(discoveryUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
+  if (!response.ok) throw new Error('OIDC discovery endpoint is unavailable.');
+  const metadata = await response.json();
+  if (metadata.issuer !== issuer || !metadata.authorization_endpoint || !metadata.token_endpoint ||
+      !metadata.jwks_uri || !metadata.userinfo_endpoint || !Array.isArray(metadata.response_types_supported) ||
+      !metadata.response_types_supported.includes('code') || !Array.isArray(metadata.code_challenge_methods_supported) ||
+      !metadata.code_challenge_methods_supported.includes('S256')) {
+    throw new Error('OIDC discovery metadata does not satisfy the authorization-code PKCE contract.');
+  }
+  const authorizationEndpoint = secureUrl(metadata.authorization_endpoint, 'OIDC authorization endpoint');
+  const tokenEndpoint = secureUrl(metadata.token_endpoint, 'OIDC token endpoint');
+  const jwksUri = secureUrl(metadata.jwks_uri, 'OIDC JWKS URI');
+  const userinfoEndpoint = secureUrl(metadata.userinfo_endpoint, 'OIDC userinfo endpoint');
+  const revocationEndpoint = metadata.revocation_endpoint ? secureUrl(metadata.revocation_endpoint, 'OIDC revocation endpoint') : null;
+  const introspectionEndpoint = metadata.introspection_endpoint ? secureUrl(metadata.introspection_endpoint, 'OIDC introspection endpoint') : null;
+  let jwksCache = null, jwksLoadedAt = 0;
+  const requestJson = async (url, options) => {
+    const result = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000), redirect: 'error' });
+    if (!result.ok) throw fail('OIDC provider request failed.', 'OIDC_PROVIDER_UNAVAILABLE', 503);
+    return result.json();
+  };
+  const getJwks = async (force = false) => {
+    if (!force && jwksCache && Date.now() - jwksLoadedAt < 300000) return jwksCache;
+    const value = await requestJson(jwksUri, { headers: { accept: 'application/json' } });
+    if (!Array.isArray(value.keys) || value.keys.length < 1 || value.keys.length > 50) throw new Error('OIDC JWKS response is invalid.');
+    jwksCache = value.keys.filter(key => key.kty === 'RSA' && key.use === 'sig' && key.alg === 'RS256' && typeof key.kid === 'string' && key.n && key.e);
+    if (!jwksCache.length) throw new Error('OIDC provider has no supported RS256 signing key.');
+    jwksLoadedAt = Date.now();
+    return jwksCache;
+  };
+  const verifyIdToken = async (token, nonce) => {
+    if (typeof token !== 'string' || token.length > 16384) throw fail('OIDC ID token is invalid.', 'INVALID_OIDC_TOKEN');
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts.some(part => !part || !/^[A-Za-z0-9_-]+$/.test(part))) throw fail('OIDC ID token is malformed.', 'INVALID_OIDC_TOKEN');
+    let header, claims, signature;
+    try {
+      header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+      claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      signature = Buffer.from(parts[2], 'base64url');
+    } catch { throw fail('OIDC ID token is malformed.', 'INVALID_OIDC_TOKEN'); }
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || Object.keys(header).some(key => !['alg','kid','typ'].includes(key))) {
+      throw fail('OIDC ID token algorithm is not permitted.', 'INVALID_OIDC_TOKEN');
+    }
+    let keys = await getJwks(), jwk = keys.find(key => key.kid === header.kid);
+    if (!jwk) { keys = await getJwks(true); jwk = keys.find(key => key.kid === header.kid); }
+    if (!jwk) throw fail('OIDC signing key is unknown.', 'INVALID_OIDC_TOKEN');
+    const publicKey = createPublicKey({ key: jwk, format: 'jwk' });
+    if (signature.length < 128 || !verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), publicKey, signature)) {
+      throw fail('OIDC ID token signature is invalid.', 'INVALID_OIDC_TOKEN');
+    }
+    const now = Math.floor(Date.now() / 1000), audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (claims.iss !== issuer || !audience.includes(clientId) ||
+        (audience.length > 1 && claims.azp !== clientId) ||
+        !Number.isInteger(claims.exp) || claims.exp <= now ||
+        !Number.isInteger(claims.iat) || claims.iat > now + 60 ||
+        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256 ||
+        !constantEqual(claims.nonce, nonce)) {
+      throw fail('OIDC ID token claims are invalid.', 'INVALID_OIDC_TOKEN');
+    }
+    return claims;
+  };
+  const userInfo = async accessToken => requestJson(userinfoEndpoint, { headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' } });
+  const basic = 'Basic ' + Buffer.from(encodeURIComponent(clientId) + ':' + encodeURIComponent(clientSecret)).toString('base64');
+  const callIntrospection = async accessToken => {
+    if (!introspectionEndpoint) return null;
+    return requestJson(introspectionEndpoint, {
+      method: 'POST', headers: { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams({ token: accessToken, token_type_hint: 'access_token' }),
+    });
+  };
+  const provider = {
+    contractVersion: '2.0.0',
+    async beginLogin({ scope = 'openid profile email' } = {}) {
+      const state = b64(randomBytes(32)), nonce = b64(randomBytes(32)), verifier = b64(randomBytes(32));
+      const challenge = b64(createHash('sha256').update(verifier).digest());
+      const expiresAt = Math.floor(Date.now() / 1000) + 300;
+      await stateStore.saveOidcLoginState(sha(state), { tenantId, nonce, verifier, createdAt: Math.floor(Date.now() / 1000) }, expiresAt);
+      const url = new URL(authorizationEndpoint);
+      for (const [key, value] of Object.entries({ response_type: 'code', response_mode: 'query', client_id: clientId,
+        redirect_uri: redirectUri, scope, state, nonce, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
+      return { authorizationUrl: url.href, expiresIn: 300 };
+    },
+    async completeLogin({ code, state }) {
+      if (typeof code !== 'string' || code.length < 1 || code.length > 4096 || !STATE.test(state ?? '')) throw fail('OIDC callback is invalid.', 'INVALID_OIDC_CALLBACK');
+      const transaction = await stateStore.consumeOidcLoginState(sha(state));
+      if (!transaction || transaction.tenantId !== tenantId || Date.now() / 1000 - transaction.createdAt > 300 || !VERIFIER.test(transaction.verifier)) {
+        throw fail('OIDC login state is invalid, expired or already used.', 'INVALID_OIDC_STATE');
+      }
+      const tokenResponse = await requestJson(tokenEndpoint, {
+        method: 'POST', headers: { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: transaction.verifier }),
+      });
+      if (tokenResponse.token_type?.toLowerCase() !== 'bearer' || typeof tokenResponse.access_token !== 'string' ||
+          !tokenResponse.access_token || !Number.isInteger(tokenResponse.expires_in) || tokenResponse.expires_in < 30 || tokenResponse.expires_in > 86400 ||
+          typeof tokenResponse.id_token !== 'string') throw fail('OIDC token response is invalid.', 'INVALID_OIDC_TOKEN');
+      const idClaims = await verifyIdToken(tokenResponse.id_token, transaction.nonce);
+      const info = await userInfo(tokenResponse.access_token);
+      if (info.sub !== idClaims.sub || typeof info.sub !== 'string') throw fail('OIDC user information does not match the ID token subject.', 'INVALID_OIDC_SUBJECT');
+      const expiresAt = Math.floor(Date.now() / 1000) + tokenResponse.expires_in;
+      const sessionToken = b64(randomBytes(32));
+      const identity = { subject: info.sub, email: typeof info.email === 'string' ? info.email : null,
+        displayName: typeof info.name === 'string' ? info.name.slice(0,100) : null, status: 'active' };
+      const authTime = new Date((Number.isInteger(idClaims.auth_time) ? idClaims.auth_time : idClaims.iat) * 1000).toISOString();
+      const encrypted = encrypt(encryptionKey, tokenResponse.access_token);
+      await stateStore.saveOidcSession(sha(sessionToken), { tenantId, identity, authTime, encryptedAccessToken: encrypted }, expiresAt);
+      return { sessionToken, identity, authTime, expiresAt: new Date(expiresAt * 1000).toISOString() };
+    },
+    async authenticate() { throw fail('OIDC login requires authorization-code redirect flow.', 'OIDC_AUTHORIZATION_REQUIRED', 409); },
+    async verifySession(sessionToken) {
+      if (!SESSION.test(sessionToken ?? '')) return null;
+      const session = await stateStore.getOidcSession(sha(sessionToken));
+      if (!session || session.tenantId !== tenantId || !session.encryptedAccessToken) return null;
+      const accessToken = decrypt(encryptionKey, session.encryptedAccessToken);
+      try {
+        const introspection = await callIntrospection(accessToken);
+        if (introspection && (introspection.active !== true || introspection.sub !== session.identity.subject ||
+            !Number.isInteger(introspection.exp) || introspection.exp <= Math.floor(Date.now()/1000))) return null;
+        const info = await userInfo(accessToken);
+        if (info.sub !== session.identity.subject) return null;
+        const expiresAt = new Date(session.expiresAt ?? (Math.floor(Date.now()/1000) + 300) * 1000).toISOString();
+        if (Date.parse(expiresAt) <= Date.now()) return null;
+        return { subject: info.sub, expiresAt, authTime: session.authTime, identity: {
+          subject: info.sub, email: typeof info.email === 'string' ? info.email : null,
+          displayName: typeof info.name === 'string' ? info.name.slice(0,100) : null, status: 'active',
+        } };
+      } catch { return null; }
+      finally { accessToken.replace(/./g, '\\0'); }
+    },
+    async revokeSession(sessionToken) {
+      if (!SESSION.test(sessionToken ?? '')) return false;
+      const session = await stateStore.getOidcSession(sha(sessionToken));
+      if (!session || session.tenantId !== tenantId) return false;
+      const accessToken = decrypt(encryptionKey, session.encryptedAccessToken);
+      try {
+        if (revocationEndpoint) await requestJson(revocationEndpoint, {
+          method: 'POST', headers: { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+          body: new URLSearchParams({ token: accessToken, token_type_hint: 'access_token' }),
+        });
+      } finally {
+        accessToken.replace(/./g, '\\0');
+        await stateStore.deleteOidcSession(sha(sessionToken));
+      }
+      return true;
+    },
+    async getIdentity() { return null; },
+    async updateProfile() { throw fail('Profile updates are owned by the configured OIDC identity provider.', 'IDENTITY_PROFILE_DELEGATED', 409); },
+    async healthCheck() { try { const value = await requestJson(jwksUri, { headers: { accept: 'application/json' } }); return Array.isArray(value.keys) && value.keys.length > 0; } catch { return false; } },
+    async close() { encryptionKey.fill(0); },
+  };
+  return Object.freeze(provider);
+}
