@@ -99,3 +99,32 @@ test('session metadata rejects impossible calendar dates', async () => {
  const s=createCustomerAccountSecurityServices({provider:{async listSessions(){return[{id:'session-1',createdAt:'2026-02-30T00:00:00Z',lastSeenAt:null,expiresAt:null}]}},tenantId:'tenant-a'});
  await assert.rejects(s.listSessions(identity),{code:'INVALID_SESSION_METADATA'});
 });
+
+
+test('customer account-security delegates WebAuthn login proof and validates the returned session', async () => {
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ let received;
+ const provider={async completeMfaLogin(input,context){
+  received={input,tenantId:context.tenantId};
+  return {subject:'customer-user-1',sessionToken:'s'.repeat(43),
+   expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()};
+ }};
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ const result=await s.completeMfaLogin('c'.repeat(43),assertion,'webauthn',{ipAddress:'192.0.2.10',userAgent:'synthetic-test'});
+ assert.equal(received.tenantId,'tenant-a');
+ assert.equal(received.input.method,'webauthn');
+ assert.equal(received.input.proof.response.signature,'BwgJ');
+ assert.equal(result.identity.id,identity);
+ assert.equal(result.token,'s'.repeat(43));
+ assert.equal(result.expiresAt>Date.now(),true);
+ await assert.rejects(s.completeMfaLogin('c'.repeat(43),'123456','webauthn'),{code:'INVALID_MFA_RESPONSE'});
+});
+
+test('customer account-security rejects malformed or expired MFA provider sessions', async () => {
+ const proof={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ const invalid=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{async completeMfaLogin(){return{
+  subject:'customer-user-1',sessionToken:'short',expiresAt:new Date(Date.now()-1000).toISOString(),
+  authTime:new Date(Date.now()-2000).toISOString(),
+ }}}});
+ await assert.rejects(invalid.completeMfaLogin('c'.repeat(43),proof,'webauthn'),{code:'INVALID_CUSTOMER_SESSION'});
+});
