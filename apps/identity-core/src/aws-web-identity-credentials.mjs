@@ -17,8 +17,12 @@ export function createAwsWebIdentityCredentialProvider({ region, roleArn, oidc, 
   const role = required(roleArn, 'DII KMS web identity role ARN');
   const endpoint = stsEndpoint ? required(stsEndpoint, 'DII STS proxy endpoint') : 'https://sts.' + awsRegion + '.amazonaws.com/';
   const endpointUrl = new URL(endpoint);
-  if (endpointUrl.protocol !== 'https:' && !(endpointUrl.protocol === 'http:' && endpointUrl.hostname === 'dii-db-egress')) {
-    throw new TypeError('DII STS endpoint must be AWS STS HTTPS or the internal DII egress proxy.');
+  const directEndpoint = 'https://sts.' + awsRegion + '.amazonaws.com/';
+  const proxyEndpoint = endpointUrl.protocol === 'http:' && endpointUrl.hostname === 'dii-db-egress' &&
+    endpointUrl.port === '8443' && endpointUrl.pathname === '/sts/AssumeRoleWithWebIdentity' &&
+    !endpointUrl.username && !endpointUrl.password && !endpointUrl.search && !endpointUrl.hash;
+  if (endpoint !== directEndpoint && !proxyEndpoint) {
+    throw new TypeError('DII STS endpoint must be the regional AWS endpoint or the fixed internal DII egress proxy.');
   }
   if (!/^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/.test(role)) {
     throw new TypeError('DII KMS web identity role ARN is invalid.');
