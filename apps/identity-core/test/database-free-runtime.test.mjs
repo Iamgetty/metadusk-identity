@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+
+async function unusedPort() {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Could not allocate a test port.');
+  const port = address.port;
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+test('DII starts and serves identity operations without any database configuration', async t => {
+  const port = await unusedPort();
+  const child = spawn(process.execPath, ['src/index.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      IDENTITY_PERSISTENCE: 'memory',
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
+      IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
+      IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: '',
+      IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: '',
+      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: '',
+      DATABASE_URL: '',
+      IDENTITY_DATABASE_URL: '',
+      TRADEMATE_IDENTITY_DATABASE_URL: '',
+      IDENTITY_CUSTOMER_DATABASE_URL: '',
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    if (child.exitCode === null && child.signalCode === null) {
+      await Promise.race([once(child, 'exit'), new Promise(resolve => setTimeout(resolve, 3000))]);
+    }
+  });
+
+  const base = 'http://127.0.0.1:' + port;
+  let ready = false;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (child.exitCode !== null) break;
+    try {
+      const response = await fetch(base + '/health/ready');
+      if (response.status === 200) { ready = true; break; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(ready, true, 'database-free DII failed to become ready: ' + stderr);
+
+  const response = await fetch(base + '/v1/identities', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'synthetic-db-free@example.test',
+      displayName: 'Synthetic DB-Free User',
+      password: 'Synthetic-Only-Password-123!',
+    }),
+  });
+  assert.equal(response.status, 201, 'database-free identity registration failed: ' + stderr);
+  const payload = await response.json();
+  assert.equal(payload.identity.email, 'synthetic-db-free@example.test');
+});

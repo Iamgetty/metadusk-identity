@@ -3,9 +3,10 @@
  * then closes remaining HTTP connections before releasing the optional pool.
  * Repeated SIGINT/SIGTERM notifications share one shutdown operation.
  */
-export function createGracefulShutdown({ server, pool = null, drainTimeoutMs = 25_000 } = {}) {
+export function createGracefulShutdown({ server, pool = null, closeDependencies = [], drainTimeoutMs = 25_000 } = {}) {
   if (!server || typeof server.close !== 'function') throw new TypeError('An HTTP server with close() is required.');
   if (pool !== null && typeof pool.end !== 'function') throw new TypeError('Database pool must expose end().');
+  if (!Array.isArray(closeDependencies) || closeDependencies.some(close => typeof close !== 'function')) throw new TypeError('Shutdown dependencies must be close functions.');
   if (!Number.isInteger(drainTimeoutMs) || drainTimeoutMs < 100 || drainTimeoutMs > 30_000) {
     throw new TypeError('Shutdown drain timeout must be between 100 and 30000 milliseconds.');
   }
@@ -14,6 +15,7 @@ export function createGracefulShutdown({ server, pool = null, drainTimeoutMs = 2
     if (shutdownPromise) return shutdownPromise;
     shutdownPromise = (async () => {
       let closeError = null;
+      let cleanupError = null;
       let drainTimer;
       try {
         if (server.listening) {
@@ -40,9 +42,13 @@ export function createGracefulShutdown({ server, pool = null, drainTimeoutMs = 2
         }
       } finally {
         if (drainTimer) clearTimeout(drainTimer);
-        if (pool) await pool.end();
+        const cleanup = [...(pool ? [() => pool.end()] : []), ...closeDependencies];
+        for (const close of cleanup) {
+          try { await close(); } catch (error) { cleanupError ??= error; }
+        }
       }
       if (closeError) throw closeError;
+      if (cleanupError) throw cleanupError;
     })();
     return shutdownPromise;
   };

@@ -99,3 +99,104 @@ test('session metadata rejects impossible calendar dates', async () => {
  const s=createCustomerAccountSecurityServices({provider:{async listSessions(){return[{id:'session-1',createdAt:'2026-02-30T00:00:00Z',lastSeenAt:null,expiresAt:null}]}},tenantId:'tenant-a'});
  await assert.rejects(s.listSessions(identity),{code:'INVALID_SESSION_METADATA'});
 });
+
+
+test('customer account-security delegates WebAuthn login proof and validates the returned session', async () => {
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ let received;
+ const provider={async completeMfaLogin(input,context){
+  received={input,tenantId:context.tenantId};
+  return {subject:'customer-user-1',sessionToken:'s'.repeat(43),
+   expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()};
+ },async getIdentity(subject){return{subject,status:'active'}},async revokeSession(){return true}};
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ const result=await s.completeMfaLogin('c'.repeat(43),assertion,'webauthn',{ipAddress:'192.0.2.10',userAgent:'synthetic-test'});
+ assert.equal(received.tenantId,'tenant-a');
+ assert.equal(received.input.method,'webauthn');
+ assert.equal(received.input.proof.response.signature,'BwgJ');
+ assert.equal(result.identity.id,identity);
+ assert.equal(result.token,'s'.repeat(43));
+ assert.equal(Date.parse(result.expiresAt)>Date.now(),true);
+ await assert.rejects(s.completeMfaLogin('c'.repeat(43),'123456','webauthn'),{code:'INVALID_MFA_RESPONSE'});
+});
+
+test('customer account-security rejects malformed or expired MFA provider sessions', async () => {
+ const proof={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ const invalid=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{async completeMfaLogin(){return{
+  subject:'customer-user-1',sessionToken:'short',expiresAt:new Date(Date.now()-1000).toISOString(),
+  authTime:new Date(Date.now()-2000).toISOString(),
+ }}}});
+ await assert.rejects(invalid.completeMfaLogin('c'.repeat(43),proof,'webauthn'),{code:'INVALID_CUSTOMER_SESSION'});
+});
+
+
+test('customer MFA login revokes the issued session when the identity is no longer active', async () => {
+ let revoked = false;
+ const provider = {
+  async completeMfaLogin() { return {subject:'customer-user-1',sessionToken:'s'.repeat(43),
+   expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()}; },
+  async getIdentity(subject) { return {subject,status:'suspended'}; },
+  async revokeSession(token,context) { revoked = token === 's'.repeat(43) && context.tenantId === 'tenant-a'; return true; },
+ };
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ assert.equal(await s.completeMfaLogin('c'.repeat(43),assertion,'webauthn'),null);
+ assert.equal(revoked,true);
+});
+
+
+test('customer MFA enrollment returns bounded one-time recovery codes only after provider confirmation', async () => {
+ const recoveryCodes=Array.from({length:10},(_,i)=>('000000000000000'+i).slice(-16).toUpperCase().replace(/(.{4})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4'));
+ const s=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async confirmMfaEnrollment(){return{enabled:true,recoveryCodes};}
+ }});
+ const result=await s.confirmMfaEnrollment(identity,'enrollment-1','123456');
+ assert.deepEqual(result,{enabled:true,recoveryCodes});
+});
+
+test('customer recovery-code MFA login delegates atomic one-time consumption', async () => {
+ let consumed=false;
+ const provider={
+  async completeMfaLogin(input){
+   if(input.method!=='recovery_code'||input.proof!=='A1B2-C3D4-E5F6-7788'||consumed)return null;
+   consumed=true;
+   return{subject:'customer-user-1',sessionToken:'r'.repeat(43),
+    expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()};
+  },
+  async getIdentity(subject){return{subject,status:'active'};},
+ };
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ const first=await s.completeMfaLogin('a'.repeat(43),'A1B2-C3D4-E5F6-7788','recovery_code');
+ const replay=await s.completeMfaLogin('b'.repeat(43),'A1B2-C3D4-E5F6-7788','recovery_code');
+ assert.equal(first.token,'r'.repeat(43));
+ assert.equal(replay,null);
+ await assert.rejects(s.completeMfaLogin('c'.repeat(43),'not-a-recovery-code','recovery_code'),{code:'INVALID_MFA_RESPONSE'});
+});
+
+test('customer provider recovery-code lists must be unique and well-formed', async () => {
+ const invalid=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async confirmMfaEnrollment(){return{enabled:true,recoveryCodes:['A1B2-C3D4-E5F6-7788','A1B2-C3D4-E5F6-7788']};}
+ }});
+ await assert.rejects(invalid.confirmMfaEnrollment(identity,'enrollment-1','123456'),{code:'INVALID_MFA_RESPONSE'});
+});
+
+
+test('customer current-MFA verification is tenant-bound and reports required versus verified state', async () => {
+ let received;
+ const s=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async verifyCurrentMfa(subject,input,context){received={subject,input,tenantId:context.tenantId};return{required:true,verified:true};}
+ }});
+ const result=await s.verifyCurrentMfa(identity,'123456','totp');
+ assert.deepEqual(result,{required:true,verified:true});
+ assert.equal(received.subject,'customer-user-1');
+ assert.equal(received.tenantId,'tenant-a');
+ assert.equal(received.input.method,'totp');
+ assert.equal(received.input.proof,'123456');
+});
+
+test('customer current-MFA verification fails closed on malformed provider responses', async () => {
+ const s=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async verifyCurrentMfa(){return{required:false,verified:false};}
+ }});
+ await assert.rejects(s.verifyCurrentMfa(identity,'123456','totp'),{code:'INVALID_MFA_RESPONSE'});
+});

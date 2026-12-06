@@ -57,15 +57,78 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   }
   validateCustomerMetadataStore(provider);
   const context = Object.freeze({ tenantId });
-  const oauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
+  const baseOauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
+  const optionalOauthMethods = ['getAuthorizationCodeChallenge','createRefreshToken','rotateRefreshToken','revokeRefreshToken','listConsents'];
+  const applicationRegistry = Object.freeze({
+    ...createDelegatedGroup(provider, 'applications', context),
+    updateScopes: async (...args) => {
+      if (typeof provider.applications?.updateScopes !== 'function') throw new TypeError('Customer application registry must implement updateScopes().');
+      return provider.applications.updateScopes(...args, context);
+    },
+  });
+  const serviceIdentityRegistry = Object.freeze({
+    ...createDelegatedGroup(provider, 'serviceIdentities', context),
+    list: async (...args) => {
+      if (typeof provider.serviceIdentities?.list !== 'function') throw new TypeError('Customer service-identity registry must implement list().');
+      return provider.serviceIdentities.list(...args, context);
+    },
+    updateScopes: async (...args) => {
+      if (typeof provider.serviceIdentities?.updateScopes !== 'function') throw new TypeError('Customer service-identity registry must implement updateScopes().');
+      return provider.serviceIdentities.updateScopes(...args, context);
+    },
+  });
+  const oauthStateStore = Object.freeze({
+    ...baseOauthStateStore,
+    ...Object.fromEntries(optionalOauthMethods.map(method => [method, async (...args) => {
+      if (typeof provider.oauthState?.[method] !== 'function') throw new TypeError('Customer OAuth state store must implement ' + method + '().');
+      return provider.oauthState[method](...args, context);
+    }])),
+  });
   const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
   return Object.freeze({
     healthCheck,
-    applicationRegistry: createDelegatedGroup(provider, 'applications', context),
+    applicationRegistry,
     organisationRegistry: createDelegatedGroup(provider, 'organisations', context),
-    serviceIdentityRegistry: createDelegatedGroup(provider, 'serviceIdentities', context),
+    serviceIdentityRegistry,
     federationRegistry: createDelegatedGroup(provider, 'federation', context),
     oauthStateStore,
     revocationStore: oauthStateStore,
+    oidcLoginStateStore: Object.freeze({
+      saveOidcLoginState: (...args) => {
+        if (typeof provider.oauthState?.saveOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
+        return provider.oauthState?.saveOidcLoginState(...args, context);
+      },
+      consumeOidcLoginState: (...args) => {
+        if (typeof provider.oauthState?.consumeOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
+        return provider.oauthState?.consumeOidcLoginState(...args, context);
+      },
+      saveOidcSession: (...args) => {
+        if (typeof provider.oauthState?.saveOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.oauthState?.saveOidcSession(...args, context);
+      },
+      getOidcSession: (...args) => {
+        if (typeof provider.oauthState?.getOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.oauthState?.getOidcSession(...args, context);
+      },
+      deleteOidcSession: (...args) => {
+        if (typeof provider.oauthState?.deleteOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.oauthState?.deleteOidcSession(...args, context);
+      },
+      saveOidcIdentity: (...args) => {
+        if (typeof provider.oauthState?.saveOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
+        return provider.oauthState?.saveOidcIdentity(...args, context);
+      },
+      getOidcIdentity: (...args) => {
+        if (typeof provider.oauthState?.getOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
+        return provider.oauthState?.getOidcIdentity(...args, context);
+      },
+    }),
+    cleanupExpired: async () => {
+      if (typeof provider.cleanupExpired !== 'function') return 0;
+      return provider.cleanupExpired(context);
+    },
+    close: async () => {
+      if (typeof provider.close === 'function') await provider.close();
+    },
   });
 }

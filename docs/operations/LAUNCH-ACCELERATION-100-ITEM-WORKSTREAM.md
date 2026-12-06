@@ -2,7 +2,7 @@
 
 **Purpose:** close the standalone Metadusk Identity / Metadusk Trust Services launch path without pulling future MIVC products or TradeMate integration into the critical path.
 
-**Current baseline (2026-12-04):** PR #80 remains open, draft and unmerged. Candidate head is being updated with the project owner's confirmation that MTS/Smile ID approval has been granted. This confirmation does not by itself prove partner-side country/product enablement, production credentials, DII backend readiness, independent security sign-off, or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
+**Current baseline (2026-12-06):** PR #141 is the active unified DII/MTS consolidation candidate; it remains open, draft and unmerged. Candidate head is being updated with the project owner's confirmation that MTS/Smile ID approval has been granted. This confirmation does not by itself prove partner-side country/product enablement, production credentials, DII backend readiness, independent security sign-off, or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
 
 **Tracking rule:** each numbered line is a distinct acceptance or implementation item. An item is complete only when its evidence is attached to the release record. Unverified items are not represented as complete.
 
@@ -31,12 +31,12 @@
 
 ## DII identity authority and account lifecycle
 
-21. [ ] Provision the dedicated first-party identity PostgreSQL database.
-22. [ ] Verify the application database role is not a superuser.
-23. [ ] Verify migration ownership is separate from runtime application ownership.
-24. [ ] Verify runtime grants are least-privilege and table-specific.
-25. [ ] Verify row-level security policies cover every tenant-owned table.
-26. [ ] Verify tenant context cannot be supplied or overridden by an untrusted caller.
+21. [ ] Select the DII operating mode for the non-production integration: delegated customer provider, optional customer-owned database adapter, or explicitly isolated development/test mode.
+22. [ ] If a customer-owned database adapter is selected, verify its runtime role is not a superuser.
+23. [ ] If migrations are required by that customer adapter, separate migration ownership from runtime application ownership.
+24. [ ] If a customer-owned database adapter is selected, verify runtime grants are least-privilege and table-specific.
+25. [ ] If tenant-owned tables are used, verify row-level security policies cover every applicable table.
+26. [ ] Verify tenant context cannot be supplied or overridden by an untrusted caller in every configured DII mode.
 27. [ ] Exercise registration with valid and invalid input.
 28. [ ] Exercise email verification issuance and single-use redemption.
 29. [ ] Exercise email delivery failure without leaking provider details.
@@ -152,10 +152,10 @@
 124. [ ] Verify no secret is present in repository, image, logs or deployment metadata.
 125. [ ] Qualify health and readiness probes for every mandatory dependency.
 126. [ ] Configure privacy-safe logs, metrics, alerts and paging.
-127. [ ] Exercise PostgreSQL backup and point-in-time recovery.
-128. [ ] Exercise restore without rolling back revocation or security state.
-129. [ ] Approve RTO and RPO for the first-party DII authority.
-130. [ ] Exercise provider outage, database outage and signing-key outage.
+127. [ ] For each customer-owned durable authority selected for the launch, verify the customer-owned backup and point-in-time recovery process; do not create a mandatory Metadusk DII database.
+128. [ ] Exercise restore without rolling back revocation or security state for each selected durable authority.
+129. [ ] Approve RTO and RPO with the owner of each selected durable authority; document database-free/delegated mode limitations where applicable.
+130. [ ] Exercise identity-provider, metadata-provider, optional customer-database and signing-key outages; do not assume every mode has a database.
 131. [ ] Exercise rollback to an immutable artifact without rolling back security state.
 
 ## Acceptance, launch controls and post-launch
@@ -175,6 +175,29 @@
 
 - Do not merge to `main` or deploy production from this tracker.
 - Do not submit real provider jobs, enable production credentials or activate a country/product route without separate explicit authorization.
-- The initial cohort remains Nigeria, Kenya, South Africa, Ghana, Egypt, Uganda, Rwanda and Senegal; each market must be individually qualified.
-- The customer-installed MTS runtime remains headless, stateless and database-free. The first-party DII authority may use its approved PostgreSQL database.
+- The proposed initial market set remains Nigeria, Kenya, South Africa, Ghana, Egypt, Uganda, Rwanda and Senegal; each market must be individually qualified and enabled before use.
+- The customer-installed MTS runtime remains headless, stateless and database-free. DII may use an explicitly selected customer-owned database adapter; database-free/delegated operation remains supported and no Metadusk-owned database is a default prerequisite.
 - The standalone platform launch is the target. TradeMate production integration and future MIVC domains are not launch blockers.
+
+
+## Implementation evidence update — 2026-12-06
+
+The following repository implementation blocks now have code and synthetic validation evidence, but their numbered acceptance items remain unchecked until the selected customer provider and release owners supply the required real-world evidence:
+
+- **Items 38–40, account lifecycle:** delegated customer account-deletion adapter is wired into runtime and HTTP routes. It enforces tenant-bound identity references, exact 30-day scheduling metadata, current-MFA step-up, password+MFA cancellation, recent fresh-session claims and revocation of malformed/inactive sessions. First-party PostgreSQL deletion remains separate. Customer-side ownership blockers, old session/refresh-token/grant revocation, retention/finalization, cancellation expiry and concurrent recovery still require provider integration evidence.
+- **Items 41–45, MFA/recovery:** first-party TOTP encrypted storage/replay controls remain covered; recovery-code tests now verify SHA-256 verifier storage and atomic one-time consumption. Delegated customer enrollment may return bounded unique recovery codes; provider conformance now checks verifier storage, tenant binding, concurrent one-time consumption and replay. Customer provider qualification is still open.
+- **WebAuthn extension to items 41–48:** delegated login, enrollment, disable and account-deletion step-up accept bounded WebAuthn assertions. Provider conformance tests challenge expiry, tenant/subject binding, negative origin/challenge/RP ID/attestation/signature/user-verification/counter vectors, single-use concurrency, replay and session revocation. Actual cryptographic qualification must run against the selected provider and approved relying-party origin.
+- **Rate-limiter qualification:** two independent OS worker processes exercise shared subject/IP atomic limits; a worker replacement checks counter survival across process restart. This is not host/region failover, network-partition or backup/restore evidence.
+- **MTS source/runtime hardening:** strict Cloudflare Access JWT validation, protected workload signing-key file handling, parser socket readiness trust checks and dynamic-loader rejection in the no-persistence guard have regression coverage.
+- **Exact validation:** code head `8e7ba40251d89bbf9f2999052f3eb7605eef19ab` passed Verification platform CI `47644892740` and staging smoke `47644892741`. Documentation/tracker head `c7645a15b7ceaca941fdc34f8931e459e400b624` passed Verification platform CI `47645018755` and staging smoke `47645018774`. Production-release-gate checks passed by confirming production remains blocked.
+
+### Remaining items that are not repository-only coding tasks
+
+- **74–81:** partner-side Smile ID country/product enablement and scope evidence.
+- **96–97:** native Android/iOS NFC capture. This repository contains backend identity and verification apps, not Android/iOS application projects; native client implementation needs the target mobile repositories, supported devices and approved UX/security contract.
+- **99–101:** independent face-match/liveness threshold qualification and end-to-end biometric consent/retention evidence.
+- **111–116:** DPIA, cross-border assessments, controller/processor agreements, subprocessor approval, deletion propagation agreements and named incident/breach owners.
+- **117–131:** actual AWS/Cloudflare production configuration, customer-authority backup/restore, RTO/RPO and outage exercises. No infrastructure was changed.
+- **139–141:** independent security/penetration assessment, finding remediation and explicit risk-owner acceptance.
+
+No numbered acceptance item is marked complete solely because synthetic code tests pass. No provider route/country is activated, no production deployment or merge is authorized, and no customer identity data is submitted by this workstream.

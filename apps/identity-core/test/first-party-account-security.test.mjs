@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createCipheriv, createHash } from 'node:crypto';
 import { AuthenticationService } from '../src/authentication-service.mjs';
 import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
 import { hashPassword } from '../src/passwords.mjs';
@@ -11,7 +11,7 @@ test('first-party MFA pauses password login before issuing a session', async () 
   let sessionCreates = 0;
   const service = new AuthenticationService({
     identityRepository: { async findByEmail() { return record; }, async findById() { return record; } },
-    identityService: { async getById() { return { id: record.id, email: record.email }; } },
+    identityService: { async getById() { return { id: record.id, email: record.email, status: 'active' }; } },
     sessions: { async create() { sessionCreates++; return { token: 'x'.repeat(43), expiresAt: new Date(Date.now()+3600000).toISOString() }; } },
     accountSecurityService: {
       async isMfaEnabled(id) { assert.equal(id, record.id); return true; },
@@ -23,7 +23,7 @@ test('first-party MFA pauses password login before issuing a session', async () 
   assert.equal(result.mfaRequired, true);
   assert.equal(sessionCreates, 0);
   const completed = await service.completeMfaLogin(result.challengeToken, '123456');
-  assert.deepEqual(completed.identity, { id: record.id, email: record.email });
+  assert.deepEqual(completed.identity, { id: record.id, email: record.email, status: 'active' });
 });
 
 test('invalid MFA login challenge does not issue a session', async () => {
@@ -147,4 +147,105 @@ test('password reset revokes refresh-token families as well as sessions and acce
   assert.equal(calls.some(({ sql }) => sql.includes('UPDATE oauth_refresh_tokens SET revoked_at')), true);
   assert.equal(calls.some(({ sql }) => sql.includes('INSERT INTO oauth_token_revocations')), true);
   assert.equal(calls.some(({ sql }) => sql.includes('UPDATE identity_sessions SET revoked_at')), true);
+});
+
+
+test('first-party MFA recovery codes are hashed and atomically single-use across login challenges', async () => {
+  const encryptionKey = randomBytes(32);
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', encryptionKey, nonce);
+  const encrypted = Buffer.concat([cipher.update('ABCDEFGHIJKLMNOP'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const queries = [];
+  let recoveryCodeUsed = false;
+  let sessionsCreated = 0;
+  const client = {
+    async query(sql, values = []) {
+      queries.push({ sql, values });
+      if (sql.includes('SELECT c.identity_id,m.secret_ciphertext')) {
+        return { rows: [{ identity_id: 'mdi_test_identity', secret_ciphertext: encrypted,
+          secret_nonce: nonce, secret_tag: tag }], rowCount: 1 };
+      }
+      if (sql.includes('UPDATE identity_mfa_credentials SET last_used_counter')) return { rowCount: 0, rows: [] };
+      if (sql.includes('UPDATE identity_recovery_codes SET used_at')) {
+        if (recoveryCodeUsed) return { rowCount: 0, rows: [] };
+        recoveryCodeUsed = true;
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: { async findById() { return { id: 'mdi_test_identity' }; } },
+    sessions: { async create() { sessionsCreated++; return { token: 's'.repeat(43) }; } },
+    encryptionKey,
+    now: () => 1_800_000_000_000,
+    emailDelivery: {
+      async sendPasswordReset() {}, async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  const recoveryCode = 'AAAA-BBBB-CCCC-DDDD';
+  const first = await service.completeMfaLogin('a'.repeat(43), recoveryCode);
+  const second = await service.completeMfaLogin('b'.repeat(43), recoveryCode);
+  assert.equal(first.identity.id, 'mdi_test_identity');
+  assert.equal(second, null);
+  assert.equal(sessionsCreated, 1);
+  const recoveryUse = queries.find(item => item.sql.includes('UPDATE identity_recovery_codes SET used_at'));
+  assert.ok(recoveryUse);
+  assert.deepEqual(recoveryUse.values[1], createHashForTest(recoveryCode));
+  assert.equal(recoveryUse.values[1].toString('hex').includes(recoveryCode), false);
+});
+
+function createHashForTest(value) {
+  return createHash('sha256').update(value.replace(/[^A-Z0-9]/g, '').toUpperCase(), 'utf8').digest();
+}
+
+
+test('authentication service forwards WebAuthn MFA proof and request context to the customer authority', async () => {
+  const credential = { id: 'AQID', rawId: 'AQID', type: 'public-key',
+    response: { clientDataJSON: 'AQID', authenticatorData: 'BAUG', signature: 'BwgJ' } };
+  let received;
+  const service = new AuthenticationService({
+    identityRepository: {},
+    identityService: { async getById(id) { return { id, status: 'active' }; } },
+    sessions: {},
+    accountSecurityService: {
+      async completeMfaLogin(challengeToken, proof, method, requestContext) {
+        received = { challengeToken, proof, method, requestContext };
+        return { identity: { id: 'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItdXNlci0x' },
+          token: 's'.repeat(43), expiresAt: new Date(Date.now()+60_000).toISOString() };
+      },
+    },
+  });
+  const context = { ipAddress: '192.0.2.20', userAgent: 'synthetic-test' };
+  const result = await service.completeMfaLogin({
+    challengeToken: 'c'.repeat(43), method: 'webauthn', response: credential,
+  }, context);
+  assert.equal(received.method, 'webauthn');
+  assert.equal(received.challengeToken, 'c'.repeat(43));
+  assert.equal(received.proof.response.signature, 'BwgJ');
+  assert.deepEqual(received.requestContext, context);
+  assert.equal(result.identity.status, 'active');
+});
+
+test('authentication service revokes an MFA session when the identity is inactive', async () => {
+  let revoked = false;
+  const service = new AuthenticationService({
+    identityRepository: {},
+    identityService: { async getById(id) { return { id, status: 'suspended' }; } },
+    sessions: { async revoke(token) { revoked = token === 's'.repeat(43); return true; } },
+    accountSecurityService: {
+      async completeMfaLogin() {
+        return { identity: { id: 'mdi_test_identity' }, token: 's'.repeat(43),
+          expiresAt: new Date(Date.now()+60_000).toISOString() };
+      },
+    },
+  });
+  assert.equal(await service.completeMfaLogin({
+    challengeToken: 'c'.repeat(43), method: 'totp', code: '123456',
+  }), null);
+  assert.equal(revoked, true);
 });

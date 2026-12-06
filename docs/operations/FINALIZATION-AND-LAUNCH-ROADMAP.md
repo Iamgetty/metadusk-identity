@@ -5,16 +5,19 @@
 
 ## Product and architecture baseline
 
-Metadusk Identity remains a provider-neutral, headless Digital Identity Infrastructure (DII) service.
+Metadusk Identity is the DII service within MIVC. DII supports database-free operation and optional customer-owned database integration. A DII-owned database is not a universal prerequisite or launch blocker.
 
-- Customer identity systems own customer credentials, password hashes, MFA/recovery factors, sessions and account lifecycle.
-- Customer-owned metadata stores own tenant metadata and durable OAuth/OIDC state.
-- Customer-selected KMS/HSM or remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
-- A shared/distributed rate limiter or approved edge control is required for production.
-- PostgreSQL remains optional for development and is not a production prerequisite.
-- Do not introduce a Metadusk-owned customer credential database, first-party authentication mode, or TradeMate infrastructure to complete this release.
-- The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
-- The MCS verification route is a separate activation decision. Launching Identity Core does not automatically authorize document/biometric verification or external evidence processing.
+- Database-free/delegated mode uses explicit customer-owned identity, session and metadata authorities for capabilities that require authoritative state.
+- Optional customer-database mode is selected only when a customer deliberately connects its own database. The customer owns its database, schema, credentials, data, access policy, backups, retention and availability.
+- Development/test persistence adapters are optional and must not become production prerequisites.
+- Do not silently fall back to process-local state or a Metadusk-owned database when a configured customer authority is unavailable.
+- Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
+- A shared/distributed rate limiter or approved edge control is required for production where the applicable security profile requires it.
+- MTS is a stateless, database-free service capability within the shared DII/MTS non-production backend environment. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
+- DII and MTS currently use the same non-production backend environment. Their internal routes and service responsibilities must remain isolated; do not introduce separate-host or separate-subdomain assumptions into the launch plan.
+- DII and MTS capabilities retain separate authorization and activation gates. Shared backend deployment does not automatically authorize verification or external evidence processing.
+
+The binding rules are in [DII and MTS Database Ownership and Operating Modes](../architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
 ## What is already present in the release candidate
 
@@ -54,7 +57,7 @@ Use one isolated, synthetic first-customer tenant. Do not use production custome
 
 - [ ] Select and document the launch topology and accountable infrastructure owner. Do not assume existing TradeMate AWS resources are available or appropriate.
 - [ ] Prepare a dedicated isolated backend with approved host/container, IAM, secrets, network ingress/egress, TLS, origin restrictions and patching controls.
-- [ ] Connect the Cloudflare gateway only to that qualified backend using the documented service binding. Do not use a public backend URL, synthetic fixture or unrelated service.
+- [ ] Verify the shared non-production backend deployment and its Cloudflare connection. Confirm DII and MTS route isolation, authenticated forwarding, readiness and origin restrictions; do not split the services into separate infrastructure merely to satisfy an obsolete hostname assumption.
 - [ ] Verify Cloudflare WAF/DDoS/rate controls and origin protection for the actual zone and plan.
 - [ ] Verify liveness and readiness separately; readiness must fail if any required provider is unhealthy.
 - [ ] Inspect actual logs, traces, metrics, crash handling, swap, backups and support tooling for prohibited credentials, tokens, identity claims or customer evidence.
@@ -107,13 +110,85 @@ Use one isolated, synthetic first-customer tenant. Do not use production custome
 
 Do not add unrelated product features, broaden the architecture, build a Metadusk credential database, add paid infrastructure, or activate a provider merely to make progress appear faster. Add code only when a demonstrated launch blocker requires it. Keep every gate marked **blocked** until its evidence exists; never infer completion from a template, synthetic fixture, green CI run or documentation update.
 
-## Current verified blockers at roadmap creation
+## Current verified blockers — read-only recheck 2026-12-06
 
-- The release candidate PR is open and unmerged; its current-head independent approval and integration into main remain outstanding.
-- The independent production assessment is recorded as **NOT STARTED** in the repository evidence pack.
-- The real customer identity provider, customer metadata/OAuth state store, signing provider and distributed rate limiter have not been qualified against actual customer-owned non-production implementations.
-- The live Cloudflare Identity Worker currently has no service bindings or secrets; it is not connected to a qualified backend.
-- The AWS Stockholm inventory checked for this project showed no dedicated Metadusk Identity backend or signing-key integration. Existing TradeMate resources are not to be reused.
-- Privacy/legal acceptance, operational ownership, recovery exercises and production authorization are not evidenced as complete.
+- PR #141 is open, draft and unmerged. The code head `21ddf94980cd4968983b1c769e6770fb217aeb90` passed Verification platform CI run `47634045069` and synthetic staging smoke run `47634045104`. A later ledger-only commit `654b490aa66f2db7d18a0f6c94ed155c05e3cbd4` records infrastructure findings; its exact-head CI is being rerun. Complete all-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
+- Independent production assessment remains **NOT STARTED**. No signed independent report or production approval exists.
+- Real customer identity, metadata/OAuth state, signing/KMS/HSM and distributed rate-limiter integrations remain unqualified. CI synthetic adapters do not satisfy this gate.
+- DII and MTS intentionally share the current non-production subdomain and backend environment. The current Worker routes the MTS path under `/mts`; this is an implementation detail to verify against the agreed shared-backend contract, not a requirement to create separate subdomains. A Metadusk-owned custom domain can be attached later when acquired; it is not a source-consolidation or non-production testing blocker.
+- The healthy `metadusk-identity-vpc` tunnel has historical OIDC ingress hostnames under `trademate.cfd`. Treat these as temporary cross-project configuration debt to resolve before exposing external OIDC flows; they are not a reason to split the shared DII/MTS backend or block non-production implementation. Do not mutate tunnel/DNS configuration without explicit approval. No Cloudflare resource was changed during the audit.
+- AWS eu-north-1 inventory shows a running `metadusk-mts-nonprod` EC2 host in the MTS non-production VPC and a separate MTS production VPC with private subnets but no production compute. No DII-specific backend, ECS cluster, Lambda function, EKS cluster, load balancer or CloudFormation stack was identified. TradeMate EC2/RDS resources are separate and must not be reused.
+- DII production startup remains deliberately blocked by the production guard until approved customer providers and release controls are configured. MTS production verification POST remains deliberately disabled with HTTP 503 under the no-persistence release policy. MTS non-production host qualification does not equal MTS production readiness.
+- Privacy/legal acceptance, provider agreements/DPAs, named operational ownership, recovery exercises, independent security assessment, and explicit production deployment/route activation authorizations remain outstanding.
 
-This is the close-out roadmap. New roadmap items should be admitted only if they directly close one of these launch gates or remediate a release-blocking defect.
+This roadmap is a launch control, not permission to merge, deploy, activate a provider, alter DNS/tunnels/Worker bindings, provision paid resources or process live identity evidence. DII and MTS remain separate release and activation decisions.
+
+
+## Non-production integration implementation update — 2026-12-06
+
+Code changes now add an explicit MTS staging entrypoint (`npm run start:staging`) guarded by `NODE_ENV=staging`, `METADUSK_VERIFICATION_STAGING_APPROVED=true`, and sandbox-only Smile ID configuration. The default `npm start` remains production-forced. The shared Cloudflare Worker also rejects encoded slash, backslash and NUL paths before DII/MTS routing, and strips DII browser cookies from MTS requests while preserving bearer authorization. Regression tests cover these shared-host boundaries.
+
+These changes are not yet deployed to the non-production host. Exact-head CI must pass before a staging rollout is considered; deployment still requires separate authorization.
+
+
+## Verification update — shared non-production integration code
+
+On code head `4e6b8574a0ac7e49e6cc13ab8b653fe0b184914c`, Verification platform CI run `47636098088` and GitHub-hosted staging smoke run `47636098061` both passed. CI includes the MTS production-image isolation checks and the new fail-closed staging image build/inspection, plus service tests, Identity Core tests, SDK/CLI, parser seccomp, SBOM and aggregate release gate.
+
+The new MTS staging entrypoint and shared-host Worker isolation changes are source-only and have not been rolled out to the existing non-production host. The next deployment action requires a separately approved non-production rollout using sandbox-only configuration. Production remains blocked by the independent provider, security, privacy/legal, operational and authorization gates.
+
+
+## Latest shared-host regression verification
+
+Code head `64743b0321d4efbf6f9594003f8c6243e21371ca` passed Verification platform CI run `47636349927` and GitHub-hosted staging smoke run `47636349702`. This revision includes the final MTS response-cookie and redirect-prefix isolation regressions in addition to the staging entrypoint and encoded-path protections. No live non-production host or Cloudflare configuration was changed.
+
+
+## Gate 2 implementation update — distributed rate limiter
+
+Added an explicit staging/test conformance command for the customer-owned account-security rate limiter. It verifies atomic concurrent subject/IP thresholds, provider health and fail-closed handling of unknown policy actions using synthetic subjects and TEST-NET addresses. Reports are redacted and the CLI refuses production execution or writes without explicit authorization.
+
+Verification platform CI run `47637639661` and GitHub-hosted staging smoke run `47637639517` passed on code head `b216a01f1c4e35fd00132bdf930140d30dc51ee5`. The conformance harness is implemented, but Gate 2 remains open until it is run against the actual selected customer-owned distributed limiter from separate processes/instances and outage/recovery evidence is reviewed. No backend deployment or provider activation occurred.
+
+
+## Gate 2 implementation update — identity and account security provider qualification
+
+Added staging/test-only commands `npm run conformance:identity-provider` and `npm run conformance:account-security`. The identity command loads a trusted customer provider and owner-only synthetic credential file only after production/write/tenant gates pass. The account-security command loads a trusted synthetic fixture module, requires tenant matching and session-revocation observation callbacks, and clears fixture tokens after execution. Both commands emit redacted reports and support optional provider/fixture cleanup.
+
+Exact code head `72c1848e41f9c512736dbb6905888507dba24617` passed Verification platform CI run `47638193870` and staging smoke run `47638198453`. These are conformance tooling implementations, not provider qualification results. Gate 2 remains blocked until the actual isolated customer identity and account-security providers are exercised, with multi-instance, restart, revocation and outage evidence reviewed.
+
+
+## Gate 2 implementation update — metadata/OAuth and signing provider CLI hardening
+
+The metadata/OAuth and signing-key provider conformance entrypoints now enforce their safety gates before importing customer-supplied modules. Metadata requires a reserved tenant, tenant-bound synthetic identity, dedicated conformance client and explicit write authorization. Signing requires a reserved tenant, an exactly matching synthetic key namespace, and explicit signing plus rotation authorization. Both close providers when supported and redact CLI errors.
+
+CLI isolation tests cover production refusal, missing authorization and invalid tenant/namespace values. This remains conformance tooling only: no customer metadata store or KMS/HSM provider has been selected or qualified. Exact-head workflow evidence is pending for the implementation revision; no deployment or provider activation occurred.
+
+## Gate 2 and Gate 3 implementation update — Access assertion and parser readiness
+
+The DII AWS workload OIDC boundary now rejects non-canonical or malformed Access JWTs, unexpected headers, missing subject/issued-at, invalid time claims and invalid RS256 signatures. The protected workload signing-key file is opened without following symlinks and must be owner-controlled, mode 0400/0600 and no larger than 16 KiB. MTS readiness now uses the same AF_UNIX socket ownership, mode and parent-directory trust validation as the actual parser request path.
+
+Exact code head 51429388625d205dd2567b4f9b047b2e02e58293 passed Verification platform CI run 47640816197 and staging smoke run 47640816193. The code was validated with synthetic fixtures and isolated CI, not against live Cloudflare Access or an actual MTS host. No deployment, provider activation or infrastructure mutation occurred. Production remains blocked by the real-provider, independent security, privacy/legal, operational and written-authorization gates.
+
+## Gate 2 and Gate 3 implementation update — independent limiter clients and MTS loader guard
+
+Rate-limiter qualification now requires two independent clients created by the customer provider factory, with concurrent operations sharing the same authority and passing atomic subject/IP thresholds. Separate in-memory stores fail. The CLI validates synthetic tenant/subject and absolute module path before provider import and closes both clients. The MTS no-persistence guard additionally rejects non-literal dynamic import/require and createRequire usage.
+
+Exact branch head 21dc7154290790b44ebc0c12fd51f12bea57f552 passed Verification platform CI run 47641353738 and staging smoke run 47641357575. True separate-process durability/restart/failover and real provider qualification remain open. No provider activation, backend deployment, infrastructure or secret mutation occurred.
+
+
+## Gate 2 implementation update — WebAuthn and process-restart qualification
+
+The delegated customer login flow now supports a customer-issued MFA challenge and TOTP/WebAuthn proof completion. The HTTP layer does not issue a session cookie before successful second-factor validation. Customer WebAuthn conformance tooling covers challenge expiry, tenant/subject binding, negative registration/assertion vectors, single-use concurrency, replay and session revocation. First-party recovery-code tests verify hashed one-time consumption.
+
+Rate-limiter conformance now runs separate OS processes against the same provider authority, then terminates and replaces a worker to test counter survival across process restart.
+
+Exact branch head 1a89cdda497c485011920a5af48151d125cb77be passed Verification platform CI 47643667783 and staging smoke 47643667775. These checks use synthetic fixtures and do not qualify real customer providers, host/region failover or backup/restore. Production remains blocked by real provider evidence, independent security assessment, privacy/legal acceptance, operational ownership and release authorization.
+
+
+## Gate 2 implementation update — recovery, account lifecycle and WebAuthn
+
+Delegated customer authentication now supports a provider-issued MFA challenge and TOTP, WebAuthn or recovery-code completion. Recovery codes are returned once after enrollment; the customer provider must store only one-way verifiers and consume codes atomically. The conformance runner tests verifier storage, tenant binding, concurrent consumption and replay.
+
+Delegated account lifecycle now has a customer-owned adapter for 30-day deletion scheduling, current-MFA confirmation, password+MFA cancellation and fresh-session issuance. The adapter validates tenant-bound identities, schedule interval, session timestamps and active identity, and revokes invalid sessions. Customer-provider ownership blockers, retention/finalization, revocation of old sessions/refresh tokens/grants and atomic cancellation still require actual provider evidence.
+
+Exact code head 8e7ba40251d89bbf9f2999052f3eb7605eef19ab passed Verification platform CI 47644892740 and staging smoke 47644892741. These are synthetic checks, not customer-provider qualification. Independent security review, privacy/legal acceptance, operational ownership, recovery exercises and written production authorization remain release blockers.

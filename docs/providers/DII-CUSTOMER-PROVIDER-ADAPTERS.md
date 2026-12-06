@@ -1,0 +1,104 @@
+# DII customer provider adapters
+
+These adapters are optional DII integrations. They do not create infrastructure, provision secrets, run customer migrations, or activate themselves. MTS does not use any of these adapters and remains stateless and database-free.
+
+## 1. Customer OIDC identity provider
+
+Set:
+
+- `IDENTITY_CUSTOMER_PROVIDER_MODULE=builtin:oidc`
+- `IDENTITY_CUSTOMER_TENANT_ID=<customer tenant>`
+- `IDENTITY_OIDC_ISSUER=https://<issuer>`
+- `IDENTITY_OIDC_CLIENT_ID=<client id>`
+- `IDENTITY_OIDC_CLIENT_SECRET=<client secret>`
+- `IDENTITY_OIDC_REDIRECT_URI=https://<DII host>/v1/oidc/callback`
+- `IDENTITY_OIDC_SESSION_ENCRYPTION_KEY=<32-byte base64url key>`
+
+The issuer must publish OIDC discovery metadata with HTTPS authorization, token, JWKS and userinfo endpoints; authorization-code response support; and PKCE S256. ID tokens must use RS256. The adapter validates the issuer, audience, expiry, issued-at, nonce and signature, refreshes JWKS on unknown key IDs, and calls userinfo when validating sessions. If introspection is published, it is also required to report an active session and matching subject.
+
+The login sequence is:
+
+1. Client calls `POST /v1/oidc/authorize` with optional `scope`.
+2. Client navigates the browser to the returned `authorizationUrl`.
+3. The identity provider redirects to `GET /v1/oidc/callback`.
+4. DII atomically consumes the stored state, checks PKCE and nonce, exchanges the code, verifies the ID token, and stores the provider access token encrypted in the customer's metadata store.
+5. DII issues its own opaque HttpOnly session cookie. Logout revokes the upstream token when a revocation endpoint is published and always deletes the local customer-owned session.
+
+Password login at `POST /v1/sessions` is disabled in this mode. OIDC login requires durable state/session authority; it is not silently kept in process memory.
+
+## 2. Customer-owned PostgreSQL metadata
+
+Set:
+
+- `IDENTITY_CUSTOMER_METADATA_STORE_MODULE=builtin:postgres`
+- `IDENTITY_CUSTOMER_METADATA_DATABASE_URL=<customer-owned PostgreSQL URL>`
+
+The database must be owned and administered by the customer. Apply `apps/identity-core/sql/customer-metadata-store.sql` manually as the customer database owner before enabling the adapter. The runtime never runs this DDL or applies migrations. After creating a dedicated non-superuser login role, the customer database owner binds it to exactly one tenant and grants it the required privileges, for example:
+
+```sql
+INSERT INTO dii_customer_metadata_tenant_access (db_role, tenant_id)
+VALUES ('dii_runtime_tenant_a', 'tenant-a');
+GRANT SELECT ON dii_customer_metadata_tenant_access TO dii_runtime_tenant_a;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dii_customer_metadata TO dii_runtime_tenant_a;
+```
+
+Use a dedicated role restricted to the required schema/table, enforce tenant-specific access at the database boundary, and configure TLS with certificate verification. Do not point this at a TradeMate or Metadusk-owned database.
+
+The schema enables and forces PostgreSQL row-level security. The policy checks both transaction-local `app.tenant_id` and a protected `dii_customer_metadata_tenant_access` mapping from `current_user` to one tenant. Runtime queries set the transaction-local value, but changing that value alone cannot cross the role-to-tenant mapping. Use a separate dedicated non-superuser runtime role for each tenant, without `BYPASSRLS`; the customer database owner must insert that role-to-tenant mapping and grant the role `SELECT` on the mapping table. Do not grant the runtime role permission to modify the mapping. The metadata adapter provides tenant-keyed registries, OAuth/OIDC protocol state, atomic single-use authorization-code/pending-state consumption, refresh-token rotation and revocation. The adapter exposes `cleanupExpired()` for customer-controlled retention scheduling; it deletes only expired rows for its tenant. Schedule it under the customer's retention policy. The DII database-free operating mode remains supported when this optional adapter is not configured; capabilities requiring durable state must fail closed without an authority.
+
+## 3. AWS KMS Ed25519 signing
+
+Set:
+
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:aws-kms`
+- `AWS_REGION=<customer AWS region>`
+- `IDENTITY_CUSTOMER_TENANT_ID=<customer tenant>`
+- `IDENTITY_KMS_KEY_NAMESPACE=<dedicated key namespace>`
+- `IDENTITY_KMS_ACTIVE_KEY_ID=<pre-provisioned key id>`
+- `IDENTITY_KMS_VERIFY_KEY_IDS=<active key id>[,<previous key id>...]`
+- Optional: `IDENTITY_KMS_NEXT_KEY_ID=<pre-provisioned next key id>`
+
+Every key must be enabled, use `ECC_NIST_EDWARDS25519` with `SIGN_VERIFY`, and carry exact tags:
+
+- `metadusk:tenant-id=<customer tenant>`
+- `metadusk:key-namespace=<dedicated key namespace>`
+- `metadusk:purpose=identity-signing`
+
+The adapter uses native AWS SigV4 with the AWS workload credential chain (temporary environment credentials, ECS task credentials, or EC2 instance-role credentials); prefer workload roles and do not configure long-lived access keys. It signs the exact JWT signing input using `ED25519_SHA_512` and `MessageType=RAW`; the DII managed-signing wrapper independently verifies every returned signature locally. The private key never leaves KMS.
+
+Keys are pre-provisioned by the customer. The adapter does not create, schedule deletion, disable or mutate KMS keys. A rotation run can switch to a pre-provisioned next key already included in the verification set; update the active/verify key configuration and roll the service to make the new selection durable. Retain previous public keys only for the intended token lifetime. Emergency key removal requires removing it from the verification set and restarting all DII instances. IAM should grant only the exact key-scoped DescribeKey, GetPublicKey, ListResourceTags and Sign actions; no CreateKey or ScheduleKeyDeletion permission is needed by the runtime.
+
+## 4. Redis / Valkey distributed rate limiter
+
+Set:
+
+- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE=builtin:redis`
+- `IDENTITY_RATE_LIMIT_REDIS_URL=rediss://<customer Redis endpoint>`
+- `IDENTITY_RATE_LIMIT_HMAC_KEY=<32-byte base64url key>`
+- `IDENTITY_RATE_LIMIT_TENANT_ID=<customer tenant>`
+
+Use TLS, private network access, and a dedicated ACL user limited to the required key prefix and scripting/counter operations. The built-in client speaks Redis RESP over a fresh TLS-validated connection per operation; it uses a single Lua script to atomically increment subject and IP buckets across instances. Subject/IP identifiers are HMACed before being used as Redis keys. Unknown actions and Redis outages fail closed. Configure Redis persistence/replication and failover according to the customer's own durability requirements; the adapter itself does not configure them.
+
+The PostgreSQL metadata schema is provided at `apps/identity-core/sql/customer-metadata-store.sql` for customer-controlled application. Runtime startup never runs this schema. Use a customer-owned staging database and a synthetic tenant when qualifying the adapter.
+
+## 5. OIDC provider conformance
+
+Run `npm run conformance:oidc-provider` only against a staging/test issuer and a reserved synthetic tenant. Set `NODE_ENV=staging` (or `test`), `IDENTITY_OIDC_CONFORMANCE_APPROVED=true`, `IDENTITY_OIDC_ALLOW_LOOPBACK_REDIRECT=true`, `IDENTITY_CUSTOMER_TENANT_ID=mdi-conformance-<unique>`, `IDENTITY_OIDC_CONFORMANCE_EXPECTED_SUBJECT=<synthetic-subject>`, and `IDENTITY_OIDC_REDIRECT_URI=http://127.0.0.1:<port>/callback`. The normal HTTPS requirement remains in force outside this explicitly approved loopback conformance mode.
+
+The runner opens a local callback listener, prints the authorization URL, and waits for an operator to authenticate with the synthetic test account. It then checks authorization-code + PKCE, one-time state, nonce and ID-token signature, userinfo subject matching, durable session verification, and revocation. It revokes the test session and deletes the synthetic identity snapshot. Do not use a real user's account. The customer-owned metadata database must already have the supplied schema applied.
+
+## Runtime mode
+
+The four built-in provider module values above are opt-in. Example environment configuration for delegated OIDC:
+
+```dotenv
+IDENTITY_PERSISTENCE=memory
+IDENTITY_CUSTOMER_PROVIDER_MODULE=builtin:oidc
+IDENTITY_CUSTOMER_METADATA_STORE_MODULE=builtin:postgres
+IDENTITY_CUSTOMER_TENANT_ID=<customer-tenant>
+IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:aws-kms
+IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE=builtin:redis
+IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true
+```
+
+The PostgreSQL URL, OIDC client secret, encryption key, KMS identifiers, Redis URL and HMAC key must be supplied through the customer's secret manager at deployment time. Never commit real values. Provider conformance must be run against isolated synthetic staging resources before the providers are qualified. Unit tests and a green CI run do not constitute real-provider qualification.

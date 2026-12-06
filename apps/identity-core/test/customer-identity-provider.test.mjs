@@ -420,3 +420,130 @@ test('customer session verification rejects non-ISO and impossible expiry timest
     assert.equal(sessions.size, 0);
   }
 });
+
+
+test('delegated customer login returns a bounded MFA challenge and completes WebAuthn through account security', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({ mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 });
+  const calls = [];
+  const accountSecurityService = {
+    capabilities: { completeMfaLogin: true },
+    async completeMfaLogin(token, proof, method, requestContext) {
+      calls.push({ token, proof, method, requestContext });
+      return { identity: { id: customerIdentityId('tenant-a', 'customer-user-1') },
+        token: 'customer-mfa-session-token'.padEnd(48, 'x'),
+        expiresAt: new Date(Date.now()+60_000).toISOString() };
+    },
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a', accountSecurityService });
+  const challenge = await services.authenticationService.login({ email: 'person@example.com', password: 'customer-owned-password' });
+  assert.deepEqual(challenge, { mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 });
+  const response = { id: 'AQID', rawId: 'AQID', type: 'public-key',
+    response: { clientDataJSON: 'AQID', authenticatorData: 'BAUG', signature: 'BwgJ' } };
+  const session = await services.authenticationService.completeMfaLogin({
+    challengeToken: challenge.challengeToken, method: 'webauthn', response,
+  }, { ipAddress: '192.0.2.20', userAgent: 'synthetic-test' });
+  assert.equal(calls[0].method, 'webauthn');
+  assert.equal(calls[0].proof.response.signature, 'BwgJ');
+  assert.equal(calls[0].requestContext.ipAddress, '192.0.2.20');
+  assert.equal(session.identity.status, 'active');
+});
+
+test('delegated customer MFA challenge fails closed when account-security capability is absent', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({ mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_MFA_CHALLENGE' });
+});
+
+test('delegated customer MFA challenge rejects malformed token and lifetime', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({ mfaRequired: true, challengeToken: 'bad', expiresIn: 9999 });
+  const services = createCustomerIdentityServices({
+    provider, tenantId: 'tenant-a',
+    accountSecurityService: { capabilities: { completeMfaLogin: true }, async completeMfaLogin() { return null; } },
+  });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_MFA_CHALLENGE' });
+});
+
+
+test('HTTP MFA login route forwards WebAuthn assertions and issues a session only after provider success', async t => {
+  const { createIdentityHttpServer } = await import('../src/http-server.mjs');
+  let received;
+  const identity = { id: customerIdentityId('tenant-a', 'customer-user-1'), email: 'person@example.com', status: 'active' };
+  const token = 'customer-webauthn-session'.padEnd(48, 'x');
+  const expiresAt = new Date(Date.now()+120_000).toISOString();
+  const server = createIdentityHttpServer({
+    identityService: { async getById() { return identity; } },
+    authenticationService: {
+      async login() { return { mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 }; },
+      async completeMfaLogin(input, context) {
+        received = { input, context };
+        return { identity, token, expiresAt };
+      },
+      async authenticate() { return null; },
+      async logout() { return true; },
+    },
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const first = await fetch(base + '/v1/sessions', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'person@example.com', password: 'synthetic-password' }),
+  });
+  assert.equal(first.status, 202);
+  assert.equal((await first.json()).mfaRequired, true);
+  assert.equal(first.headers.get('set-cookie'), null);
+  const response = { id: 'AQID', rawId: 'AQID', type: 'public-key',
+    response: { clientDataJSON: 'AQID', authenticatorData: 'BAUG', signature: 'BwgJ' } };
+  const second = await fetch(base + '/v1/sessions/mfa', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ challengeToken: 'c'.repeat(43), method: 'webauthn', response }),
+  });
+  assert.equal(second.status, 201);
+  assert.equal(received.input.method, 'webauthn');
+  assert.equal(received.input.response.response.signature, 'BwgJ');
+  assert.match(second.headers.get('set-cookie'), /__Host-mdi_session=/);
+});
+
+
+test('delegated customer MFA session is revoked if the identity is suspended before response', async () => {
+  const { provider } = fixture();
+  let revoked = false;
+  provider.getIdentity = async subject => ({ subject, email: 'person@example.com', status: 'suspended' });
+  provider.revokeSession = async token => { revoked = token === 'customer-mfa-session-token'.padEnd(48, 'x'); return true; };
+  const accountSecurityService = {
+    capabilities: { completeMfaLogin: true },
+    async completeMfaLogin() {
+      return { identity: { id: customerIdentityId('tenant-a', 'customer-user-1') },
+        token: 'customer-mfa-session-token'.padEnd(48, 'x'),
+        expiresAt: new Date(Date.now()+60_000).toISOString() };
+    },
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a', accountSecurityService });
+  assert.equal(await services.authenticationService.completeMfaLogin({
+    challengeToken: 'c'.repeat(43), method: 'totp', code: '123456',
+  }), null);
+  assert.equal(revoked, true);
+});
+
+
+test('delegated authentication routes pending-deletion cancellation to the customer lifecycle authority', async () => {
+  const { provider } = fixture();
+  let received;
+  const accountDeletionService = {
+    async cancelPendingDeletion(input) {
+      received = input;
+      return { cancelled:true, identity:{id:customerIdentityId('tenant-a','customer-user-1'),status:'active'},
+        token:'customer-recovered-session'.padEnd(48,'x'), expiresAt:new Date(Date.now()+60_000).toISOString() };
+    },
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId:'tenant-a', accountDeletionService });
+  const result = await services.authenticationService.cancelPendingDeletion({
+    email:'person@example.test',password:'synthetic password 123',mfaCode:'123456',requestId:'req-1',
+  });
+  assert.equal(received.email,'person@example.test');
+  assert.equal(result.cancelled,true);
+  assert.equal(result.identity.id,customerIdentityId('tenant-a','customer-user-1'));
+});

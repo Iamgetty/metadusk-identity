@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import {
   createPostgresPool, PostgresIdentityRepository, PostgresSessionService, PostgresOrganisationRegistry,
   PostgresApplicationRegistry,
@@ -7,6 +8,7 @@ import {
   PostgresSigningKeyRepository, PostgresAuditEventRepository, PostgresMaintenanceService,
 } from '../src/postgres-persistence.mjs';
 import { migrate } from '../src/migrations.mjs';
+import { createPostgresCustomerMetadataStore, CUSTOMER_POSTGRES_METADATA_SCHEMA } from '../src/postgres-customer-metadata-store.mjs';
 import { OpenIdConnectServer } from '../src/oidc-server.mjs';
 import { Ed25519SigningKeyStore } from '../src/oauth-signing-keys.mjs';
 import { OAuthAuthorizationServer } from '../src/oauth-server.mjs';
@@ -376,5 +378,69 @@ test('account deletion scheduling and cancellation execute against the migrated 
       'pending_deletion');
   } finally {
     await pool.end();
+  }
+});
+
+test('customer metadata adapter enforces RLS and atomic single-use state on PostgreSQL', {skip:!connectionString}, async () => {
+  const admin = await createPostgresPool({ connectionString });
+  const role = 'dii_customer_metadata_runtime_test';
+  const password = randomBytes(32).toString('hex');
+  const tenantA = 'metadata-test-' + randomBytes(8).toString('hex');
+  const tenantB = tenantA + '-other';
+  let runtime = null, providerA = null, providerB = null;
+  try {
+    await admin.query('DROP OWNED BY ' + role).catch(() => {});
+    await admin.query('DROP ROLE IF EXISTS ' + role);
+    await admin.query(CUSTOMER_POSTGRES_METADATA_SCHEMA);
+    await admin.query("CREATE ROLE " + role + " LOGIN PASSWORD '" + password + "' NOSUPERUSER NOBYPASSRLS");
+    await admin.query('GRANT USAGE ON SCHEMA public TO ' + role);
+    await admin.query('GRANT SELECT ON dii_customer_metadata_tenant_access TO ' + role);
+    await admin.query('GRANT SELECT, INSERT, UPDATE, DELETE ON dii_customer_metadata TO ' + role);
+    await admin.query("INSERT INTO dii_customer_metadata_tenant_access(db_role,tenant_id) VALUES ('" + role + "','" + tenantA + "')");
+    const runtimeUrl = new URL(connectionString);
+    runtimeUrl.username = role;
+    runtimeUrl.password = password;
+    runtime = await createPostgresPool({ connectionString: runtimeUrl.href });
+    providerA = await createPostgresCustomerMetadataStore({ tenantId: tenantA, pool: runtime });
+    providerB = await createPostgresCustomerMetadataStore({ tenantId: tenantB, pool: runtime });
+    assert.equal(await providerA.healthCheck(), true);
+    assert.equal(await providerB.healthCheck(), false);
+
+    const created = await providerA.applications.create({
+      ownerIdentityId: 'synthetic-owner', name: 'Synthetic metadata app', type: 'public',
+      redirectUris: ['https://client.example.test/callback'], scopes: ['openid'],
+    });
+    const clientId = created.application.clientId;
+    assert.equal((await providerA.applications.find(clientId)).clientId, clientId);
+    assert.equal(await providerB.applications.find(clientId), null);
+    const bypass = await runtime.query("SELECT record_id FROM dii_customer_metadata WHERE record_id=$1", [clientId]);
+    assert.equal(bypass.rows.length, 0);
+
+    const code = randomBytes(32), codeRecord = {
+      identityId: 'synthetic-owner', clientId, redirectUri: 'https://client.example.test/callback',
+      codeChallenge: 'synthetic-pkce-challenge', expiresAt: Math.floor(Date.now()/1000) + 300,
+    };
+    await providerA.oauthState.createAuthorizationCode(code, codeRecord);
+    const redemptions = await Promise.all([
+      providerA.oauthState.redeemAuthorizationCode(code, clientId, codeRecord.redirectUri, codeRecord.codeChallenge),
+      providerA.oauthState.redeemAuthorizationCode(code, clientId, codeRecord.redirectUri, codeRecord.codeChallenge),
+    ]);
+    assert.equal(redemptions.filter(Boolean).length, 1);
+
+    const pendingKey = randomBytes(32), pending = { identityId: 'synthetic-owner', clientId };
+    await providerA.oauthState.createPending(pendingKey, pending, Math.floor(Date.now()/1000) + 300);
+    const consumptions = await Promise.all([
+      providerA.oauthState.consumePending(pendingKey, 'synthetic-owner'),
+      providerA.oauthState.consumePending(pendingKey, 'synthetic-owner'),
+    ]);
+    assert.equal(consumptions.filter(Boolean).length, 1);
+  } finally {
+    if (providerA) await providerA.close().catch(() => {});
+    else if (runtime) await runtime.end().catch(() => {});
+    await admin.query("DELETE FROM dii_customer_metadata WHERE tenant_id LIKE 'metadata-test-%'").catch(() => {});
+    await admin.query('DELETE FROM dii_customer_metadata_tenant_access WHERE db_role=$1', [role]).catch(() => {});
+    await admin.query('DROP OWNED BY ' + role).catch(() => {});
+    await admin.query('DROP ROLE IF EXISTS ' + role).catch(() => {});
+    await admin.end();
   }
 });
