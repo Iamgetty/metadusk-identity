@@ -43,7 +43,8 @@ async function loadCustomerIdentityServices() {
   if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
     throw new Error('Self-hosted profile requires customer identity provider healthCheck().');
   }
-  return { ...createCustomerIdentityServices({ provider, tenantId }), accountSecurityService: createCustomerAccountSecurityServices({ provider, tenantId }) };
+  const accountSecurityService = createCustomerAccountSecurityServices({ provider, tenantId });
+  return { ...createCustomerIdentityServices({ provider, tenantId, accountSecurityService }), accountSecurityService };
 }
 
 async function loadCustomerDatabaseAuthenticationServices() {
