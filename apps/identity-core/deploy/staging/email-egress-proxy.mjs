@@ -24,7 +24,7 @@ export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
       response.end('{"ok":true}');
       return;
     }
-    if (request.method === 'GET' && url.pathname === '/access/certs') {
+    if (request.method === 'GET' && url.pathname === '/access/certs' && url.search === '') {
       try {
         const upstream = await fetchImpl('https://lucky-hall-c3f1.cloudflareaccess.com/cdn-cgi/access/certs', {
           headers: { accept: 'application/json' },
