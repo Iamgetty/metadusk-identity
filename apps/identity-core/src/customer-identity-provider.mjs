@@ -133,7 +133,7 @@ function validVerifiedSession(result) {
  * Password verification, account records and session persistence stay with the integrator.
  * Metadusk Identity only receives a customer-issued session token and approved public claims.
  */
-export function createCustomerIdentityServices({ provider, tenantId, accountSecurityService = null }) {
+export function createCustomerIdentityServices({ provider, tenantId, accountSecurityService = null, accountDeletionService = null }) {
   if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
     throw new TypeError('A valid customer tenant identifier is required.');
   }
@@ -232,6 +232,12 @@ export function createCustomerIdentityServices({ provider, tenantId, accountSecu
         authTime: result.authTime,
         expiresAt: result.expiresAt,
       };
+    },
+    async cancelPendingDeletion(input) {
+      if (!accountDeletionService || typeof accountDeletionService.cancelPendingDeletion !== 'function') {
+        throw Object.assign(fail('Customer account-deletion recovery is not configured.', 'CAPABILITY_NOT_CONFIGURED'), { status: 501 });
+      }
+      return accountDeletionService.cancelPendingDeletion(input);
     },
     async completeMfaLogin(input, requestContext = {}) {
       const challengeToken = input?.challengeToken;
