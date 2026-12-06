@@ -163,3 +163,10 @@ The first-party DII Compose profile places the Identity service only on the inte
 The first-party Compose profile `docker-compose.metadusk.yml` is not the TradeMate customer profile: it sets `IDENTITY_AUTHORITY=metadusk`, `IDENTITY_PERSISTENCE=postgres`, and local migrations. Runtime code rejects customer-owned authentication/metadata modules in that mode. TradeMate integration requires the customer authority profile with memory persistence, no automatic migrations, and the existing TradeMate adapters. Cloudflare's DII tunnel origin name matches the first-party profile's container name, but the active host Compose configuration has not been inspected; do not infer it from the route alone.
 
 The MTS EC2 instance profile uses `MetaduskMTSNonProdSSMRole`, which has SSM core permissions, read access to the Smile ID sandbox secret and access to read/decrypt the Cloudflare tunnel token. It has no KMS `Sign` permission. No Ed25519 KMS signing key was identified. Do not add DII signing permission to the shared MTS role; use a DII-only temporary credential source for the KMS adapter, with EC2 metadata fallback disabled until that source exists.
+
+
+### TradeMate lifecycle-state correction and final CI — 2026-12-06
+
+The DII customer adapter now handles TradeMate's actual `users.status` values: `pending` resolves as unavailable; `active`, `suspended` and `closed` map to supported customer identity states. Regression tests cover all four.
+
+Latest implementation code head `9000dd4882355a3dfd3b947b1c216bb026d40572` passed Verification platform CI run `47697448211` and Identity staging runtime smoke run `47697448187`. Both runs completed successfully, including Identity Core tests, PostgreSQL integration, CLI safety, MTS isolation, parser architectures, SDK/CLI, OIDC/JWKS and synthetic authentication/session/revocation.
