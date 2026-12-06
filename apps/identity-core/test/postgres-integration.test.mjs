@@ -403,6 +403,8 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     runtime = await createPostgresPool({ connectionString: runtimeUrl.href });
     providerA = await createPostgresCustomerMetadataStore({ tenantId: tenantA, pool: runtime });
     providerB = await createPostgresCustomerMetadataStore({ tenantId: tenantB, pool: runtime });
+    assert.equal(await providerA.healthCheck(), true);
+    assert.equal(await providerB.healthCheck(), false);
 
     const created = await providerA.applications.create({
       ownerIdentityId: 'synthetic-owner', name: 'Synthetic metadata app', type: 'public',
