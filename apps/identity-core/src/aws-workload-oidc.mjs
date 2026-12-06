@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, createSign, randomBytes } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, createSign, randomBytes, verify } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
@@ -19,7 +19,7 @@ function protectedFile(path, label) {
   return readFileSync(path);
 }
 
-export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.floor(Date.now() / 1000) } = {}) {
+export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.floor(Date.now() / 1000), fetchImpl = globalThis.fetch } = {}) {
   const issuerValue = env.IDENTITY_AWS_WORKLOAD_ISSUER;
   if (typeof issuerValue !== 'string') throw new TypeError('IDENTITY_AWS_WORKLOAD_ISSUER is required.');
   const issuerUrl = new URL(issuerValue);
@@ -55,15 +55,105 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   const jwksPath = basePath + '/jwks';
   const tokenPath = basePath + '/token';
 
-  function validateAccessAssertion(assertion) {
+  let cachedAccessKeys = new Map();
+  let accessKeysFetchedAt = 0;
+  let accessKeysRefresh;
+  const ACCESS_KEYS_URL = ACCESS_ISSUER + '/cdn-cgi/access/certs';
+  const ACCESS_KEYS_TTL_SECONDS = 300;
+  const ACCESS_KEYS_REFRESH_MIN_INTERVAL_SECONDS = 30;
+
+  async function loadAccessKeys(force = false) {
+    const now = clock();
+    if (!Number.isSafeInteger(now) || now < 1) throw new Error('Cloudflare Access key lookup clock is invalid.');
+    if (!force && cachedAccessKeys.size && now - accessKeysFetchedAt < ACCESS_KEYS_TTL_SECONDS) {
+      return cachedAccessKeys;
+    }
+    if (force && cachedAccessKeys.size &&
+        now - accessKeysFetchedAt < ACCESS_KEYS_REFRESH_MIN_INTERVAL_SECONDS) {
+      return cachedAccessKeys;
+    }
+    if (accessKeysRefresh) return accessKeysRefresh;
+    accessKeysRefresh = (async () => {
+      const response = await fetchImpl(ACCESS_KEYS_URL, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw Object.assign(new Error('Cloudflare Access signing keys are unavailable.'), {
+        code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+      });
+      const body = await response.text();
+      if (body.length > 65536) throw Object.assign(new Error('Cloudflare Access signing-key response is too large.'), {
+        code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+      });
+      let parsed;
+      try { parsed = JSON.parse(body); }
+      catch {
+        throw Object.assign(new Error('Cloudflare Access signing-key response is invalid.'), {
+          code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+        });
+      }
+      if (!parsed || !Array.isArray(parsed.keys) || parsed.keys.length < 1 || parsed.keys.length > 16) {
+        throw Object.assign(new Error('Cloudflare Access signing-key set is invalid.'), {
+          code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+        });
+      }
+      const next = new Map();
+      for (const key of parsed.keys) {
+        if (!key || key.kty !== 'RSA' || key.alg !== 'RS256' || key.use !== 'sig' ||
+            typeof key.kid !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(key.kid) ||
+            typeof key.n !== 'string' || typeof key.e !== 'string' || next.has(key.kid)) continue;
+        try {
+          const publicKey = createPublicKey({ key, format: 'jwk' });
+          if (publicKey.asymmetricKeyType !== 'rsa' ||
+              !Number.isInteger(publicKey.asymmetricKeyDetails?.modulusLength) ||
+              publicKey.asymmetricKeyDetails.modulusLength < 2048 ||
+              publicKey.asymmetricKeyDetails.modulusLength > 4096) continue;
+          next.set(key.kid, publicKey);
+        } catch { /* Ignore malformed or unsupported public keys. */ }
+      }
+      if (!next.size) throw Object.assign(new Error('Cloudflare Access signing-key set contains no supported keys.'), {
+        code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+      });
+      cachedAccessKeys = next;
+      accessKeysFetchedAt = now;
+      return cachedAccessKeys;
+    })();
+    try { return await accessKeysRefresh; }
+    finally { accessKeysRefresh = undefined; }
+  }
+
+  async function validateAccessAssertion(assertion) {
     if (typeof assertion !== 'string' || assertion.length > 8192) return false;
     const parts = assertion.split('.');
     if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
+    let header;
+    let claims;
     try {
-      const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-      const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-      return claims.iss === ACCESS_ISSUER && audiences.includes(accessAudience) &&
-        Number.isSafeInteger(claims.exp) && claims.exp > clock();
+      header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+      claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    } catch { return false; }
+    if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' ||
+        !/^[A-Za-z0-9_-]{16,128}$/.test(header.kid) ||
+        !claims || typeof claims !== 'object' || Array.isArray(claims)) return false;
+    const now = clock();
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (claims.iss !== ACCESS_ISSUER || !audiences.includes(accessAudience) ||
+        !Number.isSafeInteger(claims.exp) || claims.exp <= now ||
+        (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > now)) ||
+        (claims.iat !== undefined && (!Number.isSafeInteger(claims.iat) || claims.iat > now + 60))) return false;
+
+    let keys = await loadAccessKeys();
+    let publicKey = keys.get(header.kid);
+    if (!publicKey && keys.size) {
+      keys = await loadAccessKeys(true);
+      publicKey = keys.get(header.kid);
+    }
+    if (!publicKey) return false;
+    try {
+      return verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), publicKey,
+        Buffer.from(parts[2], 'base64url'));
     } catch { return false; }
   }
 
@@ -107,7 +197,7 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       });
     },
     issueToken(accessAssertion) {
-      if (!validateAccessAssertion(accessAssertion)) {
+      if (!await validateAccessAssertion(accessAssertion)) {
         throw Object.assign(new Error('Cloudflare Access workload authentication failed.'), { code: 'INVALID_CLIENT', status: 401 });
       }
       const now = clock();
