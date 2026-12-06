@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync, sign as signBytes } from 'node:crypto';
+import { createServer as createNetServer } from 'node:net';
 import { createRedisAccountSecurityRateLimiter } from '../src/redis-account-security-rate-limiter.mjs';
 import { createOidcAuthorizationCodeProvider } from '../src/oidc-authorization-code-provider.mjs';
 import { createAwsKmsSigningKeyProvider } from '../src/aws-kms-signing-provider.mjs';
@@ -189,4 +190,61 @@ test('PostgreSQL metadata adapter remains opt-in, tenant-scoped and never runs c
 
 test('PostgreSQL metadata adapter refuses missing customer database configuration', async () => {
   await assert.rejects(createPostgresCustomerMetadataStore({ tenantId: 'tenant-a', env: {} }), /DATABASE_URL is required/);
+});
+
+test('native Redis RESP client executes the atomic Lua limiter and health check', async () => {
+  const server = createNetServer(socket => {
+    socket.on('data', chunk => {
+      const request = chunk.toString('utf8');
+      socket.write(request.includes('PING') ? '+PONG\\r\\n' : ':1\\r\\n');
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const limiter = await createRedisAccountSecurityRateLimiter({
+    env: { IDENTITY_RATE_LIMIT_REDIS_URL: 'redis://127.0.0.1:' + port,
+      IDENTITY_RATE_LIMIT_HMAC_KEY: key32, IDENTITY_RATE_LIMIT_TENANT_ID: 'tenant-a' },
+  });
+  try {
+    assert.equal(await limiter({ action: 'authentication_login', subject: 'synthetic-subject', requestContext: { ipAddress: '127.0.0.1' } }), true);
+    assert.equal(await limiter.healthCheck(), true);
+  } finally {
+    await limiter.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('native AWS KMS REST client signs workload requests with SigV4 session credentials', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const publicDer = publicKey.export({ format: 'der', type: 'spki' });
+  const seen = [];
+  const fetchImpl = async (url, options) => {
+    seen.push({ url: String(url), headers: options.headers, target: options.headers['x-amz-target'], body: JSON.parse(options.body) });
+    const target = options.headers['x-amz-target'];
+    let body;
+    if (target.endsWith('.DescribeKey')) body = { KeyMetadata: { KeySpec: 'ECC_NIST_EDWARDS25519', KeyUsage: 'SIGN_VERIFY', Enabled: true, KeyState: 'Enabled' } };
+    else if (target.endsWith('.GetPublicKey')) body = { KeySpec: 'ECC_NIST_EDWARDS25519', PublicKey: publicDer.toString('base64') };
+    else if (target.endsWith('.ListResourceTags')) body = { Tags: [
+      { TagKey: 'metadusk:tenant-id', TagValue: 'tenant-a' },
+      { TagKey: 'metadusk:key-namespace', TagValue: 'dii-staging' },
+      { TagKey: 'metadusk:purpose', TagValue: 'identity-signing' },
+    ] };
+    else if (target.endsWith('.Sign')) body = { Signature: signBytes(null, Buffer.from(JSON.parse(options.body).Message, 'base64'), privateKey).toString('base64') };
+    else throw new Error('Unexpected KMS operation');
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/x-amz-json-1.1' } });
+  };
+  const provider = await createAwsKmsSigningKeyProvider({
+    env: { AWS_REGION: 'eu-north-1', AWS_ACCESS_KEY_ID: 'ASIAEXAMPLE', AWS_SECRET_ACCESS_KEY: 'temporary-secret',
+      AWS_SESSION_TOKEN: 'temporary-session-token', IDENTITY_KMS_ACTIVE_KEY_ID: 'key-a',
+      IDENTITY_KMS_VERIFY_KEY_IDS: 'key-a', IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a',
+      IDENTITY_KMS_KEY_NAMESPACE: 'dii-staging' },
+    fetchImpl,
+  });
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  const token = await store.signClaims({ sub: 'sigv4-native' });
+  assert.equal(store.verifyToken(token).sub, 'sigv4-native');
+  assert.ok(seen.length >= 4);
+  assert.ok(seen.every(request => request.headers.authorization.startsWith('AWS4-HMAC-SHA256 ')));
+  assert.ok(seen.every(request => request.headers['x-amz-security-token'] === 'temporary-session-token'));
+  await provider.close();
 });
