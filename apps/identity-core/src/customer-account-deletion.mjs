@@ -109,9 +109,15 @@ export function createCustomerAccountDeletionServices({ provider, tenantId }) {
         }
         throw fail('The account recovery details are invalid.', 'INVALID_DELETION_RECOVERY', 401);
       }
+      let identityId;
+      try { identityId = customerIdentityId(tenantId, result.subject); }
+      catch {
+        if (typeof provider.revokeSession === 'function') { try { await provider.revokeSession(result.sessionToken, context); } catch {} }
+        throw fail('The account recovery details are invalid.', 'INVALID_DELETION_RECOVERY', 401);
+      }
       return {
         cancelled: true,
-        identity: { id: customerIdentityId(tenantId, result.subject),
+        identity: { id: identityId,
           email: typeof identity.email === 'string' ? identity.email : null,
           displayName: typeof identity.displayName === 'string' ? identity.displayName : null,
           status: 'active' },
