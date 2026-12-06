@@ -118,3 +118,72 @@ test('rejects unknown adapter configuration keys and unapproved job types', () =
     assert.throws(() => loadAsyncProviderRuntimeFromEnv(env, sandbox));
   });
 });
+
+
+test('keeps async adapter disabled unless an explicit sandbox enable flag is set', () => {
+  withConfig(env => {
+    const runtime = loadAsyncProviderRuntimeFromEnv(env, sandbox);
+    assert.equal(runtime?.providerAdapters[0]?.status, 'disabled');
+  });
+});
+
+test('requires complete current partner-admin evidence before enabling the async adapter', () => {
+  withConfig(env => {
+    assert.throws(() => loadAsyncProviderRuntimeFromEnv({
+      ...env,
+      METADUSK_ASYNC_ADAPTER_ENABLED: 'true',
+    }, sandbox));
+  });
+});
+
+test('enables only with explicit flag and current partner-admin evidence', () => {
+  withConfig(env => {
+    const path = env.METADUSK_ASYNC_ADAPTER_CONFIG_FILE!;
+    writeFileSync(path, JSON.stringify({
+      ...adapterConfig,
+      partnerActivationConfirmed: true,
+      partnerEvidenceRef: 'partner-ticket-2026-12',
+      partnerConfirmedAt: new Date().toISOString(),
+      partnerConfirmedBy: 'partner_admin',
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const runtime = loadAsyncProviderRuntimeFromEnv({
+      ...env,
+      METADUSK_ASYNC_ADAPTER_ENABLED: 'true',
+    }, sandbox);
+    assert.equal(runtime?.providerAdapters[0]?.status, 'enabled');
+  });
+});
+
+test('rejects stale, future-dated and noncanonical partner evidence when activation is requested', () => {
+  withConfig(env => {
+    const path = env.METADUSK_ASYNC_ADAPTER_CONFIG_FILE!;
+    const evidence = {
+      partnerActivationConfirmed: true,
+      partnerEvidenceRef: 'partner-ticket-2026-12',
+      partnerConfirmedAt: '2026-12-04T10:00:00.000Z',
+      partnerConfirmedBy: 'partner_admin',
+    };
+    for (const partnerConfirmedAt of [
+      '2024-01-01T00:00:00.000Z',
+      '2099-01-01T00:00:00.000Z',
+      '2026-12-04',
+    ]) {
+      writeFileSync(path, JSON.stringify({ ...adapterConfig, ...evidence, partnerConfirmedAt }), { mode: 0o600 });
+      chmodSync(path, 0o600);
+      assert.throws(() => loadAsyncProviderRuntimeFromEnv({
+        ...env,
+        METADUSK_ASYNC_ADAPTER_ENABLED: 'true',
+      }, sandbox));
+    }
+  });
+});
+
+test('rejects invalid async activation flag values', () => {
+  withConfig(env => {
+    assert.throws(() => loadAsyncProviderRuntimeFromEnv({
+      ...env,
+      METADUSK_ASYNC_ADAPTER_ENABLED: 'yes',
+    }, sandbox));
+  });
+});
