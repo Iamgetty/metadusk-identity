@@ -302,6 +302,17 @@ Remaining customer-side tasks: verify/apply TradeMate migrations 063–065 using
 - Created the customer-owned placeholder secret `trademate/staging/dii-identity` (currently `{}`, no credentials yet).
 - Created DII-only role `MetaduskDIITradeMateCustomerSecretReaderRole`, trusted to the existing DII OIDC issuer/audience/subject and granted only `secretsmanager:GetSecretValue` on that exact secret.
 - Added `secretsmanager:PutSecretValue` on the exact secret to the existing TradeMate staging publish role; no broader secret access added.
-- TradeMate PR #391 extends the protected staging credential workflow to set/verify the dedicated `trademate_identity_login` password and write only the DII database URL plus TOTP encryption key into the dedicated secret. It is open pending CI/review and has not run.
+- TradeMate PR #391 is merged to main at `9a780cace72897368612cb5505377ec885634324`. Its protected staging credential workflow now sets/verifies the dedicated `trademate_identity_login` password and writes only the DII database URL plus TOTP encryption key into the dedicated secret. It has not been manually dispatched.
 - Added `install-trademate-customer-env.mjs`: on the DII host it uses the DII OIDC key to assume the read-only secret role, fetches the one secret, validates the fixed proxy/database/user/TOTP constraints, and atomically writes a root-only env file. It does not print or persist temporary AWS credentials.
 - No database password was set, no secret value was written, and no customer Compose deployment occurred.
+
+
+### Final staging checkpoint — 2026-12-06
+
+TradeMate PR #391 is merged to main at `9a780cace72897368612cb5505377ec885634324`. The workflow code now sets and verifies the DII customer login credential and populates the dedicated secret. The lockfile also patches `cross-spawn` 7.1.0 to 7.1.2 and `minimatch` 11.0.9 to 11.0.10; the PR-head security scan and required CI passed. The ten required checks on the post-merge main SHA are currently running. Protected workflow sequence remains: role bootstrap, migrator/DII credential setup, then database migrations.
+
+The empty placeholder secret ARN is `arn:aws:secretsmanager:eu-north-1:661406600284:secret:trademate/staging/dii-identity-uggRYP`; DII-only reader role ARN is `arn:aws:iam::661406600284:role/MetaduskDIITradeMateCustomerSecretReaderRole`. The secret is not yet populated.
+
+Latest Cloudflare read-only status: the `metadusk-identity` Worker retains separate `DII_BACKEND` and `MTS_BACKEND` bindings; both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels are healthy with one current connection each. DII OIDC metadata/JWKS and token routes continue to resolve to `metadusk-dii-identity:8788`.
+
+No DB roles/passwords, migrations, secret values, or service deployment/cutover have been applied.
