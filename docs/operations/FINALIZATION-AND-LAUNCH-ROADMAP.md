@@ -141,3 +141,10 @@ The new MTS staging entrypoint and shared-host Worker isolation changes are sour
 ## Latest shared-host regression verification
 
 Code head `64743b0321d4efbf6f9594003f8c6243e21371ca` passed Verification platform CI run `47636349927` and GitHub-hosted staging smoke run `47636349702`. This revision includes the final MTS response-cookie and redirect-prefix isolation regressions in addition to the staging entrypoint and encoded-path protections. No live non-production host or Cloudflare configuration was changed.
+
+
+## Gate 2 implementation update — distributed rate limiter
+
+Added an explicit staging/test conformance command for the customer-owned account-security rate limiter. It verifies atomic concurrent subject/IP thresholds, provider health and fail-closed handling of unknown policy actions using synthetic subjects and TEST-NET addresses. Reports are redacted and the CLI refuses production execution or writes without explicit authorization.
+
+Verification platform CI run `47637639661` and GitHub-hosted staging smoke run `47637639517` passed on code head `b216a01f1c4e35fd00132bdf930140d30dc51ee5`. The conformance harness is implemented, but Gate 2 remains open until it is run against the actual selected customer-owned distributed limiter from separate processes/instances and outage/recovery evidence is reviewed. No backend deployment or provider activation occurred.
