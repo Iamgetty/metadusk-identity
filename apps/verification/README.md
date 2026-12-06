@@ -31,6 +31,8 @@ The standalone `npm start` entrypoint forces `NODE_ENV=production` before loadin
 
 The exported `createVerificationServer()` factory is also used for local development/test and explicitly approved isolated staging (`NODE_ENV=staging` with `METADUSK_VERIFICATION_STAGING_APPROVED=true`). A custom or embedded production bootstrap must not invoke the factory under a permissive environment; it must use the hardened standalone entrypoint or establish an independently reviewed production policy before server construction. Deployment launch paths still require host-level qualification.
 
+An explicit non-production executable is available as `npm run start:staging`. It requires `NODE_ENV=staging` and `METADUSK_VERIFICATION_STAGING_APPROVED=true`, rejects production Smile ID credentials, and requires explicit OIDC issuer plus country-coverage configuration. Configure only sandbox credentials and approved staging tenant/provider metadata. The default `npm start` entrypoint remains production-forced and fail-closed; do not change its startup policy to enable staging.
+
 The production verification POST route intentionally returns HTTP 503 with `verification_disabled_by_no_persistence_policy`, regardless of runtime/provider configuration. Do not override this gate or introduce persistent coordination state. Process-local rate and concurrency controls are bounded defense-in-depth only; they do not provide fleet-wide quotas, distributed concurrency limits or durable replay prevention.
 
 The production parser requires a separately approved isolated parser socket. Reference systemd units are templates only, not an approved or deployed configuration. No host, provider, country route, issuer, production key or infrastructure change is authorized by this repository.
