@@ -78,7 +78,7 @@ export async function runCustomerAccountSecurityConformance({
   const invoke = async operation => {
     try { return await operation(); } catch { return null; }
   };
-  const falseResult = value => value === false || value?.completed === false ||
+  const falseResult = value => value === null || value === undefined || value === false || value?.completed === false ||
     value?.verified === false || value?.enabled === false || value?.disabled === false;
 
   const resetRequest = await invoke(() => services.requestPasswordReset(email));
