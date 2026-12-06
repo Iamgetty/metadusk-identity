@@ -5,16 +5,19 @@
 
 ## Product and architecture baseline
 
-Metadusk Identity remains a provider-neutral, headless Digital Identity Infrastructure (DII) service.
+Metadusk Identity is the DII service within MIVC. DII supports database-free operation and optional customer-owned database integration. A DII-owned database is not a universal prerequisite or launch blocker.
 
-- Customer identity systems own customer credentials, password hashes, MFA/recovery factors, sessions and account lifecycle.
-- Customer-owned metadata stores own tenant metadata and durable OAuth/OIDC state.
-- Customer-selected KMS/HSM or remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
-- A shared/distributed rate limiter or approved edge control is required for production.
-- PostgreSQL remains optional for development and is not a production prerequisite.
-- Do not introduce a Metadusk-owned customer credential database, first-party authentication mode, or TradeMate infrastructure to complete this release.
+- Database-free/delegated mode uses explicit customer-owned identity, session and metadata authorities for capabilities that require authoritative state.
+- Optional customer-database mode is selected only when a customer deliberately connects its own database. The customer owns its database, schema, credentials, data, access policy, backups, retention and availability.
+- Development/test persistence adapters are optional and must not become production prerequisites.
+- Do not silently fall back to process-local state or a Metadusk-owned database when a configured customer authority is unavailable.
+- Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
+- A shared/distributed rate limiter or approved edge control is required for production where the applicable security profile requires it.
+- MTS is a separate, stateless, database-free service. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
 - The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
-- The MCS verification route is a separate activation decision. Launching Identity Core does not automatically authorize document/biometric verification or external evidence processing.
+- DII and MTS release/route activation are separate decisions. Launching DII does not automatically authorize verification or external evidence processing.
+
+The binding rules are in [DII and MTS Database Ownership and Operating Modes](../architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
 ## What is already present in the release candidate
 
