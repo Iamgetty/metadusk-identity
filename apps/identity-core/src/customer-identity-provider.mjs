@@ -222,7 +222,7 @@ export function createCustomerIdentityServices({ provider, tenantId, accountSecu
         try { await provider.revokeSession(token, context); } catch {}
         return null;
       }
-      const identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
+      const identityRecord = result.identity ?? await providerCall(() => provider.getIdentity(result.subject, context));
       if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
         try { await provider.revokeSession(token, context); } catch {}
         return null;
