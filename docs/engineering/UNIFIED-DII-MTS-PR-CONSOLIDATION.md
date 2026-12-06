@@ -163,3 +163,13 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 - The later env-example-only commit 2d0855d11e887403c1ec2383d40dd765518ad884 occurred after that successful run; exact-head checks for this later commit must be re-confirmed.
 - The PR currently contains 57 changed files and 72 commits at the last metadata read. It remains a draft and must not merge until exact-head CI, complete review, independent approval and the remaining architecture/PR reconciliation are complete.
 - No original PR was closed or merged. No production infrastructure, secrets, IAM, Cloudflare configuration, provider activation or deployment was changed.
+
+
+### 2026-12-06 — continuity instructions and exact-head validation note
+
+- Added root AGENTS.md. It instructs future contributors/agents to read this ledger and the DII/MTS architecture contract before any work, and records the non-negotiable DII optional-client-DB/database-free and MTS zero-database rules.
+- Added comments to apps/identity-core/deploy/identity.env.example showing the optional TradeMate metadata and distributed rate-limit adapter module paths; this is documentation/configuration guidance only.
+- Current PR #141 head after these commits must be re-fetched before further changes. PR remains draft/open/unmerged.
+- Full CI run 47633244798 passed at code head de06151597ac88346983ae71f2fda4b95388eef7. It included Identity Core tests (including the new database-free runtime registration test and customer DB MFA tests), service typecheck/tests, MTS production image isolated qualification, Compose/container validation, SDK/CLI, parser seccomp on both architectures, secret/dependency/SBOM and aggregate release gate.
+- A later run at b9ab803cbebdc766346fd97c1a16b3964d89f94c passed the Identity Core, SDK/CLI, container, parser x86_64, secret/dependency/SBOM, synthetic-provider runtime smoke and first-party account-security integration checks. Service typecheck and MTS image qualification were cancelled by workflow concurrency; the aggregate release gate consequently failed on cancelled dependencies. The documentation-only AGENTS/env-example/ledger updates after the earlier full green run do not alter runtime source, but exact-head green checks remain a pre-merge requirement.
+- No original PRs were closed or merged. No infrastructure, secrets, IAM, Cloudflare configuration, provider activation or deployments changed.
