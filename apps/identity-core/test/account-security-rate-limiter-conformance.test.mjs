@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runAccountSecurityRateLimiterConformance } from '../src/account-security-rate-limiter-conformance.mjs';
+import { runAccountSecurityRateLimiterConformance, runAccountSecurityRateLimiterRestartConformance } from '../src/account-security-rate-limiter-conformance.mjs';
 
 function fixture(buckets = new Map()) {
   const limits = { authentication_login: { subject: 10, ip: 30 }, password_reset_request: { subject: 5, ip: 30 } };
@@ -97,4 +97,33 @@ test('rate limiter conformance detects independent clients that do not share ato
   });
   assert.equal(report.passed, false);
   assert.equal(report.checks.find(item => item.id === 'authentication-login-atomic-limit')?.passed, false);
+});
+
+
+test('rate limiter restart conformance requires counters to survive client replacement', async () => {
+  const shared = new Map();
+  const before = fixture(shared);
+  const after = fixture(shared);
+  const report = await runAccountSecurityRateLimiterRestartConformance({
+    limiter: before,
+    restartLimiterFactory: async () => after,
+    tenantId: 'mdi-conformance-restart',
+    expectedSubject: 'synthetic-restart',
+    allowTestWrites: true,
+  });
+  assert.equal(report.passed, true, JSON.stringify(report.checks));
+});
+
+test('rate limiter restart conformance rejects process-local counters', async () => {
+  const before = fixture(new Map());
+  const after = fixture(new Map());
+  const report = await runAccountSecurityRateLimiterRestartConformance({
+    limiter: before,
+    restartLimiterFactory: async () => after,
+    tenantId: 'mdi-conformance-restart',
+    expectedSubject: 'synthetic-restart',
+    allowTestWrites: true,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(x => x.id === 'restart-counter-durability')?.passed, false);
 });
