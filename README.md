@@ -33,14 +33,15 @@ MIVC is the parent platform and engineering domain for Metadusk's identity, veri
 
 ## Core architecture
 
-Metadusk Identity is the shared identity authority and developer integration surface. It consists of two independently operated service domains:
+Metadusk Identity is the Digital Identity Infrastructure (DII) service within MIVC. DII supports database-free operation and optional customer-owned database integration. A customer's choice to connect its own database does not make a database a DII prerequisite and does not create a Metadusk-owned database requirement.
 
-- **Digital Identity Infrastructure (DII)** owns first-party Metadusk identity records, credentials, sessions, MFA, applications, organisations and authorization. Its production persistence boundary is DII-owned and separate from MTS.
-- **Metadusk Trust Services (MTS)** performs verification orchestration and approved document, biometric and provider checks. MTS is a separate headless service; its runtime does not become a second identity database.
-- Customer applications integrate through the Metadusk Identity public origin. DII uses the root API paths; MTS uses the `/mts/` path prefix. The edge gateway routes them to separate backend services and never falls back from one service to the other.
-- DII can also support explicitly configured delegated customer-provider integrations. In that mode, the customer remains the system of record for the delegated identities and sessions; this is an integration mode, not a restriction on DII's first-party identity authority.
+- **Database-free / delegated mode:** DII integrates with customer-owned identity, session and metadata authorities through explicit provider contracts. DII does not require a database for this mode.
+- **Optional customer-database mode:** a customer may explicitly connect a database that the customer owns and controls. The customer remains responsible for its schema, data, credentials, access policies, backups, retention and availability. This mode is opt-in.
+- **Development/test adapters:** optional and explicitly selected; they must not become a production prerequisite.
+- DII must not silently fall back from a failed customer authority to process-local state or a Metadusk-owned database. Capabilities must declare their state authority and fail safely when the selected authority is unavailable.
+- MTS is a separate headless service under the /mts/ route. MTS is database-free and transient; it does not retain customer identities, credentials, sessions, evidence or verification results.
 - Customer credentials and verification evidence are never exposed to browser SDKs. SDKs are server-side Node.js packages and do not cache bearer tokens or persist identity/evidence data.
-- DII and MTS maintain separate persistence and operational boundaries. Verification routes remain disabled unless the applicable provider, country, privacy, security and release approvals are satisfied.
+- DII and MTS maintain separate service, data-ownership and operational boundaries. Verification routes remain disabled unless the applicable provider, country, privacy, security and release approvals are satisfied.
 
 ## Customer identity provider contract
 
