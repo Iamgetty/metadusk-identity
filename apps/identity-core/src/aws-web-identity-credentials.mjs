@@ -12,9 +12,14 @@ function xmlValue(xml, name) {
  * Exchanges a short-lived DII workload JWT for temporary AWS credentials.
  * The role trust policy must restrict the OIDC provider, audience and DII subject.
  */
-export function createAwsWebIdentityCredentialProvider({ region, roleArn, oidc, fetchImpl = fetch } = {}) {
+export function createAwsWebIdentityCredentialProvider({ region, roleArn, oidc, fetchImpl = fetch, stsEndpoint } = {}) {
   const awsRegion = required(region, 'AWS region');
   const role = required(roleArn, 'DII KMS web identity role ARN');
+  const endpoint = stsEndpoint ? required(stsEndpoint, 'DII STS proxy endpoint') : 'https://sts.' + awsRegion + '.amazonaws.com/';
+  const endpointUrl = new URL(endpoint);
+  if (endpointUrl.protocol !== 'https:' && !(endpointUrl.protocol === 'http:' && endpointUrl.hostname === 'dii-db-egress')) {
+    throw new TypeError('DII STS endpoint must be AWS STS HTTPS or the internal DII egress proxy.');
+  }
   if (!/^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/.test(role)) {
     throw new TypeError('DII KMS web identity role ARN is invalid.');
   }
@@ -36,7 +41,7 @@ export function createAwsWebIdentityCredentialProvider({ region, roleArn, oidc, 
     });
     let response;
     try {
-      response = await fetchImpl('https://sts.' + awsRegion + '.amazonaws.com/', {
+      response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: form.toString(),
