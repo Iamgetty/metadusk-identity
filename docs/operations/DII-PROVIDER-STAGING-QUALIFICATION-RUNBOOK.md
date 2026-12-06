@@ -39,6 +39,11 @@ Customer-side prerequisites (TradeMate database owner approval required):
 - Before qualification, obtain customer-owner approval for a private VPC-to-VPC path (or an already approved equivalent), a narrowly scoped RDS ingress rule, and a DII-only database egress path that preserves the current container isolation. Do not attach MTS to that path, give DII unrestricted internet egress, expose RDS publicly, open 5432 to a CIDR range, or modify routes/security groups without explicit approval.
 - Inject the customer connection and existing TradeMate TOTP encryption key through the approved secret manager. Require PostgreSQL TLS `verify-full` and the current RDS CA certificate.
 
+Deployment mode boundary:
+- TradeMate customer mode must use `IDENTITY_AUTHORITY=customer`, `IDENTITY_PERSISTENCE=memory`, `IDENTITY_AUTO_MIGRATE=false`, and the customer database authentication/metadata/rate-limiter modules below. DII must not create or own a local identity database for this customer mode.
+- `apps/identity-core/deploy/docker-compose.metadusk.yml` is a separate first-party Metadusk-authority profile. It sets `IDENTITY_AUTHORITY=metadusk`, requires local PostgreSQL and automatic staging migrations, and the runtime explicitly rejects customer-owned authentication/metadata adapters in that mode. Do not use that profile for TradeMate customer mode.
+- Cloudflare's DII tunnel origin is named `metadusk-dii-identity:8788`, which matches the container name in the first-party Compose profile. This is a deployment-profile warning, not proof of the active live container configuration; no host command has been run. Verify the current service profile through an approved read-only operator path before switching it. Preserve the existing hostname and route.
+
 DII adapter modules:
 - Authentication: `apps/identity-core/adapters/trademate-customer-database-auth.mjs`
 - Metadata/OAuth state: `apps/identity-core/src/trademate-postgres-metadata-store.mjs`
