@@ -6,6 +6,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(root, 'src');
 const forbidden = /^(?:pg|postgres|postgresql|@prisma\/client|prisma|mysql|mysql2|mariadb|mongodb|mongoose|sqlite3|better-sqlite3|@libsql\/client|libsql|redis|ioredis|knex|sequelize|typeorm|drizzle-orm|kysely)$/;
 const importPattern = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\()\s*['"]([^'"]+)['"]/g;
+const dynamicLoaderPattern = /\b(?:import|require)\s*\(\s*(?!['"])([^)]{1,256})\)/g;
+const createRequirePattern = /\bcreateRequire\s*\(/g;
 
 function walk(directory) {
   const files = [];
