@@ -151,3 +151,8 @@ GitHub exact-head verification for PR #141 head `dd61f056a7760731c49c8dee66a0e5d
 - Verification platform CI run `47695851132`: passed.
 - Identity GitHub-hosted staging runtime smoke run `47695851145`: passed.
 - The first-party PostgreSQL integration tests and new TradeMate conformance CLI safety tests passed in CI. The TradeMate conformance runner itself has not yet been executed against the live TradeMate RDS.
+
+
+### DII container network isolation — 2026-12-06
+
+The first-party DII Compose profile places the Identity service only on the internal `metadusk-dii-private` Docker network. Its email egress is routed through a separate restricted proxy. Therefore a VPC peering connection and RDS security-group rule alone are insufficient for the current direct PostgreSQL adapter. A DII-only, destination-restricted database egress path is also required. MTS must remain excluded from this path and DII must not gain unrestricted internet egress. No Compose or AWS networking changes were made.
