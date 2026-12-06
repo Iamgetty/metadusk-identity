@@ -25,6 +25,20 @@ test('MTS SDK returns the typed product capability contract',async()=>{
  }});
  assert.deepEqual(await client.getProductCapabilities('kyc'),capability);
 });
+test('MTS SDK rejects malformed capability responses',async()=>{
+ const invalid=[
+  {id:'kyb',implementationStatus:'partial',providerIntegrationStatus:'not_configured',operationalStatus:'disabled',requiredScope:'verification:kyb',supportedOperations:['verification:kyb'],supportedVerificationKinds:['government_id'],supportedSubjectTypes:['individual'],evidencePolicy:'required',consentRequired:true,countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',notes:'ok'},
+  {id:'kyc',implementationStatus:'partial',providerIntegrationStatus:'configured',operationalStatus:'disabled',requiredScope:'verification:kyc',supportedOperations:['verification:kyc'],supportedVerificationKinds:['government_id'],supportedSubjectTypes:['individual'],evidencePolicy:'required',consentRequired:true,countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',notes:'ok'},
+  {id:'kyc',implementationStatus:'partial',providerIntegrationStatus:'not_configured',operationalStatus:'enabled',requiredScope:'verification:kyc',supportedOperations:['verification:kyc'],supportedVerificationKinds:['government_id'],supportedSubjectTypes:['individual'],evidencePolicy:'required',consentRequired:true,countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',notes:'ok'},
+  {id:'kyc',implementationStatus:'partial',providerIntegrationStatus:'not_configured',operationalStatus:'disabled',requiredScope:'verification:kyc',supportedOperations:['verification:kyc'],supportedVerificationKinds:['unknown_kind'],supportedSubjectTypes:['individual'],evidencePolicy:'required',consentRequired:true,countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',notes:'ok'},
+  {id:'kyc',implementationStatus:'partial',providerIntegrationStatus:'not_configured',operationalStatus:'disabled',requiredScope:'verification:kyc',supportedOperations:['verification:kyc'],supportedVerificationKinds:['government_id'],supportedSubjectTypes:['individual','individual'],evidencePolicy:'required',consentRequired:true,countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',notes:'ok'},
+  {id:'kyc',implementationStatus:'partial',providerIntegrationStatus:'not_configured',operationalStatus:'disabled',requiredScope:'verification:kyc',supportedOperations:['verification:other'],supportedVerificationKinds:['government_id'],supportedSubjectTypes:['individual'],evidencePolicy:'required',consentRequired:true,countryApprovalRequired:true,providerApprovalRequired:true,customerDataRetention:'none',notes:'ok'},
+ ];
+ for(const capability of invalid){
+  const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async()=>new Response(JSON.stringify({capability}),{status:200})});
+  await assert.rejects(client.getProductCapabilities('kyc'),e=>e instanceof MtsSdkError&&e.code==='invalid_response');
+ }
+});
 test('MTS SDK does not retry a disabled verification submission',async()=>{
  let calls=0;
  const client=new MtsClient({baseUrl:'https://identity.example',getAccessToken:()=>token,fetcher:async()=>{calls++;return new Response(JSON.stringify({error:{code:'verification_disabled_by_no_persistence_policy',message:'Disabled'}}),{status:503});}});
