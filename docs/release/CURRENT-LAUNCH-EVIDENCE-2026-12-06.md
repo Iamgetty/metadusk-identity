@@ -115,18 +115,15 @@ A fresh read-only API inventory confirmed the connected AWS identity is account 
 No host command, IAM mutation, network mutation, database/key creation, backup-plan creation, alarm creation, paid resource or production change was performed during these checks.
 
 
-## Architecture decision requiring reconciliation before DII provisioning
+## DII authority profile and documentation alignment
 
-A source-level cross-check found an inconsistency in the current repository documentation/configuration:
+The agreed product architecture is that Metadusk Identity is Metadusk's **first-party identity authority**. The repository also contains a distinct customer-delegated integration profile for customers that retain their own identity authority; it is an alternative integration mode, not a replacement for Metadusk's first-party role.
 
-- `apps/identity-core/deploy/identity-metadusk.env.example` defines an isolated staging **Metadusk first-party authority** profile with `IDENTITY_AUTHORITY=metadusk` and `IDENTITY_PERSISTENCE=postgres`.
-- `apps/identity-core/src/postgres-persistence.mjs` implements PostgreSQL-backed identity/session persistence.
-- `apps/identity-core/src/customer-metadata-store.mjs` and `apps/identity-core/deploy/CUSTOMER-PROVIDER-INTEGRATION.md` define a delegated model in which the customer owns identity/session and durable metadata state.
-- `docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md` currently describes the delegated customer-owned model as the product baseline and explicitly says not to introduce a Metadusk-owned customer credential database or first-party authentication mode.
+A documentation drift was found: the launch roadmap described the delegated model as the sole baseline and said not to introduce first-party authentication, while `identity-metadusk.env.example` explicitly configures `IDENTITY_AUTHORITY=metadusk` and `IDENTITY_PERSISTENCE=postgres`, and `postgres-persistence.mjs` implements PostgreSQL-backed identity/session persistence.
 
-These are materially different DII authority/persistence models. The current staging example alone does not authorize a production first-party database, and the delegated integration contract does not prove that the first-party profile is out of scope. Before provisioning DII production resources, the product/architecture owner must reconcile the intended launch profile and align the roadmap, environment templates, runtime gates and release evidence.
+PR [#135](https://github.com/Iamgetty/metadusk-identity/pull/135) proposes a documentation-only correction:
+- First-party Metadusk authority requires qualified PostgreSQL persistence, database roles/RLS where applicable, migration/drift controls, signing/MFA key custody, backup/restore, recovery and monitoring.
+- Customer-delegated deployments retain customer-owned identity and metadata persistence.
+- The selected profile must be explicit in environment templates, runtime guards, data-flow records and release evidence.
 
-Until that decision is recorded:
-- Do not create a DII production database or assume one is unnecessary.
-- If first-party authority is selected, qualify dedicated PostgreSQL/RLS, migrations, signing-key and MFA-key custody, backup/restore, recovery, monitoring and operational controls.
-- If delegated customer-owned authority is selected, qualify the customer's identity, metadata, signing and rate-limit providers and prove restart/multi-instance behavior without Metadusk-owned credential or metadata persistence.
+No production database, key, IAM role, infrastructure or runtime has been created. The first-party DII production persistence and key-custody controls remain unqualified and are still launch blockers.
