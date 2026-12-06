@@ -361,6 +361,10 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
     applications: Object.freeze(app), organisations: Object.freeze(organisations),
     serviceIdentities: Object.freeze(services), federation: Object.freeze(federation),
     oauthState: Object.freeze(oauthState),
+    async cleanupExpired() {
+      const result = await q('DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND expires_at IS NOT NULL AND expires_at<=now()', [tenant]);
+      return result.rowCount ?? 0;
+    },
     async healthCheck() { try { await q('SELECT 1'); return true; } catch { return false; } },
     async close() { if (closed) return; closed = true; if (typeof pool.end === 'function') await pool.end(); },
   });
