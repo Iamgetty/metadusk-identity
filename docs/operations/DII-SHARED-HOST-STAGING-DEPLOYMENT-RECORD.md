@@ -155,3 +155,10 @@ This completes the DII/MTS private backend connectivity milestone for the
 non-production environment. It does not by itself clear production signing-key,
 email delivery, backup/recovery, independent review, provider evidence, retention,
 or production release gates.
+
+
+## Explicit MTS staging execution path — implementation added 2026-12-06
+
+An explicit non-production entrypoint has been added to the release candidate: `npm run start:staging` (`dist/staging-server.js`). It requires `NODE_ENV=staging` and `METADUSK_VERIFICATION_STAGING_APPROVED=true`, rejects production Smile ID credentials, and requires explicit OIDC issuer plus country-coverage configuration. It uses the same reviewed runtime-composition function as the production entrypoint; the production `npm start` path remains forced to `NODE_ENV=production` and fail-closed.
+
+This is a source-code milestone only. It has **not** been deployed or activated on the shared non-production backend. Before any host change, run the exact-head CI and staging smoke, review the generated image/command, confirm sandbox-only protected configuration and tenant/country approval metadata, then separately authorize the non-production rollout. The current MTS runtime must continue to report verification disabled until that rollout and its sandbox route qualification are complete.
