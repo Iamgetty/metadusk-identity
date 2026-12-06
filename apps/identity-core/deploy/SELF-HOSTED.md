@@ -134,30 +134,22 @@ The Compose profile also caps memory at 1 GiB, sets memory+swap equal to 1 GiB (
 - Configure AWS security groups, network ACLs, host firewall and outbound egress controls separately. The API requires outbound HTTPS to its configured issuer and customer providers; use a customer-managed egress proxy or maintained allowlist, not an invented static range. Keep inbound Node access loopback-only.
 
 
-## Metadusk first-party authority profile
+## Legacy first-party PostgreSQL profile — not the DII default
 
-Metadusk's own ecosystem uses `IDENTITY_AUTHORITY=metadusk`. In this mode, Metadusk Identity is the system of record for first-party accounts, password hashes, identity lifecycle, sessions, application registrations, organisation records and durable OAuth/OIDC state. The service uses its native PostgreSQL persistence implementation; it must not load customer identity or metadata adapters and must not silently fall back to in-memory persistence.
+**Status: legacy implementation profile; not an approved DII deployment requirement.**
 
-For isolated staging only, configure:
+Historical documentation and code contain an explicitly selected Metadusk-authority PostgreSQL profile. Its presence must not be interpreted as making a Metadusk-owned database mandatory or as replacing the supported database-free and optional customer-owned database modes.
 
-- `IDENTITY_AUTHORITY=metadusk`
-- `IDENTITY_PERSISTENCE=postgres`
-- `IDENTITY_AUTO_MIGRATE=true` (explicit staging-only migration opt-in)
-- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` for a managed Ed25519 signer
-- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE` for a distributed limiter
-- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`
+The controlling DII architecture is:
+- DII operates without requiring a database.
+- A customer may optionally connect its own database through the supported customer adapter.
+- The customer remains owner of that database and its data.
+- Database-free/delegated provider mode remains supported.
+- No deployment may silently require or create a Metadusk-owned database.
 
-The signing and rate-limiter modules remain externally operated dependencies; no AWS, Cloudflare storage, or paid infrastructure is provisioned by this profile. PostgreSQL must be an already approved, dedicated Metadusk identity database with TLS, restricted network access, backups and tested restore. Do not reuse TradeMate databases or credentials.
+Do not use the legacy IDENTITY_AUTHORITY=metadusk / IDENTITY_PERSISTENCE=postgres profile for a new deployment or describe it as the default, required or production-qualified DII architecture. Its runtime paths, environment templates, PostgreSQL migrations, Docker profile and first-party account-security implementation remain in the repository pending a separate feature-by-feature compatibility review. Do not delete or activate them as part of documentation-only reconciliation.
 
-The existing first-party account service stores password hashes and session token digests in PostgreSQL. Native first-party MFA enrollment, encrypted authenticator-secret storage, recovery-token delivery and account-security workflows are not yet qualified by this profile. Until those capabilities are implemented and tested, do not claim first-party MFA/recovery readiness or expose this profile as a production identity service. The production startup gate remains in force.
-
-
-### First-party account security dependencies
-
-Metadusk authority requires an approved email delivery adapter exporting `createEmailDeliveryProvider()` with `sendPasswordReset`, `sendEmailVerification` and `healthCheck` methods. It also requires `IDENTITY_MFA_ENCRYPTION_KEY`, a base64url-encoded 32-byte secret supplied at runtime from an approved secret manager. Never commit the key or include it in logs.
-
-The first-party account-security implementation stores only token digests, encrypts TOTP seeds with AES-256-GCM, expires enrollment and sign-in challenges, limits challenge attempts, and returns recovery codes only once. Password reset revokes active sessions. Email verification updates the first-party identity record. TOTP is currently supported; WebAuthn/passkeys are not yet implemented. The email adapter is an integration contract and must be connected to an approved Metadusk mail service before reset and verification flows are operational.
-
+Any future proposal to retain, redesign or remove this legacy profile must demonstrate that it does not make a database mandatory for DII and must receive explicit architecture review. Production startup remains release-gated.
 
 ## First-party Metadusk DII staging container
 
