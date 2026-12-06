@@ -571,3 +571,22 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - The intermediate CI attempt on code head 38cc3552b22d8eb8be27912c79bc11df57f78a51 was cancelled by workflow concurrency after a newer branch update. The exact current branch head 21dc7154290790b44ebc0c12fd51f12bea57f552 then passed Verification platform CI run 47641353738 and staging smoke run 47641357575.
 - CI passed Identity Core, service typecheck/tests (including the no-persistence guard), MTS production-image isolated qualification, container/Compose, SDK/CLI, both SDK typechecks, parser seccomp on x86_64/aarch64, secret/dependency/SBOM and the production-release-gate checks. Staging smoke passed synthetic provider runtime/HTTP and first-party PostgreSQL account-security integration.
 - This does not establish true cross-process durability, provider restart/failover or a real customer rate-limiter pass. No customer provider, AWS/Cloudflare resource, database, secret, IAM policy, host or deployment was activated or changed.
+
+
+## 2026-12-06 — WebAuthn MFA login and cross-process rate-limiter qualification
+
+### Implemented
+- Added customer WebAuthn provider conformance runner and guarded CLI: `npm run conformance:webauthn`. It requires staging/test mode, explicit synthetic-write authorization, an absolute trusted fixture module, reserved synthetic tenant/subject and fixture tenant binding.
+- The WebAuthn runner exercises challenge expiry, tenant/subject binding, invalid registration and assertion vectors, concurrent single-use registration/disablement, replay rejection and session revocation. Customer provider remains responsible for cryptographic origin, RP ID, attestation/signature, user-verification and authenticator-counter enforcement.
+- Completed delegated customer MFA login: customer `authenticate()` may return a bounded MFA challenge; the HTTP API issues no session cookie until the customer account-security provider validates TOTP or WebAuthn and returns a session. The adapter validates session format/timestamps, verifies the identity remains active and revokes a session if the identity is no longer active.
+- MFA login and enrollment/disable endpoints accept bounded WebAuthn payloads (64 KiB request cap); ordinary API JSON remains at the smaller default limit.
+- Added tests for the delegated login challenge, WebAuthn assertion forwarding, session issuance, inactive-identity revocation and redacted HTTP telemetry.
+- Added first-party recovery-code regression coverage proving recovery codes are stored as SHA-256 verifiers and can only be consumed once across distinct login challenges.
+- Rate-limiter conformance now runs two independent OS worker processes, tests atomic subject/IP limits across them, then replaces one worker and verifies a subject counter survives process restart.
+
+### Validation
+- Exact branch head `1a89cdda497c485011920a5af48151d125cb77be` passed Verification platform CI run `47643667783`, including Identity Core, service typecheck/tests, MTS isolated runtime qualification, Compose/container validation, SDK/CLI, both SDK typechecks, parser seccomp on x86_64/aarch64, SBOM/dependency/secret checks and the production-release gate.
+- Exact-head staging smoke run `47643667775` passed synthetic provider runtime/HTTP smoke and first-party PostgreSQL account-security integration.
+- The initial CI attempt exposed three test-fixture mismatches (session-expiry comparison, CLI JSON line ending and an updated typed-MFA assertion); these were corrected before the passing exact-head run.
+- CI and staging smoke are synthetic repository/runtime evidence. No actual customer WebAuthn, rate-limiter, identity, metadata or signing provider was qualified. No host failover, multi-region recovery, provider backup restore or independent external security assessment was performed.
+- No backend deployment, provider activation, merge, AWS/Cloudflare mutation, DNS/tunnel change, secret or IAM change occurred.
