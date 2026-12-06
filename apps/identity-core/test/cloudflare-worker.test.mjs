@@ -162,3 +162,27 @@ test("missing MTS binding fails closed without falling back to DII", async () =>
   assert.equal(response.status,503);
   assert.equal(diiCalled,false);
 });
+
+
+test("shared-host AWS workload token requests preserve the Cloudflare Access assertion for DII validation", async () => {
+  let observed;
+  const assertion = "synthetic.cloudflare.access.assertion";
+  const env = { DII_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  } } };
+  const request = new Request("https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "cf-access-jwt-assertion": assertion,
+    },
+    body: "grant_type=client_credentials",
+  });
+  const response = await worker.fetch(request, env);
+  assert.equal(response.status, 200);
+  assert.equal(new URL(observed.url).origin, "http://metadusk-dii-backend.internal");
+  assert.equal(new URL(observed.url).pathname, "/aws-email-oidc/token");
+  assert.equal(observed.headers.get("cf-access-jwt-assertion"), assertion);
+  assert.equal(observed.headers.get("cache-control"), "no-store");
+});
