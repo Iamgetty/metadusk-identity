@@ -64,7 +64,7 @@ export async function createAwsKmsSigningKeyProvider({ env = process.env, client
     getPublicKeys() { if (closed) throw new Error('KMS signer is closed.'); return records; },
     async sign({ kid, signingInput }) {
       if (closed || kid !== activeKeyId || typeof signingInput !== 'string' ||
-          !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(signingInput)) {
+          !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(signingInput)) {
         throw new Error('KMS signing request is invalid.');
       }
       const result = await client.send(new SignCommand({
