@@ -25,6 +25,8 @@ function backendRequest(request, origin, prefix="") {
 }
 function backendResponse(response,publicOrigin,prefix="",privateOrigin=DII_ORIGIN) {
   const headers=new Headers(response.headers);stripHop(headers);headers.set("cache-control","no-store");headers.set("x-content-type-options","nosniff");
+  // MTS is stateless and bearer-only; do not let it set host-scoped browser cookies.
+  if(prefix === MTS_PREFIX) headers.delete("set-cookie");
   const location=headers.get("location");
   if(location){try{const redirect=new URL(location,privateOrigin);if(redirect.origin===privateOrigin){const publicUrl=new URL(publicOrigin);publicUrl.pathname=prefix+redirect.pathname;publicUrl.search=redirect.search;publicUrl.hash=redirect.hash;headers.set("location",publicUrl.toString());}}catch{headers.delete("location");}}
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
