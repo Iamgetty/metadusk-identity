@@ -224,6 +224,9 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
         expires_in: TOKEN_TTL_SECONDS,
       };
     },
-    async healthCheck() {\n      try { await loadAccessKeys(); return true; }\n      catch { return false; }\n    },
+    async healthCheck() {
+      try { await loadAccessKeys(); return true; }
+      catch { return false; }
+    },
   });
 }
