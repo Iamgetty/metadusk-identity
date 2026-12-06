@@ -33,7 +33,7 @@ const constantEqual = (a, b) => {
 };
 
 export async function createOidcAuthorizationCodeProvider({ env = process.env, stateStore, fetchImpl = fetch } = {}) {
-  const issuer = secureUrl(env.IDENTITY_OIDC_ISSUER, 'IDENTITY_OIDC_ISSUER').replace(/\/$/, '');
+  const issuer = secureUrl(env.IDENTITY_OIDC_ISSUER, 'IDENTITY_OIDC_ISSUER');
   const clientId = env.IDENTITY_OIDC_CLIENT_ID;
   const clientSecret = env.IDENTITY_OIDC_CLIENT_SECRET;
   const redirectUri = secureUrl(env.IDENTITY_OIDC_REDIRECT_URI, 'IDENTITY_OIDC_REDIRECT_URI');
@@ -47,7 +47,8 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
   const encryptionKey = decodeKey(env.IDENTITY_OIDC_SESSION_ENCRYPTION_KEY);
-  const discoveryUrl = issuer + '/.well-known/openid-configuration';
+  const discoveryBase = issuer.endsWith('/') ? issuer : issuer + '/';
+  const discoveryUrl = new URL('.well-known/openid-configuration', discoveryBase).href;
   const response = await fetchImpl(discoveryUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
   if (!response.ok) throw new Error('OIDC discovery endpoint is unavailable.');
   const metadata = await response.json();
@@ -88,12 +89,17 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
       signature = Buffer.from(parts[2], 'base64url');
     } catch { throw fail('OIDC ID token is malformed.', 'INVALID_OIDC_TOKEN'); }
-    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || Object.keys(header).some(key => !['alg','kid','typ'].includes(key))) {
+    if (parts.some(part => b64(Buffer.from(part, 'base64url')) !== part) ||
+        header.alg !== 'RS256' || typeof header.kid !== 'string' || Object.keys(header).some(key => !['alg','kid','typ'].includes(key))) {
       throw fail('OIDC ID token algorithm is not permitted.', 'INVALID_OIDC_TOKEN');
     }
     let keys = await getJwks(), jwk = keys.find(key => key.kid === header.kid);
     if (!jwk) { keys = await getJwks(true); jwk = keys.find(key => key.kid === header.kid); }
     if (!jwk) throw fail('OIDC signing key is unknown.', 'INVALID_OIDC_TOKEN');
+    const modulusBytes = Buffer.from(jwk.n, 'base64url');
+    if (modulusBytes.length < 256 || modulusBytes.length > 512 || !/^(?:AQAB|AwEAAQ)$/.test(jwk.e)) {
+      throw fail('OIDC RSA signing key is below the permitted strength.', 'INVALID_OIDC_TOKEN');
+    }
     const publicKey = createPublicKey({ key: jwk, format: 'jwk' });
     if (signature.length < 128 || !verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), publicKey, signature)) {
       throw fail('OIDC ID token signature is invalid.', 'INVALID_OIDC_TOKEN');
@@ -103,6 +109,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
         (audience.length > 1 && claims.azp !== clientId) ||
         !Number.isInteger(claims.exp) || claims.exp <= now ||
         !Number.isInteger(claims.iat) || claims.iat > now + 60 ||
+        claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now) ||
         typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256 ||
         !constantEqual(claims.nonce, nonce)) {
       throw fail('OIDC ID token claims are invalid.', 'INVALID_OIDC_TOKEN');
@@ -141,7 +148,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
         body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: transaction.verifier }),
       });
       if (tokenResponse.token_type?.toLowerCase() !== 'bearer' || typeof tokenResponse.access_token !== 'string' ||
-          !tokenResponse.access_token || !Number.isInteger(tokenResponse.expires_in) || tokenResponse.expires_in < 30 || tokenResponse.expires_in > 86400 ||
+          !tokenResponse.access_token || tokenResponse.access_token.length > 8192 || !Number.isInteger(tokenResponse.expires_in) || tokenResponse.expires_in < 30 || tokenResponse.expires_in > 86400 ||
           typeof tokenResponse.id_token !== 'string') throw fail('OIDC token response is invalid.', 'INVALID_OIDC_TOKEN');
       const idClaims = await verifyIdToken(tokenResponse.id_token, transaction.nonce);
       const info = await userInfo(tokenResponse.access_token);
