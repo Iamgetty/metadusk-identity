@@ -89,5 +89,8 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
         return provider.deleteOidcSession(...args, context);
       },
     }),
+    close: async () => {
+      if (typeof provider.close === 'function') await provider.close();
+    },
   });
 }
