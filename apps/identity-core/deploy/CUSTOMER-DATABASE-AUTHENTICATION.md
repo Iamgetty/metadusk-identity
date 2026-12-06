@@ -1,6 +1,6 @@
 # Customer-database authentication integration
 
-**Status:** implemented as an optional Identity Core authentication mode; real customer database adapters still require implementation and isolated conformance.
+**Status:** implemented as an optional Identity Core authentication mode, with a TradeMate-specific reference adapter and a staging-only real-database conformance runner. Actual TradeMate RDS qualification remains pending.
 
 This mode lets Metadusk Identity perform the authentication flow while the customer remains the owner and system of record for its database. It does not create a Metadusk credential database, move customer rows, run customer migrations, or grant Identity ownership of customer accounts.
 
@@ -131,10 +131,10 @@ The current TradeMate schema also uses narrowly scoped `SECURITY DEFINER` functi
 The initial mapping to qualify is:
 
 - Credential lookup: `trademate_private.resolve_password_login_credentials(email)`, returning the stable user ID, email, display name, country, status, email-verification timestamp and password hash.
-- Session creation: `trademate_private.issue_password_login_session(user_id, verified_password_hash, token_hash, expires_at, ip_address, user_agent)`, which re-checks account status, email verification and unchanged password hash before inserting the session and audit/notification records.
+- Session creation: `trademate_private.issue_customer_identity_password_login_session(user_id, verified_password_hash, token_hash, expires_at, ip_address, user_agent)`, introduced by migration 063. It re-checks account status, email verification, unchanged password hash and MFA state before delegating to TradeMate's guarded session issuance operation.
 - Session verification/revocation: use the existing scoped presented-session resolution and logout/revocation operations, after verifying the exact current function signatures and grants for the dedicated Identity database role.
 
-This is a source-level integration map, not evidence that the Identity adapter is connected to TradeMate. The dedicated database role, function grants, session verification/revocation mapping, MFA behavior, key delivery and end-to-end TradeMate client integration must be reviewed and tested in isolated staging before activation. Do not read production credentials or use production customer accounts for conformance.
+This is a source-level integration map, not evidence that the Identity adapter is connected to TradeMate. The dedicated database role, function grants, session verification/revocation mapping, MFA behavior, key delivery and end-to-end TradeMate client integration must be reviewed and tested in isolated staging before activation. Migrations 064 and 065 add the customer-owned distributed limiter and metadata/OAuth state used by the matching DII adapters; their applied status on the live staging RDS instance is not yet verified. Do not read production credentials or use production customer accounts for conformance.
 
 ### TradeMate reference adapter
 
@@ -159,6 +159,8 @@ Use exactly one of:
 Both modes also require the customer metadata store, signing-key provider and distributed account-security rate limiter in the self-hosted profile. Set `IDENTITY_PERSISTENCE=memory`; this disables Metadusk-owned identity persistence while the customer's adapters hold their own durable data.
 
 ## 6. Qualification checklist
+
+Run `npm run conformance:trademate-auth` only with the explicit staging approval flags, a reserved `mdi-conformance-*` tenant, a synthetic account ending in `.invalid`, and protected test credentials. The runner checks password verification, active/verified identity policy, session issuance, persisted verification and revocation; it also exercises the customer-owned MFA path when the synthetic account has MFA enabled. It revokes the synthetic session and emits only a redacted report.
 
 - [ ] Dedicated synthetic customer tenant and synthetic account created by the customer.
 - [ ] Dedicated database principal has only reviewed least-privilege access.
