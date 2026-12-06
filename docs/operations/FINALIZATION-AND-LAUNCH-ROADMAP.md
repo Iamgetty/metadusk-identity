@@ -136,3 +136,8 @@ These changes are not yet deployed to the non-production host. Exact-head CI mus
 On code head `4e6b8574a0ac7e49e6cc13ab8b653fe0b184914c`, Verification platform CI run `47636098088` and GitHub-hosted staging smoke run `47636098061` both passed. CI includes the MTS production-image isolation checks and the new fail-closed staging image build/inspection, plus service tests, Identity Core tests, SDK/CLI, parser seccomp, SBOM and aggregate release gate.
 
 The new MTS staging entrypoint and shared-host Worker isolation changes are source-only and have not been rolled out to the existing non-production host. The next deployment action requires a separately approved non-production rollout using sandbox-only configuration. Production remains blocked by the independent provider, security, privacy/legal, operational and authorization gates.
+
+
+## Latest shared-host regression verification
+
+Code head `64743b0321d4efbf6f9594003f8c6243e21371ca` passed Verification platform CI run `47636349927` and GitHub-hosted staging smoke run `47636349702`. This revision includes the final MTS response-cookie and redirect-prefix isolation regressions in addition to the staging entrypoint and encoded-path protections. No live non-production host or Cloudflare configuration was changed.
