@@ -37,10 +37,12 @@ test('TradeMate limiter requires verified TLS and delegates atomic limits to the
         TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://customer/db',
         TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
         TRADEMATE_IDENTITY_PGSSLROOTCERT: caPath,
+        TRADEMATE_IDENTITY_PGSSL_SERVERNAME: 'trademate-db.example.test',
       },
       PoolClass: FakePool,
     });
     assert.equal(FakePool.instance.options.ssl.rejectUnauthorized, true);
+    assert.equal(FakePool.instance.options.ssl.servername, 'trademate-db.example.test');
     let assumedRole = false;
     await FakePool.instance.options.onConnect({ query: async sql => { assumedRole = sql === 'SET ROLE trademate_identity'; } });
     assert.equal(assumedRole, true, 'each connection must explicitly assume the restricted NOINHERIT capability role');
