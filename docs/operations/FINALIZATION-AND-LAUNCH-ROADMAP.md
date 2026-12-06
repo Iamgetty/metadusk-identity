@@ -174,3 +174,12 @@ Exact code head 51429388625d205dd2567b4f9b047b2e02e58293 passed Verification pla
 Rate-limiter qualification now requires two independent clients created by the customer provider factory, with concurrent operations sharing the same authority and passing atomic subject/IP thresholds. Separate in-memory stores fail. The CLI validates synthetic tenant/subject and absolute module path before provider import and closes both clients. The MTS no-persistence guard additionally rejects non-literal dynamic import/require and createRequire usage.
 
 Exact branch head 21dc7154290790b44ebc0c12fd51f12bea57f552 passed Verification platform CI run 47641353738 and staging smoke run 47641357575. True separate-process durability/restart/failover and real provider qualification remain open. No provider activation, backend deployment, infrastructure or secret mutation occurred.
+
+
+## Gate 2 implementation update — WebAuthn and process-restart qualification
+
+The delegated customer login flow now supports a customer-issued MFA challenge and TOTP/WebAuthn proof completion. The HTTP layer does not issue a session cookie before successful second-factor validation. Customer WebAuthn conformance tooling covers challenge expiry, tenant/subject binding, negative registration/assertion vectors, single-use concurrency, replay and session revocation. First-party recovery-code tests verify hashed one-time consumption.
+
+Rate-limiter conformance now runs separate OS processes against the same provider authority, then terminates and replaces a worker to test counter survival across process restart.
+
+Exact branch head 1a89cdda497c485011920a5af48151d125cb77be passed Verification platform CI 47643667783 and staging smoke 47643667775. These checks use synthetic fixtures and do not qualify real customer providers, host/region failover or backup/restore. Production remains blocked by real provider evidence, independent security assessment, privacy/legal acceptance, operational ownership and release authorization.
