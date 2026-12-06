@@ -38,12 +38,10 @@ async function start() {
       respond({ id: request.id, error: true });
     }
   }
+  if (typeof limiter.close === 'function') await limiter.close();
 }
 
 start().catch(() => {
   respond({ type: 'ready', ok: false });
   process.exitCode = 1;
-});
-process.once('exit', () => {
-  try { limiter?.close?.(); } catch {}
 });
