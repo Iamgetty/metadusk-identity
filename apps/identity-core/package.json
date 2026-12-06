@@ -18,7 +18,8 @@
     "maintenance:prune": "node scripts/prune-expired-state.mjs",
     "conformance:rate-limiter": "node scripts/run-account-security-rate-limiter-conformance.mjs",
     "conformance:identity-provider": "node scripts/run-customer-identity-provider-conformance.mjs",
-    "conformance:account-security": "node scripts/run-customer-account-security-conformance.mjs"
+    "conformance:account-security": "node scripts/run-customer-account-security-conformance.mjs",
+    "conformance:webauthn": "node scripts/run-customer-webauthn-conformance.mjs"
   },
   "optionalDependencies": {
     "pg": "8.23.1"
