@@ -199,3 +199,8 @@ The dedicated DII secret remains an empty placeholder: `arn:aws:secretsmanager:e
 Cloudflare's latest read-only check found both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels healthy with one active connection each. The `metadusk-identity` Worker still has separate DII and MTS VPC service bindings; the DII OIDC metadata/JWKS/token routes target `metadusk-dii-identity:8788`, preserved by the customer Compose profile.
 
 No staging database migrations or role/password changes have run, no secret values have been populated, and no DII service cutover or production change has occurred.
+
+
+### DII host runtime preparation — 2026-12-06
+
+Installed official Node v24.22.1 Linux x64 on the non-production DII host after verifying the vendor checksum. Runtime is available at `/opt/node24/bin/node` and `/usr/local/bin/node-24`; AWS CLI v2.38.0 is present. No default system Node alias was added and no service was restarted. The customer secret sync utility has not been run because `trademate/staging/dii-identity` remains an empty placeholder.
