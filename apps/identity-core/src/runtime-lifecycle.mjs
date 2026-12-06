@@ -15,6 +15,7 @@ export function createGracefulShutdown({ server, pool = null, closeDependencies 
     if (shutdownPromise) return shutdownPromise;
     shutdownPromise = (async () => {
       let closeError = null;
+      let cleanupError = null;
       let drainTimer;
       try {
         if (server.listening) {
@@ -41,10 +42,13 @@ export function createGracefulShutdown({ server, pool = null, closeDependencies 
         }
       } finally {
         if (drainTimer) clearTimeout(drainTimer);
-        if (pool) await pool.end();
-        for (const close of closeDependencies) await close();
+        const cleanup = [...(pool ? [() => pool.end()] : []), ...closeDependencies];
+        for (const close of cleanup) {
+          try { await close(); } catch (error) { cleanupError ??= error; }
+        }
       }
       if (closeError) throw closeError;
+      if (cleanupError) throw cleanupError;
     })();
     return shutdownPromise;
   };
