@@ -25,7 +25,7 @@ async function main() {
   }
 
   const metadata = await createPostgresCustomerMetadataStore({ tenantId, env });
-  let provider, server, sessionToken = null, verifiedSubject = null;
+  let provider, server, callbackTimer, sessionToken = null, verifiedSubject = null;
   try {
     provider = await createOidcAuthorizationCodeProvider({ tenantId, env, stateStore: {
       saveOidcLoginState: (...args) => metadata.saveOidcLoginState(...args),
@@ -36,7 +36,6 @@ async function main() {
       saveOidcIdentity: (...args) => metadata.saveOidcIdentity(...args),
       getOidcIdentity: (...args) => metadata.getOidcIdentity(...args),
     } });
-    let callbackTimer;
     const callbackResult = new Promise((resolve, reject) => {
       callbackTimer = setTimeout(() => reject(new Error('OIDC authorization callback timed out after five minutes.')), 300000);
       server = createServer((request, response) => {
