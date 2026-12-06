@@ -124,7 +124,7 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
       const subject = decodeIdentityId(identityId, tenantId);
       if (!subject) return null;
       const record = await providerCall(() => provider.getIdentity(subject, context));
-      if (!record || record.subject !== subject) return null;
+      if (!record || record.subject !== subject || record.status === 'pending') return null;
       return publicIdentity(record, tenantId);
     },
     async register() { throw fail('Account registration remains owned by the customer application.', 'IDENTITY_REGISTRATION_DELEGATED', 409); },
