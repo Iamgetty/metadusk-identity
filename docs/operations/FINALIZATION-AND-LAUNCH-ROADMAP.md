@@ -271,3 +271,13 @@ TradeMate's selected customer integration must use customer mode, not the first-
 The MTS non-production EC2 instance profile is attached to `MetaduskMTSNonProdSSMRole`. Its inspected permissions are limited to SSM core, the Smile ID sandbox secret, and the Cloudflare tunnel token parameter/decryption key. It has no KMS `Sign` permission. No Ed25519 KMS signing key was found. Do not add `kms:Sign` to the shared MTS role. The DII KMS signer needs a pre-provisioned, correctly tagged Ed25519 key and a DII-only temporary credential source; the KMS adapter supports container credential URIs and should have EC2 metadata fallback disabled until that source is available.
 
 These are non-production configuration/identity boundaries. No Compose profile was switched, no IAM policy/key was created or changed, and no host command or deployment was performed.
+
+
+### TradeMate lifecycle-state correction and final code-head validation — 2026-12-06
+
+TradeMate's existing users table permits `pending`, `active`, `suspended` and `closed` account states. The DII customer identity contract intentionally exposes active, suspended and closed identities; a pending account is now returned as not resolvable rather than causing an invalid-provider-record error. Regression coverage verifies all four states.
+
+Latest implementation code head: `9000dd4882355a3dfd3b947b1c216bb026d40572`.
+- Verification platform CI run `47697448211`: passed. Identity Core tests, PostgreSQL integration, customer-auth CLI safety tests, pending/active/suspended/closed lifecycle tests, MTS isolated runtime, Compose, SDK/CLI, both parser architectures, secret/dependency/SBOM and production release-gate checks all passed.
+- Identity GitHub-hosted staging runtime smoke run `47697448187`: passed, including first-party PostgreSQL account-security integration and synthetic provider/OIDC/JWKS/authentication/session/revocation checks.
+- No live TradeMate RDS conformance has been run. The separate-VPC route, DII-only database egress, live migrations/roles, KMS Ed25519 key and DII-only KMS credential source remain outstanding.
