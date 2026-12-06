@@ -229,6 +229,9 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='oidcLoginState' AND record_id=$2 AND expires_at>now() RETURNING payload", [tenant, stateHash]);
       return rows[0]?.payload ?? null;
     },
+    async saveOidcSession(tokenHash, record, expiresAt) { return put('oidcSessions', tokenHash, { ...record, expiresAt: Number(expiresAt) * 1000 }, { ownerId: tenant, expiresAt }); },
+    async getOidcSession(tokenHash) { return get('oidcSessions', tokenHash); },
+    async deleteOidcSession(tokenHash) { return remove('oidcSessions', tokenHash); },
   };
   return Object.freeze({
     contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
