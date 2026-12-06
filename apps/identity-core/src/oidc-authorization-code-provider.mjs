@@ -9,7 +9,7 @@ const VERIFIER = /^[A-Za-z0-9_-]{43,128}$/;
 const secureUrl = (value, name) => {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new TypeError(name + ' must be an HTTPS URL without credentials or fragment.');
-  return url.href;
+  return value;
 };
 const decodeKey = value => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new TypeError('IDENTITY_OIDC_SESSION_ENCRYPTION_KEY must be 32-byte base64url.');
