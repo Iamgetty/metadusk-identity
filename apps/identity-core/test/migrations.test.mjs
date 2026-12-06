@@ -32,7 +32,10 @@ function fakePool(initialRows = [], tableExists = true) {
       return {
         async query(sql, params = []) {
           const normalized = sql.trim().toUpperCase();
-          events.push(normalized.split(/\s+/).slice(0, 3).join(' '));
+          events.push(normalized);
+          if (normalized.startsWith('SELECT TO_REGCLASS')) {
+            return { rows: [{ name: tableExists ? 'identity_schema_migrations' : null }] };
+          }
           if (normalized.startsWith('SELECT VERSION, CHECKSUM')) {
             return { rows: rows.map((row) => ({ ...row })) };
           }
@@ -105,13 +108,14 @@ test('production migration verification is read-only and accepts an exact curren
   assert.equal(result.migrationCount, migrationFiles.length);
   assert.equal(result.version, migrationFiles.at(-1).slice(0, -4));
   assert.equal(pool.events.some(event => event.startsWith('INSERT')), false);
-  assert.equal(pool.events.some(event => event === 'BEGIN'), false);
+  assert.equal(pool.events.some(event => event.includes('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')), true);
 });
 
 test('production migration verification rejects a missing migration history table', async () => {
   const pool = fakePool([], false);
   await assert.rejects(verifyMigrations(pool), /migration history is missing/);
-  assert.equal(pool.events.length, 1);
+  assert.equal(pool.events.some(event => event.includes('READ ONLY')), true);
+  assert.equal(pool.events.includes('ROLLBACK'), true);
 });
 
 test('production migration verification rejects pending migrations', async () => {
