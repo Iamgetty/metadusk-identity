@@ -527,3 +527,23 @@ test('delegated customer MFA session is revoked if the identity is suspended bef
   }), null);
   assert.equal(revoked, true);
 });
+
+
+test('delegated authentication routes pending-deletion cancellation to the customer lifecycle authority', async () => {
+  const { provider } = fixture();
+  let received;
+  const accountDeletionService = {
+    async cancelPendingDeletion(input) {
+      received = input;
+      return { cancelled:true, identity:{id:customerIdentityId('tenant-a','customer-user-1'),status:'active'},
+        token:'customer-recovered-session'.padEnd(48,'x'), expiresAt:new Date(Date.now()+60_000).toISOString() };
+    },
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId:'tenant-a', accountDeletionService });
+  const result = await services.authenticationService.cancelPendingDeletion({
+    email:'person@example.test',password:'synthetic password 123',mfaCode:'123456',requestId:'req-1',
+  });
+  assert.equal(received.email,'person@example.test');
+  assert.equal(result.cancelled,true);
+  assert.equal(result.identity.id,customerIdentityId('tenant-a','customer-user-1'));
+});
