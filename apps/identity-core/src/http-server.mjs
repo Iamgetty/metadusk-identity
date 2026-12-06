@@ -112,7 +112,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const body = await readBody(req);
     const challengeSubject = rateLimitOpaqueSubject(body.challengeToken, 'mfa-login-challenge');
     if (!(await limitAccountSecurity('mfa_login', challengeSubject))) return;
-    const session = await authenticationService.completeMfaLogin({ challengeToken: body.challengeToken, code: body.code }, providerRequestContext(req));
+    const session = await authenticationService.completeMfaLogin({ challengeToken: body.challengeToken, method: body.method ?? 'totp', response: body.response ?? body.code }, providerRequestContext(req));
     if (!session) return send(res, 401, { error: { code: 'invalid_mfa_response', message: 'The MFA challenge or code is invalid or expired.' } });
     const maxAge = Math.max(0, Math.min(31536000, Math.floor((Date.parse(session.expiresAt) - Date.now()) / 1000)));
     if (!SESSION_TOKEN_PATTERN.test(session.token) || !Number.isFinite(maxAge) || maxAge < 1) {
