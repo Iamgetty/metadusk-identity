@@ -3,7 +3,6 @@ import { resolve, isAbsolute } from 'node:path';
 import { runSigningKeyProviderConformance } from '../src/signing-key-provider-conformance.mjs';
 
 const TENANT_PATTERN = /^mdi-conformance-[a-z0-9][a-z0-9-]{0,80}$/;
-const NAMESPACE_PATTERN = /^mdi-conformance-[a-z0-9][a-z0-9-]{0,80}$/;
 
 async function main() {
   if (!['staging', 'test'].includes(process.env.NODE_ENV)) {
@@ -17,8 +16,8 @@ async function main() {
   const tenantId = process.env.IDENTITY_CONFORMANCE_TENANT_ID;
   const keyNamespace = process.env.IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE;
   if (!modulePath || !isAbsolute(modulePath) || !tenantId || !keyNamespace ||
-      !TENANT_PATTERN.test(tenantId) || !NAMESPACE_PATTERN.test(keyNamespace)) {
-    throw new Error('A trusted absolute provider module path, reserved synthetic tenant and dedicated synthetic key namespace are required.');
+      !TENANT_PATTERN.test(tenantId) || keyNamespace !== tenantId) {
+    throw new Error('A trusted absolute provider module path and matching reserved synthetic tenant/key namespace are required.');
   }
   let provider;
   try {
@@ -29,7 +28,7 @@ async function main() {
     const report = await runSigningKeyProviderConformance({
       provider, allowTestSigning: true, allowTestRotation: true, requireHealthCheck: true, requireRotation: true,
     });
-    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(report, null, 2) + '\\n');
     if (!report.passed) process.exitCode = 1;
   } finally {
     if (typeof provider?.close === 'function') {
@@ -39,6 +38,6 @@ async function main() {
 }
 
 main().catch(() => {
-  process.stderr.write('Signing-key provider conformance failed. Verify isolated synthetic key configuration and inspect the redacted report.\n');
+  process.stderr.write('Signing-key provider conformance failed. Verify isolated synthetic key configuration and inspect the redacted report.\\n');
   process.exitCode = 1;
 });
