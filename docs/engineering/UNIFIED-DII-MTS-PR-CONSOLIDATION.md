@@ -38,7 +38,7 @@ This is the canonical working record for consolidating the open DII/MTS pull req
 
 ## 2. Live open PR inventory — snapshot 2026-12-06
 
-GitHub search returned the following 20 PRs as open. Re-fetch state and exact head before integration.
+GitHub search returned the following 21 original PRs as open (22 open PRs including consolidation PR #141). Re-fetch state and exact head before integration.
 
 | PR | Title | Head branch | Head SHA | Base | Commits / files | Disposition |
 |---|---|---|---|---|---|---|
