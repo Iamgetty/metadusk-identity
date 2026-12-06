@@ -110,13 +110,15 @@ Use one isolated, synthetic first-customer tenant. Do not use production custome
 
 Do not add unrelated product features, broaden the architecture, build a Metadusk credential database, add paid infrastructure, or activate a provider merely to make progress appear faster. Add code only when a demonstrated launch blocker requires it. Keep every gate marked **blocked** until its evidence exists; never infer completion from a template, synthetic fixture, green CI run or documentation update.
 
-## Current verified blockers at roadmap creation
+## Current verified blockers — read-only recheck 2026-12-06
 
-- The release candidate PR is open and unmerged; its current-head independent approval and integration into main remain outstanding.
-- The independent production assessment is recorded as **NOT STARTED** in the repository evidence pack.
-- The real customer identity provider, customer metadata/OAuth state store, signing provider and distributed rate limiter have not been qualified against actual customer-owned non-production implementations.
-- The live Cloudflare Identity Worker currently has no service bindings or secrets; it is not connected to a qualified backend.
-- The AWS Stockholm inventory checked for this project showed no dedicated Metadusk Identity backend or signing-key integration. Existing TradeMate resources are not to be reused.
-- Privacy/legal acceptance, operational ownership, recovery exercises and production authorization are not evidenced as complete.
+- PR #141 is open, draft and unmerged. The code head `21ddf94980cd4968983b1c769e6770fb217aeb90` passed Verification platform CI run `47634045069` and synthetic staging smoke run `47634045104`. A later ledger-only commit `654b490aa66f2db7d18a0f6c94ed155c05e3cbd4` records infrastructure findings; its exact-head CI is being rerun. Complete all-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
+- Independent production assessment remains **NOT STARTED**. No signed independent report or production approval exists.
+- Real customer identity, metadata/OAuth state, signing/KMS/HSM and distributed rate-limiter integrations remain unqualified. CI synthetic adapters do not satisfy this gate.
+- Cloudflare account inventory now shows the `metadusk-identity` Worker and VPC bindings for both DII and MTS. However, the Worker still exposes a single hostname and multiplexes MTS under `/mts`; DII and MTS do not yet have the required separate subdomains. The account inventory contains no Metadusk custom domain/zone; the only returned zone is `trademate.cfd`.
+- The healthy `metadusk-identity-vpc` tunnel still contains ingress hostnames `dii-aws-oidc.trademate.cfd` and `dii-aws-oidc-token.trademate.cfd`. This violates the strict project boundary. Replace these only after an owner-approved Metadusk-owned domain and routing design are available. No Cloudflare resource was changed during the audit.
+- AWS eu-north-1 inventory shows a running `metadusk-mts-nonprod` EC2 host in the MTS non-production VPC and a separate MTS production VPC with private subnets but no production compute. No DII-specific backend, ECS cluster, Lambda function, EKS cluster, load balancer or CloudFormation stack was identified. TradeMate EC2/RDS resources are separate and must not be reused.
+- DII production startup remains deliberately blocked by the production guard until approved customer providers and release controls are configured. MTS production verification POST remains deliberately disabled with HTTP 503 under the no-persistence release policy. MTS non-production host qualification does not equal MTS production readiness.
+- Privacy/legal acceptance, provider agreements/DPAs, named operational ownership, recovery exercises, independent security assessment, and explicit production deployment/route activation authorizations remain outstanding.
 
-This is the close-out roadmap. New roadmap items should be admitted only if they directly close one of these launch gates or remediate a release-blocking defect.
+This roadmap is a launch control, not permission to merge, deploy, activate a provider, alter DNS/tunnels/Worker bindings, provision paid resources or process live identity evidence. DII and MTS remain separate release and activation decisions.
