@@ -4,9 +4,10 @@ Before making any change in this repository, read these canonical records in thi
 
 1. docs/engineering/UNIFIED-DII-MTS-PR-CONSOLIDATION.md — complete current PR inventory, provenance, exact source heads, review findings, integration decisions, CI evidence and session history.
 2. docs/architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md — binding DII/MTS database ownership and operating-mode contract.
-3. architecture/mivc-architecture-and-service-boundaries.md — MIVC service ownership and cross-service boundaries.
-4. docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md — release gates and current launch policy.
-5. Relevant service README and implementation/provider contracts.
+3. docs/architecture/DII-ENDPOINT-STATE-AUTHORITY-MATRIX.md — endpoint-by-endpoint state ownership and database-mode matrix.
+4. architecture/mivc-architecture-and-service-boundaries.md — MIVC service ownership and cross-service boundaries.
+5. docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md — release gates and current launch policy.
+6. Relevant service README and implementation/provider contracts.
 
 ## Non-negotiable architecture
 
