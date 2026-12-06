@@ -183,3 +183,8 @@ Latest implementation code head `9000dd4882355a3dfd3b947b1c216bb026d40572` passe
 - DII-only role `MetaduskDIITradeMateKmsSignerRole` trusts only the existing OIDC provider with audience `sts.amazonaws.com` and subject `metadusk-dii-identity`; it can describe/read public key metadata and sign only with those keys using `ED25519_SHA_512`. MTS EC2 role unchanged.
 - DII-only proxy and customer Compose profile are being validated in PR #142 before folding into PR #141. No service cutover or database migrations performed.
 - The TradeMate application DB role visibility check found `trademate_app` and `trademate_worker`; it did not find `trademate_identity` or `trademate_identity_login`. The app role cannot read the migration registry. The actual 063–065 migration state and migration-role state must be confirmed by TradeMate's protected migration workflow.
+
+
+### Dedicated DII customer secret — 2026-12-06
+
+Created placeholder secret `trademate/staging/dii-identity` (empty JSON; no credential values). Created `MetaduskDIITradeMateCustomerSecretReaderRole` with DII-only OIDC trust and only `secretsmanager:GetSecretValue` on the exact secret. Added `secretsmanager:PutSecretValue` for that exact secret to the existing TradeMate staging publish role. TradeMate PR #391 extends the protected staging credential workflow to set the DII login password and populate the secret after role bootstrap; it remains open and has not run. The DII repository now includes a root-only host sync script that uses the DII OIDC key and temporary credentials to write the three-field customer env file without logging secret values. No secret value or DB password has been written.
