@@ -112,7 +112,7 @@ Do not add unrelated product features, broaden the architecture, build a Metadus
 
 ## Current verified blockers — read-only recheck 2026-12-06
 
-- PR #141 is open, not draft, and unmerged. Its current head is `54c71e37781f0d22409844eda3fb443540eccd6a`; Verification platform CI run `47692617695` and GitHub-hosted staging runtime smoke run `47692617693` both completed successfully on that exact head. GitHub currently shows no submitted reviews and no inline review threads. Complete file-by-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
+- At the initial 2026-12-06 inspection, PR #141 was open, not draft and unmerged at head `54c71e37781f0d22409844eda3fb443540eccd6a`; those initial exact-head CI results are historical. The later exact-head checks are recorded below. GitHub showed no submitted reviews and no inline review threads. Complete file-by-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
 - Independent production assessment remains **NOT STARTED**. No signed independent report or production approval exists.
 - TradeMate's customer-database authentication, metadata/OAuth state and PostgreSQL distributed rate-limiter adapters are implemented in the candidate; the new staging-only authentication conformance runner is included. None is qualified until the actual isolated TradeMate RDS migrations/roles/network path are verified and the redacted conformance reports pass. The PostgreSQL limiter is an accepted first-customer alternative to Redis/Valkey; Redis is not an additional prerequisite. The AWS account currently has no identified Ed25519 KMS signing key.
 - DII and MTS intentionally share the current non-production subdomain and backend environment. The current Worker routes the MTS path under `/mts`; this is an implementation detail to verify against the agreed shared-backend contract, not a requirement to create separate subdomains. A Metadusk-owned custom domain can be attached later when acquired; it is not a source-consolidation or non-production testing blocker.
@@ -205,7 +205,7 @@ Verified read-only AWS findings in eu-north-1:
 - No ElastiCache cache cluster was returned. The customer-owned PostgreSQL limiter adapter is available, so Redis/Valkey is not a launch prerequisite for the TradeMate profile.
 
 Verified GitHub findings:
-- PR #141 is open, not draft and unmerged; current head `54c71e37781f0d22409844eda3fb443540eccd6a`.
+- PR #141 is open, not draft and unmerged at this checkpoint; the then-current head was `54c71e37781f0d22409844eda3fb443540eccd6a`.
 - Exact-head Verification platform CI `47692617695` and Identity GitHub-hosted staging runtime smoke `47692617693` both passed.
 - No submitted PR reviews or inline review threads are recorded.
 
@@ -249,3 +249,12 @@ These are non-production source and synthetic-CI results only. They do not quali
 The current first-party DII Compose profile attaches the Identity service only to the internal Docker network `metadusk-dii-private`. The restricted `dii-email-egress` proxy is the only service attached to the separate external-egress network. This is intentional isolation, but it means the DII PostgreSQL client cannot directly reach TradeMate RDS even after an AWS VPC route and security-group rule are added.
 
 The remaining network implementation must preserve that boundary: provide a DII-only, destination-restricted database path to TradeMate staging RDS without attaching MTS to the database path and without granting DII unrestricted outbound internet access. This requires an explicit customer/owner-approved network design before changing the Compose topology or AWS networking. Do not weaken the existing internal-only DII/MTS service boundaries to make the database test pass.
+
+
+### TradeMate adapter defect correction and latest code verification — 2026-12-06
+
+- Fixed the TradeMate PostgreSQL metadata-store readiness query: its tenant-scoped query helper now has a matching $1 placeholder. The PostgreSQL test double now rejects non-placeholder parameter binding, and the regression test asserts the tenant binding.
+- Added the staging/test-only conformance:trademate-auth runner and CLI safety tests for the existing TradeMate authentication adapter. It requires explicit write authorization and reserved synthetic .invalid account data, exercises session issuance/verification/revocation and the MFA path when enabled, and redacts output.
+- Code head f14bda6f34b07b51db8dffaad59b84b5ddb49c70 passed Verification platform CI run 47696275294 and Identity staging runtime run 47696275370. Identity Core tests, PostgreSQL integration tests, the new CLI safety tests, OIDC discovery/JWKS smoke and synthetic login/session/revocation all passed.
+- The latest branch head e9f460b1d69c8bfcd38b79779afd1d295c2dd925 contains documentation-only network findings after that code head; Verification platform CI rerun 47696561318 was queued at the time of this record.
+- No live TradeMate RDS conformance has been run because the DII-to-RDS network path and DII-only database egress boundary remain unresolved.
