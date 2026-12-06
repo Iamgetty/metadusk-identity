@@ -25,5 +25,5 @@ export class AuthenticationService {
  }
  async authenticate(token){const session=await this.sessions.get(token);if(!session)return null;const identity=await this.identityService.getById(session.identityId);if(!identity||identity.status!=='active'){await this.sessions.revoke(token);return null}return{identity,authTime:session.authTime,expiresAt:session.expiresAt}}
  async logout(token){return this.sessions.revoke(token)}
- async completeMfaLogin(token,code){if(!this.accountSecurityService)throw Object.assign(new Error('MFA is not configured.'),{code:'CAPABILITY_NOT_CONFIGURED',status:501});const result=await this.accountSecurityService.completeMfaLogin(token,code);if(!result)return null;return{...result,identity:await this.identityService.getById(result.identity.id)}}
+ async completeMfaLogin(input,code){const challengeToken=typeof input==='string'?input:input?.challengeToken;const challengeCode=typeof input==='string'?code:input?.code;if(!this.accountSecurityService)throw Object.assign(new Error('MFA is not configured.'),{code:'CAPABILITY_NOT_CONFIGURED',status:501});const result=await this.accountSecurityService.completeMfaLogin(challengeToken,challengeCode);if(!result)return null;return{...result,identity:await this.identityService.getById(result.identity.id)}}
 }
