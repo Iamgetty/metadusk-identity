@@ -232,6 +232,8 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
     async saveOidcSession(tokenHash, record, expiresAt) { return put('oidcSessions', tokenHash, { ...record, expiresAt: Number(expiresAt) * 1000 }, { ownerId: tenant, expiresAt }); },
     async getOidcSession(tokenHash) { return get('oidcSessions', tokenHash); },
     async deleteOidcSession(tokenHash) { return remove('oidcSessions', tokenHash); },
+    async saveOidcIdentity(subject, record) { return put('oidcIdentities', subject, record); },
+    async getOidcIdentity(subject) { return get('oidcIdentities', subject); },
   };
   return Object.freeze({
     contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
