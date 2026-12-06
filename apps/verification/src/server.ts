@@ -649,29 +649,32 @@ export function createVerificationServer(runtime?: VerificationServerRuntime, ca
   return server;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  // Enforce production policy before loading runtime config or creating server.
-  enforceProductionLaunchPolicy();
-  const port = Number.parseInt(process.env.PORT ?? '8080', 10);
-  const host = process.env.HOST ?? '0.0.0.0';
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
-  const smileIdConfiguration = loadSmileIdConfiguration();
+export interface ConfiguredVerificationRuntime {
+  runtime?: VerificationServerRuntime;
+  callbackRelay?: ProviderCallbackRelayRuntime;
+  callbackKey?: Buffer;
+}
+
+/** Compose reviewed sandbox/provider adapters from protected non-request configuration. */
+export function loadConfiguredVerificationRuntime(
+  env: NodeJS.ProcessEnv = process.env,
+): ConfiguredVerificationRuntime {
+  const smileIdConfiguration = loadSmileIdConfiguration(env);
   if (smileIdConfiguration && smileIdConfiguration.environment !== 'sandbox') {
     throw new Error('The dedicated MTS runtime is restricted to sandbox provider credentials.');
   }
-  if (smileIdConfiguration) process.stdout.write('Sandbox verification credentials loaded from protected runtime configuration\\n');
-  const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(process.env, smileIdConfiguration);
-  const callbackKey = loadCallbackStateKeyFromEnv();
+  const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
+  const callbackKey = loadCallbackStateKeyFromEnv(env);
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
   }
 
-  const basicKycEnabledValue = process.env.SMILE_ID_BASIC_KYC_ADAPTER_ENABLED ?? 'false';
+  const basicKycEnabledValue = env.SMILE_ID_BASIC_KYC_ADAPTER_ENABLED ?? 'false';
   if (basicKycEnabledValue !== 'true' && basicKycEnabledValue !== 'false') {
     throw new Error('SMILE_ID_BASIC_KYC_ADAPTER_ENABLED must be true or false.');
   }
-  const sourceResolverRuntime = loadCustomerSourceResolverRuntimeFromEnv(process.env);
-  const smileIdIdTypeRegistry = loadSmileIdIdTypeRegistry(process.env);
+  const sourceResolverRuntime = loadCustomerSourceResolverRuntimeFromEnv(env);
+  const smileIdIdTypeRegistry = loadSmileIdIdTypeRegistry(env);
   if (sourceResolverRuntime && !smileIdConfiguration) {
     throw new Error('Smile ID credentials are required when customer source resolver registrations are configured.');
   }
@@ -690,7 +693,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     ...(asyncProviderRuntime?.providerAdapters ?? []),
     ...(basicKycAdapter ? [basicKycAdapter] : []),
   ];
-  const runtime = loadVerificationRuntimeFromEnv(process.env, {
+  const runtime = loadVerificationRuntimeFromEnv(env, {
     providerAdapters,
     ...(asyncProviderRuntime ? { tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry } : {}),
   });
@@ -705,6 +708,25 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         allowedMtsCallbackHosts: asyncProviderRuntime.allowedMtsCallbackHosts,
       }
     : undefined;
+  return {
+    ...(runtime ? { runtime } : {}),
+    ...(callbackRelay ? { callbackRelay } : {}),
+    ...(callbackKey ? { callbackKey } : {}),
+  };
+}
+
+/** Force the executable service entrypoint into its fail-closed production policy. */
+export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.env): void {
+  env.NODE_ENV = 'production';
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  // The production entrypoint always forces production policy before loading config.
+  enforceProductionLaunchPolicy();
+  const { runtime, callbackRelay, callbackKey } = loadConfiguredVerificationRuntime(process.env);
+  const port = Number.parseInt(process.env.PORT ?? '8080', 10);
+  const host = process.env.HOST ?? '0.0.0.0';
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
   const server = createVerificationServer(runtime, callbackRelay);
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity service listening on ${host}:${port}\\n`));
   const shutdown = () => server.close(() => {
