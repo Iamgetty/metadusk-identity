@@ -75,6 +75,7 @@ function createKmsRestClient({ region, env, fetchImpl }) {
       roleArn: webIdentityRoleArn,
       oidc: createAwsWorkloadOidc({ env, fetchImpl }),
       fetchImpl,
+      stsEndpoint: env.IDENTITY_KMS_STS_PROXY_URL,
     })
     : null;
   const endpointSuffix = region.startsWith('cn-') ? 'amazonaws.com.cn' : 'amazonaws.com';
