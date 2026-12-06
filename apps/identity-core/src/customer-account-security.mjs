@@ -60,11 +60,22 @@ export function createCustomerAccountSecurityServices({provider,tenantId}){
       typeof result.sessionToken!=='string'||!SESSION_TOKEN.test(result.sessionToken)||
       !validTime(result.expiresAt)||Date.parse(result.expiresAt)<=Date.now()||
       !validTime(result.authTime)||Date.parse(result.authTime)>Date.now()) {
+    if(typeof result.sessionToken==='string'&&SESSION_TOKEN.test(result.sessionToken)&&typeof provider.revokeSession==='function'){
+     try { await provider.revokeSession(result.sessionToken,context); } catch {}
+    }
     throw fail('Customer provider returned an invalid MFA session.','INVALID_CUSTOMER_SESSION',502);
    }
    let identityId;
    try { identityId=customerIdentityId(tenantId,result.subject); }
-   catch { throw fail('Customer provider returned an invalid MFA identity.','INVALID_CUSTOMER_IDENTITY',502); }
+   catch {
+    if(typeof provider.revokeSession==='function'){try { await provider.revokeSession(result.sessionToken,context); } catch {}}
+    throw fail('Customer provider returned an invalid MFA identity.','INVALID_CUSTOMER_IDENTITY',502);
+   }
+   const identity=await call('getIdentity',result.subject);
+   if(!identity||identity.subject!==result.subject||identity.status!=='active'){
+    if(typeof provider.revokeSession==='function'){try { await provider.revokeSession(result.sessionToken,context); } catch {}}
+    return null;
+   }
    return {identity:{id:identityId},token:result.sessionToken,expiresAt:result.expiresAt,authTime:result.authTime};
   },
   async requestPasswordReset(email){if(typeof email!=='string'||email.length>254||!EMAIL.test(email))throw fail('A valid email address is required.','INVALID_EMAIL',400);await call('requestPasswordReset',{email});return{accepted:true}},
