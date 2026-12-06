@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createCipheriv, createHash } from 'node:crypto';
 import { AuthenticationService } from '../src/authentication-service.mjs';
 import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
 import { hashPassword } from '../src/passwords.mjs';
@@ -148,3 +148,57 @@ test('password reset revokes refresh-token families as well as sessions and acce
   assert.equal(calls.some(({ sql }) => sql.includes('INSERT INTO oauth_token_revocations')), true);
   assert.equal(calls.some(({ sql }) => sql.includes('UPDATE identity_sessions SET revoked_at')), true);
 });
+
+
+test('first-party MFA recovery codes are hashed and atomically single-use across login challenges', async () => {
+  const encryptionKey = randomBytes(32);
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', encryptionKey, nonce);
+  const encrypted = Buffer.concat([cipher.update('ABCDEFGHIJKLMNOP'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const queries = [];
+  let recoveryCodeUsed = false;
+  let sessionsCreated = 0;
+  const client = {
+    async query(sql, values = []) {
+      queries.push({ sql, values });
+      if (sql.includes('SELECT c.identity_id,m.secret_ciphertext')) {
+        return { rows: [{ identity_id: 'mdi_test_identity', secret_ciphertext: encrypted,
+          secret_nonce: nonce, secret_tag: tag }], rowCount: 1 };
+      }
+      if (sql.includes('UPDATE identity_mfa_credentials SET last_used_counter')) return { rowCount: 0, rows: [] };
+      if (sql.includes('UPDATE identity_recovery_codes SET used_at')) {
+        if (recoveryCodeUsed) return { rowCount: 0, rows: [] };
+        recoveryCodeUsed = true;
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: { async findById() { return { id: 'mdi_test_identity' }; } },
+    sessions: { async create() { sessionsCreated++; return { token: 's'.repeat(43) }; } },
+    encryptionKey,
+    now: () => 1_800_000_000_000,
+    emailDelivery: {
+      async sendPasswordReset() {}, async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  const recoveryCode = 'AAAA-BBBB-CCCC-DDDD';
+  const first = await service.completeMfaLogin('a'.repeat(43), recoveryCode);
+  const second = await service.completeMfaLogin('b'.repeat(43), recoveryCode);
+  assert.equal(first.identity.id, 'mdi_test_identity');
+  assert.equal(second, null);
+  assert.equal(sessionsCreated, 1);
+  const recoveryUse = queries.find(item => item.sql.includes('UPDATE identity_recovery_codes SET used_at'));
+  assert.ok(recoveryUse);
+  assert.deepEqual(recoveryUse.values[1], createHashForTest(recoveryCode));
+  assert.equal(recoveryUse.values[1].toString('hex').includes(recoveryCode), false);
+});
+
+function createHashForTest(value) {
+  return createHash('sha256').update(value.replace(/[^A-Z0-9]/g, '').toUpperCase(), 'utf8').digest();
+}
