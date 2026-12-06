@@ -176,6 +176,15 @@ test('tenant-scoped identity identifiers cannot be resolved by another tenant', 
   assert.equal(await second.identityService.getById(login.identity.id), null);
 });
 
+
+test('pending customer-owned identities are not exposed as invalid DII identity records', async () => {
+  const { provider, identities } = fixture();
+  identities.get('user-1').status = 'pending';
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  const identityId = customerIdentityId('tenant-a', 'user-1');
+  assert.equal(await services.identityService.getById(identityId), null);
+});
+
 test('registration, profile changes and lifecycle remain customer-owned', async () => {
   const { provider } = fixture();
   const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
