@@ -548,3 +548,26 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - CI passed Identity Core tests, service typecheck/tests, MTS production-image isolated runtime qualification, container/Compose validation, SDK/CLI, DII/MTS SDK typechecks, parser seccomp x86_64/aarch64, secret/dependency/SBOM checks and the production-release-gate check. Staging smoke passed synthetic provider HTTP/runtime checks and first-party PostgreSQL account-security integration.
 - A later documentation-only commit 04a60169c9460b8164ef4b75077dadf482d81f58 records the required signing namespace; exact-head checks for this docs-only head have not yet been run.
 - These are code and synthetic test results only. No live Cloudflare Access application, AWS workload OIDC configuration, KMS/HSM provider, MTS host, Worker, tunnel, DNS, secret or deployment was changed. Real provider and live-host qualification remain open.
+
+## 2026-12-06 — distributed limiter independent-client test and MTS dynamic-loader guard
+
+### Implemented
+- Rate-limiter conformance now requires two distinct client instances created by the same customer provider factory and connected to the same backing authority. Concurrent login and password-reset requests alternate between clients; both clients must report healthy and the shared subject/IP thresholds must remain atomic.
+- Added regression coverage proving that a missing second client fails and two clients backed by separate in-memory stores fail the shared-atomicity check.
+- Hardened the rate-limiter CLI to require an absolute trusted provider module path and validate the reserved synthetic tenant/subject before importing provider code. It initializes and closes both clients when supported.
+- MTS no-persistence guard now rejects non-literal dynamic import/require expressions and createRequire calls, in addition to static imports and lockfile/package dependency checks.
+- Updated provider-conformance documentation to distinguish independent-client checks from the still-required separate-process/restart/failover qualification.
+
+### Commits
+- 606eb6d6282628b50572c14e7b7b06691d4976d0 — require independent rate-limiter clients in the runner.
+- 9ebe5ed1fbd8243b9b54770428261c7ca303719f — instantiate two clients and harden CLI pre-import checks.
+- 1110a5aa2f9d43a517fe4452c02ce8b8606c1a3b — update independent-client unit fixtures.
+- f14d809ec896a18b4731a87c4121265643a03e5d — CLI tenant pre-import isolation tests.
+- c87f83cad334d06975f85ef1fed67fd98ae9db6b — missing-client and independent-store regression tests.
+- 3edbaa798c617f46d0c9b406c4600338482a57cb, 38cc3552b22d8eb8be27912c79bc11df57f78a51 — dynamic module-loader detection in the MTS no-persistence guard.
+- 21dc7154290790b44ebc0c12fd51f12bea57f552 — conformance documentation update.
+
+### Validation
+- The intermediate CI attempt on code head 38cc3552b22d8eb8be27912c79bc11df57f78a51 was cancelled by workflow concurrency after a newer branch update. The exact current branch head 21dc7154290790b44ebc0c12fd51f12bea57f552 then passed Verification platform CI run 47641353738 and staging smoke run 47641357575.
+- CI passed Identity Core, service typecheck/tests (including the no-persistence guard), MTS production-image isolated qualification, container/Compose, SDK/CLI, both SDK typechecks, parser seccomp on x86_64/aarch64, secret/dependency/SBOM and the production-release-gate checks. Staging smoke passed synthetic provider runtime/HTTP and first-party PostgreSQL account-security integration.
+- This does not establish true cross-process durability, provider restart/failover or a real customer rate-limiter pass. No customer provider, AWS/Cloudflare resource, database, secret, IAM policy, host or deployment was activated or changed.
