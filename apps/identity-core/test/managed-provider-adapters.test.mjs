@@ -183,7 +183,7 @@ test('PostgreSQL metadata adapter remains opt-in, tenant-scoped and never runs c
   assert.equal(calls.some(call => /CREATE TABLE|CREATE INDEX/i.test(call.sql)), false);
   assert.ok(calls.some(call => call.sql.includes("set_config('app.tenant_id'")));
   await provider.applications.find('mdi_app_synthetic');
-  assert.equal(calls.at(-1).values[0], 'tenant-a');
+  assert.equal(calls.findLast(call => call.sql.includes('FROM dii_customer_metadata')).values[0], 'tenant-a');
   await provider.close();
   assert.equal(await provider.healthCheck(), false);
 });
@@ -196,7 +196,7 @@ test('native Redis RESP client executes the atomic Lua limiter and health check'
   const server = createNetServer(socket => {
     socket.on('data', chunk => {
       const request = chunk.toString('utf8');
-      socket.write(request.includes('PING') ? '+PONG\\r\\n' : ':1\\r\\n');
+      socket.write(request.includes('PING') ? '+PONG\r\n' : ':1\r\n');
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
