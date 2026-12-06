@@ -24,12 +24,20 @@ async function request(path, expectedStatus, method = 'GET') {
     const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
     assert.ok(Array.isArray(parsed.products));
   }
+  if (method === 'GET' && (path === '/health/ready' || path === '/health/parser-ready')) {
+    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+    assert.equal(parsed.status, 'not_ready');
+    assert.ok(['not_configured', 'unavailable'].includes(parsed.checks.parserIsolation ?? parsed.checks.parserSocket));
+  }
   measurements.push(elapsedMs);
 }
 
 const endpoints = [
   ['/health/live', 200, 'GET'],
-  ['/health/ready', 200, 'GET'],
+  // The standalone production image is intentionally not given the host
+  // systemd parser socket; readiness must fail closed until that socket is mounted.
+  ['/health/ready', 503, 'GET'],
+  ['/health/parser-ready', 503, 'GET'],
   ['/v1/products', 200, 'GET'],
   ['/v1/products/kyc/verifications', 503, 'POST'],
 ];
