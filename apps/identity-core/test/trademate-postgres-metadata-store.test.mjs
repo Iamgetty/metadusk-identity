@@ -20,6 +20,7 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
     static instance;
     constructor(options) { this.options = options; this.calls = []; FakePool.instance = this; }
     async query(sql, values = []) {
+      if (values.length > 0 && !/\\$\\d+/.test(sql)) throw new Error('bind message supplies parameters but query has no placeholders');
       this.calls.push({ sql, values });
       if (sql.includes('consume') || sql.includes('DELETE FROM trademate_private.customer_identity_oauth_pending')) {
         return { rowCount: 1, rows: [{ payload: { identityId: 'mdi_ext_subject', clientId: 'mdi_app_test' } }] };
@@ -30,7 +31,11 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
     }
     async connect() {
       return {
-        query: async (sql, values = []) => { this.calls.push({ sql, values }); return { rowCount: 1, rows: [] }; },
+        query: async (sql, values = []) => {
+          if (values.length > 0 && !/\\$\\d+/.test(sql)) throw new Error('bind message supplies parameters but query has no placeholders');
+          this.calls.push({ sql, values });
+          return { rowCount: 1, rows: [] };
+        },
         release() {},
       };
     }
@@ -97,6 +102,8 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
     assert.ok(cleanupCalls.every(call => call.values[0] === 'trademate-sandbox'), 'expiry cleanup must remain tenant-scoped');
     assert.equal(await store.healthCheck(), true);
     const readinessQuery = FakePool.instance.calls.find(call => call.sql.includes('to_regclass'));
+    assert.match(readinessQuery.sql, /\\$1::text IS NOT NULL/);
+    assert.deepEqual(readinessQuery.values, ['trademate-sandbox']);
     for (const table of [
       'customer_identity_metadata',
       'customer_identity_oauth_consents',
