@@ -178,7 +178,7 @@ test('PostgreSQL metadata adapter remains opt-in, tenant-scoped and never runs c
   await provider.applications.find('mdi_app_synthetic');
   assert.equal(calls.at(-1).values[0], 'tenant-a');
   await provider.close();
-  await assert.rejects(provider.healthCheck(), /closed/);
+  assert.equal(await provider.healthCheck(), false);
 });
 
 test('PostgreSQL metadata adapter refuses missing customer database configuration', async () => {
