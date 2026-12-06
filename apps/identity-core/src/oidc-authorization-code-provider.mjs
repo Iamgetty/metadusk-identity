@@ -174,7 +174,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
           displayName: typeof info.name === 'string' ? info.name.slice(0,100) : null, status: 'active',
         } };
       } catch { return null; }
-      finally { accessToken.replace(/./g, '\\0'); }
+      finally { /* JavaScript strings are immutable; the encrypted customer record is the durable secret boundary. */ }
     },
     async revokeSession(sessionToken) {
       if (!SESSION.test(sessionToken ?? '')) return false;
@@ -182,12 +182,15 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       if (!session || session.tenantId !== tenantId) return false;
       const accessToken = decrypt(encryptionKey, session.encryptedAccessToken);
       try {
-        if (revocationEndpoint) await requestJson(revocationEndpoint, {
-          method: 'POST', headers: { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-          body: new URLSearchParams({ token: accessToken, token_type_hint: 'access_token' }),
-        });
+        if (revocationEndpoint) {
+          const response = await fetchImpl(revocationEndpoint, {
+            method: 'POST', headers: { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+            body: new URLSearchParams({ token: accessToken, token_type_hint: 'access_token' }),
+            signal: AbortSignal.timeout(8000), redirect: 'error',
+          });
+          if (!response.ok) throw fail('OIDC session revocation failed.', 'OIDC_PROVIDER_UNAVAILABLE', 503);
+        }
       } finally {
-        accessToken.replace(/./g, '\\0');
         await stateStore.deleteOidcSession(sha(sessionToken));
       }
       return true;
