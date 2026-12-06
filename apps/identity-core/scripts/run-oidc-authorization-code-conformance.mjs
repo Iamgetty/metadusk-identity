@@ -28,13 +28,13 @@ async function main() {
   let provider, server, callbackTimer, sessionToken = null, verifiedSubject = null;
   try {
     provider = await createOidcAuthorizationCodeProvider({ tenantId, env, stateStore: {
-      saveOidcLoginState: (...args) => metadata.saveOidcLoginState(...args),
-      consumeOidcLoginState: (...args) => metadata.consumeOidcLoginState(...args),
-      saveOidcSession: (...args) => metadata.saveOidcSession(...args),
-      getOidcSession: (...args) => metadata.getOidcSession(...args),
-      deleteOidcSession: (...args) => metadata.deleteOidcSession(...args),
-      saveOidcIdentity: (...args) => metadata.saveOidcIdentity(...args),
-      getOidcIdentity: (...args) => metadata.getOidcIdentity(...args),
+      saveOidcLoginState: (...args) => metadata.oauthState.saveOidcLoginState(...args),
+      consumeOidcLoginState: (...args) => metadata.oauthState.consumeOidcLoginState(...args),
+      saveOidcSession: (...args) => metadata.oauthState.saveOidcSession(...args),
+      getOidcSession: (...args) => metadata.oauthState.getOidcSession(...args),
+      deleteOidcSession: (...args) => metadata.oauthState.deleteOidcSession(...args),
+      saveOidcIdentity: (...args) => metadata.oauthState.saveOidcIdentity(...args),
+      getOidcIdentity: (...args) => metadata.oauthState.getOidcIdentity(...args),
     } });
     const callbackResult = new Promise((resolve, reject) => {
       callbackTimer = setTimeout(() => reject(new Error('OIDC authorization callback timed out after five minutes.')), 300000);
@@ -87,7 +87,7 @@ async function main() {
       throw new Error('OIDC session revocation did not invalidate the DII session.');
     }
     sessionToken = null;
-    await metadata.deleteOidcIdentity(expectedSubject);
+    await metadata.oauthState.deleteOidcIdentity(expectedSubject);
     verifiedSubject = null;
     process.stdout.write(JSON.stringify({
       status: 'passed',
@@ -99,7 +99,7 @@ async function main() {
     if (callbackTimer) clearTimeout(callbackTimer);
     if (server?.listening) await new Promise(resolve => server.close(resolve));
     if (provider && sessionToken) await provider.revokeSession(sessionToken).catch(() => {});
-    if (verifiedSubject) await metadata.deleteOidcIdentity(verifiedSubject).catch(() => {});
+    if (verifiedSubject) await metadata.oauthState.deleteOidcIdentity(verifiedSubject).catch(() => {});
     if (provider) await provider.close();
     await metadata.close();
   }
