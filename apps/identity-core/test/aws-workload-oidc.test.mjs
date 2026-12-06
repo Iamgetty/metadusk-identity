@@ -168,3 +168,54 @@ test('AWS workload OIDC fails closed when Cloudflare Access signing keys are una
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('AWS workload OIDC refreshes the Cloudflare Access JWKS when the signing kid rotates', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-rotation-'));
+  chmodSync(directory, 0o700);
+  const keyPath = join(directory, 'signing-key.pem');
+  let now = 1796400000;
+  let fetchCount = 0;
+  const rotatedPair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rotatedJwk = {
+    ...rotatedPair.publicKey.export({ format: 'jwk' }),
+    kid: 'b'.repeat(64),
+    alg: 'RS256',
+    use: 'sig',
+  };
+  let activeKeys = [accessJwk];
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
+      },
+      clock: () => now,
+      fetchImpl: async () => {
+        fetchCount += 1;
+        return Response.json({ keys: activeKeys });
+      },
+    });
+    assert.equal(await service.healthCheck(), true);
+    activeKeys = [rotatedJwk];
+    now += 31;
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: rotatedJwk.kid })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({
+      iss: 'https://lucky-hall-c3f1.cloudflareaccess.com',
+      aud: 'a'.repeat(64),
+      iat: now,
+      exp: now + 60,
+    })).toString('base64url');
+    const input = header + '.' + payload;
+    const assertion = input + '.' + sign('RSA-SHA256', Buffer.from(input), rotatedPair.privateKey).toString('base64url');
+    const token = await service.issueToken(assertion);
+    assert.equal(typeof token.id_token, 'string');
+    assert.equal(fetchCount, 2);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
