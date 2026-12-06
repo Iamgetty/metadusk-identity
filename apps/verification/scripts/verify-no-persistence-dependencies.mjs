@@ -40,6 +40,18 @@ for (const group of dependencyGroups) {
   }
 }
 
+const lockedDriverPackages = [];
+for (const packagePath of Object.keys(lock.packages ?? {})) {
+  const marker = 'node_modules/';
+  const index = packagePath.lastIndexOf(marker);
+  if (index < 0) continue;
+  const name = packageName(packagePath.slice(index + marker.length));
+  if (forbidden.test(name) || name === 'node:sqlite') lockedDriverPackages.push(packagePath);
+}
+if (lockedDriverPackages.length) {
+  throw new Error('MTS lockfile contains database drivers or clients: ' + lockedDriverPackages.join(', '));
+}
+
 const violations = [];
 for (const file of walk(sourceRoot)) {
   const source = readFileSync(file, 'utf8');
