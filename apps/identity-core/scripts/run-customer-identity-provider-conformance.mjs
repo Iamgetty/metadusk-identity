@@ -73,8 +73,8 @@ async function main() {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     if (!report.passed) process.exitCode = 1;
   } finally {
-    clearSensitiveMemory(credentials);
-    clearSensitiveMemory(invalidCredentials);
+    clearSensitiveValues(credentials);
+    clearSensitiveValues(invalidCredentials);
     if (typeof provider?.close === 'function') {
       try { await provider.close(); } catch { process.exitCode = 1; }
     }
