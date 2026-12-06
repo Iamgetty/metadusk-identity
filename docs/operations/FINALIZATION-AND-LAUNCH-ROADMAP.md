@@ -183,3 +183,12 @@ The delegated customer login flow now supports a customer-issued MFA challenge a
 Rate-limiter conformance now runs separate OS processes against the same provider authority, then terminates and replaces a worker to test counter survival across process restart.
 
 Exact branch head 1a89cdda497c485011920a5af48151d125cb77be passed Verification platform CI 47643667783 and staging smoke 47643667775. These checks use synthetic fixtures and do not qualify real customer providers, host/region failover or backup/restore. Production remains blocked by real provider evidence, independent security assessment, privacy/legal acceptance, operational ownership and release authorization.
+
+
+## Gate 2 implementation update — recovery, account lifecycle and WebAuthn
+
+Delegated customer authentication now supports a provider-issued MFA challenge and TOTP, WebAuthn or recovery-code completion. Recovery codes are returned once after enrollment; the customer provider must store only one-way verifiers and consume codes atomically. The conformance runner tests verifier storage, tenant binding, concurrent consumption and replay.
+
+Delegated account lifecycle now has a customer-owned adapter for 30-day deletion scheduling, current-MFA confirmation, password+MFA cancellation and fresh-session issuance. The adapter validates tenant-bound identities, schedule interval, session timestamps and active identity, and revokes invalid sessions. Customer-provider ownership blockers, retention/finalization, revocation of old sessions/refresh tokens/grants and atomic cancellation still require actual provider evidence.
+
+Exact code head 8e7ba40251d89bbf9f2999052f3eb7605eef19ab passed Verification platform CI 47644892740 and staging smoke 47644892741. These are synthetic checks, not customer-provider qualification. Independent security review, privacy/legal acceptance, operational ownership, recovery exercises and written production authorization remain release blockers.
