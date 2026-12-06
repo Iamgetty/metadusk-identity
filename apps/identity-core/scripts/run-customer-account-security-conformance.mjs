@@ -22,12 +22,14 @@ async function main() {
     throw new Error('Fixture module must export createAccountSecurityConformanceFixture() or a default factory.');
   }
   const fixture = await factory({ env: process.env });
-  if (!fixture || typeof fixture !== 'object' ||
-      fixture.tenantId !== process.env.IDENTITY_CONFORMANCE_TENANT_ID) {
-    throw new Error('The conformance fixture tenant does not match the explicitly selected tenant.');
+  if (!fixture || typeof fixture !== 'object') {
+    throw new Error('The conformance fixture is invalid.');
   }
   let report;
   try {
+    if (fixture.tenantId !== process.env.IDENTITY_CONFORMANCE_TENANT_ID) {
+      throw new Error('The conformance fixture tenant does not match the explicitly selected tenant.');
+    }
     report = await runCustomerAccountSecurityConformance({
       provider: fixture.provider,
       tenantId: fixture.tenantId,
