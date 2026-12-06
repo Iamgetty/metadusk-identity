@@ -459,3 +459,14 @@ Owner-confirmed non-production model: DII and MTS share the same current subdoma
 - An earlier intermediate CI run on `01e5861f35a269547b2838e672f74a953b15948d` failed due to a duplicate `enforceProductionLaunchPolicy` declaration introduced during extraction. The duplicate was removed in `9fcf4cbdefcd3e39398eb39f67329bbb38aa6f25`; the later exact code-head CI above passed.
 - Current PR #141 remains open and draft. No independent review or merge authorization has been recorded.
 - Next safe step: review the new code diff and run the staging image against approved sandbox-only configuration in the existing shared non-production environment after separate rollout authorization. Production startup, live verification, provider/country activation and production deployment remain gated.
+
+
+## 11. Final shared-host route-isolation regression verification — 2026-12-06
+
+Follow-up hardening after section 10:
+- MTS responses now have `Set-Cookie` removed at the shared edge; MTS is bearer/API-only and cannot create host-scoped browser sessions that could collide with DII.
+- Added a regression test proving an internal MTS redirect is rewritten to the public shared hostname while preserving the `/mts` prefix and query string, and proving MTS `Set-Cookie` is not forwarded.
+- The encoded separator/NUL, request-cookie stripping, response-cookie stripping and MTS redirect tests all passed in service typecheck/test job on code head `64743b0321d4efbf6f9594003f8c6243e21371ca`.
+- Verification platform CI run `47636349927` completed successfully, including all service, Identity Core, SDK/CLI, parser seccomp, isolated MTS image, staging-image, SBOM and aggregate release-gate jobs.
+- Identity GitHub-hosted staging smoke run `47636349702` completed successfully.
+- No live Worker configuration or shared non-production backend deployment was changed. The source changes are ready for the separately authorized non-production rollout step; production remains gated.
