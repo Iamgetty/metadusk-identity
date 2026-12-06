@@ -239,7 +239,10 @@ export function createCustomerIdentityServices({ provider, tenantId, accountSecu
       const result = await accountSecurityService.completeMfaLogin(challengeToken, proof, method, requestContext);
       if (!result) return null;
       const identity = await identityService.getById(result.identity.id);
-      if (!identity || identity.status !== 'active') return null;
+      if (!identity || identity.status !== 'active') {
+        try { await provider.revokeSession(result.token, context); } catch {}
+        return null;
+      }
       return { ...result, identity };
     },
     async logout(token, requestContext = {}) {
