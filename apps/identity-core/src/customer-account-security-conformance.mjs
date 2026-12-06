@@ -18,6 +18,7 @@ export async function runCustomerAccountSecurityConformance({
   checkEmailVerificationSubject,
   checkSessionAfterPasswordReset,
   checkSessionsAfterMfaDisable,
+  checkRecoveryCodeStoredAsVerifier,
   allowTestWrites = false,
 }) {
   const checks = [];
@@ -30,7 +31,7 @@ export async function runCustomerAccountSecurityConformance({
   });
   const requiredFixtures = [
     'passwordResetToken', 'expiredPasswordResetToken', 'emailVerificationToken',
-    'newPassword', 'totpProof', 'totpDisableProof', 'expiredMfaChallengeId',
+    'newPassword', 'totpProof', 'totpDisableProof', 'expiredMfaChallengeId', 'recoveryCode', 'recoveryChallengeTokenA', 'recoveryChallengeTokenB',
   ];
   if (allowTestWrites !== true || typeof tenantId !== 'string' ||
       !tenantId.startsWith('mdi-conformance-') ||
@@ -47,9 +48,10 @@ export async function runCustomerAccountSecurityConformance({
   if (typeof checkPasswordResetSubject !== 'function' ||
       typeof checkEmailVerificationSubject !== 'function' ||
       typeof checkSessionAfterPasswordReset !== 'function' ||
-      typeof checkSessionsAfterMfaDisable !== 'function') {
+      typeof checkSessionsAfterMfaDisable !== 'function' ||
+      typeof checkRecoveryCodeStoredAsVerifier !== 'function') {
     record('session-revocation-observation', false,
-      'Callbacks that verify the synthetic sessions are invalid after password reset and MFA disablement are required.');
+      'Callbacks that verify session revocation and hashed recovery-code storage are required.');
     return report();
   }
   record('isolated-test-write-authorization', true,
@@ -178,6 +180,25 @@ export async function runCustomerAccountSecurityConformance({
     : null;
   record('mfa-enrollment-replay', falseResult(enrollmentReplay),
     'An MFA enrollment challenge cannot be replayed after successful confirmation.');
+
+  const recoveryStorage = await invoke(() => checkRecoveryCodeStoredAsVerifier(fixtures.recoveryCode));
+  record('recovery-code-hash-storage', recoveryStorage === true,
+    'Recovery codes are stored only as one-way verifiers, not plaintext.');
+  const foreignRecovery = await invoke(() => foreignServices.completeMfaLogin(
+    fixtures.recoveryChallengeTokenA, fixtures.recoveryCode, 'recovery_code'));
+  record('recovery-code-tenant-binding', falseResult(foreignRecovery),
+    'A recovery code and login challenge cannot be redeemed from another tenant.');
+  const recoveryAttempts = await Promise.all([
+    invoke(() => services.completeMfaLogin(fixtures.recoveryChallengeTokenA, fixtures.recoveryCode, 'recovery_code')),
+    invoke(() => services.completeMfaLogin(fixtures.recoveryChallengeTokenB, fixtures.recoveryCode, 'recovery_code')),
+  ]);
+  const recoverySuccesses = recoveryAttempts.filter(value => value?.token).length;
+  record('recovery-code-single-use-concurrency', recoverySuccesses === 1,
+    'Concurrent use of one recovery code across distinct synthetic login challenges creates exactly one session.');
+  const recoveryReplay = await invoke(() => services.completeMfaLogin(
+    fixtures.recoveryChallengeTokenA, fixtures.recoveryCode, 'recovery_code'));
+  record('recovery-code-replay', falseResult(recoveryReplay),
+    'A successfully consumed recovery code cannot be replayed.');
 
   const disableAttempts = await Promise.all([
     invoke(() => services.disableMfa(identityId, 'totp', fixtures.totpDisableProof)),
