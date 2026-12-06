@@ -15,12 +15,14 @@ import { Ed25519SigningKeyStore } from './oauth-signing-keys.mjs';
 import { ManagedEd25519SigningKeyStore } from './managed-signing-key-store.mjs';
 import { OAuthAuthorizationServer } from './oauth-server.mjs';
 import { OpenIdConnectServer } from './oidc-server.mjs';
+import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
 import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerDatabaseAuthenticationServices } from './customer-database-authentication.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
+import { createFirstPartyAccountSecurityService } from './first-party-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
@@ -58,13 +60,16 @@ async function loadCustomerDatabaseAuthenticationServices() {
     throw new Error('Customer database authentication module must export createCustomerDatabaseAuthenticationProvider().');
   }
   const provider = await factory({ tenantId, env: process.env });
+  if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
+    throw new Error('Self-hosted profile requires customer database authentication provider healthCheck().');
+  }
   return createCustomerDatabaseAuthenticationServices({ provider, tenantId });
 }
 
 async function loadCustomerMetadataRegistries(customerServices) {
   const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
   if (!modulePath) {
-    if (customerServices) throw new Error('Customer authentication mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    if (customerServices) throw new Error('Customer-provider mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
     return null;
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
@@ -79,13 +84,29 @@ async function loadCustomerMetadataRegistries(customerServices) {
   return createCustomerMetadataRegistries({ provider, tenantId });
 }
 
-async function loadAccountSecurityRateLimiter() {
+async function loadFirstPartyEmailDelivery() {
+  const modulePath = process.env.IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE;
+  if (!modulePath) throw new Error('Metadusk authority requires IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE.');
+  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = loaded.createEmailDeliveryProvider ?? loaded.default;
+  if (typeof factory !== 'function') throw new Error('Email delivery provider must export createEmailDeliveryProvider().');
+  const provider = await factory({ env: process.env });
+  for (const method of ['sendPasswordReset','sendEmailVerification','healthCheck']) {
+    if (typeof provider?.[method] !== 'function') throw new Error('Email delivery provider is missing ' + method + '().');
+  }
+  return provider;
+}
+
+async function loadAccountSecurityRateLimiter(pool) {
   const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE;
-  if (!modulePath) return undefined;
+  if (!modulePath) {
+    if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a distributed account-security rate limiter.');
+    return undefined;
+  }
   const loaded = await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createAccountSecurityRateLimiter ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
-  const limiter = await factory({ env: process.env });
+  const limiter = await factory({ env: process.env, pool });
   if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
   if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof limiter.healthCheck !== 'function') {
     throw new Error('Self-hosted profile requires distributed rate limiter healthCheck().');
@@ -95,7 +116,10 @@ async function loadAccountSecurityRateLimiter() {
 
 async function loadSigningKeyStore() {
   const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
-  if (!modulePath) return new Ed25519SigningKeyStore();
+  if (!modulePath) {
+    if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a managed Ed25519 signing-key provider.');
+    return new Ed25519SigningKeyStore();
+  }
   const loaded = await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createSigningKeyProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
@@ -112,21 +136,40 @@ async function main() {
     if (!preflight.ok) throw Object.assign(new Error('Self-hosted runtime preflight failed.'), { code: 'SELF_HOSTED_PREFLIGHT_FAILED' });
   }
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('Production startup remains gated until approved customer authentication and metadata providers, signing-key management and production release controls are configured.');
+    throw new Error('Production startup remains gated until approved signing-key, customer-provider, managed signing-key and production release controls are configured.');
   }
 
-  const delegatedCustomerServices = await loadCustomerIdentityServices();
-  const databaseCustomerServices = await loadCustomerDatabaseAuthenticationServices();
-  if (delegatedCustomerServices && databaseCustomerServices) {
-    throw new Error('Configure exactly one customer authentication mode: delegated customer provider or customer database authentication.');
-  }
-  const customerServices = delegatedCustomerServices ?? databaseCustomerServices;
-  const customerAuthMode = delegatedCustomerServices ? 'delegated-provider' : databaseCustomerServices ? 'customer-database' : 'development-local';
-  const customerMetadata = await loadCustomerMetadataRegistries(customerServices);
+  const authority = process.env.IDENTITY_AUTHORITY ?? 'customer';
+  if (!['customer', 'metadusk'].includes(authority)) throw new Error('IDENTITY_AUTHORITY must be customer or metadusk.');
   const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
   if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
-  if (customerServices && mode === 'postgres') {
-    throw new Error('Customer authentication mode cannot use the Metadusk PostgreSQL identity repository. Use customer-owned authentication and metadata adapters.');
+
+  let customerServices = null;
+  let customerMetadata = null;
+  let customerAuthMode = authority === 'metadusk' ? 'legacy-first-party' : 'development-local';
+  if (authority === 'metadusk') {
+    if (process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE || process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE ||
+        process.env.IDENTITY_CUSTOMER_TENANT_ID) {
+      throw new Error('Metadusk authority cannot load customer-owned identity or metadata providers.');
+    }
+    if (mode !== 'postgres' || process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
+      throw new Error('Metadusk authority requires PostgreSQL persistence and explicit staging migrations.');
+    }
+    if (!process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || !process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE) {
+      throw new Error('Metadusk authority requires managed signing-key and distributed rate-limiter providers.');
+    }
+  } else {
+    const delegatedCustomerServices = await loadCustomerIdentityServices();
+    const databaseCustomerServices = await loadCustomerDatabaseAuthenticationServices();
+    if (delegatedCustomerServices && databaseCustomerServices) {
+      throw new Error('Configure exactly one customer authentication mode: delegated customer provider or customer database authentication.');
+    }
+    customerServices = delegatedCustomerServices ?? databaseCustomerServices;
+    customerAuthMode = delegatedCustomerServices ? 'delegated-provider' : databaseCustomerServices ? 'customer-database' : 'development-local';
+    customerMetadata = await loadCustomerMetadataRegistries(customerServices);
+    if (customerServices && mode === 'postgres') {
+      throw new Error('Customer authentication mode cannot use the Metadusk PostgreSQL identity repository. Use customer-owned authentication and metadata adapters.');
+    }
   }
 
   let pool = null;
@@ -149,24 +192,36 @@ async function main() {
         await identityLifecycle.revokeIdentityTokens?.(identityId);
       },
     }));
+  const emailDelivery = authority === 'metadusk' ? await loadFirstPartyEmailDelivery() : null;
+  const firstPartyAccountSecurity = authority === 'metadusk'
+    ? createFirstPartyAccountSecurityService({
+      pool, identityRepository, sessions,
+      encryptionKey: process.env.IDENTITY_MFA_ENCRYPTION_KEY,
+      emailDelivery,
+    })
+    : null;
   const authenticationService = customerServices?.authenticationService ??
-    new AuthenticationService({ identityRepository, identityService, sessions });
+    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity, accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
   const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
   const serviceIdentityRegistry = customerMetadata?.serviceIdentityRegistry ?? persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
   const signingKeys = await loadSigningKeyStore();
-  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter();
+  const awsWorkloadOidc = process.env.IDENTITY_AWS_WORKLOAD_ISSUER
+    ? createAwsWorkloadOidc({ env: process.env }) : null;
+  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter(pool);
   const readinessChecks = [];
   if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
+  if (firstPartyAccountSecurity) readinessChecks.push(() => firstPartyAccountSecurity.healthCheck());
   if (customerMetadata?.healthCheck) readinessChecks.push(customerMetadata.healthCheck);
   if (typeof signingKeys.healthCheck === 'function') readinessChecks.push(() => signingKeys.healthCheck());
+  if (awsWorkloadOidc) readinessChecks.push(() => awsWorkloadOidc.healthCheck());
   if (typeof accountSecurityRateLimiter?.healthCheck === 'function') readinessChecks.push(() => accountSecurityRateLimiter.healthCheck());
   const readinessCheck = createRuntimeReadinessCheck({ checks: readinessChecks, databasePool: pool });
   const issuer = process.env.IDENTITY_ISSUER ?? 'http://localhost:8788';
   const audiences = (process.env.IDENTITY_TOKEN_AUDIENCES ?? 'metadusk-platform').split(',').map(value => value.trim()).filter(Boolean);
-  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
+  const oauthServer = new OAuthAuthorizationServer({ applicationRegistry, serviceIdentityRegistry, signingKeys, issuer, audiences, revocationStore: customerMetadata?.revocationStore ?? persistence?.revocationStore });
   const oidcServer = new OpenIdConnectServer({ applicationRegistry, identityService, signingKeys, issuer, stateStore: customerMetadata?.oauthStateStore ?? persistence?.oauthStateStore });
   if (!persistence && !customerServices && !customerMetadata) {
     identityLifecycle.revokeIdentityTokens = (identityId) => oidcServer.revokeIdentity(identityId);
@@ -180,8 +235,10 @@ async function main() {
     federationRegistry, federationService, identityService, authenticationService,
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck,
-    accountSecurityService: customerServices?.accountSecurityService, accountSecurityRateLimiter,
-    authorizationService, oauthServer, oidcServer,
+    accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity,
+    accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined,
+    accountSecurityRateLimiter,
+    authorizationService, oauthServer, oidcServer, awsWorkloadOidc,
   });
   configureHttpServerPolicy(server);
   const port = Number(process.env.PORT ?? 8788);
