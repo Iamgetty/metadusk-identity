@@ -41,6 +41,7 @@ async function main() {
       checkEmailVerificationSubject: fixture.checkEmailVerificationSubject,
       checkSessionAfterPasswordReset: fixture.checkSessionAfterPasswordReset,
       checkSessionsAfterMfaDisable: fixture.checkSessionsAfterMfaDisable,
+      checkRecoveryCodeStoredAsVerifier: fixture.checkRecoveryCodeStoredAsVerifier,
       allowTestWrites: true,
     });
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
