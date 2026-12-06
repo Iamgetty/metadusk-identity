@@ -123,6 +123,10 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
         return provider.getOidcIdentity(...args, context);
       },
     }),
+    cleanupExpired: async () => {
+      if (typeof provider.cleanupExpired !== 'function') return 0;
+      return provider.cleanupExpired(context);
+    },
     close: async () => {
       if (typeof provider.close === 'function') await provider.close();
     },
