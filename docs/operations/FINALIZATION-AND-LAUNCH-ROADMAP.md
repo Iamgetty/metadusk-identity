@@ -148,3 +148,10 @@ Code head `64743b0321d4efbf6f9594003f8c6243e21371ca` passed Verification platfor
 Added an explicit staging/test conformance command for the customer-owned account-security rate limiter. It verifies atomic concurrent subject/IP thresholds, provider health and fail-closed handling of unknown policy actions using synthetic subjects and TEST-NET addresses. Reports are redacted and the CLI refuses production execution or writes without explicit authorization.
 
 Verification platform CI run `47637639661` and GitHub-hosted staging smoke run `47637639517` passed on code head `b216a01f1c4e35fd00132bdf930140d30dc51ee5`. The conformance harness is implemented, but Gate 2 remains open until it is run against the actual selected customer-owned distributed limiter from separate processes/instances and outage/recovery evidence is reviewed. No backend deployment or provider activation occurred.
+
+
+## Gate 2 implementation update — identity and account security provider qualification
+
+Added staging/test-only commands `npm run conformance:identity-provider` and `npm run conformance:account-security`. The identity command loads a trusted customer provider and owner-only synthetic credential file only after production/write/tenant gates pass. The account-security command loads a trusted synthetic fixture module, requires tenant matching and session-revocation observation callbacks, and clears fixture tokens after execution. Both commands emit redacted reports and support optional provider/fixture cleanup.
+
+Exact code head `72c1848e41f9c512736dbb6905888507dba24617` passed Verification platform CI run `47638193870` and staging smoke run `47638198453`. These are conformance tooling implementations, not provider qualification results. Gate 2 remains blocked until the actual isolated customer identity and account-security providers are exercised, with multi-instance, restart, revocation and outage evidence reviewed.
