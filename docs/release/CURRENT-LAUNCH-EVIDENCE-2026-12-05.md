@@ -138,3 +138,16 @@ No AWS or Cloudflare resources, secrets, DNS, tunnels or Worker bindings were ch
 The DII/MTS tunnel connector originates from the MTS non-production EC2 host in VPC `10.80.0.0/16`; the TradeMate staging RDS instance is in VPC `172.31.0.0/16`. AWS read-only inspection found no VPC peering connections or Transit Gateway attachments. The RDS security group allows TCP 5432 only from the TradeMate backend EC2 security group. The current DII/MTS workload therefore has no verified network path to the customer database.
 
 This is a live integration blocker, not a missing code adapter. It requires TradeMate customer-owner approval for a private network route and narrowly scoped RDS ingress from the DII workload. No public RDS exposure or infrastructure changes were made.
+
+
+### Cloudflare and GitHub CI — 2026-12-06
+
+Cloudflare read-only inspection:
+- The `metadusk-identity` Worker has separate `DII_BACKEND` and `MTS_BACKEND` VPC service bindings.
+- Both the `metadusk-identity-vpc` and `trademate-aws-staging` tunnels report healthy with four active connections each.
+- The DII email OIDC tunnel origin resolves to `metadusk-dii-identity:8788` on the MTS non-production host. Tunnel health is not proof of customer database connectivity.
+
+GitHub exact-head verification for PR #141 head `dd61f056a7760731c49c8dee66a0e5ddd458ce28`:
+- Verification platform CI run `47695851132`: passed.
+- Identity GitHub-hosted staging runtime smoke run `47695851145`: passed.
+- The first-party PostgreSQL integration tests and new TradeMate conformance CLI safety tests passed in CI. The TradeMate conformance runner itself has not yet been executed against the live TradeMate RDS.
