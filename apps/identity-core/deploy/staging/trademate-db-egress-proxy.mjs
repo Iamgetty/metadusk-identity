@@ -14,7 +14,7 @@ const issuer = required(process.env.IDENTITY_AWS_WORKLOAD_ISSUER, 'IDENTITY_AWS_
 const MAX_STS_BODY = 16 * 1024;
 const MAX_STS_RESPONSE = 64 * 1024;
 
-if (!/^[A-Za-z0-9.-]{1,253}$/.test(rdsHost) || !Number.isInteger(rdsPort) || rdsPort !== 5432 || !/^[a-z]{2}-[a-z]+-\\d$/.test(region)) {
+if (!/^[A-Za-z0-9.-]{1,253}$/.test(rdsHost) || !Number.isInteger(rdsPort) || rdsPort !== 5432 || !/^[a-z]{2}-[a-z]+-\d$/.test(region)) {
   throw new TypeError('TradeMate database destination is invalid.');
 }
 if (!/^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/.test(roleArn)) {
