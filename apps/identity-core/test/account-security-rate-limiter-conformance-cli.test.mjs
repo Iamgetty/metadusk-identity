@@ -95,7 +95,7 @@ test('rate-limiter conformance CLI uses separate processes against one shared au
     assert.equal(passed.status, 0, passed.stderr);
     const report = JSON.parse(passed.stdout);
     assert.equal(report.passed, true, JSON.stringify(report.checks.filter(item => !item.passed)));
-    assert.equal(readFileSync(markerPath, 'utf8').trim().split('\\n').length, 2);
+    assert.equal(readFileSync(markerPath, 'utf8').trim().split('\\n').length, 3);
     assert.equal(passed.stdout.includes('mdi-conformance-cli'), false);
     assert.equal(passed.stdout.includes('synthetic-cli'), false);
   } finally {
