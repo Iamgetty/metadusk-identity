@@ -83,3 +83,18 @@ test('rate limiter conformance rejects non-synthetic tenant or subject before ca
   assert.equal(report.checks[0].id, 'synthetic-fixtures');
   assert.equal(calls, 0);
 });
+
+
+test('rate limiter conformance requires a second independent client', async () => {
+  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter: fixture() });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks[0].id, 'provider-contract');
+});
+
+test('rate limiter conformance detects independent clients that do not share atomic authority', async () => {
+  const report = await runAccountSecurityRateLimiterConformance({
+    ...base, limiter: fixture(new Map()), independentLimiter: fixture(new Map()),
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.checks.find(item => item.id === 'authentication-login-atomic-limit')?.passed, false);
+});
