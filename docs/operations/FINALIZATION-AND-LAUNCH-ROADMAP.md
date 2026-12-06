@@ -242,3 +242,10 @@ This is a hard blocker for live TradeMate PostgreSQL conformance. The required c
 - The new `conformance:trademate-auth` runner is covered by unit/CLI safety tests in CI; it has not been run against the actual TradeMate staging RDS because the private network path and live schema/role state remain blocked.
 
 These are non-production source and synthetic-CI results only. They do not qualify the live TradeMate database, external customer provider, AWS signing key or production release.
+
+
+### DII container egress isolation — 2026-12-06
+
+The current first-party DII Compose profile attaches the Identity service only to the internal Docker network `metadusk-dii-private`. The restricted `dii-email-egress` proxy is the only service attached to the separate external-egress network. This is intentional isolation, but it means the DII PostgreSQL client cannot directly reach TradeMate RDS even after an AWS VPC route and security-group rule are added.
+
+The remaining network implementation must preserve that boundary: provide a DII-only, destination-restricted database path to TradeMate staging RDS without attaching MTS to the database path and without granting DII unrestricted outbound internet access. This requires an explicit customer/owner-approved network design before changing the Compose topology or AWS networking. Do not weaken the existing internal-only DII/MTS service boundaries to make the database test pass.
