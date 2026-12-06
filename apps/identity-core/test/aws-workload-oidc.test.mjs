@@ -91,15 +91,15 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
       iss: 'https://lucky-hall-c3f1.cloudflareaccess.com', aud: 'a'.repeat(64),
       iat: 1796400000, exp: 1796400120,
     })).toString('base64url');
-    const validHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: accessJwk.kid })).toString('base64url');
-    const missingSubjectInput = validHeader + '.' + missingSubjectPayload;
+    const strictHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: accessJwk.kid })).toString('base64url');
+    const missingSubjectInput = strictHeader + '.' + missingSubjectPayload;
     const missingSubjectAssertion = missingSubjectInput + '.' + sign('RSA-SHA256', Buffer.from(missingSubjectInput), accessKeyPair.privateKey).toString('base64url');
     await assert.rejects(() => service.issueToken(missingSubjectAssertion), /authentication failed/);
     const missingIssuedAtPayload = Buffer.from(JSON.stringify({
       iss: 'https://lucky-hall-c3f1.cloudflareaccess.com', sub: 'synthetic-cloudflare-access-subject',
       aud: 'a'.repeat(64), exp: 1796400120,
     })).toString('base64url');
-    const missingIssuedAtInput = validHeader + '.' + missingIssuedAtPayload;
+    const missingIssuedAtInput = strictHeader + '.' + missingIssuedAtPayload;
     const missingIssuedAtAssertion = missingIssuedAtInput + '.' + sign('RSA-SHA256', Buffer.from(missingIssuedAtInput), accessKeyPair.privateKey).toString('base64url');
     await assert.rejects(() => service.issueToken(missingIssuedAtAssertion), /authentication failed/);
 
