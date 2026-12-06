@@ -170,3 +170,16 @@ The MTS EC2 instance profile uses `MetaduskMTSNonProdSSMRole`, which has SSM cor
 The DII customer adapter now handles TradeMate's actual `users.status` values: `pending` resolves as unavailable; `active`, `suspended` and `closed` map to supported customer identity states. Regression tests cover all four.
 
 Latest implementation code head `9000dd4882355a3dfd3b947b1c216bb026d40572` passed Verification platform CI run `47697448211` and Identity staging runtime smoke run `47697448187`. Both runs completed successfully, including Identity Core tests, PostgreSQL integration, CLI safety, MTS isolation, parser architectures, SDK/CLI, OIDC/JWKS and synthetic authentication/session/revocation.
+
+
+### Non-production TradeMate AWS foundation — 2026-12-06
+
+- Active VPC peering: `pcx-09061511f52e66112`, between DII/MTS VPC `10.80.0.0/16` and TradeMate RDS VPC `172.31.0.0/16`; DNS resolution enabled.
+- Route tables: DII host `rtb-01a9f024579c3c363` routes `172.31.0.0/16` to the peer; TradeMate `rtb-0598c01fa01b8c646` routes only `10.80.1.0/24` back to the peer.
+- Security groups: DII host `sg-0cd149c7d254fdb7f` permits TCP 5432 egress only to TradeMate VPC; RDS `sg-0b8c91288a83085e3` permits TCP 5432 from DII host `10.80.1.64/32` in addition to existing TradeMate backend access.
+- DII host resolved the RDS hostname privately and completed a TCP 5432 connectivity probe.
+- Official AWS RDS global CA bundle installed at `/etc/metadusk-identity/certs/rds-global-bundle.pem`.
+- KMS keys: active `955c650e-8648-4f9d-b093-8bf6596dacb1`; next `88359264-f3ea-4b5c-b19b-37a1032c87b7`. Both are enabled `ECC_NIST_EDWARDS25519` `SIGN_VERIFY` keys tagged to `trademate-staging`.
+- DII-only role `MetaduskDIITradeMateKmsSignerRole` trusts only the existing OIDC provider with audience `sts.amazonaws.com` and subject `metadusk-dii-identity`; it can describe/read public key metadata and sign only with those keys using `ED25519_SHA_512`. MTS EC2 role unchanged.
+- DII-only proxy and customer Compose profile are being validated in PR #142 before folding into PR #141. No service cutover or database migrations performed.
+- The TradeMate application DB role visibility check found `trademate_app` and `trademate_worker`; it did not find `trademate_identity` or `trademate_identity_login`. The app role cannot read the migration registry. The actual 063–065 migration state and migration-role state must be confirmed by TradeMate's protected migration workflow.
