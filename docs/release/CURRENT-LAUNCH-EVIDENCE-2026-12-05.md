@@ -187,4 +187,15 @@ Latest implementation code head `9000dd4882355a3dfd3b947b1c216bb026d40572` passe
 
 ### Dedicated DII customer secret — 2026-12-06
 
-Created placeholder secret `trademate/staging/dii-identity` (empty JSON; no credential values). Created `MetaduskDIITradeMateCustomerSecretReaderRole` with DII-only OIDC trust and only `secretsmanager:GetSecretValue` on the exact secret. Added `secretsmanager:PutSecretValue` for that exact secret to the existing TradeMate staging publish role. TradeMate PR #391 extends the protected staging credential workflow to set the DII login password and populate the secret after role bootstrap; it remains open and has not run. The DII repository now includes a root-only host sync script that uses the DII OIDC key and temporary credentials to write the three-field customer env file without logging secret values. No secret value or DB password has been written.
+Created placeholder secret `trademate/staging/dii-identity` (empty JSON; no credential values). Created `MetaduskDIITradeMateCustomerSecretReaderRole` with DII-only OIDC trust and only `secretsmanager:GetSecretValue` on the exact secret. Added `secretsmanager:PutSecretValue` for that exact secret to the existing TradeMate staging publish role. TradeMate PR #391 is merged to main at `9a780cace72897368612cb5505377ec885634324`. Its protected staging credential workflow now sets the DII login password and populates the secret after role bootstrap; it has not been manually dispatched. The DII repository now includes a root-only host sync script that uses the DII OIDC key and temporary credentials to write the three-field customer env file without logging secret values. No secret value or DB password has been written.
+
+
+### Latest non-production verification — 2026-12-06
+
+TradeMate PR #391 merged at `9a780cace72897368612cb5505377ec885634324`. Its required PR checks passed, including SAST/SCA/secrets, PostgreSQL 16/18 role/RLS, database migration integration, browser acceptance and Cloudflare Worker build/runtime. It patches vulnerable lockfile dependencies `cross-spawn` 7.1.0 → 7.1.2 and `minimatch` 11.0.9 → 11.0.10. The ten protected staging-workflow required checks on the post-merge main SHA are running.
+
+The dedicated DII secret remains an empty placeholder: `arn:aws:secretsmanager:eu-north-1:661406600284:secret:trademate/staging/dii-identity-uggRYP`. Its reader role is `arn:aws:iam::661406600284:role/MetaduskDIITradeMateCustomerSecretReaderRole`. The TradeMate identity login password and TOTP key have not been written.
+
+Cloudflare's latest read-only check found both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels healthy with one active connection each. The `metadusk-identity` Worker still has separate DII and MTS VPC service bindings; the DII OIDC metadata/JWKS/token routes target `metadusk-dii-identity:8788`, preserved by the customer Compose profile.
+
+No staging database migrations or role/password changes have run, no secret values have been populated, and no DII service cutover or production change has occurred.
