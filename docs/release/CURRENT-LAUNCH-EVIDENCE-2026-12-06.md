@@ -140,3 +140,15 @@ A second read-only inspection of `metadusk-mts-production-vpc` found:
 - This topology does not yet prove that the MTS host can reach all required artifact, update, monitoring and Smile ID endpoints. IPv4-only destinations and artifact delivery remain unresolved; no egress broadening is authorized by this observation.
 
 No routes, security groups, endpoints, subnets or compute were changed.
+
+
+## Parallel implementation work opened after the infrastructure review
+
+The following application-level changes were opened against the same reviewed `main` baseline. They remain subject to branch protection and independent approval; none is merged or deployed at this snapshot.
+
+- [PR #136 — shared-host Access assertion forwarding test](https://github.com/Iamgetty/metadusk-identity/pull/136): verifies the Worker routes `/aws-email-oidc/token` to DII and preserves `Cf-Access-Jwt-Assertion`. All 14 required checks passed on head `844af209a71996fa7006465c472dd962b219c083`.
+- [PR #137 — MTS database-free runtime guard](https://github.com/Iamgetty/metadusk-identity/pull/137): adds a test-command gate checking direct/transitive package dependencies and runtime imports for database drivers, ORMs and database clients. All 24 required checks passed on head `6f9fdf7c1044d29e122886c6520a2ea10af6d797`.
+- [PR #138 — cryptographic Cloudflare Access JWT verification](https://github.com/Iamgetty/metadusk-identity/pull/138): closes a source-level authentication gap. The previous DII workload token validator decoded Access JWT claims and checked issuer/audience/expiry but did not verify the RS256 signature. The PR adds verification against the fixed Cloudflare Access signing-key endpoint, bounded key caching/rotation refresh, fail-closed 503 handling when keys are unavailable, an awaited HTTP handler and a real JWKS readiness check. All 26 required checks passed on head `5d6fa323f2f2e2201bd02673df4baeb126f7a389`. This is not merged; the live Access app/audience and end-to-end configuration still require verification.
+- [PR #139 — read-only production migration verification](https://github.com/Iamgetty/metadusk-identity/pull/139): requires production DII to use first-party PostgreSQL, prohibits automatic production migrations, and verifies all migration versions/checksums without applying SQL. Exact-head CI is still running on `4575d4662254a023951b230a7b7df9a5e6acd920`.
+
+These PRs are code/test changes only. They do not create AWS resources, configure Cloudflare Access, alter IAM, change secrets, activate Smile ID, or enable production runtime.
