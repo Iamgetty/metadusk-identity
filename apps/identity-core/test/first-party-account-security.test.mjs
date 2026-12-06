@@ -231,11 +231,12 @@ test('authentication service forwards WebAuthn MFA proof and request context to 
   assert.equal(result.identity.status, 'active');
 });
 
-test('authentication service refuses a customer MFA session for an inactive identity', async () => {
+test('authentication service revokes an MFA session when the identity is inactive', async () => {
+  let revoked = false;
   const service = new AuthenticationService({
     identityRepository: {},
     identityService: { async getById(id) { return { id, status: 'suspended' }; } },
-    sessions: {},
+    sessions: { async revoke(token) { revoked = token === 's'.repeat(43); return true; } },
     accountSecurityService: {
       async completeMfaLogin() {
         return { identity: { id: 'mdi_test_identity' }, token: 's'.repeat(43),
@@ -246,4 +247,5 @@ test('authentication service refuses a customer MFA session for an inactive iden
   assert.equal(await service.completeMfaLogin({
     challengeToken: 'c'.repeat(43), method: 'totp', code: '123456',
   }), null);
+  assert.equal(revoked, true);
 });
