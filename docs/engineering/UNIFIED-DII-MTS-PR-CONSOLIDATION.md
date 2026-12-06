@@ -505,3 +505,19 @@ Follow-up hardening after section 10:
 - Exact code head `72c1848e41f9c512736dbb6905888507dba24617`: Verification platform CI run `47638193870` passed; Identity GitHub-hosted staging runtime smoke run `47638198453` passed.
 - These commands make real-provider qualification executable; no actual customer identity/account-security provider has yet been run through them. Gate 2 remains open pending real isolated-provider reports, cross-instance/restart evidence and outage/recovery review.
 - No backend deployment, provider activation, database, secrets, AWS or Cloudflare configuration was changed.
+
+
+## 2026-12-06 — metadata/OAuth and signing provider CLI hardening
+
+Branch: `integration/dii-mts-unified-pr`; PR #141 remains open/draft/unmerged. Implementation commits:
+- `3e6070b9eb664ec704b4be77aa1f78e8e3168f5d` — metadata CLI pre-import safety gates, tenant-bound synthetic identity/client validation and optional provider cleanup.
+- `8b5eecf9c8e09e140ef75de8d0cf61368e0f91d5` — signing CLI pre-import safety gates and explicit tenant/key namespace.
+- `3f65fbe9a99224362e852eba0730af1d8cdcd0b4`, `3a88867ef67fa281c3fc9035bbd46b9eeb971c89`, `92f59472ab3b35a46924839781512d2e7590bfcf`, `997a3b63387a3a5db763f573bfe7b9ee28b5a975`, `591568120b9d7c2ef1ccd0a9ee0d5ab6fbeec2dc`, `8d58986efdb9f1784ba48e53158bfda4c1d7ed83` — signing namespace binding, CLI isolation tests, metadata CLI regression alignment and test fixes.
+- `4ddd7bb81da7c01318a39c55ca1ae78764044634` — signing CLI output line-ending correction.
+- `ef9af293a7656eb8ce5dfc3b21849cb79d3ed2c4`, `422ea798287ce366b46f0d128fdbad12c6e52347` — provider conformance and roadmap documentation.
+
+Metadata CLI now requires staging/test, explicit write authorization, an absolute trusted provider module path, reserved `mdi-conformance-*` tenant, tenant-bound encoded synthetic identity and dedicated `mdi_app_conformance_*` client before provider import. Signing CLI requires staging/test, explicit synthetic signing and rotation authorization, absolute provider module path, reserved tenant and exact tenant/key-namespace match before provider import. Both support optional provider cleanup. Tests assert invalid gates do not load provider modules.
+
+Latest implementation-head Verification platform CI run `47640411699` was pending when recorded (push event); no passing result is claimed for this head yet. Earlier exact head `7b1ae3772381848967abb28bcf08ac4f7005de37` passed Verification platform CI `47638330332` and staging smoke `47638330330`. The latest CLI changes are source-only; no provider was activated and no deployment/infrastructure was changed.
+
+Remaining Gate 2 work: run metadata and signing commands against actual customer-selected isolated providers; prove metadata durability/restart and cross-instance concurrency; verify non-exportable KMS/HSM custody, rotation overlap, revocation, outage and recovery. A synthetic fixture or green CI is not provider qualification.
