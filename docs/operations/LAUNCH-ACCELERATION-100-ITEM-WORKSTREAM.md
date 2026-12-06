@@ -2,7 +2,7 @@
 
 **Purpose:** close the standalone Metadusk Identity / Metadusk Trust Services launch path without pulling future MIVC products or TradeMate integration into the critical path.
 
-**Current baseline (2026-12-04):** PR #80 remains open, draft and unmerged. Candidate head is being updated with the project owner's confirmation that MTS/Smile ID approval has been granted. This confirmation does not by itself prove partner-side country/product enablement, production credentials, DII backend readiness, independent security sign-off, or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
+**Current baseline (2026-12-06):** PR #141 is the active unified DII/MTS consolidation candidate; it remains open, draft and unmerged. Candidate head is being updated with the project owner's confirmation that MTS/Smile ID approval has been granted. This confirmation does not by itself prove partner-side country/product enablement, production credentials, DII backend readiness, independent security sign-off, or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
 
 **Tracking rule:** each numbered line is a distinct acceptance or implementation item. An item is complete only when its evidence is attached to the release record. Unverified items are not represented as complete.
 
@@ -31,12 +31,12 @@
 
 ## DII identity authority and account lifecycle
 
-21. [ ] Provision the dedicated first-party identity PostgreSQL database.
-22. [ ] Verify the application database role is not a superuser.
-23. [ ] Verify migration ownership is separate from runtime application ownership.
-24. [ ] Verify runtime grants are least-privilege and table-specific.
-25. [ ] Verify row-level security policies cover every tenant-owned table.
-26. [ ] Verify tenant context cannot be supplied or overridden by an untrusted caller.
+21. [ ] Select the DII operating mode for the non-production integration: delegated customer provider, optional customer-owned database adapter, or explicitly isolated development/test mode.
+22. [ ] If a customer-owned database adapter is selected, verify its runtime role is not a superuser.
+23. [ ] If migrations are required by that customer adapter, separate migration ownership from runtime application ownership.
+24. [ ] If a customer-owned database adapter is selected, verify runtime grants are least-privilege and table-specific.
+25. [ ] If tenant-owned tables are used, verify row-level security policies cover every applicable table.
+26. [ ] Verify tenant context cannot be supplied or overridden by an untrusted caller in every configured DII mode.
 27. [ ] Exercise registration with valid and invalid input.
 28. [ ] Exercise email verification issuance and single-use redemption.
 29. [ ] Exercise email delivery failure without leaking provider details.
@@ -152,10 +152,10 @@
 124. [ ] Verify no secret is present in repository, image, logs or deployment metadata.
 125. [ ] Qualify health and readiness probes for every mandatory dependency.
 126. [ ] Configure privacy-safe logs, metrics, alerts and paging.
-127. [ ] Exercise PostgreSQL backup and point-in-time recovery.
-128. [ ] Exercise restore without rolling back revocation or security state.
-129. [ ] Approve RTO and RPO for the first-party DII authority.
-130. [ ] Exercise provider outage, database outage and signing-key outage.
+127. [ ] For each customer-owned durable authority selected for the launch, verify the customer-owned backup and point-in-time recovery process; do not create a mandatory Metadusk DII database.
+128. [ ] Exercise restore without rolling back revocation or security state for each selected durable authority.
+129. [ ] Approve RTO and RPO with the owner of each selected durable authority; document database-free/delegated mode limitations where applicable.
+130. [ ] Exercise identity-provider, metadata-provider, optional customer-database and signing-key outages; do not assume every mode has a database.
 131. [ ] Exercise rollback to an immutable artifact without rolling back security state.
 
 ## Acceptance, launch controls and post-launch
@@ -175,6 +175,6 @@
 
 - Do not merge to `main` or deploy production from this tracker.
 - Do not submit real provider jobs, enable production credentials or activate a country/product route without separate explicit authorization.
-- The initial cohort remains Nigeria, Kenya, South Africa, Ghana, Egypt, Uganda, Rwanda and Senegal; each market must be individually qualified.
-- The customer-installed MTS runtime remains headless, stateless and database-free. The first-party DII authority may use its approved PostgreSQL database.
+- The proposed initial market set remains Nigeria, Kenya, South Africa, Ghana, Egypt, Uganda, Rwanda and Senegal; each market must be individually qualified and enabled before use.
+- The customer-installed MTS runtime remains headless, stateless and database-free. DII may use an explicitly selected customer-owned database adapter; database-free/delegated operation remains supported and no Metadusk-owned database is a default prerequisite.
 - The standalone platform launch is the target. TradeMate production integration and future MIVC domains are not launch blockers.
