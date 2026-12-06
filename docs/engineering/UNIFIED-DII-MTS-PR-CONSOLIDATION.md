@@ -437,3 +437,25 @@ The earlier topology interpretation in this ledger and in the PR description is 
 - Current PR head at the last recheck: `934b49229b11f055152f40454ce242bc330fee48`. No workflow runs were returned for this exact head at the time of this entry; do not infer green CI from earlier commits.
 - The earlier 2026-12-06 inventory statements about separate subdomains and missing Metadusk custom-domain attachment are historical observations, not current launch blockers under the owner's clarification.
 - Remaining code work must prioritize non-production DII/MTS integration, route/authentication isolation, real provider conformance, parser qualification, and end-to-end synthetic tests. Production-only external approvals and deployment remain separate gates.
+
+
+## 10. Shared-backend implementation and exact-head verification — 2026-12-06
+
+Owner-confirmed non-production model: DII and MTS share the same current subdomain and backend environment. The implementation retains internal DII/MTS service routing and authorization boundaries; it does not create separate hosts or require separate subdomains.
+
+### Code changes
+- Worker rejects percent-encoded slash, backslash and NUL paths before dispatch to prevent ambiguous path parsing at the shared edge. Regression coverage asserts 400 and verifies neither backend receives the request.
+- Worker removes the host-scoped DII browser cookie from MTS requests while preserving bearer authorization. Regression coverage asserts MTS receives no DII cookie and DII is not called.
+- Extracted reviewed MTS provider/runtime composition into `loadConfiguredVerificationRuntime(env)` so the production and staging entrypoints use the same configuration logic.
+- Added `apps/verification/src/staging-server.ts`, guarded by exact `NODE_ENV=staging`, explicit `METADUSK_VERIFICATION_STAGING_APPROVED=true`, and sandbox-only Smile ID environment. It requires explicit OIDC issuer and country-coverage configuration before listening.
+- Added `npm run start:staging`, a separate Docker `staging` target defaulting its approval flag to false, and retained the final/default Docker target as production-forced `dist/server.js`.
+- Added staging policy tests and CI that builds and inspects the staging image to prove the approval flag defaults false and the staging entrypoint is selected only for the explicit target.
+- Updated MTS README and non-production deployment record. No non-production host deployment or configuration change has occurred.
+
+### Validation
+- Code head: `4e6b8574a0ac7e49e6cc13ab8b653fe0b184914c`.
+- Verification platform CI: run `47636098088` — completed successfully. Service typecheck/tests, Identity Core tests, SDK/CLI, parser seccomp x86_64/aarch64, production MTS image isolation, staging image build/inspection, secret/dependency/SBOM, Compose and aggregate release-gate checks passed.
+- Identity GitHub-hosted staging runtime smoke: run `47636098061` — completed successfully.
+- An earlier intermediate CI run on `01e5861f35a269547b2838e672f74a953b15948d` failed due to a duplicate `enforceProductionLaunchPolicy` declaration introduced during extraction. The duplicate was removed in `9fcf4cbdefcd3e39398eb39f67329bbb38aa6f25`; the later exact code-head CI above passed.
+- Current PR #141 remains open and draft. No independent review or merge authorization has been recorded.
+- Next safe step: review the new code diff and run the staging image against approved sandbox-only configuration in the existing shared non-production environment after separate rollout authorization. Production startup, live verification, provider/country activation and production deployment remain gated.
