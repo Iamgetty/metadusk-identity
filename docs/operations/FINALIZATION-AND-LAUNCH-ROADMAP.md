@@ -155,3 +155,10 @@ Verification platform CI run `47637639661` and GitHub-hosted staging smoke run `
 Added staging/test-only commands `npm run conformance:identity-provider` and `npm run conformance:account-security`. The identity command loads a trusted customer provider and owner-only synthetic credential file only after production/write/tenant gates pass. The account-security command loads a trusted synthetic fixture module, requires tenant matching and session-revocation observation callbacks, and clears fixture tokens after execution. Both commands emit redacted reports and support optional provider/fixture cleanup.
 
 Exact code head `72c1848e41f9c512736dbb6905888507dba24617` passed Verification platform CI run `47638193870` and staging smoke run `47638198453`. These are conformance tooling implementations, not provider qualification results. Gate 2 remains blocked until the actual isolated customer identity and account-security providers are exercised, with multi-instance, restart, revocation and outage evidence reviewed.
+
+
+## Gate 2 implementation update — metadata/OAuth and signing provider CLI hardening
+
+The metadata/OAuth and signing-key provider conformance entrypoints now enforce their safety gates before importing customer-supplied modules. Metadata requires a reserved tenant, tenant-bound synthetic identity, dedicated conformance client and explicit write authorization. Signing requires a reserved tenant, an exactly matching synthetic key namespace, and explicit signing plus rotation authorization. Both close providers when supported and redact CLI errors.
+
+CLI isolation tests cover production refusal, missing authorization and invalid tenant/namespace values. This remains conformance tooling only: no customer metadata store or KMS/HSM provider has been selected or qualified. Exact-head workflow evidence is pending for the implementation revision; no deployment or provider activation occurred.
