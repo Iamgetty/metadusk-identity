@@ -26,6 +26,7 @@ services:
       IDENTITY_KMS_KEY_NAMESPACE: trademate-staging
       IDENTITY_AWS_WORKLOAD_ISSUER: https://dii-aws-oidc.trademate.cfd/aws-email-oidc
       IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token
+      IDENTITY_AWS_WORKLOAD_ACCESS_KEYS_URL: http://dii-email-egress:8080/access/certs
       IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: /var/lib/metadusk-identity/aws-workload-signing-key.pem
       IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: /app/src/cloudflare-email-delivery-provider.mjs
       IDENTITY_EMAIL_RELAY_URL: http://dii-email-egress:8080/send
