@@ -6,14 +6,14 @@ This guide describes a Linux/systemd **staging** installation of the headless id
 
 - Linux with systemd.
 - Node.js 24 or later.
-- A customer-owned identity provider module.
+- Exactly one customer authentication integration: a delegated customer identity provider, or an optional customer-database authentication adapter.
 - A customer-owned durable metadata store implementing contract 1.1.0.
 - A managed Ed25519 signing-key provider (KMS/HSM or approved remote signer).
 - A distributed account-security rate limiter.
 - TLS termination at an approved reverse proxy or load balancer.
 - Customer-owned backups, recovery procedures and monitoring for the identity and metadata systems.
 
-Metadusk Identity does not provision or own customer credential storage. In delegated mode, set `IDENTITY_PERSISTENCE=memory`: customer identity/session and metadata providers remain the durable systems of record. PostgreSQL is an optional development adapter and is not needed for this profile.
+Metadusk Identity does not provision or own customer credential storage. DII supports database-free delegated mode and an optional customer-database authentication mode. In delegated mode, the customer's provider owns identity/session authority. In customer-database mode, the customer may explicitly configure its own database through `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE`; the customer remains owner of that database and its records. In both modes, set `IDENTITY_PERSISTENCE=memory` so DII does not use a Metadusk-owned identity database. The optional PostgreSQL driver is only needed by a PostgreSQL customer adapter; it does not create or require a Metadusk database.
 
 ## Install a staging instance
 
@@ -23,8 +23,8 @@ Metadusk Identity does not provision or own customer credential storage. In dele
 4. Install the reviewed source under `/opt/metadusk-identity`, owned by root and readable but not writable by the service account. Create the directories with `sudo install -d -o root -g metadusk-identity -m 0750 /opt/metadusk-identity` and `sudo install -d -o metadusk-identity -g metadusk-identity -m 0750 /var/lib/metadusk-identity` before copying the artifact.
 5. Create `/etc/metadusk-identity` with `sudo install -d -o root -g metadusk-identity -m 0750 /etc/metadusk-identity`.
 6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
-7. Install the four trusted provider modules at the absolute paths configured in the environment file. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
-8. From `/opt/metadusk-identity/apps/identity-core`, install the delegated-profile runtime set with `npm ci --omit=optional --omit=dev --no-audit --no-fund`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
+7. Install the trusted provider modules at the absolute paths configured in the environment file. Configure exactly one authentication module: the delegated customer provider or the optional customer-database adapter. Also install the metadata, signing-key and distributed rate-limit modules. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
+8. From `/opt/metadusk-identity/apps/identity-core`, install the runtime set with `npm ci --omit=dev --no-audit --no-fund`. For a database-free delegated deployment, the optional PostgreSQL driver may be omitted with `--omit=optional`. For a customer-owned PostgreSQL adapter, include the optional `pg` dependency. DII's own persistence remains `memory`; do not run Metadusk database migrations for either customer-owned mode.
 9. Run the self-hosted preflight as the service account with the same environment variables systemd will load:
    `node scripts/self-hosted-preflight.mjs`.
 10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
@@ -42,9 +42,9 @@ The environment template uses these settings:
 - `PORT=8788`: local HTTP listener.
 - `IDENTITY_ISSUER`: canonical HTTPS issuer URL exposed to clients.
 - `IDENTITY_TOKEN_AUDIENCES`: comma-separated, explicitly approved token audiences.
-- `IDENTITY_PERSISTENCE=memory`: delegated customer providers own identity/session and metadata persistence.
+- `IDENTITY_PERSISTENCE=memory`: DII does not use a Metadusk-owned identity database. In delegated mode, the customer provider owns identity/session state; in optional customer-database mode, the configured customer adapter uses the customer's own database.
 - `IDENTITY_CUSTOMER_TENANT_ID`: same tenant identifier for identity and metadata providers.
-- `IDENTITY_CUSTOMER_PROVIDER_MODULE`: absolute path to customer identity/session adapter.
+- Exactly one of `IDENTITY_CUSTOMER_PROVIDER_MODULE` (delegated customer identity/session adapter) or `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE` (optional customer-owned database authentication adapter). Do not configure both.
 - `IDENTITY_CUSTOMER_METADATA_STORE_MODULE`: absolute path to customer metadata/OAuth-state adapter.
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
@@ -58,11 +58,11 @@ Do not put passwords, client secrets, private keys, access tokens, reset tokens,
 - `GET /health/live` reports that the process and HTTP server are responding. It does not assert dependency health.
 - The HTTP server applies bounded defaults: 10-second header timeout, 30-second request timeout, 5-second keep-alive timeout, 1,000 requests per socket and 64 headers.
 - `GET /health/ready` requires every configured dependency health check to return exactly `true`.
-- The self-hosted profile requires health checks from the customer identity provider, customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
+- The self-hosted profile requires health checks from the selected customer authentication provider (delegated or customer-database), customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
 - When the optional PostgreSQL development adapter is configured, readiness also runs `SELECT 1`.
 - Any false result, non-true result, or thrown dependency error returns HTTP 503. Do not expose dependency exception details in health responses.
 
-The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing the optional PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window, throttles repeated startup failures and disables core dumps.
+The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing configured customer adapters and the optional development PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window, throttles repeated startup failures and disables core dumps.
 
 ## Operations
 
