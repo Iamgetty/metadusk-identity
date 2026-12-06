@@ -1,0 +1,232 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { CUSTOMER_METADATA_STORE_CONTRACT_VERSION, CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } from './customer-metadata-store.mjs';
+
+const digest = value => createHash('sha256').update(value).digest('hex');
+const id = prefix => prefix + randomBytes(18).toString('base64url');
+const safe = value => typeof value === 'string' && value.length > 0 && value.length <= 512;
+const fail = (message, code) => Object.assign(new Error(message), { code });
+
+export const CUSTOMER_POSTGRES_METADATA_SCHEMA = `
+CREATE TABLE IF NOT EXISTS dii_customer_metadata (
+  tenant_id text NOT NULL,
+  namespace text NOT NULL,
+  record_id text NOT NULL,
+  owner_id text,
+  secret_hash text,
+  payload jsonb NOT NULL,
+  expires_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, namespace, record_id)
+);
+CREATE INDEX IF NOT EXISTS dii_customer_metadata_owner_idx
+  ON dii_customer_metadata (tenant_id, namespace, owner_id);
+CREATE INDEX IF NOT EXISTS dii_customer_metadata_expiry_idx
+  ON dii_customer_metadata (expires_at) WHERE expires_at IS NOT NULL;
+`;
+
+/**
+ * Optional customer-owned PostgreSQL metadata/OAuth store.
+ * Schema application is deliberately customer-controlled; this factory never
+ * runs DDL or migrations. Every query is tenant-scoped.
+ */
+export async function createPostgresCustomerMetadataStore({ tenantId, env = process.env, pool, poolFactory } = {}) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId ?? '')) throw new TypeError('A valid customer tenant identifier is required.');
+  if (!pool) {
+    const connectionString = env.IDENTITY_CUSTOMER_METADATA_DATABASE_URL;
+    if (typeof connectionString !== 'string' || !connectionString) throw new TypeError('IDENTITY_CUSTOMER_METADATA_DATABASE_URL is required.');
+    if (typeof poolFactory === 'function') pool = await poolFactory({ connectionString, env });
+    else {
+      const { Pool } = await import('pg');
+      const url = new URL(connectionString);
+      const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+      pool = new Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000,
+        idleTimeoutMillis: 30000, ssl: local ? false : { rejectUnauthorized: true } });
+    }
+  }
+  if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') throw new TypeError('A customer-owned PostgreSQL pool is required.');
+  const tenant = tenantId;
+  let closed = false;
+  const q = async (sql, values = []) => {
+    if (closed) throw new Error('Customer metadata store is closed.');
+    return pool.query(sql, values);
+  };
+  const get = async (namespace, recordId) => {
+    if (!safe(recordId)) return null;
+    const { rows } = await q('SELECT payload, secret_hash FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace=$2 AND record_id=$3 AND (expires_at IS NULL OR expires_at>now())', [tenant, namespace, recordId]);
+    if (!rows[0]) return null;
+    return { ...rows[0].payload, ...(rows[0].secret_hash ? { secretHash: rows[0].secret_hash } : {}) };
+  };
+  const put = async (namespace, recordId, payload, { ownerId = null, secretHash = null, expiresAt = null } = {}) => {
+    await q(`INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,owner_id,secret_hash,payload,expires_at)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)
+      ON CONFLICT(tenant_id,namespace,record_id) DO UPDATE SET owner_id=EXCLUDED.owner_id,
+      secret_hash=EXCLUDED.secret_hash,payload=EXCLUDED.payload,expires_at=EXCLUDED.expires_at,updated_at=now()`,
+    [tenant, namespace, recordId, ownerId, secretHash, JSON.stringify(payload), expiresAt ? new Date(Number(expiresAt) * 1000) : null]);
+    return payload;
+  };
+  const list = async (namespace, ownerId) => {
+    const { rows } = await q('SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace=$2 AND owner_id=$3 AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC', [tenant, namespace, ownerId]);
+    return rows.map(row => row.payload);
+  };
+  const remove = async (namespace, recordId, ownerId = null) => {
+    const values = [tenant, namespace, recordId];
+    const owner = ownerId === null ? '' : (values.push(ownerId), ' AND owner_id=$4');
+    const { rowCount } = await q('DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace=$2 AND record_id=$3' + owner, values);
+    return rowCount === 1;
+  };
+  const verifySecret = (actual, supplied) => {
+    if (typeof actual !== 'string' || typeof supplied !== 'string') return false;
+    const a = Buffer.from(actual, 'hex'), b = Buffer.from(digest(supplied), 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+  const app = {
+    async create(input) {
+      if (!input || typeof input.name !== 'string' || !['public','confidential'].includes(input.type) ||
+          !Array.isArray(input.redirectUris) || !Array.isArray(input.scopes)) throw fail('Invalid application metadata.', 'INVALID_APPLICATION');
+      const clientId = id('mdi_app_'), clientSecret = input.type === 'confidential' ? randomBytes(32).toString('base64url') : null;
+      const record = { ...input, id: clientId, clientId, status: 'active', tokenVersion: 1, createdAt: new Date().toISOString() };
+      await put('applications', clientId, record, { ownerId: input.ownerIdentityId, secretHash: clientSecret ? digest(clientSecret) : null });
+      return { application: record, clientSecret };
+    },
+    async list(owner) { return list('applications', owner); },
+    async find(clientId) { const v = await get('applications', clientId); if (v) delete v.secretHash; return v; },
+    async authenticate(clientId, secret) {
+      const { rows } = await q("SELECT payload,secret_hash FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND payload->>'status'='active' AND (expires_at IS NULL OR expires_at>now())", [tenant, clientId]);
+      const row = rows[0]; if (!row || !verifySecret(row.secret_hash, secret)) return null;
+      return row.payload;
+    },
+    async rotate(clientId, owner) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND owner_id=$3 FOR UPDATE", [tenant, clientId, owner]);
+        if (!rows[0] || rows[0].payload.status !== 'active' || rows[0].payload.type !== 'confidential') { await client.query('COMMIT'); return null; }
+        const secret = randomBytes(32).toString('base64url'), record = { ...rows[0].payload, tokenVersion: (rows[0].payload.tokenVersion ?? 1) + 1, updatedAt: new Date().toISOString() };
+        await client.query('UPDATE dii_customer_metadata SET payload=$4::jsonb,secret_hash=$5,updated_at=now() WHERE tenant_id=$1 AND namespace=$2 AND record_id=$3', [tenant,'applications',clientId,JSON.stringify(record),digest(secret)]);
+        await client.query('COMMIT'); return { application: record, clientSecret: secret };
+      } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    },
+    async revoke(clientId, owner) { return remove('applications', clientId, owner); },
+  };
+  const organisations = {
+    async create(input) {
+      const orgId = id('mdi_org_');
+      const record = { id: orgId, name: input.name, ownerIdentityId: input.ownerIdentityId, status: 'active', createdAt: new Date().toISOString() };
+      await put('organisations', orgId, record, { ownerId: input.ownerIdentityId });
+      await put('memberships', orgId + ':' + input.ownerIdentityId, { organisationId: orgId, identityId: input.ownerIdentityId, role: 'owner', status: 'active' }, { ownerId: input.ownerIdentityId });
+      return record;
+    },
+    async find(orgId) { return get('organisations', orgId); },
+    async listForIdentity(identity) {
+      const { rows } = await q("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='memberships' AND record_id LIKE '%' || $2 AND payload->>'status'='active'", [tenant, ':' + identity]);
+      const records = [];
+      for (const row of rows) { const org = await get('organisations', row.payload.organisationId); if (org) records.push(org); }
+      return records;
+    },
+    async membership(orgId, identity) { return get('memberships', orgId + ':' + identity); },
+    async members(orgId) {
+      const { rows } = await q("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='memberships' AND record_id LIKE $2 AND payload->>'status'='active'", [tenant, orgId + ':%']);
+      return rows.map(row => row.payload);
+    },
+    async addMember(orgId, identity, role) {
+      if (!['member','admin'].includes(role)) throw fail('Invalid membership role.', 'INVALID_MEMBER_ROLE');
+      const org = await get('organisations', orgId); if (!org || org.status !== 'active') return null;
+      const key = orgId + ':' + identity;
+      const prior = await get('memberships', key); if (prior?.status === 'active') throw fail('Membership already exists.', 'MEMBERSHIP_EXISTS');
+      const record = { organisationId: orgId, identityId: identity, role, status: 'active' };
+      await put('memberships', key, record, { ownerId: org.ownerIdentityId }); return record;
+    },
+    async updateRole(orgId, identity, role) {
+      if (!['member','admin'].includes(role)) throw fail('Invalid membership role.', 'INVALID_MEMBER_ROLE');
+      const key = orgId + ':' + identity, prior = await get('memberships', key); if (!prior || prior.role === 'owner') return null;
+      const record = { ...prior, role }; await put('memberships', key, record, { ownerId: orgId }); return record;
+    },
+    async removeMember(orgId, identity) {
+      const key = orgId + ':' + identity, prior = await get('memberships', key);
+      if (!prior) return false; if (prior.role === 'owner') throw fail('Owner membership cannot be removed.', 'OWNER_ROLE_PROTECTED');
+      return remove('memberships', key);
+    },
+  };
+  const services = {
+    async create(input) {
+      const serviceId = id('mdi_svc_'), secret = randomBytes(32).toString('base64url');
+      const record = { ...input, id: serviceId, status: 'active', tokenVersion: 1 };
+      await put('serviceIdentities', serviceId, record, { ownerId: input.organisationId, secretHash: digest(secret) });
+      return { serviceIdentity: record, clientSecret: secret };
+    },
+    async find(serviceId) { const v = await get('serviceIdentities', serviceId); if (v) delete v.secretHash; return v; },
+    async authenticate(serviceId, secret) {
+      const { rows } = await q("SELECT payload,secret_hash FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND payload->>'status'='active'", [tenant, serviceId]);
+      const row = rows[0]; return row && verifySecret(row.secret_hash, secret) ? row.payload : null;
+    },
+    async rotate(serviceId, orgId) {
+      const record = await get('serviceIdentities', serviceId); if (!record || record.organisationId !== orgId || record.status !== 'active') return null;
+      const secret = randomBytes(32).toString('base64url'); record.tokenVersion = (record.tokenVersion ?? 1) + 1;
+      await put('serviceIdentities', serviceId, record, { ownerId: orgId, secretHash: digest(secret) });
+      return { serviceIdentity: record, clientSecret: secret };
+    },
+    async revoke(serviceId, orgId) {
+      const record = await get('serviceIdentities', serviceId); if (!record || record.organisationId !== orgId) return false;
+      record.status = 'revoked'; await put('serviceIdentities', serviceId, record, { ownerId: orgId }); return true;
+    },
+  };
+  const federation = {
+    async create(input) {
+      const existing = await this.findByAudience(input.audience); if (existing) throw fail('Resource audience already exists.', 'RESOURCE_AUDIENCE_EXISTS');
+      const resourceId = id('mdi_resource_'), record = { ...input, id: resourceId, status: 'active', createdAt: new Date().toISOString() };
+      await put('federation', resourceId, record, { ownerId: input.ownerIdentityId }); return record;
+    },
+    async list(owner) { return list('federation', owner); },
+    async find(resourceId) { return get('federation', resourceId); },
+    async findByAudience(audience) {
+      const { rows } = await q("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='federation' AND payload->>'audience'=$2 AND payload->>'status'='active' LIMIT 1", [tenant, audience]);
+      return rows[0]?.payload ?? null;
+    },
+    async revoke(resourceId, owner) {
+      const record = await get('federation', resourceId); if (!record || record.ownerIdentityId !== owner) return false;
+      record.status = 'revoked'; await put('federation', resourceId, record, { ownerId: owner }); return true;
+    },
+  };
+  const oauthState = {
+    contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION,
+    async getConsent(identityId, clientId) { const v = await get('consents', identityId + ':' + clientId); return v?.scopes ?? []; },
+    async saveConsent(identityId, clientId, scopes) { const key = identityId + ':' + clientId, old = await get('consents', key); const granted = [...new Set([...(old?.scopes ?? []), ...scopes])]; return put('consents', key, { identityId, clientId, scopes: granted, grantedAt: old?.grantedAt ?? new Date().toISOString() }); },
+    async createPending(key, record, expiresAt) { return put('pending', Buffer.from(key).toString('hex'), record, { expiresAt }); },
+    async consumePending(key, identityId) {
+      const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='pending' AND record_id=$2 AND owner_id=$3 AND expires_at>now() RETURNING payload", [tenant, Buffer.from(key).toString('hex'), identityId]);
+      return rows[0]?.payload ?? null;
+    },
+    async createAuthorizationCode(key, record) { return put('authorizationCodes', Buffer.from(key).toString('hex'), record, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
+    async getAuthorizationCodeChallenge(key, clientId, redirectUri) {
+      const { rows } = await q("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND expires_at>now()", [tenant, Buffer.from(key).toString('hex'), clientId, redirectUri]);
+      return rows[0]?.payload?.codeChallenge ?? null;
+    },
+    async redeemAuthorizationCode(key, clientId, redirectUri, expectedChallenge) {
+      const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND payload->>'codeChallenge'=$5 AND expires_at>now() RETURNING payload", [tenant, Buffer.from(key).toString('hex'), clientId, redirectUri, expectedChallenge]);
+      return rows[0]?.payload ?? null;
+    },
+    async recordIssuedToken(jti, identityId, clientId, expiresAt) {
+      return put('issuedTokens', jti, { jti, identityId, clientId }, { ownerId: identityId, expiresAt });
+    },
+    async isTokenRevoked(jti) { return (await get('revokedTokens', jti)) !== null; },
+    async revokeToken(jti, clientId, tokenUse, expiresAt) { return put('revokedTokens', jti, { jti, clientId, tokenUse }, { expiresAt }); },
+    async revokeConsent(identityId, clientId) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace IN ('consents','pending','authorizationCodes') AND (record_id=$2 OR owner_id=$3)", [tenant, identityId + ':' + clientId, identityId]);
+        await client.query('COMMIT'); return true;
+      } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    },
+    async createRefreshToken(record) { return put('refreshTokens', digest(record.tokenHash), record, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
+  };
+  return Object.freeze({
+    contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
+    applications: Object.freeze(app), organisations: Object.freeze(organisations),
+    serviceIdentities: Object.freeze(services), federation: Object.freeze(federation),
+    oauthState: Object.freeze(oauthState),
+    async healthCheck() { try { await q('SELECT 1'); return true; } catch { return false; } },
+    async close() { if (closed) return; closed = true; if (typeof pool.end === 'function') await pool.end(); },
+  });
+}
