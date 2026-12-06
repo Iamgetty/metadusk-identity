@@ -209,7 +209,7 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
         jti: randomBytes(24).toString('base64url'),
       });
     },
-    issueToken(accessAssertion) {
+    async issueToken(accessAssertion) {
       if (!await validateAccessAssertion(accessAssertion)) {
         throw Object.assign(new Error('Cloudflare Access workload authentication failed.'), { code: 'INVALID_CLIENT', status: 401 });
       }
