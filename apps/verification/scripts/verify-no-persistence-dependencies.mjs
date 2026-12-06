@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(root, 'src');
-const forbidden = /^(?:pg|postgres|postgresql|@prisma\\/client|prisma|mysql|mysql2|mariadb|mongodb|mongoose|sqlite3|better-sqlite3|@libsql\\/client|libsql|redis|ioredis|knex|sequelize|typeorm|drizzle-orm|kysely)$/;
-const importPattern = /(?:\\bfrom\\s*|\\bimport\\s*\\(|\\brequire\\s*\\()\\s*['"]([^'"]+)['"]/g;
+const forbidden = /^(?:pg|postgres|postgresql|@prisma\/client|prisma|mysql|mysql2|mariadb|mongodb|mongoose|sqlite3|better-sqlite3|@libsql\/client|libsql|redis|ioredis|knex|sequelize|typeorm|drizzle-orm|kysely)$/;
+const importPattern = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\()\s*['"]([^'"]+)['"]/g;
 
 function walk(directory) {
   const files = [];
@@ -14,7 +14,7 @@ function walk(directory) {
     const metadata = lstatSync(path);
     if (metadata.isSymbolicLink()) throw new Error('MTS source tree must not contain symbolic links.');
     if (entry.isDirectory()) files.push(...walk(path));
-    else if (entry.isFile() && /\\.(?:[cm]?js|tsx?)$/.test(entry.name)) files.push(path);
+    else if (entry.isFile() && /\.(?:[cm]?js|tsx?)$/.test(entry.name)) files.push(path);
   }
   return files;
 }
@@ -27,16 +27,17 @@ function packageName(specifier) {
 
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
-if (manifest.dependencies !== undefined && (typeof manifest.dependencies !== 'object' || Array.isArray(manifest.dependencies))) {
-  throw new Error('MTS dependency manifest is invalid.');
-}
-if (lock.packages?.['']?.dependencies && JSON.stringify(lock.packages[''].dependencies) !== JSON.stringify(manifest.dependencies ?? {})) {
-  throw new Error('MTS package manifest and lockfile dependency sets differ.');
-}
-const dependencies = Object.keys(manifest.dependencies ?? {});
-const forbiddenDependencies = dependencies.filter(name => forbidden.test(name) || name === 'node:sqlite');
-if (forbiddenDependencies.length) {
-  throw new Error('MTS must remain database-free; forbidden runtime dependency: ' + forbiddenDependencies.join(', '));
+const dependencyGroups = ['dependencies', 'devDependencies', 'optionalDependencies'];
+for (const group of dependencyGroups) {
+  const declared = manifest[group] ?? {};
+  const locked = lock.packages?.['']?.[group] ?? {};
+  if (JSON.stringify(Object.keys(declared).sort()) !== JSON.stringify(Object.keys(locked).sort())) {
+    throw new Error('MTS package manifest and lockfile ' + group + ' sets differ.');
+  }
+  const blocked = Object.keys(declared).filter(name => forbidden.test(name) || name === 'node:sqlite');
+  if (blocked.length) {
+    throw new Error('MTS must remain database-free; forbidden ' + group + ': ' + blocked.join(', '));
+  }
 }
 
 const violations = [];
@@ -50,6 +51,6 @@ for (const file of walk(sourceRoot)) {
   }
 }
 if (violations.length) {
-  throw new Error('MTS must remain database-driver-free:\\n' + violations.join('\\n'));
+  throw new Error('MTS must remain database-driver-free:\n' + violations.join('\n'));
 }
-process.stdout.write('MTS no-persistence boundary passed: no database drivers, ORM or database client dependencies/imports.\\n');
+process.stdout.write('MTS no-persistence boundary passed: no database drivers, ORMs or database client dependencies/imports.\n');
