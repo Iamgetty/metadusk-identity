@@ -27,7 +27,7 @@ const accessAssertion = (audience, issuer = 'https://lucky-hall-c3f1.cloudflarea
   return input + '.' + sign('RSA-SHA256', Buffer.from(input), accessKeyPair.privateKey).toString('base64url');
 };
 
-test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-lived tokens', () => {
+test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-lived tokens', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-'));
   chmodSync(directory, 0o700);
   const keyPath = join(directory, 'signing-key.pem');
@@ -54,7 +54,7 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(jwk.alg, 'ES384');
     assert.equal(jwk.crv, 'P-384');
 
-    const token = service.issueToken(accessAssertion('a'.repeat(64))).id_token;
+    const token = (await service.issueToken(accessAssertion('a'.repeat(64)))).id_token;
     const [header, payload, signature] = token.split('.');
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString('utf8')), {
