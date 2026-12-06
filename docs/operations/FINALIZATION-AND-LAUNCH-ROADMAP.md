@@ -55,7 +55,7 @@ Use one isolated, synthetic first-customer tenant. Do not use production custome
 
 ### Gate 3 — Qualify the actual deployment
 
-- [ ] Select and document the launch topology and accountable infrastructure owner. Do not assume existing TradeMate AWS resources are available or appropriate.
+- [ ] Select and document the launch topology and accountable infrastructure owner. TradeMate is now the selected first DII customer, and its existing private staging RDS instance is the customer-owned PostgreSQL integration target. This does not authorize use of TradeMate production data or make that database a Metadusk-owned dependency.
 - [ ] Prepare a dedicated isolated backend with approved host/container, IAM, secrets, network ingress/egress, TLS, origin restrictions and patching controls.
 - [ ] Verify the shared non-production backend deployment and its Cloudflare connection. Confirm DII and MTS route isolation, authenticated forwarding, readiness and origin restrictions; do not split the services into separate infrastructure merely to satisfy an obsolete hostname assumption.
 - [ ] Verify Cloudflare WAF/DDoS/rate controls and origin protection for the actual zone and plan.
@@ -112,12 +112,12 @@ Do not add unrelated product features, broaden the architecture, build a Metadus
 
 ## Current verified blockers — read-only recheck 2026-12-06
 
-- PR #141 is open, draft and unmerged. The code head `21ddf94980cd4968983b1c769e6770fb217aeb90` passed Verification platform CI run `47634045069` and synthetic staging smoke run `47634045104`. A later ledger-only commit `654b490aa66f2db7d18a0f6c94ed155c05e3cbd4` records infrastructure findings; its exact-head CI is being rerun. Complete all-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
+- PR #141 is open, not draft, and unmerged. Its current head is `54c71e37781f0d22409844eda3fb443540eccd6a`; Verification platform CI run `47692617695` and GitHub-hosted staging runtime smoke run `47692617693` both completed successfully on that exact head. GitHub currently shows no submitted reviews and no inline review threads. Complete file-by-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
 - Independent production assessment remains **NOT STARTED**. No signed independent report or production approval exists.
-- Real customer identity, metadata/OAuth state, signing/KMS/HSM and distributed rate-limiter integrations remain unqualified. CI synthetic adapters do not satisfy this gate.
+- TradeMate's customer-database authentication, metadata/OAuth state and PostgreSQL distributed rate-limiter adapters are implemented in the candidate; the new staging-only authentication conformance runner is included. None is qualified until the actual isolated TradeMate RDS migrations/roles/network path are verified and the redacted conformance reports pass. The PostgreSQL limiter is an accepted first-customer alternative to Redis/Valkey; Redis is not an additional prerequisite. The AWS account currently has no identified Ed25519 KMS signing key.
 - DII and MTS intentionally share the current non-production subdomain and backend environment. The current Worker routes the MTS path under `/mts`; this is an implementation detail to verify against the agreed shared-backend contract, not a requirement to create separate subdomains. A Metadusk-owned custom domain can be attached later when acquired; it is not a source-consolidation or non-production testing blocker.
 - The healthy `metadusk-identity-vpc` tunnel has historical OIDC ingress hostnames under `trademate.cfd`. Treat these as temporary cross-project configuration debt to resolve before exposing external OIDC flows; they are not a reason to split the shared DII/MTS backend or block non-production implementation. Do not mutate tunnel/DNS configuration without explicit approval. No Cloudflare resource was changed during the audit.
-- AWS eu-north-1 inventory shows a running `metadusk-mts-nonprod` EC2 host in the MTS non-production VPC and a separate MTS production VPC with private subnets but no production compute. No DII-specific backend, ECS cluster, Lambda function, EKS cluster, load balancer or CloudFormation stack was identified. TradeMate EC2/RDS resources are separate and must not be reused.
+- AWS eu-north-1 read-only inventory confirms the customer-owned `trademate-db` PostgreSQL 18.1 staging instance is available, private, encrypted and deletion-protected; the TradeMate staging backend EC2 is running in its VPC. The MTS non-production EC2 is also running and its SSM agent is online. The DII-to-RDS network path and live database schema/role state remain unverified. No TradeMate resource has been changed. All five discovered KMS keys are symmetric encryption keys; none is an Ed25519 SIGN_VERIFY key. No ElastiCache Redis/Valkey cluster was returned. Use the existing TradeMate PostgreSQL rate-limiter adapter instead of adding Redis.
 - DII production startup remains deliberately blocked by the production guard until approved customer providers and release controls are configured. MTS production verification POST remains deliberately disabled with HTTP 503 under the no-persistence release policy. MTS non-production host qualification does not equal MTS production readiness.
 - Privacy/legal acceptance, provider agreements/DPAs, named operational ownership, recovery exercises, independent security assessment, and explicit production deployment/route activation authorizations remain outstanding.
 
@@ -192,3 +192,34 @@ Delegated customer authentication now supports a provider-issued MFA challenge a
 Delegated account lifecycle now has a customer-owned adapter for 30-day deletion scheduling, current-MFA confirmation, password+MFA cancellation and fresh-session issuance. The adapter validates tenant-bound identities, schedule interval, session timestamps and active identity, and revokes invalid sessions. Customer-provider ownership blockers, retention/finalization, revocation of old sessions/refresh tokens/grants and atomic cancellation still require actual provider evidence.
 
 Exact code head 8e7ba40251d89bbf9f2999052f3eb7605eef19ab passed Verification platform CI 47644892740 and staging smoke 47644892741. These are synthetic checks, not customer-provider qualification. Independent security review, privacy/legal acceptance, operational ownership, recovery exercises and written production authorization remain release blockers.
+
+
+## 2026-12-06 — TradeMate first-customer implementation checkpoint
+
+The user selected TradeMate as DII's first customer. This supersedes older instructions in this roadmap and provider runbooks that prohibited use of TradeMate infrastructure. The selected resource is the existing customer-owned **staging** database only; it is not a DII-owned database and is never available to MTS.
+
+Verified read-only AWS findings in eu-north-1:
+- RDS `trademate-db`: PostgreSQL 18.1, status `available`, private endpoint, encrypted storage, 20 GiB allocated, one-day backup retention and deletion protection enabled. The resource is tagged TradeMate/Staging.
+- TradeMate staging backend EC2 and MTS non-production EC2 are running; both SSM agents report online. No host command was executed.
+- Five KMS keys were listed and described. They are symmetric encryption keys; no `ECC_NIST_EDWARDS25519` / `SIGN_VERIFY` key was identified.
+- No ElastiCache cache cluster was returned. The customer-owned PostgreSQL limiter adapter is available, so Redis/Valkey is not a launch prerequisite for the TradeMate profile.
+
+Verified GitHub findings:
+- PR #141 is open, not draft and unmerged; current head `54c71e37781f0d22409844eda3fb443540eccd6a`.
+- Exact-head Verification platform CI `47692617695` and Identity GitHub-hosted staging runtime smoke `47692617693` both passed.
+- No submitted PR reviews or inline review threads are recorded.
+
+Implementation completed in this candidate:
+- Added `npm run conformance:trademate-auth`, a staging/test-only conformance runner for the existing TradeMate customer authentication adapter. It requires a reserved `mdi-conformance-*` tenant, a synthetic `.invalid` email, explicit write authorization and protected credentials. It verifies TradeMate scrypt authentication, active/verified policy, session issuance, persistence, revocation and the MFA path when enabled. It revokes the synthetic session and emits a redacted report.
+- Added CLI safety tests proving production refusal and explicit-write-authorization requirements.
+- Updated the DII provider runbook and provider/authentication documentation to use TradeMate's existing customer-owned RDS, migration set 063/064/065 and dedicated `trademate_identity_login` / `trademate_identity` role model.
+- Documented PostgreSQL as the first-customer metadata and distributed rate-limit provider; no Redis service is to be provisioned for this integration.
+
+Still blocked (not inferred complete):
+- TradeMate database owner must confirm migrations 063/064/065 and role grants are applied on the isolated staging RDS. Repository presence of migrations is not proof of application.
+- DII staging workload-to-RDS private network reachability, TLS CA configuration and secret injection must be verified without exposing credentials.
+- Run the new authentication, metadata and rate-limiter conformance commands against the actual isolated staging database and retain redacted reports.
+- Provision/identify an approved Ed25519 KMS signing key and least-privilege workload role; existing symmetric encryption keys cannot be used for Ed25519 signing.
+- External OIDC issuer qualification, independent security/privacy/legal review, operational ownership, backup/restore and recovery exercises, and explicit production authorization remain separate launch gates.
+
+No database migration was applied, no AWS/Cloudflare resource or secret was changed, no host command was run, no deployment occurred, and no production environment was touched.
