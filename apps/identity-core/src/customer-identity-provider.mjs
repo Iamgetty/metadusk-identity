@@ -129,7 +129,7 @@ function validVerifiedSession(result) {
  * Password verification, account records and session persistence stay with the integrator.
  * Metadusk Identity only receives a customer-issued session token and approved public claims.
  */
-export function createCustomerIdentityServices({ provider, tenantId }) {
+export function createCustomerIdentityServices({ provider, tenantId, accountSecurityService = null }) {
   if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
     throw new TypeError('A valid customer tenant identifier is required.');
   }
@@ -175,6 +175,15 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     async login(credentials, requestContext = {}) {
       const rawResult = await providerCall(() => provider.authenticate(credentials, { ...context, request: requestContext }));
       if (rawResult === null) throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+      if (rawResult?.mfaRequired === true) {
+        if (!accountSecurityService || typeof accountSecurityService.completeMfaLogin !== 'function' ||
+            accountSecurityService.capabilities?.completeMfaLogin !== true ||
+            typeof rawResult.challengeToken !== 'string' || !SESSION_TOKEN_PATTERN.test(rawResult.challengeToken) ||
+            !Number.isInteger(rawResult.expiresIn) || rawResult.expiresIn < 30 || rawResult.expiresIn > 600) {
+          throw fail('Customer identity provider returned an invalid MFA challenge.', 'INVALID_CUSTOMER_MFA_CHALLENGE');
+        }
+        return { mfaRequired: true, challengeToken: rawResult.challengeToken, expiresIn: rawResult.expiresIn };
+      }
       let result;
       try {
         result = validSession(rawResult);
@@ -219,6 +228,19 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
         authTime: result.authTime,
         expiresAt: result.expiresAt,
       };
+    },
+    async completeMfaLogin(input, requestContext = {}) {
+      const challengeToken = input?.challengeToken;
+      const method = input?.method ?? 'totp';
+      const proof = input?.response ?? input?.code;
+      if (!accountSecurityService || typeof accountSecurityService.completeMfaLogin !== 'function') {
+        throw Object.assign(fail('Customer MFA login is not configured.', 'CAPABILITY_NOT_CONFIGURED'), { status: 501 });
+      }
+      const result = await accountSecurityService.completeMfaLogin(challengeToken, proof, method, requestContext);
+      if (!result) return null;
+      const identity = await identityService.getById(result.identity.id);
+      if (!identity || identity.status !== 'active') return null;
+      return { ...result, identity };
     },
     async logout(token, requestContext = {}) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return false;
