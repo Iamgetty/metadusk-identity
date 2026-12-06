@@ -67,5 +67,27 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
     federationRegistry: createDelegatedGroup(provider, 'federation', context),
     oauthStateStore,
     revocationStore: oauthStateStore,
+    oidcLoginStateStore: Object.freeze({
+      saveOidcLoginState: (...args) => {
+        if (typeof provider.saveOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
+        return provider.saveOidcLoginState(...args, context);
+      },
+      consumeOidcLoginState: (...args) => {
+        if (typeof provider.consumeOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
+        return provider.consumeOidcLoginState(...args, context);
+      },
+      saveOidcSession: (...args) => {
+        if (typeof provider.saveOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.saveOidcSession(...args, context);
+      },
+      getOidcSession: (...args) => {
+        if (typeof provider.getOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.getOidcSession(...args, context);
+      },
+      deleteOidcSession: (...args) => {
+        if (typeof provider.deleteOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.deleteOidcSession(...args, context);
+      },
+    }),
   });
 }
