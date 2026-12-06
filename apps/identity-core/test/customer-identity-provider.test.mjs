@@ -506,3 +506,24 @@ test('HTTP MFA login route forwards WebAuthn assertions and issues a session onl
   assert.equal(received.input.response.response.signature, 'BwgJ');
   assert.match(second.headers.get('set-cookie'), /__Host-mdi_session=/);
 });
+
+
+test('delegated customer MFA session is revoked if the identity is suspended before response', async () => {
+  const { provider } = fixture();
+  let revoked = false;
+  provider.getIdentity = async subject => ({ subject, email: 'person@example.com', status: 'suspended' });
+  provider.revokeSession = async token => { revoked = token === 'customer-mfa-session-token'.padEnd(48, 'x'); return true; };
+  const accountSecurityService = {
+    capabilities: { completeMfaLogin: true },
+    async completeMfaLogin() {
+      return { identity: { id: customerIdentityId('tenant-a', 'customer-user-1') },
+        token: 'customer-mfa-session-token'.padEnd(48, 'x'),
+        expiresAt: new Date(Date.now()+60_000).toISOString() };
+    },
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a', accountSecurityService });
+  assert.equal(await services.authenticationService.completeMfaLogin({
+    challengeToken: 'c'.repeat(43), method: 'totp', code: '123456',
+  }), null);
+  assert.equal(revoked, true);
+});
