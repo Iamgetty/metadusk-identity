@@ -11,7 +11,7 @@ const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 function protectedFile(path, label) {
-  if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096 || path.includes('\\0')) {
+  if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
     throw new TypeError(label + ' path must be absolute.');
   }
   let descriptor;
