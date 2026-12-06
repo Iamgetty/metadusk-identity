@@ -281,3 +281,17 @@ Latest implementation code head: `9000dd4882355a3dfd3b947b1c216bb026d40572`.
 - Verification platform CI run `47697448211`: passed. Identity Core tests, PostgreSQL integration, customer-auth CLI safety tests, pending/active/suspended/closed lifecycle tests, MTS isolated runtime, Compose, SDK/CLI, both parser architectures, secret/dependency/SBOM and production release-gate checks all passed.
 - Identity GitHub-hosted staging runtime smoke run `47697448187`: passed, including first-party PostgreSQL account-security integration and synthetic provider/OIDC/JWKS/authentication/session/revocation checks.
 - No live TradeMate RDS conformance has been run. The separate-VPC route, DII-only database egress, live migrations/roles, KMS Ed25519 key and DII-only KMS credential source remain outstanding.
+
+
+### TradeMate staging network and KMS provisioning — 2026-12-06
+
+Approved non-production AWS changes completed:
+- Created and accepted VPC peering `pcx-09061511f52e66112` between the DII/MTS host VPC (`10.80.0.0/16`) and TradeMate staging RDS VPC (`172.31.0.0/16`); enabled DNS resolution in both directions.
+- Added the DII host subnet route to the TradeMate VPC and the return route only to the DII host subnet `10.80.1.0/24`.
+- Added TCP 5432 egress from the DII/MTS host security group to the TradeMate VPC and RDS ingress from the DII host private IP `10.80.1.64/32`. No public RDS ingress or production network changes.
+- Provisioned two enabled `ECC_NIST_EDWARDS25519` `SIGN_VERIFY` KMS keys for tenant/namespace `trademate-staging`, tagged for `identity-signing`.
+- Created `MetaduskDIITradeMateKmsSignerRole` with OIDC trust restricted to the existing non-production DII issuer, audience `sts.amazonaws.com`, and subject `metadusk-dii-identity`. Its inline policy allows only DescribeKey, GetPublicKey, ListResourceTags and Sign on those two keys; Sign is restricted to `ED25519_SHA_512`. The MTS EC2 role was not changed.
+
+The DII-only egress implementation is being added to the existing PR #141 branch: DII remains on internal networks; only the fixed-destination database/STS proxy is attached to a separate egress bridge. The proxy does not accept arbitrary destinations and MTS/email relay are not attached to the database network. The customer Compose profile has not yet been deployed.
+
+Remaining customer-side tasks: verify/apply TradeMate migrations 063–065 using the TradeMate migration process; verify/create the restricted `trademate_identity_login` credential and role grants; create a secret containing only that DII login URL and the TradeMate TOTP key; install the RDS CA bundle; deploy the customer Compose profile in non-production; run actual authentication, metadata and rate-limiter conformance against the live staging RDS. No DB migrations, role/password changes, secret values or service deployments have been made.

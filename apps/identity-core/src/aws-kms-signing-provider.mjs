@@ -1,4 +1,6 @@
 import { createHash, createHmac, createPublicKey } from 'node:crypto';
+import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
+import { createAwsWebIdentityCredentialProvider } from './aws-web-identity-credentials.mjs';
 
 export const AWS_KMS_ED25519_PROVIDER_CONTRACT_VERSION = '1.0.0';
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -66,12 +68,24 @@ async function loadAwsCredentials(env, fetchImpl) {
 }
 function createKmsRestClient({ region, env, fetchImpl }) {
   let cachedCredentials = null;
+  const webIdentityRoleArn = env.IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN || null;
+  const webIdentityCredentials = webIdentityRoleArn
+    ? createAwsWebIdentityCredentialProvider({
+      region,
+      roleArn: webIdentityRoleArn,
+      oidc: createAwsWorkloadOidc({ env, fetchImpl }),
+      fetchImpl,
+      stsEndpoint: env.IDENTITY_KMS_STS_PROXY_URL,
+    })
+    : null;
   const endpointSuffix = region.startsWith('cn-') ? 'amazonaws.com.cn' : 'amazonaws.com';
   const host = 'kms.' + region + '.' + endpointSuffix;
   const endpoint = 'https://' + host + '/';
   async function credentials() {
     if (!cachedCredentials || cachedCredentials.expiration - Date.now() < 60000) {
-      cachedCredentials = await loadAwsCredentials(env, fetchImpl);
+      cachedCredentials = webIdentityCredentials
+        ? credentialShape(await webIdentityCredentials())
+        : await loadAwsCredentials(env, fetchImpl);
     }
     return cachedCredentials;
   }

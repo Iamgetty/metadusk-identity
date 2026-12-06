@@ -34,13 +34,13 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    const issuer = 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc';
+    const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
     const service = createAwsWorkloadOidc({
       env: {
         IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
         IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
         IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
       },
       clock: () => 1796400000,
       fetchImpl: accessKeyFetcher,
@@ -68,6 +68,16 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(verify('sha384', Buffer.from(header + '.' + payload), {
       key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
     }, Buffer.from(signature, 'base64url')), true);
+    const kmsToken = service.issueIdentityKmsToken();
+    const [kmsHeader, kmsPayload, kmsSignature] = kmsToken.split('.');
+    const kmsClaims = JSON.parse(Buffer.from(kmsPayload, 'base64url').toString('utf8'));
+    assert.equal(kmsClaims.iss, issuer);
+    assert.equal(kmsClaims.sub, 'metadusk-dii-identity');
+    assert.equal(kmsClaims.aud, 'sts.amazonaws.com');
+    assert.equal(kmsClaims.exp - kmsClaims.iat, 120);
+    assert.equal(verify('sha384', Buffer.from(kmsHeader + '.' + kmsPayload), {
+      key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
+    }, Buffer.from(kmsSignature, 'base64url')), true);
     const relay = service.signRelayAssertion('email_verification');
     const [relayHeader, relayPayload, relaySignature] = relay.split('.');
     const relayClaims = JSON.parse(Buffer.from(relayPayload, 'base64url').toString('utf8'));
@@ -122,7 +132,7 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
     };
     assert.throws(() => createAwsWorkloadOidc({
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'http://issuer.example/aws-email-oidc' },
-    }), /shared Metadusk Workers hostname/);
+    }), /canonical HTTPS URL/);
     chmodSync(keyPath, 0o644);
     assert.throws(() => createAwsWorkloadOidc({
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc' },
@@ -133,30 +143,26 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
 });
 
 
-test('AWS workload OIDC rejects issuer and token endpoints outside the shared Metadusk hostname', () => {
+test('AWS workload OIDC accepts the temporary customer-owned hostname for the shared staging deployment', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-domain-'));
   chmodSync(directory, 0o700);
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     const keyPath = join(directory, 'signing-key.pem');
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    const base = {
-      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
-      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
-    };
-    assert.throws(() => createAwsWorkloadOidc({
-      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc' },
-    }), /shared Metadusk Workers hostname/);
-    assert.throws(() => createAwsWorkloadOidc({
-      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
-        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token' },
-    }), /shared Metadusk Workers hostname/);
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+      },
+    });
+    assert.equal(service.issuer, 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
-
 
 test('AWS workload OIDC fails closed when Cloudflare Access signing keys are unavailable', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-access-keys-'));
@@ -232,6 +238,34 @@ test('AWS workload OIDC refreshes the Cloudflare Access JWKS when the signing ki
     const token = await service.issueToken(assertion);
     assert.equal(typeof token.id_token, 'string');
     assert.equal(fetchCount, 2);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('AWS workload OIDC uses only the fixed internal egress proxy when configured for Access keys', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-proxy-'));
+  chmodSync(directory, 0o700);
+  const keyPath = join(directory, 'signing-key.pem');
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    let requested;
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_ACCESS_KEYS_URL: 'http://dii-email-egress:8080/access/certs',
+      },
+      fetchImpl: async url => {
+        requested = String(url);
+        return Response.json({ keys: [accessJwk] });
+      },
+    });
+    assert.equal(await service.healthCheck(), true);
+    assert.equal(requested, 'http://dii-email-egress:8080/access/certs');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

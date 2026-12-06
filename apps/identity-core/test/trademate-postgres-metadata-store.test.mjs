@@ -48,9 +48,11 @@ test('metadata and OAuth state operations are tenant-scoped and use hashed proto
         TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://identity@private-rds/trademate',
         TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
         TRADEMATE_IDENTITY_PGSSLROOTCERT: caPath,
+        TRADEMATE_IDENTITY_PGSSL_SERVERNAME: 'trademate-db.example.test',
       },
       PoolClass: FakePool,
     });
+    assert.equal(FakePool.instance.options.ssl.servername, 'trademate-db.example.test');
     const created = await store.applications.create({
       ownerIdentityId: 'mdi_ext_subject', name: 'Sandbox client', type: 'confidential',
       redirectUris: ['https://client.example.test/callback'], scopes: ['openid'],

@@ -92,6 +92,10 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   const encryptionKeyHex = env.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY;
   const sslMode = env.TRADEMATE_IDENTITY_PGSSLMODE;
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
+  const sslServername = env.TRADEMATE_IDENTITY_PGSSL_SERVERNAME;
+  if (sslServername !== undefined && (typeof sslServername !== 'string' || !/^[A-Za-z0-9.-]{1,253}$/.test(sslServername))) {
+    throw new TypeError('TRADEMATE_IDENTITY_PGSSL_SERVERNAME must be a DNS hostname.');
+  }
   if (typeof connectionString !== 'string' || !connectionString.startsWith('postgres')) {
     throw new TypeError('TRADEMATE_IDENTITY_DATABASE_URL must be a customer-owned PostgreSQL connection URL.');
   }
@@ -110,7 +114,7 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   const Pool = PoolClass ?? (await import('pg')).Pool;
   const pool = new Pool({
     connectionString,
-    ssl: { rejectUnauthorized: true, ca },
+    ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) },
     max: 5,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,

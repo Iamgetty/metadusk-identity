@@ -72,6 +72,7 @@ test('TradeMate database provider enforces verify-full TLS and uses the shared c
         TRADEMATE_IDENTITY_DATABASE_URL: 'postgresql://identity_login:synthetic@db.example.test:5432/trademate',
         TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full',
         TRADEMATE_IDENTITY_PGSSLROOTCERT: caPath,
+        TRADEMATE_IDENTITY_PGSSL_SERVERNAME: 'trademate-db.example.test',
         IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'a'.repeat(64),
       },
       PoolClass: FakePool,
@@ -83,6 +84,7 @@ test('TradeMate database provider enforces verify-full TLS and uses the shared c
     });
     assert.equal(poolConfig.ssl.rejectUnauthorized, true);
     assert.equal(poolConfig.ssl.ca, ca);
+    assert.equal(poolConfig.ssl.servername, 'trademate-db.example.test');
     assert.equal(poolConfig.options, '-c role=trademate_identity');
     assert.equal(poolConfig.max, 5);
     assert.equal(await provider.healthCheck({ tenantId: 'trademate-sandbox' }), true);

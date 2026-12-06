@@ -132,7 +132,7 @@ Pass criteria: authorization-code exchange, PKCE S256, one-time state, nonce, ID
 ## 4. AWS KMS Ed25519 signing provider
 
 Preconditions:
-- Customer-owned AWS staging account and dedicated workload role.
+- Customer-owned AWS staging account and dedicated DII workload role. The non-production DII role `MetaduskDIITradeMateKmsSignerRole` has been created with a federated trust policy for the existing AWS OIDC provider, audience `sts.amazonaws.com`, and subject `metadusk-dii-identity`. It is separate from the MTS EC2 role.
 - Pre-provisioned, enabled KMS key(s) using `ECC_NIST_EDWARDS25519` and `SIGN_VERIFY`.
 - Exact tenant, namespace and purpose tags documented in `DII-CUSTOMER-PROVIDER-ADAPTERS.md`.
 - IAM limited to key-scoped DescribeKey, GetPublicKey, ListResourceTags and Sign. Runtime must not have CreateKey or ScheduleKeyDeletion.
@@ -146,7 +146,8 @@ Required environment:
 - `IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE` exactly equal to the synthetic tenant.
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` set to the trusted absolute path of the provider factory module.
 - AWS region, active key ID, verify key IDs, and optional pre-provisioned next key ID supplied securely.
-- Prefer temporary workload credentials; do not create long-lived access keys for this exercise.
+- `IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN` set to the DII-only role; `IDENTITY_AWS_WORKLOAD_ISSUER` and the owner-only P-384 workload signing key path; `IDENTITY_KMS_STS_PROXY_URL=http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity`; `AWS_EC2_METADATA_DISABLED=true`.
+- The DII workload exchanges a short-lived OIDC token with subject `metadusk-dii-identity` for temporary STS credentials through the fixed internal egress proxy. Set `IDENTITY_AWS_WORKLOAD_ACCESS_KEYS_URL=http://dii-email-egress:8080/access/certs` so DII obtains Cloudflare Access JWKS through the existing restricted email egress proxy rather than direct internet access. The MTS EC2 instance profile is not used and receives no KMS permissions. Do not create long-lived access keys.
 
 Run:
 
@@ -195,3 +196,6 @@ For each provider, store a signed or access-controlled evidence record containin
 A provider is not qualified if its command was not run against the actual isolated staging provider, if any check failed, or if evidence is missing. Unit tests, mocks, GitHub CI, and local emulators are supporting evidence only.
 
 Production remains blocked pending real-provider staging reports for the selected customer profile, independent security/privacy review, legal/privacy acceptance, documented operational ownership and recovery/rotation exercises, and explicit written production authorization. For TradeMate, the customer-owned PostgreSQL adapter can provide metadata and distributed rate limiting; Redis/Valkey is not separately required if the TradeMate PostgreSQL limiter passes. Do not merge or deploy solely because this runbook or the automated checks pass.
+
+
+Customer staging deployment file: `apps/identity-core/deploy/docker-compose.trademate-customer.yml`. It mounts only the RDS CA bundle and the DII OIDC signing key into the identity container. The root-owned env file `/etc/metadusk-identity/trademate-customer.env` must contain only the TradeMate identity DB URL, TradeMate TOTP encryption key, and non-secret Cloudflare Access audience value. Do not copy the first-party database credentials into it. The connection URL must target the internal `dii-db-egress:5432` TCP proxy, while `TRADEMATE_IDENTITY_PGSSL_SERVERNAME` remains the actual RDS endpoint so the client verifies the RDS certificate end-to-end.
