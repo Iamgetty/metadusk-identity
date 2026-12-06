@@ -223,7 +223,49 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
         await client.query('COMMIT'); return true;
       } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     },
-    async createRefreshToken(record) { return put('refreshTokens', digest(record.tokenHash), record, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
+    async createRefreshToken(record) { return put('refreshTokens', digest(record.tokenHash), { ...record, consumed: false, revoked: false }, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
+    async rotateRefreshToken({ tokenHash, newTokenHash, expiresAt, now, expectedClientId, requestedScopes }) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const key = digest(tokenHash), nextKey = digest(newTokenHash);
+        const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE", [tenant, key]);
+        const prior = rows[0]?.payload;
+        if (!prior || prior.clientId !== expectedClientId) { await client.query('COMMIT'); return { status: 'invalid' }; }
+        if (prior.consumed || prior.revoked) {
+          await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{revoked}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'familyId'=$2", [tenant, prior.familyId]);
+          await client.query("INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,payload,expires_at) SELECT $1,'revokedTokens',payload->>'jti',jsonb_build_object('jti',payload->>'jti','clientId',payload->>'clientId','tokenUse','oidc_access'),to_timestamp((payload->>'accessExpiresAt')::double precision) FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'familyId'=$2 AND payload ? 'jti' ON CONFLICT(tenant_id,namespace,record_id) DO NOTHING", [tenant, prior.familyId]);
+          await client.query('COMMIT'); return { status: 'replay' };
+        }
+        if (Number(prior.expiresAt) <= now) { await client.query('COMMIT'); return { status: 'expired' }; }
+        if (Array.isArray(requestedScopes) && requestedScopes.some(scope => !prior.scopes.includes(scope))) { await client.query('COMMIT'); return { status: 'invalid_scope' }; }
+        await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{consumed}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2", [tenant, key]);
+        const rotated = { ...prior, consumed: false, revoked: false, expiresAt };
+        await client.query("INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,owner_id,payload,expires_at) VALUES($1,'refreshTokens',$2,$3,$4::jsonb,to_timestamp($5))", [tenant, nextKey, prior.identityId, JSON.stringify(rotated), expiresAt]);
+        await client.query('COMMIT');
+        return { status: 'rotated', familyId: prior.familyId, identityId: prior.identityId, clientId: prior.clientId, scopes: prior.scopes, authTime: prior.authTime, clientVersion: prior.clientVersion ?? 1 };
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    },
+    async revokeRefreshToken(tokenHash, clientId) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE", [tenant, digest(tokenHash)]);
+        const prior = rows[0]?.payload;
+        if (!prior || prior.clientId !== clientId) { await client.query('COMMIT'); return false; }
+        await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{revoked}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'familyId'=$2", [tenant, prior.familyId]);
+        await client.query('COMMIT'); return true;
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    },
+    async listConsents(identityId) {
+      const { rows } = await q("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='consents' AND payload->>'identityId'=$2", [tenant, identityId]);
+      const output = [];
+      for (const row of rows) {
+        const application = await get('applications', row.payload.clientId);
+        if (application?.status === 'active') output.push({ clientId: row.payload.clientId, clientName: application.name, scopes: row.payload.scopes ?? [], grantedAt: row.payload.grantedAt ?? null });
+      }
+      return output;
+    },
     async saveOidcLoginState(stateHash, record, expiresAt) { return put('oidcLoginState', stateHash, record, { ownerId: record.tenantId, expiresAt }); },
     async consumeOidcLoginState(stateHash) {
       const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='oidcLoginState' AND record_id=$2 AND expires_at>now() RETURNING payload", [tenant, stateHash]);
