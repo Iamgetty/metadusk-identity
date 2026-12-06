@@ -151,3 +151,18 @@ The new CLI tests verify production refusal, missing authorization and invalid/m
 
 
 The guarded CLI requires an absolute trusted module path and validates the reserved tenant and synthetic subject before importing the provider module. It creates two distinct limiter clients from the same factory and alternates concurrent requests across them. Both clients must pass health checks and observe the same atomic subject/IP counters. Two independent in-memory stores fail this cross-client test. The CLI closes both clients when supported. This improves independent-client qualification but is not a substitute for running separate OS processes/instances against the real shared authority and retaining restart/failover evidence.
+
+
+## WebAuthn provider qualification
+
+Run `npm run conformance:webauthn` only in an isolated staging/test tenant. The command requires:
+- `NODE_ENV=staging|test`;
+- `IDENTITY_ALLOW_WEBAUTHN_CONFORMANCE_WRITES=true`;
+- an absolute trusted `IDENTITY_WEBAUTHN_CONFORMANCE_MODULE`;
+- `IDENTITY_CONFORMANCE_TENANT_ID` matching the reserved `mdi-conformance-*` pattern;
+- `IDENTITY_CONFORMANCE_WEBAUTHN_SUBJECT` matching a synthetic subject;
+- a fixture factory named `createCustomerWebAuthnConformanceFixture({tenantId, expectedSubject, env})` (or default export) returning the same tenant/subject, provider, positive registration/assertion vectors, at least four negative registration vectors, at least five negative assertion vectors, an expired challenge ID, and a callback confirming sessions are invalid after disablement.
+
+The runner exercises the same customer account-security adapter used by the HTTP service. It checks challenge creation and expiry, tenant/subject binding, concurrent single-use registration and disablement, replay rejection and session revocation. Negative vectors must be syntactically valid WebAuthn credentials signed/constructed for the synthetic RP but invalid in one security dimension (for example origin, challenge, RP ID hash, attestation policy, signature, user-verification requirement or authenticator counter). The customer provider is responsible for full WebAuthn cryptographic verification and policy enforcement; the adapter's structural input validation is not cryptographic verification.
+
+The harness emits only check IDs and random run IDs. Fixture material is best-effort cleared and the fixture's `close()` is called when present. Passing synthetic fixtures does not qualify the real provider until the command is run against the selected customer implementation and reviewed. It also does not replace independent WebAuthn protocol/security review.
