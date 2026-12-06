@@ -166,6 +166,14 @@ test('production readiness requires a private isolated parser socket', async () 
       const ready = await fetch(`http://127.0.0.1:${address.port}/health/ready`);
       assert.equal(ready.status, 200);
       assert.equal((await ready.json()).checks.parserIsolation, 'ok');
+
+      // A private socket inside a group/world-writable directory is not a
+      // trusted parser boundary, even when the socket itself is mode 0600.
+      chmodSync(directory, 0o777);
+      const unsafeDirectory = await fetch(`http://127.0.0.1:${address.port}/health/parser-ready`);
+      assert.equal(unsafeDirectory.status, 503);
+      assert.equal((await unsafeDirectory.json()).checks.parserSocket, 'unavailable');
+      chmodSync(directory, 0o700);
     } finally {
       await new Promise((resolve, reject) => withSocket.close(error => error ? reject(error) : resolve()));
     }
