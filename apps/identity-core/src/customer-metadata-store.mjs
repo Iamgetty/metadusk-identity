@@ -57,7 +57,15 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
   }
   validateCustomerMetadataStore(provider);
   const context = Object.freeze({ tenantId });
-  const oauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
+  const baseOauthStateStore = createDelegatedGroup(provider, 'oauthState', context);
+  const optionalOauthMethods = ['getAuthorizationCodeChallenge','createRefreshToken','rotateRefreshToken','revokeRefreshToken','listConsents'];
+  const oauthStateStore = Object.freeze({
+    ...baseOauthStateStore,
+    ...Object.fromEntries(optionalOauthMethods.map(method => [method, async (...args) => {
+      if (typeof provider.oauthState?.[method] !== 'function') throw new TypeError('Customer OAuth state store must implement ' + method + '().');
+      return provider.oauthState[method](...args, context);
+    }])),
+  });
   const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
   return Object.freeze({
     healthCheck,
