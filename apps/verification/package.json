@@ -8,8 +8,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
-    "test": "npm run build && node --test --test-timeout=30000 --test-concurrency=1 --test-reporter=spec dist/*.test.js",
-    "package:ocr-assets": "node scripts/package-tesseract-assets.mjs"
+    "test": "npm run check:no-persistence && npm run build && node --test --test-timeout=30000 --test-concurrency=1 --test-reporter=spec dist/*.test.js",
+    "package:ocr-assets": "node scripts/package-tesseract-assets.mjs",
+    "check:no-persistence": "node scripts/verify-no-persistence-dependencies.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
