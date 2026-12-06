@@ -42,7 +42,7 @@ test('Redis limiter rejects missing tenant namespace and malformed HMAC key', as
   await assert.rejects(createRedisAccountSecurityRateLimiter({
     env: { IDENTITY_RATE_LIMIT_REDIS_URL: 'redis://localhost', IDENTITY_RATE_LIMIT_HMAC_KEY: 'short', IDENTITY_RATE_LIMIT_TENANT_ID: 'tenant-a' },
     client: { eval() {}, ping() {} },
-  }), /HMAC key/);
+  }), /base64url key/);
 });
 
 test('AWS KMS Ed25519 adapter signs RAW input and rotates only to a pre-provisioned tagged key', async () => {
