@@ -88,6 +88,14 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
         if (typeof provider.deleteOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
         return provider.deleteOidcSession(...args, context);
       },
+      saveOidcIdentity: (...args) => {
+        if (typeof provider.saveOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
+        return provider.saveOidcIdentity(...args, context);
+      },
+      getOidcIdentity: (...args) => {
+        if (typeof provider.getOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
+        return provider.getOidcIdentity(...args, context);
+      },
     }),
     close: async () => {
       if (typeof provider.close === 'function') await provider.close();
