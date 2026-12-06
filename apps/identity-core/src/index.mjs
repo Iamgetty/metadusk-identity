@@ -22,6 +22,7 @@ import { migrate } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerDatabaseAuthenticationServices } from './customer-database-authentication.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
+import { createCustomerAccountDeletionServices } from './customer-account-deletion.mjs';
 import { createFirstPartyAccountSecurityService } from './first-party-account-security.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
@@ -44,7 +45,8 @@ async function loadCustomerIdentityServices() {
     throw new Error('Self-hosted profile requires customer identity provider healthCheck().');
   }
   const accountSecurityService = createCustomerAccountSecurityServices({ provider, tenantId });
-  return { ...createCustomerIdentityServices({ provider, tenantId, accountSecurityService }), accountSecurityService };
+  const accountDeletionService = createCustomerAccountDeletionServices({ provider, tenantId });
+  return { ...createCustomerIdentityServices({ provider, tenantId, accountSecurityService, accountDeletionService }), accountSecurityService, accountDeletionService };
 }
 
 async function loadCustomerDatabaseAuthenticationServices() {
@@ -201,8 +203,10 @@ async function main() {
       emailDelivery,
     })
     : null;
+  const accountDeletionService = customerServices?.accountDeletionService ??
+    (authority === 'metadusk' ? persistence?.accountDeletion : undefined);
   const authenticationService = customerServices?.authenticationService ??
-    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity, accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined });
+    new AuthenticationService({ identityRepository, identityService, sessions, accountSecurityService: firstPartyAccountSecurity, accountDeletionService });
   const applicationRegistry = customerMetadata?.applicationRegistry ?? persistence?.applicationRegistry ?? new InMemoryApplicationRegistry();
   const organisationRegistry = customerMetadata?.organisationRegistry ?? persistence?.organisationRegistry ?? new InMemoryOrganisationRegistry();
   const organisationService = new OrganisationService(organisationRegistry, identityService);
@@ -237,7 +241,7 @@ async function main() {
     applicationRegistry, organisationRegistry, organisationService, serviceIdentityRegistry,
     readinessCheck,
     accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity,
-    accountDeletionService: authority === 'metadusk' ? persistence?.accountDeletion : undefined,
+    accountDeletionService,
     accountSecurityRateLimiter,
     authorizationService, oauthServer, oidcServer, awsWorkloadOidc,
   });
