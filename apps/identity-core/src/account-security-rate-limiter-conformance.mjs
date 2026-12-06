@@ -125,3 +125,50 @@ export async function runAccountSecurityRateLimiterConformance({
 
   return report();
 }
+
+
+/**
+ * Verifies that an account-security subject counter survives termination of
+ * the process holding the first provider client. The replacement client must
+ * connect to the same customer-owned authority and observe the prior limit.
+ */
+export async function runAccountSecurityRateLimiterRestartConformance({
+  limiter, restartLimiterFactory, tenantId, expectedSubject, allowTestWrites = false,
+}) {
+  const checks = [];
+  const record = (id, passed, detail) => checks.push(Object.freeze({ id, passed: passed === true, detail }));
+  const report = () => Object.freeze({ passed: checks.length > 0 && checks.every(x => x.passed), checks: Object.freeze([...checks]) });
+  if (allowTestWrites !== true || typeof tenantId !== 'string' || !SYNTHETIC_TENANT.test(tenantId) ||
+      typeof expectedSubject !== 'string' || !SYNTHETIC_SUBJECT.test(expectedSubject) ||
+      typeof limiter !== 'function' || typeof restartLimiterFactory !== 'function') {
+    record('restart-test-authorization', false,
+      'A reserved synthetic tenant/subject, explicit write authorization and process replacement factory are required.');
+    return report();
+  }
+  const subject = tenantId + ':' + expectedSubject + ':restart:' + randomUUID();
+  const address = index => TEST_NET_PREFIX + (index + 1);
+  try {
+    const before = await Promise.all(Array.from({ length: 5 }, (_, index) => limiter({
+      action: 'password_reset_request', subject, requestContext: { ipAddress: address(index) },
+    })));
+    record('restart-counter-seeding', before.every(value => value === true),
+      'Five synthetic password-reset requests establish a subject counter below the provider threshold.');
+    const replacement = await restartLimiterFactory();
+    if (typeof replacement !== 'function' || typeof replacement.healthCheck !== 'function' ||
+        await replacement.healthCheck() !== true) {
+      record('restart-provider-health', false, 'The replacement process did not reconnect to a healthy provider.');
+      return report();
+    }
+    record('restart-provider-health', true, 'The replacement process reconnected to a healthy provider.');
+    const after = await replacement({
+      action: 'password_reset_request', subject,
+      requestContext: { ipAddress: TEST_NET_PREFIX + '250' },
+    });
+    record('restart-counter-durability', after === false,
+      'The replacement process observes the pre-restart subject counter and denies the next request.');
+  } catch {
+    record('restart-counter-durability', false,
+      'The rate-limit counter did not survive provider process replacement or the authority became unavailable.');
+  }
+  return report();
+}
