@@ -10,7 +10,7 @@ import { authorizeStatelessVerification, StatelessAuthorizationError } from './s
 import { requiredScopeForProduct } from './scope-catalogue.js';
 import { executeStatelessVerification } from './stateless-verification.js';
 import { VerificationRequestValidationError, isVerificationKindSupportedByProduct } from './request-validation.js';
-import { EvidenceParserUnavailableError } from './evidence-validation-process.js';
+import { EvidenceParserUnavailableError, isTrustedParserSocket } from './evidence-validation-process.js';
 import { CoverageUnavailableError, isCoverageReviewCurrent, validateCoverageRegistry, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
@@ -157,18 +157,10 @@ async function parserSocketReadiness(): Promise<'ok' | 'not_configured' | 'unava
   const socketPath = process.env.METADUSK_PARSER_SOCKET;
   if (typeof socketPath !== 'string' || !socketPath.startsWith('/') ||
       socketPath.length === 0 || Buffer.byteLength(socketPath) > 107 ||
-      socketPath.trim() !== socketPath || socketPath.includes('\\0')) {
+      socketPath.trim() !== socketPath || socketPath.includes(String.fromCharCode(0))) {
     return 'not_configured';
   }
-  try {
-    const socket = await lstat(socketPath);
-    // The socket must be an actual AF_UNIX socket and inaccessible to
-    // group/other users. The systemd reference unit creates it as mode 0600.
-    if (!socket.isSocket() || (socket.mode & 0o077) !== 0) return 'unavailable';
-    return 'ok';
-  } catch {
-    return 'unavailable';
-  }
+  return isTrustedParserSocket(socketPath) ? 'ok' : 'unavailable';
 }
 
 function requestId(): string { return crypto.randomUUID(); }
