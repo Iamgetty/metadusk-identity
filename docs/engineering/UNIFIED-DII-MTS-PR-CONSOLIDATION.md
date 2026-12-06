@@ -609,3 +609,32 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Exact-head staging smoke run `47644892741` passed both synthetic provider runtime/HTTP smoke and first-party PostgreSQL account-security integration.
 - CI evidence is synthetic/repository validation. No real customer identity, metadata/OAuth, signing/KMS/HSM, rate-limiter or account-lifecycle provider has been qualified. No real host/region failover, backup/restore, independent security assessment or legal acceptance was completed.
 - No backend deployment, provider activation, merge, AWS/Cloudflare mutation, DNS/tunnel change, secret or IAM change occurred.
+
+## 2026-12-06 — customer provider adapter implementation batch
+
+- Consolidation PR: #141 (still draft/open; not merged).
+- Integration branch head at this update: `20e5115f8585e0c35dbf50073b91e109a42060a6`.
+- Exact-head Verification platform CI run: `47653135073` (queued at this ledger update; do not treat as passed).
+- Prior head `d73d9bdaaf42c8d591197bd86ed38af46da66c5f` completed identity-core tests, service tests, both SDK typechecks/build tests, and secret/dependency/SBOM checks successfully. Its MTS production-image job was cancelled when a newer commit superseded it; this is not exact-head evidence.
+
+### Implemented source
+
+- OIDC authorization-code + PKCE provider: discovery, JWKS/RS256 ID-token validation, state single-use, nonce, userinfo/introspection, encrypted PKCE verifier and upstream access-token storage, customer session verification and revocation.
+- OIDC HTTP authorize/callback routes; password login is explicitly disabled in OIDC mode.
+- Interactive, staging/test-only OIDC conformance runner using a loopback callback and reserved synthetic tenant; it verifies the synthetic subject and cleans up the session/identity snapshot.
+- Optional customer-owned PostgreSQL metadata adapter: tenant-keyed registries, RLS forced at table level, transaction-local tenant context, atomic authorization-code/pending-state consumption, refresh-token rotation/replay handling, consent/token revocation, OIDC state/session/identity snapshots, and explicit expiry cleanup. Schema is supplied for customer-controlled application; runtime does not migrate it.
+- AWS KMS Ed25519 signer: native SigV4/workload credential chain, tenant/purpose key-tag checks, RAW Ed25519 signing, local signature verification through the managed signer, and rotation to a pre-provisioned next key. No key creation/deletion is performed.
+- Redis/Valkey rate limiter: native RESP/TLS client, HMAC-derived tenant/action/subject/IP keys, atomic Lua subject+IP limits, cross-process shared authority and fail-closed behavior.
+- Tests added for OIDC provider and HTTP flow, PostgreSQL RLS/atomic state, AWS KMS signing/SigV4, and Redis RESP/Lua behavior.
+
+### Main files
+
+`apps/identity-core/src/oidc-authorization-code-provider.mjs`, `apps/identity-core/src/postgres-customer-metadata-store.mjs`, `apps/identity-core/src/customer-metadata-store.mjs`, `apps/identity-core/src/aws-kms-signing-provider.mjs`, `apps/identity-core/src/redis-account-security-rate-limiter.mjs`, `apps/identity-core/src/index.mjs`, `apps/identity-core/src/http-server.mjs`, `apps/identity-core/sql/customer-metadata-store.sql`, `apps/identity-core/scripts/run-oidc-authorization-code-conformance.mjs`, `apps/identity-core/test/managed-provider-adapters.test.mjs`, `apps/identity-core/test/oidc-http-routes.test.mjs`, `apps/identity-core/test/postgres-integration.test.mjs`, `docs/providers/DII-CUSTOMER-PROVIDER-ADAPTERS.md`.
+
+### Remaining gates
+
+- No real customer IdP, customer database, AWS KMS key, or Redis/Valkey endpoint has been supplied or activated. Unit/integration tests do not qualify those real services.
+- Run the OIDC interactive conformance runner with an approved synthetic staging account; run the existing metadata, signing and rate-limiter conformance commands against isolated customer staging resources.
+- Obtain independent security/privacy review, operational recovery/rotation evidence, legal/privacy acceptance, and explicit written production authorization.
+- No AWS/Cloudflare/IAM/DNS/secret mutation, provider activation, paid resource, deployment, merge, or original-PR closure was performed in this batch.
+- DII remains database-optional; PostgreSQL is customer-owned and opt-in. MTS remains stateless and database-free.
