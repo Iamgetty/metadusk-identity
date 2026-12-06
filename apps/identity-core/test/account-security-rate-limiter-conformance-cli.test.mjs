@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,10 @@ test('rate-limiter conformance CLI is staging-only and requires explicit synthet
   const directory = mkdtempSync(join(tmpdir(), 'mdi-rate-limit-conformance-'));
   const modulePath = join(directory, 'provider.mjs');
   const scriptPath = fileURLToPath(new URL('../scripts/run-account-security-rate-limiter-conformance.mjs', import.meta.url));
+  const markerPath = join(directory, 'provider-loaded');
   writeFileSync(modulePath, `
+    import { writeFileSync } from 'node:fs';
+    writeFileSync(${JSON.stringify(markerPath)}, 'loaded');
     const buckets = new Map();
     export function createAccountSecurityRateLimiter() {
       const limiter = async ({ action, subject, requestContext }) => {
@@ -42,12 +45,20 @@ test('rate-limiter conformance CLI is staging-only and requires explicit synthet
     const denied = spawnSync(process.execPath, [scriptPath], { env, encoding: 'utf8' });
     assert.equal(denied.status, 1);
     assert.match(denied.stderr, /conformance failed/);
+    assert.equal(existsSync(markerPath), false);
     const production = spawnSync(process.execPath, [scriptPath], {
       env: { ...env, NODE_ENV: 'production', IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' },
       encoding: 'utf8',
     });
     assert.equal(production.status, 1);
     assert.match(production.stderr, /conformance failed/);
+    assert.equal(existsSync(markerPath), false);
+    const invalidTenant = spawnSync(process.execPath, [scriptPath], {
+      env: { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true', IDENTITY_CONFORMANCE_TENANT_ID: 'customer-live' },
+      encoding: 'utf8',
+    });
+    assert.equal(invalidTenant.status, 1);
+    assert.equal(existsSync(markerPath), false);
     const passed = spawnSync(process.execPath, [scriptPath], {
       env: { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' },
       encoding: 'utf8',
@@ -55,6 +66,7 @@ test('rate-limiter conformance CLI is staging-only and requires explicit synthet
     assert.equal(passed.status, 0, passed.stderr);
     const report = JSON.parse(passed.stdout);
     assert.equal(report.passed, true, JSON.stringify(report.checks.filter(item => !item.passed)));
+    assert.equal(existsSync(markerPath), true);
     assert.equal(passed.stdout.includes('mdi-conformance-cli'), false);
     assert.equal(passed.stdout.includes('synthetic-cli'), false);
   } finally {
