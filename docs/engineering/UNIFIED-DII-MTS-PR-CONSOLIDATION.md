@@ -110,16 +110,16 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 - [ ] Inspect full changed-file patches in per-file slices; earlier large patch output was truncated and is not a complete line-by-line review.
 - [ ] Capture missing comments/reviews/threads for #61, #52, #49, #56, #33 and #25.
 - [ ] Trace ancestry and commits of #61/#62/#63/#64/#65/#66.
-- [ ] Verify #62 test seam and customer DB isolation.
+- [x] Verify #62 test seam injection and customer DB adapter isolation through source review and synthetic tests; independent security review remains required.
 - [ ] Verify/fix #66 local cryptographic signature validation.
 - [ ] Redesign or exclude #63 until federated/short-lived gateway auth is qualified.
 - [ ] Rewrite #135 and reconcile #134 with optional-client-DB/database-free DII.
-- [ ] Inspect #139 for optional adapter-only applicability; remove mandatory first-party PostgreSQL production gate.
-- [ ] Integrate compatible #136/#137/#138/#140 changes after exact-head re-review.
-- [ ] Reconcile #119/#120/#123/#132 and their non-deployed status.
-- [ ] Reconcile #25/#33/#45/#49/#52 historical evidence.
+- [x] Inspect #139 and exclude mandatory first-party PostgreSQL production migration gate; optional adapter-only verifier is not yet required.
+- [x] Integrate #136/#137/#138/#140 selectively and validate with exact-head CI.
+- [x] Reconcile #119/#120/#123/#132 as read-only artifact/proposals; no deployment or IAM/host mutation.
+- [x] Reconcile #25/#33/#49/#52 historical evidence; #45 workflow change is superseded and not merged.
 - [ ] Add endpoint-by-endpoint DII DB-free and optional-client-DB capability matrix.
-- [ ] Add unified architecture contract and ADR/change history.
+- [x] Add unified DII/MTS architecture contract, repository AGENTS.md continuity rules and dated consolidation ledger.
 - [ ] Run full exact-head CI and independent review.
 - [ ] Open one consolidated draft PR; keep originals open until accepted/merged.
 
@@ -383,3 +383,13 @@ The following paths were read from each original PR's patch metadata. GitHub rem
 
 ### PR #25
 - docs/verification-platform/RELEASE-GATES.md
+
+
+### 2026-12-06 — exact-head validation completed
+
+- PR #141 exact head: 78b1e4dedf7fa3578df361902865b77e2c38bca2.
+- Verification platform CI run 47633696981 completed with every job successful: Identity Core tests, service typecheck/tests, MTS production-image isolated runtime qualification, self-hosted container/Compose validation, SDK and CLI tests, DII/MTS SDK typechecks, x86_64 and aarch64 parser seccomp, secret/dependency/SBOM checks, and the aggregate production-release gate.
+- Identity GitHub-hosted staging runtime smoke run 47633699744 completed successfully: synthetic provider runtime/HTTP smoke and first-party PostgreSQL account-security integration.
+- GitHub reported 14 check runs on exact head 78b1e4dedf7fa3578df361902865b77e2c38bca2; all 14 conclusions were success.
+- Current branch head at this validation point is 78b1e4dedf7fa3578df361902865b77e2c38bca2. Any subsequent commit invalidates the exact-head claim and must be rechecked.
+- Remaining open items are complete per-file/line-by-line review of the largest historical patches, full #64/#65 ancestry reconstruction, endpoint-by-endpoint capability matrix, independent review, final approval, and then merge/close-out of original PRs.
