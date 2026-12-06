@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runAccountSecurityRateLimiterConformance } from '../src/account-security-rate-limiter-conformance.mjs';
+import { runAccountSecurityRateLimiterConformance, runAccountSecurityRateLimiterRestartConformance } from '../src/account-security-rate-limiter-conformance.mjs';
 
 function startWorker(env) {
   const workerPath = fileURLToPath(new URL('./account-security-rate-limiter-worker.mjs', import.meta.url));
@@ -89,8 +89,26 @@ async function main() {
       allowTestWrites: true,
       requireHealthCheck: true,
     });
-    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
-    if (!report.passed) process.exitCode = 1;
+    const restartReport = await runAccountSecurityRateLimiterRestartConformance({
+      limiter: second.client,
+      tenantId,
+      expectedSubject,
+      allowTestWrites: true,
+      restartLimiterFactory: async () => {
+        await second.client.close();
+        const replacement = startWorker(process.env);
+        workers.push(replacement);
+        await replacement.ready;
+        return replacement.client;
+      },
+    });
+    const combined = Object.freeze({
+      runId: report.runId,
+      passed: report.passed && restartReport.passed,
+      checks: Object.freeze([...report.checks, ...restartReport.checks]),
+    });
+    process.stdout.write(JSON.stringify(combined, null, 2) + '\n');
+    if (!combined.passed) process.exitCode = 1;
   } finally {
     await Promise.all(workers.map(worker => worker.client.close().catch(() => { process.exitCode = 1; })));
   }
