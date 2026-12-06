@@ -70,6 +70,14 @@ Set:
 
 Use TLS, private network access, and a dedicated ACL user limited to the required key prefix and scripting/counter operations. The built-in client speaks Redis RESP over a fresh TLS-validated connection per operation; it uses a single Lua script to atomically increment subject and IP buckets across instances. Subject/IP identifiers are HMACed before being used as Redis keys. Unknown actions and Redis outages fail closed. Configure Redis persistence/replication and failover according to the customer's own durability requirements; the adapter itself does not configure them.
 
+The PostgreSQL metadata schema is provided at `apps/identity-core/sql/customer-metadata-store.sql` for customer-controlled application. Runtime startup never runs this schema. Use a customer-owned staging database and a synthetic tenant when qualifying the adapter.
+
+## 5. OIDC provider conformance
+
+Run `npm run conformance:oidc-provider` only against a staging/test issuer and a reserved synthetic tenant. Set `NODE_ENV=staging` (or `test`), `IDENTITY_OIDC_CONFORMANCE_APPROVED=true`, `IDENTITY_OIDC_ALLOW_LOOPBACK_REDIRECT=true`, `IDENTITY_CUSTOMER_TENANT_ID=mdi-conformance-<unique>`, `IDENTITY_OIDC_CONFORMANCE_EXPECTED_SUBJECT=<synthetic-subject>`, and `IDENTITY_OIDC_REDIRECT_URI=http://127.0.0.1:<port>/callback`. The normal HTTPS requirement remains in force outside this explicitly approved loopback conformance mode.
+
+The runner opens a local callback listener, prints the authorization URL, and waits for an operator to authenticate with the synthetic test account. It then checks authorization-code + PKCE, one-time state, nonce and ID-token signature, userinfo subject matching, durable session verification, and revocation. It revokes the test session and deletes the synthetic identity snapshot. Do not use a real user's account. The customer-owned metadata database must already have the supplied schema applied.
+
 ## Runtime mode
 
 The four built-in provider module values above are opt-in. Example environment configuration for delegated OIDC:
