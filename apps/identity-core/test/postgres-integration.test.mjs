@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import {
   createPostgresPool, PostgresIdentityRepository, PostgresSessionService, PostgresOrganisationRegistry,
   PostgresApplicationRegistry,
