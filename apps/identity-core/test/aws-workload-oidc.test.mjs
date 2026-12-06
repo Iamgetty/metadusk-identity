@@ -80,8 +80,10 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     }, Buffer.from(relaySignature, 'base64url')), true);
     await assert.rejects(() => service.issueToken('not-a-jwt'), /authentication failed/);
     await assert.rejects(() => service.issueToken(accessAssertion('wrong-audience')), /authentication failed/);
-    const forged = accessAssertion('a'.repeat(64)).replace(/.$/, 'A');
-    await assert.rejects(() => service.issueToken(forged), /authentication failed/);
+    const validAssertion = accessAssertion('a'.repeat(64));
+    const [validHeader, validPayload, validSignature] = validAssertion.split('.');
+    const changedSignature = (validSignature[0] === 'A' ? 'B' : 'A') + validSignature.slice(1);
+    await assert.rejects(() => service.issueToken(validHeader + '.' + validPayload + '.' + changedSignature), /authentication failed/);
     await assert.rejects(() => service.issueToken(accessAssertion('a'.repeat(64), 'https://attacker.cloudflareaccess.com')), /authentication failed/);
     await assert.rejects(() => service.issueToken(accessAssertion('a'.repeat(64), undefined, 1796399999)), /authentication failed/);
   } finally {
@@ -154,7 +156,7 @@ test('AWS workload OIDC fails closed when Cloudflare Access signing keys are una
         IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
       },
       clock: () => 1796400000,
-      fetchImpl: async () => new Response('unavailable', { status: 503 }),
+      fetchImpl: async () => { throw new Error('network unavailable'); },
     });
     await assert.rejects(
       () => service.issueToken(accessAssertion('a'.repeat(64))),
