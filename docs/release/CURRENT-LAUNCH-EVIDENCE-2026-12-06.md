@@ -127,3 +127,16 @@ PR [#135](https://github.com/Iamgetty/metadusk-identity/pull/135) proposes a doc
 - The selected profile must be explicit in environment templates, runtime guards, data-flow records and release evidence.
 
 No production database, key, IAM role, infrastructure or runtime has been created. The first-party DII production persistence and key-custody controls remain unqualified and are still launch blockers.
+
+
+### MTS production VPC detail
+
+A second read-only inspection of `metadusk-mts-production-vpc` found:
+
+- Two private subnets across `eu-north-1a` and `eu-north-1b`, both with public-IP assignment disabled.
+- Both subnet route tables have only the local routes plus IPv6 `::/0` through the egress-only Internet Gateway. There is no IPv4 default route, Internet Gateway attachment, NAT Gateway or VPC endpoint.
+- The dedicated `metadusk-mts-production-deny-by-default` security group has no ingress and allows only Cloudflare Tunnel TCP/UDP port 7844 to the listed Cloudflare IPv6 ranges.
+- The VPC's default security group is also present and permits all egress plus self-referencing ingress. A future production workload must be attached only to the reviewed dedicated security group; do not attach the default group. Verify effective security-group membership before any deployment.
+- This topology does not yet prove that the MTS host can reach all required artifact, update, monitoring and Smile ID endpoints. IPv4-only destinations and artifact delivery remain unresolved; no egress broadening is authorized by this observation.
+
+No routes, security groups, endpoints, subnets or compute were changed.
