@@ -47,7 +47,7 @@ async function main() {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     if (!report.passed) process.exitCode = 1;
   } finally {
-    clearSensitiveMemory(fixture.fixtures);
+    clearSensitiveValues(fixture.fixtures);
     if (typeof fixture.close === 'function') {
       try { await fixture.close(); } catch { process.exitCode = 1; }
     }
