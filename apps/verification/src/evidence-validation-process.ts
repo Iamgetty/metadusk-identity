@@ -23,7 +23,7 @@ function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
 }
 
 /** Verify the configured parser socket is a private, owner-controlled AF_UNIX endpoint. */
-function isTrustedParserSocket(socketPath: string): boolean {
+export function isTrustedParserSocket(socketPath: string): boolean {
   try {
     const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
     if (uid < 0) return false;
