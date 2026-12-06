@@ -108,7 +108,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/oauth2/federation/revoke'&&federationService){const form=await readForm(req),credentials=basicClient(req);if(!credentials||!await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret))return send(res,401,{error:{error:'invalid_client'}});return send(res,200,{revoked:await federationService.revokeAsync(form.get('token')??'',credentials.clientId)})}
   if(method==='POST'&&path==='/v1/account-recovery/requests'){const b=await readBody(req);if(!await limitAccountSecurity('password_reset_request',rateLimitSubject(b.email)))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Account recovery is not configured.'}});return send(res,202,await accountSecurityService.requestPasswordReset(b.email));}
   if(method==='POST'&&path==='/v1/account-recovery/complete'){const b=await readBody(req);if(!await limitAccountSecurity('password_reset_complete',rateLimitOpaqueSubject(b.token,'password-reset-token')))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Account recovery is not configured.'}});return send(res,200,await accountSecurityService.completePasswordReset(b.token,b.newPassword));}
-  if (method === 'POST' && path === '/v1/sessions/mfa') {
+  if (method === 'POST' && (path === '/v1/sessions/mfa' || path === '/v1/sessions/mfa/verify')) {
     const body = await readBody(req);
     const challengeSubject = rateLimitOpaqueSubject(body.challengeToken, 'mfa-login-challenge');
     if (!(await limitAccountSecurity('mfa_login', challengeSubject))) return;
