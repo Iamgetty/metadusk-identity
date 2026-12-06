@@ -134,6 +134,20 @@ test("backend failures return a generic 503 without exposing exception text", as
   assert.match(body, /dii_backend_unavailable/);
 });
 
+test("encoded path separators and NUL are rejected before DII/MTS routing", async () => {
+  let backendCalled = false;
+  const env = {
+    DII_BACKEND: { fetch: async () => { backendCalled = true; return new Response("unexpected"); } },
+    MTS_BACKEND: { fetch: async () => { backendCalled = true; return new Response("unexpected"); } },
+  };
+  for (const path of ["/mts%2Fv1/identities", "/mts%5Cv1/identities", "/v1/%00admin"]) {
+    const response = await worker.fetch(new Request("https://identity.example" + path), env);
+    assert.equal(response.status, 400, path);
+    assert.deepEqual(await response.json(), { error: "invalid_path" });
+  }
+  assert.equal(backendCalled, false);
+});
+
 test("MTS-prefixed requests route only to the MTS service and strip the public prefix", async () => {
   let seen;
   const env = {
