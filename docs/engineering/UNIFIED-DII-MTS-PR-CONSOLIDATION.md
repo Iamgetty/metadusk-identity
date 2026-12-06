@@ -521,3 +521,30 @@ Metadata CLI now requires staging/test, explicit write authorization, an absolut
 Latest implementation-head Verification platform CI run `47640411699` was pending when recorded (push event); no passing result is claimed for this head yet. Earlier exact head `7b1ae3772381848967abb28bcf08ac4f7005de37` passed Verification platform CI `47638330332` and staging smoke `47638330330`. The latest CLI changes are source-only; no provider was activated and no deployment/infrastructure was changed.
 
 Remaining Gate 2 work: run metadata and signing commands against actual customer-selected isolated providers; prove metadata durability/restart and cross-instance concurrency; verify non-exportable KMS/HSM custody, rotation overlap, revocation, outage and recovery. A synthetic fixture or green CI is not provider qualification.
+
+## 2026-12-06 — Cloudflare Access assertion and MTS parser readiness hardening
+
+### Implemented
+- Hardened DII AWS workload OIDC Access assertion validation: canonical base64url JWT segments, strict UTF-8 decoding, exact RS256/JWT header allow-list, exact Cloudflare Access issuer and application audience, required subject and issued-at, expiry/not-before checks, RSA signature length matching the selected key and cryptographic signature verification. Missing subject/issued-at and malformed signatures are rejected.
+- Hardened the workload signing-key file boundary: open without following symlinks, require a regular bounded file (maximum 16 KiB), owner UID and exact owner-only mode 0400/0600, and clear the read buffer even when key parsing fails.
+- Exported the MTS trusted AF_UNIX parser-socket validator and reused it in readiness. Readiness now verifies socket ownership/mode and the real, non-writable parent directory exactly as the parser execution path does; an unsafe directory reports unavailable rather than ready.
+- Added regression tests for missing Access JWT claims and unsafe parser socket directories.
+- Updated OIDC relay documentation and customer signing-provider CLI environment documentation.
+
+### Commits
+- 8af757005de1dbfeb6f8e68d193988a77567fa76 — strict Access assertion validation and protected signing-key file handling.
+- c366fb58f071af36c5eaa8d0faea6562fe497428 — Access JWT missing-claim regression tests.
+- 618a278fe485367ac95e692441fb62331a3c5103 — explicit NUL path validation.
+- 63d2a6675189b3b72b865c02d35ca939e2a09e23 — shared parser socket trust validator export.
+- 6d69889b12d27969afdac347fa4a86b3c90eedb4 — parser readiness uses runtime trust validator.
+- 1d138adc98f6ba4550af7ba936424ff98348cb60 — obsolete readiness import cleanup.
+- 3277585152b43b39fe05bce6f60b1d26254085fc — unsafe parser directory regression test.
+- 51429388625d205dd2567b4f9b047b2e02e58293 — corrected a duplicate test identifier found by CI.
+- 04a60169c9460b8164ef4b75077dadf482d81f58 — signing provider namespace documentation.
+
+### Validation
+- Intermediate Verification platform CI run 47640716967 exposed a test-module syntax error caused by a duplicate local variable name in the new Access JWT tests; the issue was isolated to the test fixture, corrected in 51429388625d205dd2567b4f9b047b2e02e58293, and re-run.
+- Exact code head 51429388625d205dd2567b4f9b047b2e02e58293 passed Verification platform CI run 47640816197 and Identity GitHub-hosted staging smoke run 47640816193.
+- CI passed Identity Core tests, service typecheck/tests, MTS production-image isolated runtime qualification, container/Compose validation, SDK/CLI, DII/MTS SDK typechecks, parser seccomp x86_64/aarch64, secret/dependency/SBOM checks and the production-release-gate check. Staging smoke passed synthetic provider HTTP/runtime checks and first-party PostgreSQL account-security integration.
+- A later documentation-only commit 04a60169c9460b8164ef4b75077dadf482d81f58 records the required signing namespace; exact-head checks for this docs-only head have not yet been run.
+- These are code and synthetic test results only. No live Cloudflare Access application, AWS workload OIDC configuration, KMS/HSM provider, MTS host, Worker, tunnel, DNS, secret or deployment was changed. Real provider and live-host qualification remain open.
