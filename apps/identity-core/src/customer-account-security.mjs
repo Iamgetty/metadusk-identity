@@ -44,6 +44,19 @@ export function createCustomerAccountSecurityServices({provider,tenantId}){
  const call=async(name,...args)=>{if(typeof provider[name]!=='function')throw fail('This account-security capability is not configured by the customer identity provider.','CAPABILITY_NOT_CONFIGURED',501);try{return await provider[name](...args,context)}catch{throw fail('Customer identity provider is unavailable.','CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE',503)}};
  const subjectFor=id=>{if(typeof id!=='string'||!id.startsWith('mdi_ext_'))throw fail('A valid customer identity is required.','INVALID_CUSTOMER_IDENTITY',400);const p=id.slice(8).split('.');if(p.length!==2)throw fail('A valid customer identity is required.','INVALID_CUSTOMER_IDENTITY',400);try{const t=Buffer.from(p[0],'base64url').toString(),s=Buffer.from(p[1],'base64url').toString();if(t!==tenantId||!s||Buffer.from(t).toString('base64url')!==p[0]||Buffer.from(s).toString('base64url')!==p[1])throw Error();return s}catch{throw fail('A valid customer identity is required.','INVALID_CUSTOMER_IDENTITY',400)}};
  return Object.freeze({
+  async verifyCurrentMfa(identityId,proof,method='totp') {
+   const subject=subjectFor(identityId);
+   if(!['totp','webauthn'].includes(method)||
+      !validMfaProof(method,proof,'disable')) {
+    throw fail('A valid current MFA proof is required.','INVALID_MFA_RESPONSE',400);
+   }
+   const result=await call('verifyCurrentMfa',subject,{method,proof});
+   if(!result||typeof result.required!=='boolean'||typeof result.verified!=='boolean'||
+      (!result.required&&result.verified!==true)) {
+    throw fail('Customer provider returned an invalid MFA verification result.','INVALID_MFA_RESPONSE',502);
+   }
+   return {required:result.required,verified:result.verified};
+  },
   async completeMfaLogin(challengeToken,proof,method='totp',requestContext={}) {
    if(typeof challengeToken!=='string'||!TOKEN.test(challengeToken)||
       !['totp','webauthn','recovery_code'].includes(method)||!(method==='recovery_code'?typeof proof==='string'&&RECOVERY_CODE.test(proof):validMfaProof(method,proof,'disable'))) {
