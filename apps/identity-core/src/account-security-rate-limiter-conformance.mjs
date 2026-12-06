@@ -15,6 +15,7 @@ const TEST_NET_PREFIX = '198.51.100.';
  */
 export async function runAccountSecurityRateLimiterConformance({
   limiter,
+  independentLimiter,
   tenantId,
   expectedSubject,
   allowTestWrites = false,
@@ -43,31 +44,36 @@ export async function runAccountSecurityRateLimiterConformance({
       'A reserved conformance tenant and a synthetic subject are required.');
     return report();
   }
-  if (typeof limiter !== 'function') {
-    record('provider-contract', false, 'The configured account-security rate limiter must be a function.');
+  if (typeof limiter !== 'function' || typeof independentLimiter !== 'function' ||
+      limiter === independentLimiter) {
+    record('provider-contract', false,
+      'Two distinct independent rate-limiter clients connected to the same customer-owned authority are required.');
     return report();
   }
   record('provider-contract', true,
-    'The configured account-security rate limiter exposes the required callable contract.');
+    'Two distinct independent rate-limiter clients expose the required callable contract.');
 
-  if (typeof limiter.healthCheck === 'function') {
-    try {
-      record('provider-health', (await limiter.healthCheck()) === true,
-        'The distributed rate-limiter health check must return exactly true.');
-    } catch {
-      record('provider-health', false, 'The distributed rate-limiter health check failed.');
+  for (const [clientName, client] of [['primary', limiter], ['independent', independentLimiter]]) {
+    if (typeof client.healthCheck === 'function') {
+      try {
+        record('provider-health-' + clientName, (await client.healthCheck()) === true,
+          'The ' + clientName + ' distributed rate-limiter client health check must return exactly true.');
+      } catch {
+        record('provider-health-' + clientName, false,
+          'The ' + clientName + ' distributed rate-limiter health check failed.');
+      }
+    } else {
+      record('provider-health-' + clientName, !requireHealthCheck,
+        requireHealthCheck ? 'A ' + clientName + ' distributed rate-limiter health check is required but not implemented.' :
+          'Optional ' + clientName + ' distributed rate-limiter health check is not implemented.');
     }
-  } else {
-    record('provider-health', !requireHealthCheck,
-      requireHealthCheck ? 'A distributed rate-limiter health check is required but not implemented.' :
-        'Optional distributed rate-limiter health check is not implemented.');
   }
 
   const address = () => TEST_NET_PREFIX + (randomBytes(1)[0] % 254 + 1);
   const subject = tenantId + ':' + expectedSubject + ':' + runId;
-  const invoke = async (action, key, ipAddress) => {
+  const invoke = async (action, key, ipAddress, client = limiter) => {
     try {
-      const result = await limiter({
+      const result = await client({
         action,
         subject: key,
         requestContext: { ipAddress },
@@ -80,8 +86,8 @@ export async function runAccountSecurityRateLimiterConformance({
 
   try {
     const loginAddress = address();
-    const loginResults = await Promise.all(Array.from({ length: 11 }, () =>
-      invoke('authentication_login', subject, loginAddress)));
+    const loginResults = await Promise.all(Array.from({ length: 11 }, (_, index) =>
+      invoke('authentication_login', subject, loginAddress, index % 2 === 0 ? limiter : independentLimiter)));
     const allowedLogins = loginResults.filter(value => value === true).length;
     const deniedLogins = loginResults.filter(value => value === false).length;
     record('authentication-login-atomic-limit', allowedLogins === 10 && deniedLogins === 1,
@@ -89,21 +95,23 @@ export async function runAccountSecurityRateLimiterConformance({
 
     const recoveryAddress = address();
     const recoveryResults = await Promise.all(Array.from({ length: 6 }, (_, index) =>
-      invoke('password_reset_request', subject + ':recovery:' + index, recoveryAddress)));
+      invoke('password_reset_request', subject + ':recovery:' + index, recoveryAddress,
+        index % 2 === 0 ? limiter : independentLimiter)));
     const allowedRecovery = recoveryResults.filter(value => value === true).length;
     const deniedRecovery = recoveryResults.filter(value => value === false).length;
     record('password-reset-ip-limit', allowedRecovery === 6 && deniedRecovery === 0,
       'Six distinct synthetic subjects remain below the configured per-IP password-reset threshold.');
 
     const recoverySubject = subject + ':same-recovery-subject';
-    const subjectRecovery = await Promise.all(Array.from({ length: 6 }, () =>
-      invoke('password_reset_request', recoverySubject, address())));
+    const subjectRecovery = await Promise.all(Array.from({ length: 6 }, (_, index) =>
+      invoke('password_reset_request', recoverySubject, address(),
+        index % 2 === 0 ? limiter : independentLimiter)));
     record('password-reset-subject-limit',
       subjectRecovery.filter(value => value === true).length === 5 &&
       subjectRecovery.filter(value => value === false).length === 1,
       'Six concurrent password-reset requests for one synthetic subject produce exactly five allowed and one denied result.');
 
-    const invalidActionRejected = await limiter({
+    const invalidActionRejected = await independentLimiter({
       action: 'mdi_conformance_invalid_action',
       subject,
       requestContext: { ipAddress: address() },
