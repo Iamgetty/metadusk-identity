@@ -59,6 +59,9 @@ Example shape only; placeholders are invalid and must never be deployed:
 
 ## Document and biometric flows
 The separate asynchronous Web API adapter requires all of:
+- `METADUSK_ASYNC_ADAPTER_ENABLED=false` by default. Set it to `true` only in an isolated sandbox after the exact partner-approved job type and image mapping have been independently checked.
+- The protected adapter JSON must include `partnerActivationConfirmed: true`, an opaque `partnerEvidenceRef`, a canonical UTC `partnerConfirmedAt` no older than 365 days, and `partnerConfirmedBy: "partner_admin"`. These fields attest to the exact configured country/job/image mapping; they must not contain personal data or credentials.
+- A missing, stale, future-dated, malformed or non-partner-admin evidence record blocks activation at process startup.
 - `METADUSK_ASYNC_ADAPTER_CONFIG_FILE`
 - `METADUSK_TENANT_CALLBACKS_FILE`
 - `METADUSK_CALLBACK_BASE_URL`
