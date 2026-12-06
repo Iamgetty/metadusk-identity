@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac, generateKeyPairSync, sign as signBytes } from 'node:crypto';
+import { createRedisAccountSecurityRateLimiter } from '../src/redis-account-security-rate-limiter.mjs';
+import { createOidcAuthorizationCodeProvider } from '../src/oidc-authorization-code-provider.mjs';
+import { createAwsKmsSigningKeyProvider } from '../src/aws-kms-signing-provider.mjs';
+import { ManagedEd25519SigningKeyStore } from '../src/managed-signing-key-store.mjs';
+
+const b64 = value => Buffer.from(value).toString('base64url');
+const key32 = b64(Buffer.alloc(32, 7));
+
+test('Redis limiter uses atomic subject/IP buckets, tenant namespace and fails closed', async () => {
+  const calls = [];
+  const client = {
+    async eval(script, options) { calls.push({ script, options }); return 1; },
+    async ping() { return 'PONG'; },
+    async quit() {},
+    isOpen: true,
+  };
+  const limiter = await createRedisAccountSecurityRateLimiter({
+    env: { IDENTITY_RATE_LIMIT_REDIS_URL: 'rediss://cache.example.test', IDENTITY_RATE_LIMIT_HMAC_KEY: key32, IDENTITY_RATE_LIMIT_TENANT_ID: 'tenant-a' },
+    client,
+  });
+  assert.equal(await limiter({ action: 'authentication_login', subject: 'email:private@example.test', requestContext: { ipAddress: '192.0.2.10' } }), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.keys.length, 2);
+  assert.ok(calls[0].options.keys.every(key => key.includes('mdi:rl:v1:')));
+  assert.equal(JSON.stringify(calls[0]).includes('private@example.test'), false);
+  assert.equal(await limiter({ action: 'unregistered_action', subject: 'opaque' }), false);
+  assert.equal(await limiter.healthCheck(), true);
+  await limiter.close();
+  assert.equal(await limiter({ action: 'authentication_login', subject: 'opaque' }), false);
+});
+
+test('Redis limiter rejects missing tenant namespace and malformed HMAC key', async () => {
+  await assert.rejects(createRedisAccountSecurityRateLimiter({
+    env: { IDENTITY_RATE_LIMIT_REDIS_URL: 'redis://localhost', IDENTITY_RATE_LIMIT_HMAC_KEY: key32 },
+    client: { eval() {}, ping() {} },
+  }), /TENANT_ID/);
+  await assert.rejects(createRedisAccountSecurityRateLimiter({
+    env: { IDENTITY_RATE_LIMIT_REDIS_URL: 'redis://localhost', IDENTITY_RATE_LIMIT_HMAC_KEY: 'short', IDENTITY_RATE_LIMIT_TENANT_ID: 'tenant-a' },
+    client: { eval() {}, ping() {} },
+  }), /HMAC key/);
+});
+
+test('AWS KMS Ed25519 adapter signs RAW input and rotates only to a pre-provisioned tagged key', async () => {
+  const { publicKey: publicA, privateKey: privateA } = generateKeyPairSync('ed25519');
+  const { publicKey: publicB, privateKey: privateB } = generateKeyPairSync('ed25519');
+  const keys = new Map([
+    ['key-a', { publicKey: publicA, privateKey: privateA }],
+    ['key-b', { publicKey: publicB, privateKey: privateB }],
+  ]);
+  const sent = [];
+  const client = {
+    async send(command) {
+      const name = command.constructor.name, input = command.input;
+      sent.push({ name, input });
+      const entry = keys.get(input.KeyId);
+      if (name === 'DescribeKeyCommand') return { KeyMetadata: { KeySpec: 'ECC_NIST_EDWARDS25519', KeyUsage: 'SIGN_VERIFY', Enabled: true, KeyState: 'Enabled' } };
+      if (name === 'GetPublicKeyCommand') return { KeySpec: 'ECC_NIST_EDWARDS25519', PublicKey: entry.publicKey.export({ format: 'der', type: 'spki' }) };
+      if (name === 'ListResourceTagsCommand') return { Tags: [
+        { TagKey: 'metadusk:tenant-id', TagValue: 'tenant-a' },
+        { TagKey: 'metadusk:key-namespace', TagValue: 'dii-staging' },
+        { TagKey: 'metadusk:purpose', TagValue: 'identity-signing' },
+      ] };
+      if (name === 'SignCommand') return { Signature: signBytes(null, input.Message, entry.privateKey) };
+      throw new Error('Unexpected KMS command');
+    },
+    destroy() {},
+  };
+  const provider = await createAwsKmsSigningKeyProvider({
+    env: { AWS_REGION: 'eu-north-1', IDENTITY_KMS_ACTIVE_KEY_ID: 'key-a',
+      IDENTITY_KMS_NEXT_KEY_ID: 'key-b', IDENTITY_KMS_VERIFY_KEY_IDS: 'key-a,key-b',
+      IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a', IDENTITY_KMS_KEY_NAMESPACE: 'dii-staging' },
+    client,
+  });
+  const store = new ManagedEd25519SigningKeyStore(provider);
+  const oldToken = await store.signClaims({ sub: 'before-rotation' });
+  assert.equal(store.verifyToken(oldToken).sub, 'before-rotation');
+  const newKid = await store.rotate();
+  assert.equal(newKid, 'key-b');
+  const newToken = await store.signClaims({ sub: 'after-rotation' });
+  assert.equal(store.verifyToken(newToken).sub, 'after-rotation');
+  assert.equal(store.verifyToken(oldToken).sub, 'before-rotation');
+  const signCall = sent.find(call => call.name === 'SignCommand');
+  assert.equal(signCall.input.MessageType, 'RAW');
+  assert.equal(signCall.input.SigningAlgorithm, 'ED25519_SHA_512');
+  await provider.close();
+});
+
+test('OIDC provider uses authorization code PKCE, nonce validation and customer-owned session state', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const now = Math.floor(Date.now() / 1000);
+  const store = { states: new Map(), sessions: new Map(), identities: new Map() };
+  Object.assign(store, {
+    async saveOidcLoginState(hash, value) { this.states.set(hash, value); },
+    async consumeOidcLoginState(hash) { const value = this.states.get(hash); this.states.delete(hash); return value ?? null; },
+    async saveOidcSession(hash, value) { this.sessions.set(hash, value); },
+    async getOidcSession(hash) { return this.sessions.get(hash) ?? null; },
+    async deleteOidcSession(hash) { return this.sessions.delete(hash); },
+    async saveOidcIdentity(subject, value) { this.identities.set(subject, value); },
+    async getOidcIdentity(subject) { return this.identities.get(subject) ?? null; },
+  });
+  const issuer = 'https://login.example.test';
+  let expectedNonce;
+  const fetchImpl = async (url, options = {}) => {
+    if (url === issuer + '/.well-known/openid-configuration') return new Response(JSON.stringify({
+      issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
+      jwks_uri: issuer + '/jwks', userinfo_endpoint: issuer + '/userinfo',
+      revocation_endpoint: issuer + '/revoke', response_types_supported: ['code'],
+      code_challenge_methods_supported: ['S256'],
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (url === issuer + '/jwks') return new Response(JSON.stringify({ keys: [{ ...jwk, kid: 'signing-key-1', use: 'sig', alg: 'RS256' }] }), { status: 200 });
+    if (url === issuer + '/token') {
+      const form = new URLSearchParams(options.body);
+      assert.equal(form.get('grant_type'), 'authorization_code');
+      assert.ok(form.get('code_verifier'));
+      const header = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'signing-key-1' }));
+      const claims = b64(JSON.stringify({ iss: issuer, aud: 'client-1', sub: 'oidc-subject-1', exp: now + 600, iat: now, auth_time: now, nonce: expectedNonce }));
+      const input = header + '.' + claims;
+      const signature = b64(signBytes('RSA-SHA256', Buffer.from(input), privateKey));
+      return new Response(JSON.stringify({ token_type: 'Bearer', access_token: 'opaque-customer-access-token', expires_in: 300, id_token: input + '.' + signature }), { status: 200 });
+    }
+    if (url === issuer + '/userinfo') {
+      assert.equal(options.headers.authorization, 'Bearer opaque-customer-access-token');
+      return new Response(JSON.stringify({ sub: 'oidc-subject-1', email: 'user@example.test', name: 'OIDC User' }), { status: 200 });
+    }
+    if (url === issuer + '/revoke') return new Response(null, { status: 200 });
+    throw new Error('Unexpected OIDC URL');
+  };
+  const provider = await createOidcAuthorizationCodeProvider({
+    env: { IDENTITY_OIDC_ISSUER: issuer, IDENTITY_OIDC_CLIENT_ID: 'client-1', IDENTITY_OIDC_CLIENT_SECRET: 'secret',
+      IDENTITY_OIDC_REDIRECT_URI: issuer + '/callback', IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a',
+      IDENTITY_OIDC_SESSION_ENCRYPTION_KEY: key32 },
+    stateStore: store, fetchImpl,
+  });
+  const start = await provider.beginLogin();
+  const authorization = new URL(start.authorizationUrl);
+  expectedNonce = authorization.searchParams.get('nonce');
+  assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
+  const session = await provider.completeLogin({ code: 'synthetic-code', state: authorization.searchParams.get('state') });
+  assert.equal(session.identity.subject, 'oidc-subject-1');
+  assert.equal(session.identity.id.startsWith('mdi_ext_'), true);
+  const verified = await provider.verifySession(session.sessionToken);
+  assert.equal(verified.identity.email, 'user@example.test');
+  assert.equal((await provider.getIdentity('oidc-subject-1')).status, 'active');
+  assert.equal(await provider.revokeSession(session.sessionToken), true);
+  assert.equal(await provider.verifySession(session.sessionToken), null);
+  await provider.close();
+});
+
+test('OIDC provider refuses non-HTTPS issuers and incomplete durable state authorities', async () => {
+  await assert.rejects(createOidcAuthorizationCodeProvider({
+    env: { IDENTITY_OIDC_ISSUER: 'http://login.example.test' },
+    stateStore: {},
+  }), /HTTPS/);
+  await assert.rejects(createOidcAuthorizationCodeProvider({
+    env: { IDENTITY_OIDC_ISSUER: 'https://login.example.test', IDENTITY_OIDC_CLIENT_ID: 'client',
+      IDENTITY_OIDC_CLIENT_SECRET: 'secret', IDENTITY_OIDC_REDIRECT_URI: 'https://app.example.test/callback',
+      IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a', IDENTITY_OIDC_SESSION_ENCRYPTION_KEY: key32 },
+    stateStore: {},
+  }), /Durable customer OIDC state store/);
+});
