@@ -61,6 +61,12 @@ for (const file of walk(sourceRoot)) {
       violations.push(relative(root, file) + ' imports ' + name);
     }
   }
+  for (const match of source.matchAll(dynamicLoaderPattern)) {
+    violations.push(relative(root, file) + ' uses a non-literal dynamic module loader');
+  }
+  if (createRequirePattern.test(source)) {
+    violations.push(relative(root, file) + ' uses createRequire, which bypasses static dependency inspection');
+  }
 }
 if (violations.length) {
   throw new Error('MTS must remain database-driver-free:\n' + violations.join('\n'));
