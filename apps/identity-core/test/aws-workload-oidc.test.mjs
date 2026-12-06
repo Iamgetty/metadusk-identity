@@ -150,23 +150,19 @@ test('AWS workload OIDC accepts the temporary customer-owned hostname for the sh
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     const keyPath = join(directory, 'signing-key.pem');
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    const base = {
-      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
-      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
-    };
-    assert.throws(() => createAwsWorkloadOidc({
-      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc' },
-    }), /shared Metadusk Workers hostname/);
-    assert.throws(() => createAwsWorkloadOidc({
-      env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
-        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token' },
-    }), /shared Metadusk Workers hostname/);
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+      },
+    });
+    assert.equal(service.issuer, 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
-
 
 test('AWS workload OIDC fails closed when Cloudflare Access signing keys are unavailable', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-access-keys-'));
