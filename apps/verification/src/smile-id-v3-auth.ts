@@ -1,6 +1,5 @@
-import { verifySmileIdSignature, type SmileIdConfiguration } from './smile-id-auth.js';
+import { smileIdApiOrigin, verifySmileIdSignature, type SmileIdConfiguration } from './smile-id-auth.js';
 
-const SANDBOX_ORIGIN = 'https://testapi.smileidentity.com';
 const MAX_RESPONSE_BYTES = 16 * 1024;
 const MAX_TOKEN_LENGTH = 12 * 1024;
 const ALLOWED_V3_PRODUCTS = new Set([
@@ -43,7 +42,7 @@ export interface SmileIdV3TokenClaims {
 
 export class SmileIdV3AuthenticationError extends Error {
   constructor() {
-    super('Smile ID V3 sandbox authentication could not be completed.');
+    super('Smile ID V3 authentication could not be completed.');
     this.name = 'SmileIdV3AuthenticationError';
   }
 }
@@ -57,13 +56,14 @@ function validPartnerId(value: string): boolean {
  * endpoint. The token is returned to the caller and is never cached,
  * persisted, logged, or shared with another verification request.
  *
- * This adapter is deliberately sandbox-only and does not submit a job.
+ * This helper supports the explicitly selected sandbox or production environment.
+ * It only mints authentication tokens and does not submit a verification job.
  */
-export async function mintSmileIdV3SandboxToken(
+export async function mintSmileIdV3Token(
   configuration: SmileIdConfiguration,
   options: { fetcher?: typeof fetch; signal?: AbortSignal; claims?: SmileIdV3TokenClaims } = {},
 ): Promise<string> {
-  if (configuration.environment !== 'sandbox' ||
+  if ((configuration.environment !== 'sandbox' && configuration.environment !== 'production') ||
       !validPartnerId(configuration.partnerId) ||
       typeof configuration.apiKey !== 'string' ||
       configuration.apiKey.length < 1 ||
@@ -98,7 +98,7 @@ export async function mintSmileIdV3SandboxToken(
       if (claims.userId !== undefined) body.append('user_id', claims.userId);
       body.append('product', claims.product);
     }
-    const response = await (options.fetcher ?? fetch)(`${SANDBOX_ORIGIN}/v3/token`, {
+    const response = await (options.fetcher ?? fetch)(`${smileIdApiOrigin(configuration.environment)}/v3/token`, {
       method: 'POST',
       headers: {
         'smileid-partner-id': configuration.partnerId,
@@ -175,6 +175,18 @@ export async function mintSmileIdV3SandboxToken(
 }
 
 /**
+ * Backwards-compatible sandbox-only entry point. Production callers must use
+ * mintSmileIdV3Token so the environment choice is explicit at the call site.
+ */
+export async function mintSmileIdV3SandboxToken(
+  configuration: SmileIdConfiguration,
+  options: { fetcher?: typeof fetch; signal?: AbortSignal; claims?: SmileIdV3TokenClaims } = {},
+): Promise<string> {
+  if (configuration.environment !== 'sandbox') throw new SmileIdV3AuthenticationError();
+  return mintSmileIdV3Token(configuration, options);
+}
+
+/**
  * Build headers for a documented Smile ID V3 resource request. This helper
  * does not make a request or retain the short-lived token.
  */
@@ -183,7 +195,7 @@ export function buildSmileIdV3RequestHeaders(
   token: string,
   options: { includePartnerIdHeader: boolean },
 ): Readonly<Record<string, string>> {
-  if (configuration.environment !== 'sandbox' ||
+  if ((configuration.environment !== 'sandbox' && configuration.environment !== 'production') ||
       !validPartnerId(configuration.partnerId) ||
       typeof token !== 'string' || token.length < 20 || token.length > MAX_TOKEN_LENGTH ||
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) ||
@@ -208,7 +220,7 @@ export function verifySmileIdV3ResponseSignature(
   responseTimestamp: string,
   responseSignature: string,
 ): boolean {
-  if (configuration.environment !== 'sandbox' ||
+  if ((configuration.environment !== 'sandbox' && configuration.environment !== 'production') ||
       !validPartnerId(configuration.partnerId) ||
       typeof configuration.apiKey !== 'string' ||
       configuration.apiKey.length < 1 || configuration.apiKey.length > 512 ||
