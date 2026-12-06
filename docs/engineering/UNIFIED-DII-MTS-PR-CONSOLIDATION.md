@@ -415,3 +415,25 @@ The following paths were read from each original PR's patch metadata. GitHub rem
 - Remaining Gate 1 items: complete all-file and historical patch review (including #61/#62/#63/#66 and #64/#65 ancestry), independent review/approval, and current-main/base reconciliation. No merge or original-PR closure.
 - Remaining launch blockers: Metadusk-owned domain/hostnames and separate DII/MTS subdomains; remove TradeMate-domain tunnel ingress; qualify DII backend and MTS production runtime independently; qualify all four real customer providers (identity, metadata/OAuth state, signer/KMS/HSM, distributed limiter); complete independent security assessment (still NOT STARTED); privacy/legal agreements and approvals; operational ownership/recovery; explicit production deployment and route activation approvals.
 - No AWS or Cloudflare resource, secret value, IAM policy, tunnel, DNS record, Worker binding, public route, provider or production deployment was mutated in this review.
+
+
+## 9. Owner-directed topology correction and active implementation session — 2026-12-06
+
+The earlier topology interpretation in this ledger and in the PR description is superseded by the owner's explicit clarification:
+
+- DII and MTS share the same current non-production subdomain and backend environment.
+- They are not to be split into separate backend deployments or separate subdomains as a launch prerequisite.
+- DII and MTS retain distinct logical service responsibilities, route authorization and readiness checks inside the shared non-production environment.
+- The current `/mts` path routing is part of the shared-host arrangement and must be verified for isolation; it is not itself a defect.
+- A Metadusk-owned custom domain has not yet been purchased. Attaching one is deferred and is not a blocker for source consolidation or non-production implementation/testing.
+- Historical tunnel ingress names under `trademate.cfd` remain cross-project configuration debt to resolve before exposing external OIDC flows. No DNS, tunnel, Worker or AWS changes are authorized by this clarification.
+
+### Active implementation work
+
+- Updated `AGENTS.md` to record the shared non-production backend model and prohibit assumptions about separate hosts/subdomains.
+- Updated `docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md` to remove separate-subdomain requirements and align the deployment gate to shared non-production backend verification.
+- Updated `docs/operations/LAUNCH-ACCELERATION-100-ITEM-WORKSTREAM.md` to remove mandatory first-party DII PostgreSQL assumptions and make database backup/recovery requirements conditional on an explicitly selected customer-owned authority.
+- Commits created in sequence: `5eadde8e54c23550fece99fefc44cf7531469d90`, `2d4a6e598f138169d3f46889b600384d0450fe11`, `934b49229b11f055152f40454ce242bc330fee48`.
+- Current PR head at the last recheck: `934b49229b11f055152f40454ce242bc330fee48`. No workflow runs were returned for this exact head at the time of this entry; do not infer green CI from earlier commits.
+- The earlier 2026-12-06 inventory statements about separate subdomains and missing Metadusk custom-domain attachment are historical observations, not current launch blockers under the owner's clarification.
+- Remaining code work must prioritize non-production DII/MTS integration, route/authentication isolation, real provider conformance, parser qualification, and end-to-end synthetic tests. Production-only external approvals and deployment remain separate gates.
