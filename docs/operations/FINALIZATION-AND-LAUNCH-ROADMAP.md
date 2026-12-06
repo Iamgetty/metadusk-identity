@@ -258,3 +258,16 @@ The remaining network implementation must preserve that boundary: provide a DII-
 - Code head f14bda6f34b07b51db8dffaad59b84b5ddb49c70 passed Verification platform CI run 47696275294 and Identity staging runtime run 47696275370. Identity Core tests, PostgreSQL integration tests, the new CLI safety tests, OIDC discovery/JWKS smoke and synthetic login/session/revocation all passed.
 - The latest branch head e9f460b1d69c8bfcd38b79779afd1d295c2dd925 contains documentation-only network findings after that code head; Verification platform CI rerun 47696561318 was queued at the time of this record.
 - No live TradeMate RDS conformance has been run because the DII-to-RDS network path and DII-only database egress boundary remain unresolved.
+
+
+### Customer-mode deployment and KMS role boundary — 2026-12-06
+
+The repository has two distinct DII deployment profiles:
+- The generic delegated/customer profile uses `IDENTITY_AUTHORITY=customer`, `IDENTITY_PERSISTENCE=memory`, no automatic migrations, and customer-owned authentication/metadata adapters.
+- `docker-compose.metadusk.yml` is the separate first-party Metadusk-authority profile. It sets `IDENTITY_AUTHORITY=metadusk`, requires local PostgreSQL and automatic staging migrations, and runtime code rejects customer-owned authentication/metadata adapters in that mode.
+
+TradeMate's selected customer integration must use customer mode, not the first-party profile. Cloudflare's DII tunnel origin is named `metadusk-dii-identity:8788`, which matches the first-party Compose container name. This suggests a profile mismatch worth verifying, but does not prove which Compose file is active on the live host. No host command was run. Preserve the same hostname/route; do not start a conflicting container or switch profiles until the current service is inspected through an approved read-only operator path.
+
+The MTS non-production EC2 instance profile is attached to `MetaduskMTSNonProdSSMRole`. Its inspected permissions are limited to SSM core, the Smile ID sandbox secret, and the Cloudflare tunnel token parameter/decryption key. It has no KMS `Sign` permission. No Ed25519 KMS signing key was found. Do not add `kms:Sign` to the shared MTS role. The DII KMS signer needs a pre-provisioned, correctly tagged Ed25519 key and a DII-only temporary credential source; the KMS adapter supports container credential URIs and should have EC2 metadata fallback disabled until that source is available.
+
+These are non-production configuration/identity boundaries. No Compose profile was switched, no IAM policy/key was created or changed, and no host command or deployment was performed.
