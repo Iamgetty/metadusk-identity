@@ -1,6 +1,8 @@
+import { customerIdentityId } from './customer-identity-provider.mjs';
 const fail=(message,code,status=400)=>Object.assign(new Error(message),{code,status});
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/,TOKEN=/^[A-Za-z0-9._~-]{32,256}$/,ID=/^[A-Za-z0-9._~-]{1,128}$/,CODE=/^\d{6,8}$/;
 const B64URL=/^[A-Za-z0-9_-]{1,16384}$/;
+const SESSION_TOKEN=/^[A-Za-z0-9._~-]{40,128}$/;
 const ISO_TIME=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 function validTime(value){
  if(value===null||value===undefined)return true;
@@ -34,13 +36,37 @@ function validWebAuthnCredential(value,operation){
  return true;
 }
 function validMfaProof(method,proof,operation){return method==='totp'?typeof proof==='string'&&CODE.test(proof):validWebAuthnCredential(proof,operation);}
-const METHODS=['requestPasswordReset','completePasswordReset','requestEmailVerification','completeEmailVerification','listSessions','revokeSession','revokeAllSessions','beginMfaEnrollment','confirmMfaEnrollment','beginMfaDisable','disableMfa'];
+const METHODS=['completeMfaLogin','requestPasswordReset','completePasswordReset','requestEmailVerification','completeEmailVerification','listSessions','revokeSession','revokeAllSessions','beginMfaEnrollment','confirmMfaEnrollment','beginMfaDisable','disableMfa'];
 export function createCustomerAccountSecurityServices({provider,tenantId}){
  if(!provider||typeof provider!=='object'||typeof tenantId!=='string'||!tenantId)throw new TypeError('A customer provider and tenant are required.');
  const context=Object.freeze({tenantId});
  const call=async(name,...args)=>{if(typeof provider[name]!=='function')throw fail('This account-security capability is not configured by the customer identity provider.','CAPABILITY_NOT_CONFIGURED',501);try{return await provider[name](...args,context)}catch{throw fail('Customer identity provider is unavailable.','CUSTOMER_IDENTITY_PROVIDER_UNAVAILABLE',503)}};
  const subjectFor=id=>{if(typeof id!=='string'||!id.startsWith('mdi_ext_'))throw fail('A valid customer identity is required.','INVALID_CUSTOMER_IDENTITY',400);const p=id.slice(8).split('.');if(p.length!==2)throw fail('A valid customer identity is required.','INVALID_CUSTOMER_IDENTITY',400);try{const t=Buffer.from(p[0],'base64url').toString(),s=Buffer.from(p[1],'base64url').toString();if(t!==tenantId||!s||Buffer.from(t).toString('base64url')!==p[0]||Buffer.from(s).toString('base64url')!==p[1])throw Error();return s}catch{throw fail('A valid customer identity is required.','INVALID_CUSTOMER_IDENTITY',400)}};
  return Object.freeze({
+  async completeMfaLogin(challengeToken,proof,method='totp',requestContext={}) {
+   if(typeof challengeToken!=='string'||!TOKEN.test(challengeToken)||
+      !['totp','webauthn'].includes(method)||!validMfaProof(method,proof,'disable')) {
+    throw fail('A valid MFA challenge and proof are required.','INVALID_MFA_RESPONSE',400);
+   }
+   const result=await call('completeMfaLogin',{
+    challengeToken,method,proof,
+    requestContext:requestContext&&typeof requestContext==='object'?{
+     ipAddress:typeof requestContext.ipAddress==='string'?requestContext.ipAddress:null,
+     userAgent:typeof requestContext.userAgent==='string'?requestContext.userAgent.slice(0,512):null,
+    }:{},
+   });
+   if(!result)return null;
+   if(typeof result.subject!=='string'||result.subject.length<1||result.subject.length>256||
+      typeof result.sessionToken!=='string'||!SESSION_TOKEN.test(result.sessionToken)||
+      !validTime(result.expiresAt)||Date.parse(result.expiresAt)<=Date.now()||
+      !validTime(result.authTime)||Date.parse(result.authTime)>Date.now()) {
+    throw fail('Customer provider returned an invalid MFA session.','INVALID_CUSTOMER_SESSION',502);
+   }
+   let identityId;
+   try { identityId=customerIdentityId(tenantId,result.subject); }
+   catch { throw fail('Customer provider returned an invalid MFA identity.','INVALID_CUSTOMER_IDENTITY',502); }
+   return {identity:{id:identityId},token:result.sessionToken,expiresAt:result.expiresAt,authTime:result.authTime};
+  },
   async requestPasswordReset(email){if(typeof email!=='string'||email.length>254||!EMAIL.test(email))throw fail('A valid email address is required.','INVALID_EMAIL',400);await call('requestPasswordReset',{email});return{accepted:true}},
   async completePasswordReset(token,newPassword){if(typeof token!=='string'||!TOKEN.test(token)||typeof newPassword!=='string'||newPassword.length<12||newPassword.length>1024)throw fail('A valid reset token and password of at least 12 characters are required.','INVALID_RECOVERY_REQUEST',400);return{completed:(await call('completePasswordReset',{token,newPassword}))===true}},
   async requestEmailVerification(identityId){await call('requestEmailVerification',subjectFor(identityId));return{accepted:true}},
