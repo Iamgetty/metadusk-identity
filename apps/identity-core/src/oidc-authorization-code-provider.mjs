@@ -11,6 +11,15 @@ const secureUrl = (value, name) => {
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new TypeError(name + ' must be an HTTPS URL without credentials or fragment.');
   return value;
 };
+const secureRedirectUrl = (value, env) => {
+  const url = new URL(value);
+  if (url.username || url.password || url.hash) throw new TypeError('IDENTITY_OIDC_REDIRECT_URI must not contain credentials or a fragment.');
+  if (url.protocol === 'https:') return value;
+  const loopback = ['127.0.0.1','[::1]','localhost'].includes(url.hostname);
+  if (url.protocol === 'http:' && loopback && ['staging','test'].includes(env.NODE_ENV) &&
+      env.IDENTITY_OIDC_ALLOW_LOOPBACK_REDIRECT === 'true') return value;
+  throw new TypeError('IDENTITY_OIDC_REDIRECT_URI must use HTTPS; HTTP is allowed only for explicit staging/test loopback callbacks.');
+};
 const decodeKey = value => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new TypeError('IDENTITY_OIDC_SESSION_ENCRYPTION_KEY must be 32-byte base64url.');
   const key = Buffer.from(value, 'base64url');
@@ -36,7 +45,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   const issuer = secureUrl(env.IDENTITY_OIDC_ISSUER, 'IDENTITY_OIDC_ISSUER');
   const clientId = env.IDENTITY_OIDC_CLIENT_ID;
   const clientSecret = env.IDENTITY_OIDC_CLIENT_SECRET;
-  const redirectUri = secureUrl(env.IDENTITY_OIDC_REDIRECT_URI, 'IDENTITY_OIDC_REDIRECT_URI');
+  const redirectUri = secureRedirectUrl(env.IDENTITY_OIDC_REDIRECT_URI, env);
   const tenantId = env.IDENTITY_CUSTOMER_TENANT_ID;
   if (typeof clientId !== 'string' || !clientId || clientId.length > 256 ||
       typeof clientSecret !== 'string' || !clientSecret || clientSecret.length > 4096 ||
