@@ -62,7 +62,7 @@ test('customer WebAuthn conformance checks cryptographic negative vectors, tenan
     checkSessionsAfterDisable: f.checkSessionsAfterDisable, allowTestWrites: true,
   });
   assert.equal(report.passed, true, JSON.stringify(report.checks));
-  assert.equal(report.checks.length, 12);
+  assert.equal(report.checks.length, 14);
   assert.equal(JSON.stringify(report).includes('synthetic-webauthn-user'), false);
   assert.equal(JSON.stringify(report).includes(f.fixtures.registrationCredential.response.clientDataJSON), false);
 });
