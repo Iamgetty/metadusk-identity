@@ -77,3 +77,52 @@ test('customer pending-deletion recovery refuses malformed proof and provider co
   await assert.rejects(service.cancelPendingDeletion({email:'person@example.test',password:'synthetic password 123',mfaCode:'bad'}), {code:'INVALID_DELETION_RECOVERY'});
   await assert.rejects(service.cancelPendingDeletion({email:'person@example.test',password:'synthetic password 123',mfaCode:'123456'}), {code:'CAPABILITY_NOT_CONFIGURED'});
 });
+
+
+test('HTTP account-deletion request accepts bounded WebAuthn step-up proof and schedules deletion', async t => {
+  const { createIdentityHttpServer } = await import('../src/http-server.mjs');
+  let received;
+  const identity = { id:identityId, status:'active' };
+  const server = createIdentityHttpServer({
+    identityService:{},
+    authenticationService:{
+      async authenticate(){return{identity,authTime:new Date().toISOString()};},
+    },
+    accountDeletionService:{async request(id,input){return{status:'pending_deletion',gracePeriodDays:30};}},
+    accountSecurityService:{async verifyCurrentMfa(id,proof,method){received={id,proof,method};return{required:true,verified:true};}},
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const proof={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/account-deletion/requests',{
+    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+('s'.repeat(43))},
+    body:JSON.stringify({confirmation:'DELETE MY ACCOUNT',mfaMethod:'webauthn',mfaResponse:proof}),
+  });
+  assert.equal(response.status,202);
+  assert.equal(received.id,identityId);
+  assert.equal(received.method,'webauthn');
+  assert.equal(received.proof.response.signature,'BwgJ');
+});
+
+test('HTTP account-deletion cancellation forwards typed MFA proof to customer recovery authority', async t => {
+  const { createIdentityHttpServer } = await import('../src/http-server.mjs');
+  let received;
+  const identity={id:identityId,status:'active'};
+  const server=createIdentityHttpServer({
+    identityService:{},
+    authenticationService:{
+      async cancelPendingDeletion(input){received=input;return{identity,token:'r'.repeat(43),expiresAt:new Date(Date.now()+60_000).toISOString()};},
+    },
+    accountDeletionService:{},
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const proof={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/account-deletion/cancel',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({email:'person@example.test',password:'synthetic password 123',mfaMethod:'webauthn',mfaResponse:proof}),
+  });
+  assert.equal(response.status,200);
+  assert.equal(received.mfaMethod,'webauthn');
+  assert.equal(received.mfaResponse.response.signature,'BwgJ');
+});
