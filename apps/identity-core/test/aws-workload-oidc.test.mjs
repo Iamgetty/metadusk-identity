@@ -22,7 +22,7 @@ const accessKeyFetcher = async (url, options) => {
 };
 const accessAssertion = (audience, issuer = 'https://lucky-hall-c3f1.cloudflareaccess.com', exp = 1796400120) => {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: accessJwk.kid })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ iss: issuer, aud: audience, exp })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ iss: issuer, sub: 'synthetic-cloudflare-access-subject', aud: audience, iat: 1796400000, exp })).toString('base64url');
   const input = header + '.' + payload;
   return input + '.' + sign('RSA-SHA256', Buffer.from(input), accessKeyPair.privateKey).toString('base64url');
 };
@@ -87,6 +87,22 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     await assert.rejects(() => service.issueToken(validHeader + '.' + validPayload + '.' + changedSignature), /authentication failed/);
     await assert.rejects(() => service.issueToken(accessAssertion('a'.repeat(64), 'https://attacker.cloudflareaccess.com')), /authentication failed/);
     await assert.rejects(() => service.issueToken(accessAssertion('a'.repeat(64), undefined, 1796399999)), /authentication failed/);
+    const missingSubjectPayload = Buffer.from(JSON.stringify({
+      iss: 'https://lucky-hall-c3f1.cloudflareaccess.com', aud: 'a'.repeat(64),
+      iat: 1796400000, exp: 1796400120,
+    })).toString('base64url');
+    const validHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: accessJwk.kid })).toString('base64url');
+    const missingSubjectInput = validHeader + '.' + missingSubjectPayload;
+    const missingSubjectAssertion = missingSubjectInput + '.' + sign('RSA-SHA256', Buffer.from(missingSubjectInput), accessKeyPair.privateKey).toString('base64url');
+    await assert.rejects(() => service.issueToken(missingSubjectAssertion), /authentication failed/);
+    const missingIssuedAtPayload = Buffer.from(JSON.stringify({
+      iss: 'https://lucky-hall-c3f1.cloudflareaccess.com', sub: 'synthetic-cloudflare-access-subject',
+      aud: 'a'.repeat(64), exp: 1796400120,
+    })).toString('base64url');
+    const missingIssuedAtInput = validHeader + '.' + missingIssuedAtPayload;
+    const missingIssuedAtAssertion = missingIssuedAtInput + '.' + sign('RSA-SHA256', Buffer.from(missingIssuedAtInput), accessKeyPair.privateKey).toString('base64url');
+    await assert.rejects(() => service.issueToken(missingIssuedAtAssertion), /authentication failed/);
+
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -206,6 +222,7 @@ test('AWS workload OIDC refreshes the Cloudflare Access JWKS when the signing ki
     const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: rotatedJwk.kid })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({
       iss: 'https://lucky-hall-c3f1.cloudflareaccess.com',
+      sub: 'synthetic-cloudflare-access-subject',
       aud: 'a'.repeat(64),
       iat: now,
       exp: now + 60,
