@@ -84,3 +84,21 @@ test('remote signer does not send private key material to Identity or leak signe
   });
   await assert.rejects(provider.sign({ kid: 'mdi-cloudflare-signer-test', signingInput: 'a'.repeat(30) + '.' + 'b'.repeat(30) }), /unavailable/);
 });
+
+
+test('remote signer rejects a well-formed Ed25519 signature from the wrong private key', async () => {
+  const { env, pair, kid } = fixture();
+  const attacker = generateKeyPairSync('ed25519');
+  const provider = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      const signature = sign(null, Buffer.from(body.signingInput), attacker.privateKey).toString('base64url');
+      return new Response(JSON.stringify({ kid, signature }), { status: 200 });
+    },
+  });
+  await assert.rejects(
+    provider.sign({ kid, signingInput: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ' }),
+    /cryptographically invalid signature/,
+  );
+});
