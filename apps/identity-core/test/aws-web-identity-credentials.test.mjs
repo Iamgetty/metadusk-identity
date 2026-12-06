@@ -41,6 +41,24 @@ test('DII web identity exchanges its dedicated subject for temporary STS credent
   assert.equal(credentials.Token, 'example-session-token');
 });
 
+test('DII web identity uses only the fixed internal STS proxy when configured', async () => {
+  let url;
+  const provider = createAwsWebIdentityCredentialProvider({
+    region: 'eu-north-1',
+    roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
+    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    stsEndpoint: 'http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity',
+    fetchImpl: async (target) => { url = String(target); return new Response(xml('metadusk-dii-identity'), { status: 200 }); },
+  });
+  await provider();
+  assert.equal(url, 'http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity');
+  assert.throws(() => createAwsWebIdentityCredentialProvider({
+    region: 'eu-north-1', roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
+    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    stsEndpoint: 'http://attacker.example/assume',
+  }), /fixed internal DII egress proxy/);
+});
+
 test('DII web identity refuses credentials for another subject', async () => {
   const provider = createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1',
