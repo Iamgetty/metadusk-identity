@@ -15,7 +15,8 @@
     "smoke": "node scripts/verify-self-hosted-health.mjs",
     "conformance:metadata": "node scripts/run-customer-metadata-conformance.mjs",
     "conformance:signing": "node scripts/run-signing-key-conformance.mjs",
-    "maintenance:prune": "node scripts/prune-expired-state.mjs"
+    "maintenance:prune": "node scripts/prune-expired-state.mjs",
+    "conformance:rate-limiter": "node scripts/run-account-security-rate-limiter-conformance.mjs"
   },
   "optionalDependencies": {
     "pg": "8.23.1"
