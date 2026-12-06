@@ -13,9 +13,9 @@ Metadusk Identity is the DII service within MIVC. DII supports database-free ope
 - Do not silently fall back to process-local state or a Metadusk-owned database when a configured customer authority is unavailable.
 - Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
 - A shared/distributed rate limiter or approved edge control is required for production where the applicable security profile requires it.
-- MTS is a separate, stateless, database-free service. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
-- The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
-- DII and MTS release/route activation are separate decisions. Launching DII does not automatically authorize verification or external evidence processing.
+- MTS is a stateless, database-free service capability within the shared DII/MTS non-production backend environment. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
+- DII and MTS currently use the same non-production backend environment. Their internal routes and service responsibilities must remain isolated; do not introduce separate-host or separate-subdomain assumptions into the launch plan.
+- DII and MTS capabilities retain separate authorization and activation gates. Shared backend deployment does not automatically authorize verification or external evidence processing.
 
 The binding rules are in [DII and MTS Database Ownership and Operating Modes](../architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
@@ -57,7 +57,7 @@ Use one isolated, synthetic first-customer tenant. Do not use production custome
 
 - [ ] Select and document the launch topology and accountable infrastructure owner. Do not assume existing TradeMate AWS resources are available or appropriate.
 - [ ] Prepare a dedicated isolated backend with approved host/container, IAM, secrets, network ingress/egress, TLS, origin restrictions and patching controls.
-- [ ] Connect the Cloudflare gateway only to that qualified backend using the documented service binding. Do not use a public backend URL, synthetic fixture or unrelated service.
+- [ ] Verify the shared non-production backend deployment and its Cloudflare connection. Confirm DII and MTS route isolation, authenticated forwarding, readiness and origin restrictions; do not split the services into separate infrastructure merely to satisfy an obsolete hostname assumption.
 - [ ] Verify Cloudflare WAF/DDoS/rate controls and origin protection for the actual zone and plan.
 - [ ] Verify liveness and readiness separately; readiness must fail if any required provider is unhealthy.
 - [ ] Inspect actual logs, traces, metrics, crash handling, swap, backups and support tooling for prohibited credentials, tokens, identity claims or customer evidence.
@@ -115,8 +115,8 @@ Do not add unrelated product features, broaden the architecture, build a Metadus
 - PR #141 is open, draft and unmerged. The code head `21ddf94980cd4968983b1c769e6770fb217aeb90` passed Verification platform CI run `47634045069` and synthetic staging smoke run `47634045104`. A later ledger-only commit `654b490aa66f2db7d18a0f6c94ed155c05e3cbd4` records infrastructure findings; its exact-head CI is being rerun. Complete all-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
 - Independent production assessment remains **NOT STARTED**. No signed independent report or production approval exists.
 - Real customer identity, metadata/OAuth state, signing/KMS/HSM and distributed rate-limiter integrations remain unqualified. CI synthetic adapters do not satisfy this gate.
-- Cloudflare account inventory now shows the `metadusk-identity` Worker and VPC bindings for both DII and MTS. However, the Worker still exposes a single hostname and multiplexes MTS under `/mts`; DII and MTS do not yet have the required separate subdomains. The account inventory contains no Metadusk custom domain/zone; the only returned zone is `trademate.cfd`.
-- The healthy `metadusk-identity-vpc` tunnel still contains ingress hostnames `dii-aws-oidc.trademate.cfd` and `dii-aws-oidc-token.trademate.cfd`. This violates the strict project boundary. Replace these only after an owner-approved Metadusk-owned domain and routing design are available. No Cloudflare resource was changed during the audit.
+- DII and MTS intentionally share the current non-production subdomain and backend environment. The current Worker routes the MTS path under `/mts`; this is an implementation detail to verify against the agreed shared-backend contract, not a requirement to create separate subdomains. A Metadusk-owned custom domain can be attached later when acquired; it is not a source-consolidation or non-production testing blocker.
+- The healthy `metadusk-identity-vpc` tunnel has historical OIDC ingress hostnames under `trademate.cfd`. Treat these as temporary cross-project configuration debt to resolve before exposing external OIDC flows; they are not a reason to split the shared DII/MTS backend or block non-production implementation. Do not mutate tunnel/DNS configuration without explicit approval. No Cloudflare resource was changed during the audit.
 - AWS eu-north-1 inventory shows a running `metadusk-mts-nonprod` EC2 host in the MTS non-production VPC and a separate MTS production VPC with private subnets but no production compute. No DII-specific backend, ECS cluster, Lambda function, EKS cluster, load balancer or CloudFormation stack was identified. TradeMate EC2/RDS resources are separate and must not be reused.
 - DII production startup remains deliberately blocked by the production guard until approved customer providers and release controls are configured. MTS production verification POST remains deliberately disabled with HTTP 503 under the no-persistence release policy. MTS non-production host qualification does not equal MTS production readiness.
 - Privacy/legal acceptance, provider agreements/DPAs, named operational ownership, recovery exercises, independent security assessment, and explicit production deployment/route activation authorizations remain outstanding.
