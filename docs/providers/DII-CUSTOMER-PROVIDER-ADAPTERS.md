@@ -35,7 +35,7 @@ Set:
 
 The database must be owned and administered by the customer. Apply `apps/identity-core/sql/customer-metadata-store.sql` manually as the customer database owner before enabling the adapter. The runtime never runs this DDL or applies migrations. Use a dedicated role restricted to the required schema/table, enforce tenant-specific access at the database boundary, and configure TLS with certificate verification. Do not point this at a TradeMate or Metadusk-owned database.
 
-The metadata adapter provides tenant-keyed registries, OAuth/OIDC protocol state, atomic single-use authorization-code/pending-state consumption, refresh-token rotation and revocation. The DII database-free operating mode remains supported when this optional adapter is not configured; capabilities requiring durable state must fail closed without an authority.
+The schema enables and forces PostgreSQL row-level security with a tenant policy bound to transaction-local `app.tenant_id`. Runtime queries set this value inside each transaction; use a dedicated non-superuser role without `BYPASSRLS`. The metadata adapter provides tenant-keyed registries, OAuth/OIDC protocol state, atomic single-use authorization-code/pending-state consumption, refresh-token rotation and revocation. The DII database-free operating mode remains supported when this optional adapter is not configured; capabilities requiring durable state must fail closed without an authority.
 
 ## 3. AWS KMS Ed25519 signing
 
@@ -55,7 +55,7 @@ Every key must be enabled, use `ECC_NIST_EDWARDS25519` with `SIGN_VERIFY`, and c
 - `metadusk:key-namespace=<dedicated key namespace>`
 - `metadusk:purpose=identity-signing`
 
-The adapter signs the exact JWT signing input using `ED25519_SHA_512` and `MessageType=RAW`; the DII managed-signing wrapper independently verifies every returned signature locally. The private key never leaves KMS.
+The adapter uses native AWS SigV4 with the AWS workload credential chain (temporary environment credentials, ECS task credentials, or EC2 instance-role credentials); prefer workload roles and do not configure long-lived access keys. It signs the exact JWT signing input using `ED25519_SHA_512` and `MessageType=RAW`; the DII managed-signing wrapper independently verifies every returned signature locally. The private key never leaves KMS.
 
 Keys are pre-provisioned by the customer. The adapter does not create, schedule deletion, disable or mutate KMS keys. A rotation run can switch to a pre-provisioned next key already included in the verification set; update the active/verify key configuration and roll the service to make the new selection durable. Retain previous public keys only for the intended token lifetime. Emergency key removal requires removing it from the verification set and restarting all DII instances. IAM should grant only the exact key-scoped DescribeKey, GetPublicKey, ListResourceTags and Sign actions; no CreateKey or ScheduleKeyDeletion permission is needed by the runtime.
 
@@ -68,7 +68,7 @@ Set:
 - `IDENTITY_RATE_LIMIT_HMAC_KEY=<32-byte base64url key>`
 - `IDENTITY_RATE_LIMIT_TENANT_ID=<customer tenant>`
 
-Use TLS, private network access, and a dedicated ACL user limited to the required key prefix and scripting/counter operations. The limiter uses a single Lua script to atomically increment subject and IP buckets across instances. Subject/IP identifiers are HMACed before being used as Redis keys. Unknown actions and Redis outages fail closed. Configure Redis persistence/replication and failover according to the customer's own durability requirements; the adapter itself does not configure them.
+Use TLS, private network access, and a dedicated ACL user limited to the required key prefix and scripting/counter operations. The built-in client speaks Redis RESP over a fresh TLS-validated connection per operation; it uses a single Lua script to atomically increment subject and IP buckets across instances. Subject/IP identifiers are HMACed before being used as Redis keys. Unknown actions and Redis outages fail closed. Configure Redis persistence/replication and failover according to the customer's own durability requirements; the adapter itself does not configure them.
 
 ## Runtime mode
 
