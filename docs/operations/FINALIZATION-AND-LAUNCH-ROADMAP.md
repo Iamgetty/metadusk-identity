@@ -223,3 +223,10 @@ Still blocked (not inferred complete):
 - External OIDC issuer qualification, independent security/privacy/legal review, operational ownership, backup/restore and recovery exercises, and explicit production authorization remain separate launch gates.
 
 No database migration was applied, no AWS/Cloudflare resource or secret was changed, no host command was run, no deployment occurred, and no production environment was touched.
+
+
+### Additional network qualification finding — 2026-12-06
+
+Cloudflare's live tunnel configuration routes the DII identity service to `metadusk-dii-identity:8788`; the active `metadusk-identity-vpc` tunnel connectors originate from the MTS non-production EC2 host. AWS places that host in VPC `10.80.0.0/16`. TradeMate RDS resides in VPC `172.31.0.0/16`. The two VPCs have no peering connection or Transit Gateway attachment. The RDS security group accepts TCP 5432 only from the TradeMate backend security group. No DII/MTS-to-RDS route is currently established.
+
+This is a hard blocker for live TradeMate PostgreSQL conformance. The required change is a customer-approved private network path and a narrowly scoped security-group rule for the DII workload. No public RDS exposure, broad CIDR ingress, route-table change, peering connection or security-group change is authorized by this record.
