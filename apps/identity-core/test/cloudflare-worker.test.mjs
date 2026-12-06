@@ -174,10 +174,10 @@ test("shared-host AWS workload token requests preserve the Cloudflare Access ass
   const request = new Request("https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token", {
     method: "POST",
     headers: {
-      "content-type": "application/x-www-form-urlencoded",
+      "content-type": "application/json",
       "cf-access-jwt-assertion": assertion,
     },
-    body: "grant_type=client_credentials",
+    body: JSON.stringify({ grant_type: "client_credentials" }),
   });
   const response = await worker.fetch(request, env);
   assert.equal(response.status, 200);
