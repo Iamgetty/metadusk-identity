@@ -5,7 +5,6 @@ import { isAbsolute } from 'node:path';
 const SUBJECT = 'metadusk-dii-email-relay';
 const AUDIENCE = 'sts.amazonaws.com';
 const TOKEN_TTL_SECONDS = 120;
-const SHARED_OIDC_ORIGIN = 'https://metadusk-identity.metadusk.workers.dev';
 const SHARED_OIDC_PATH = '/aws-email-oidc';
 const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -35,9 +34,8 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   const issuerValue = env.IDENTITY_AWS_WORKLOAD_ISSUER;
   if (typeof issuerValue !== 'string') throw new TypeError('IDENTITY_AWS_WORKLOAD_ISSUER is required.');
   const issuerUrl = new URL(issuerValue);
-  if (issuerUrl.protocol !== 'https:' || issuerUrl.username || issuerUrl.password || issuerUrl.search || issuerUrl.hash ||
-      issuerUrl.pathname !== SHARED_OIDC_PATH || issuerUrl.origin !== SHARED_OIDC_ORIGIN ||
-      issuerUrl.href !== SHARED_OIDC_ORIGIN + SHARED_OIDC_PATH) throw new TypeError('AWS workload OIDC issuer must use the shared Metadusk Workers hostname and path.');
+  if (issuerUrl.protocol !== 'https:' || !issuerUrl.hostname || issuerUrl.username || issuerUrl.password || issuerUrl.search || issuerUrl.hash ||
+      issuerUrl.pathname !== SHARED_OIDC_PATH || issuerUrl.href !== issuerUrl.origin + SHARED_OIDC_PATH) throw new TypeError('AWS workload OIDC issuer must be a canonical HTTPS URL with the approved path.');
   const issuer = issuerUrl.href;
   const privateBytes = protectedFile(env.IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE, 'AWS workload signing key');
   let privateKey;
@@ -55,8 +53,8 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   }
   const tokenEndpoint = env.IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT;
   const tokenUrl = new URL(tokenEndpoint);
-  if (tokenUrl.protocol !== 'https:' || tokenUrl.origin !== SHARED_OIDC_ORIGIN || tokenUrl.username || tokenUrl.password || tokenUrl.pathname !== SHARED_OIDC_PATH + '/token' || tokenUrl.search || tokenUrl.hash) {
-    throw new TypeError('AWS workload token endpoint must use the shared Metadusk Workers hostname and path.');
+  if (tokenUrl.protocol !== 'https:' || !tokenUrl.hostname || tokenUrl.username || tokenUrl.password || tokenUrl.pathname !== SHARED_OIDC_PATH + '/token' || tokenUrl.search || tokenUrl.hash) {
+    throw new TypeError('AWS workload token endpoint must be a canonical HTTPS URL with the approved path.');
   }
   const publicKey = createPublicKey(privateKey).export({ format: 'jwk' });
   const kid = 'aws-email-' + createHash('sha256')
@@ -232,6 +230,15 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       return signClaims({
         iss: issuer, sub: 'metadusk-dii-identity', aud: 'metadusk-dii-email-relay',
         purpose, iat: now, exp: now + 60,
+        jti: randomBytes(24).toString('base64url'),
+      });
+    },
+    issueIdentityKmsToken() {
+      const now = clock();
+      if (!Number.isSafeInteger(now) || now < 1) throw new Error('AWS workload token clock is invalid.');
+      return signClaims({
+        iss: issuer, sub: 'metadusk-dii-identity', aud: AUDIENCE,
+        iat: now, exp: now + TOKEN_TTL_SECONDS,
         jti: randomBytes(24).toString('base64url'),
       });
     },
