@@ -171,7 +171,10 @@ test('PostgreSQL metadata adapter remains opt-in, tenant-scoped and never runs c
     async query(sql, values = []) { calls.push({ sql, values }); return { rows: [], rowCount: 1 }; },
     async connect() {
       return {
-        async query(sql, values = []) { calls.push({ sql, values }); return { rows: [], rowCount: 1 }; },
+        async query(sql, values = []) {
+          calls.push({ sql, values });
+          return { rows: sql.includes('dii_customer_metadata_tenant_access') ? [{ tenant_id: 'tenant-a' }] : [], rowCount: 1 };
+        },
         release() {},
       };
     },
