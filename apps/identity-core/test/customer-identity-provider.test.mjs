@@ -420,3 +420,48 @@ test('customer session verification rejects non-ISO and impossible expiry timest
     assert.equal(sessions.size, 0);
   }
 });
+
+
+test('delegated customer login returns a bounded MFA challenge and completes WebAuthn through account security', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({ mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 });
+  const calls = [];
+  const accountSecurityService = {
+    capabilities: { completeMfaLogin: true },
+    async completeMfaLogin(token, proof, method, requestContext) {
+      calls.push({ token, proof, method, requestContext });
+      return { identity: { id: customerIdentityId('tenant-a', 'customer-user-1') },
+        token: 'customer-mfa-session-token'.padEnd(48, 'x'),
+        expiresAt: new Date(Date.now()+60_000).toISOString() };
+    },
+  };
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a', accountSecurityService });
+  const challenge = await services.authenticationService.login({ email: 'person@example.com', password: 'customer-owned-password' });
+  assert.deepEqual(challenge, { mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 });
+  const response = { id: 'AQID', rawId: 'AQID', type: 'public-key',
+    response: { clientDataJSON: 'AQID', authenticatorData: 'BAUG', signature: 'BwgJ' } };
+  const session = await services.authenticationService.completeMfaLogin({
+    challengeToken: challenge.challengeToken, method: 'webauthn', response,
+  }, { ipAddress: '192.0.2.20', userAgent: 'synthetic-test' });
+  assert.equal(calls[0].method, 'webauthn');
+  assert.equal(calls[0].proof.response.signature, 'BwgJ');
+  assert.equal(calls[0].requestContext.ipAddress, '192.0.2.20');
+  assert.equal(session.identity.status, 'active');
+});
+
+test('delegated customer MFA challenge fails closed when account-security capability is absent', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({ mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 });
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_MFA_CHALLENGE' });
+});
+
+test('delegated customer MFA challenge rejects malformed token and lifetime', async () => {
+  const { provider } = fixture();
+  provider.authenticate = async () => ({ mfaRequired: true, challengeToken: 'bad', expiresIn: 9999 });
+  const services = createCustomerIdentityServices({
+    provider, tenantId: 'tenant-a',
+    accountSecurityService: { capabilities: { completeMfaLogin: true }, async completeMfaLogin() { return null; } },
+  });
+  await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_MFA_CHALLENGE' });
+});
