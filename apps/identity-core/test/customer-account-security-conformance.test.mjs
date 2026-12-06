@@ -118,6 +118,7 @@ test('customer account-security conformance rejects providers that ignore tenant
     checkEmailVerificationSubject: f.checkEmailVerificationSubject,
     checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
     checkSessionsAfterMfaDisable: f.checkSessionsAfterMfaDisable,
+    checkRecoveryCodeStoredAsVerifier: f.checkRecoveryCodeStoredAsVerifier,
     allowTestWrites: true,
   });
   assert.equal(report.checks.find(check => check.id === 'password-reset-tenant-binding').passed, false);
@@ -137,6 +138,7 @@ test('customer account-security conformance refuses writes without explicit synt
     checkEmailVerificationSubject: f.checkEmailVerificationSubject,
     checkSessionAfterPasswordReset: f.checkSessionAfterPasswordReset,
     checkSessionsAfterMfaDisable: f.checkSessionsAfterMfaDisable,
+    checkRecoveryCodeStoredAsVerifier: f.checkRecoveryCodeStoredAsVerifier,
     allowTestWrites: true,
   });
   assert.equal(report.passed, false);
