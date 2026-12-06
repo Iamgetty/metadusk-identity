@@ -52,7 +52,9 @@ function digest(key, value) {
 export async function createRedisAccountSecurityRateLimiter({ env = process.env, client, clientFactory } = {}) {
   const url = env.IDENTITY_RATE_LIMIT_REDIS_URL;
   if (typeof url !== 'string' || !/^rediss?:\/\//.test(url)) throw new TypeError('IDENTITY_RATE_LIMIT_REDIS_URL must be a redis:// or rediss:// URL.');
-  const tenantId = env.IDENTITY_RATE_LIMIT_TENANT_ID;\n  if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) throw new TypeError('IDENTITY_RATE_LIMIT_TENANT_ID is required.');\n  const hmacKey = decodeKey(env.IDENTITY_RATE_LIMIT_HMAC_KEY);
+  const tenantId = env.IDENTITY_RATE_LIMIT_TENANT_ID;
+  if (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) throw new TypeError('IDENTITY_RATE_LIMIT_TENANT_ID is required.');
+  const hmacKey = decodeKey(env.IDENTITY_RATE_LIMIT_HMAC_KEY);
   if (!client) {
     if (typeof clientFactory === 'function') client = await clientFactory({ url });
     else {
