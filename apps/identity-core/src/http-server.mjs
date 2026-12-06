@@ -32,7 +32,7 @@ function basicClient(req){
  }catch{return null}finally{bytes?.fill(0)}
 }
 const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
-export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,awsWorkloadOidc,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
+export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,oidcLoginProvider=null,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,awsWorkloadOidc,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
  if(typeof logger!=='function')throw new TypeError('HTTP request logger must be a function.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
