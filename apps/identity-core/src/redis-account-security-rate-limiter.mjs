@@ -166,7 +166,8 @@ export async function createRedisAccountSecurityRateLimiter({ env = process.env,
     const ip = typeof requestContext.ipAddress === 'string' && requestContext.ipAddress.length <= 128
       ? requestContext.ipAddress : 'unknown';
     const tenant = tenantId;
-    const prefix = 'mdi:rl:v1:' + digest(hmacKey, tenant) + ':' + action + ':';
+    const slot = digest(hmacKey, tenant + ':' + action);
+    const prefix = 'mdi:rl:v1:{' + slot + '}:';
     const subjectKey = prefix + 's:' + digest(hmacKey, subject);
     const ipKey = prefix + 'i:' + digest(hmacKey, ip);
     try {
