@@ -86,6 +86,10 @@ function decodeCustomerIdentityId(identityId, expectedTenantId) {
   return { tenantId, subject };
 }
 
+export function customerIdentitySubject(identityId, tenantId) {
+  return decodeCustomerIdentityId(identityId, tenantId)?.subject ?? null;
+}
+
 function publicIdentity(record, tenantId) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     throw fail('Customer identity provider returned an invalid identity.', 'INVALID_CUSTOMER_IDENTITY');
