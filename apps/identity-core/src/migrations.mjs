@@ -74,3 +74,60 @@ export async function migrate(pool) {
     version: files.at(-1)?.slice(0, -4) ?? null,
   };
 }
+
+
+/**
+ * Verify that a production database already has every repository migration.
+ * This function is read-only: it never creates the migration table or applies SQL.
+ */
+export async function verifyMigrations(pool) {
+  if (!pool || typeof pool.connect !== 'function') throw new TypeError('A PostgreSQL pool is required.');
+  const files = (await readdir(directory))
+    .filter((name) => /^\d+_[a-z0-9_-]+\.sql$/.test(name))
+    .sort();
+  const expected = new Map();
+  for (const file of files) {
+    const version = file.slice(0, -4);
+    const sql = await readFile(join(directory, file), 'utf8');
+    expected.set(version, createHash('sha256').update(sql).digest('hex'));
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const relation = await client.query("SELECT to_regclass('public.identity_schema_migrations') AS name");
+    if (!relation.rows?.[0]?.name) {
+      throw new Error('Production database migration history is missing; apply reviewed migrations before starting DII.');
+    }
+    const recorded = await client.query(
+      'SELECT version, checksum FROM identity_schema_migrations ORDER BY version',
+    );
+    const applied = new Map();
+    for (const row of recorded.rows ?? []) {
+      if (!expected.has(row.version)) {
+        throw new Error('Database contains an unknown identity migration ' + row.version + '.');
+      }
+      if (applied.has(row.version)) throw new Error('Database contains a duplicate identity migration ' + row.version + '.');
+      if (row.checksum !== expected.get(row.version)) {
+        throw new Error('Applied identity migration checksum does not match ' + row.version + '.');
+      }
+      applied.set(row.version, row.checksum);
+    }
+    const missing = [...expected.keys()].filter(version => !applied.has(version));
+    if (missing.length) {
+      throw new Error('Production database is missing reviewed identity migrations: ' + missing.join(', ') + '.');
+    }
+    await client.query('COMMIT');
+    return Object.freeze({
+      verified: true,
+      migrationCount: expected.size,
+      version: [...expected.keys()].at(-1) ?? null,
+    });
+  } catch (error) {
+    try { await client.query('ROLLBACK'); }
+    catch { /* Preserve the original verification failure. */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
