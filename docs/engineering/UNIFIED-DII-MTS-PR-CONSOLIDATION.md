@@ -118,7 +118,7 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 - [x] Integrate #136/#137/#138/#140 selectively and validate with exact-head CI.
 - [x] Reconcile #119/#120/#123/#132 as read-only artifact/proposals; no deployment or IAM/host mutation.
 - [x] Reconcile #25/#33/#49/#52 historical evidence; #45 workflow change is superseded and not merged.
-- [ ] Add endpoint-by-endpoint DII DB-free and optional-client-DB capability matrix.
+- [x] Add endpoint-by-endpoint DII database-free and optional customer DB state-authority matrix.
 - [x] Add unified DII/MTS architecture contract, repository AGENTS.md continuity rules and dated consolidation ledger.
 - [ ] Run full exact-head CI and independent review.
 - [ ] Open one consolidated draft PR; keep originals open until accepted/merged.
@@ -393,3 +393,9 @@ The following paths were read from each original PR's patch metadata. GitHub rem
 - GitHub reported 14 check runs on exact head 78b1e4dedf7fa3578df361902865b77e2c38bca2; all 14 conclusions were success.
 - Current branch head at this validation point is 78b1e4dedf7fa3578df361902865b77e2c38bca2. Any subsequent commit invalidates the exact-head claim and must be rechecked.
 - Remaining open items are complete per-file/line-by-line review of the largest historical patches, full #64/#65 ancestry reconstruction, endpoint-by-endpoint capability matrix, independent review, final approval, and then merge/close-out of original PRs.
+
+
+### 2026-12-06 — endpoint state-authority matrix
+
+- Added docs/architecture/DII-ENDPOINT-STATE-AUTHORITY-MATRIX.md. It maps current DII route families to customer identity/session authorities, optional customer DB adapters, metadata/OAuth state providers, signing providers and rate-limit providers, and separately documents MTS transient processing.
+- Updated root AGENTS.md to require future contributors to read the endpoint matrix before changing API or provider behavior.
