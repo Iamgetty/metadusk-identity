@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runAccountSecurityRateLimiterConformance } from '../src/account-security-rate-limiter-conformance.mjs';
 
-function fixture() {
-  const buckets = new Map();
+function fixture(buckets = new Map()) {
   const limits = { authentication_login: { subject: 10, ip: 30 }, password_reset_request: { subject: 5, ip: 30 } };
   const limiter = async ({ action, subject, requestContext }) => {
     const policy = limits[action];
@@ -31,10 +30,13 @@ const base = {
 };
 
 test('rate limiter conformance verifies atomic subject limits and reports no synthetic identifiers', async () => {
-  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter: fixture() });
+  const buckets = new Map();
+  const limiter = fixture(buckets);
+  const independentLimiter = fixture(buckets);
+  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter, independentLimiter });
   assert.equal(report.passed, true, JSON.stringify(report.checks.filter(item => !item.passed)));
   for (const id of [
-    'provider-contract', 'provider-health', 'authentication-login-atomic-limit',
+    'provider-contract', 'provider-health-primary', 'provider-health-independent', 'authentication-login-atomic-limit',
     'password-reset-ip-limit', 'password-reset-subject-limit', 'unknown-action-rejected',
   ]) assert.equal(report.checks.find(item => item.id === id)?.passed, true, id);
   assert.equal(JSON.stringify(report).includes(base.tenantId), false);
@@ -44,7 +46,7 @@ test('rate limiter conformance verifies atomic subject limits and reports no syn
 
 test('rate limiter conformance refuses writes without explicit authorization', async () => {
   const report = await runAccountSecurityRateLimiterConformance({
-    ...base, limiter: fixture(), allowTestWrites: false,
+    ...base, limiter: fixture(), independentLimiter: fixture(), allowTestWrites: false,
   });
   assert.equal(report.passed, false);
   assert.equal(report.checks[0].id, 'isolated-test-write-authorization');
@@ -52,18 +54,23 @@ test('rate limiter conformance refuses writes without explicit authorization', a
 
 test('rate limiter conformance requires a provider health check by default', async () => {
   const limiter = fixture();
+  const independentLimiter = fixture();
   delete limiter.healthCheck;
-  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter });
+  delete independentLimiter.healthCheck;
+  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter, independentLimiter });
   assert.equal(report.passed, false);
-  assert.equal(report.checks.find(item => item.id === 'provider-health')?.passed, false);
+  assert.equal(report.checks.find(item => item.id === 'provider-health-primary')?.passed, false);
+  assert.equal(report.checks.find(item => item.id === 'provider-health-independent')?.passed, false);
 });
 
 test('rate limiter conformance rejects a false provider health check', async () => {
   const limiter = fixture();
+  const independentLimiter = fixture();
   limiter.healthCheck = async () => false;
-  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter });
+  independentLimiter.healthCheck = async () => false;
+  const report = await runAccountSecurityRateLimiterConformance({ ...base, limiter, independentLimiter });
   assert.equal(report.passed, false);
-  assert.equal(report.checks.find(item => item.id === 'provider-health')?.passed, false);
+  assert.equal(report.checks.find(item => item.id === 'provider-health-primary')?.passed, false);
 });
 
 test('rate limiter conformance rejects non-synthetic tenant or subject before calling provider', async () => {
