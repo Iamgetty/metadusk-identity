@@ -139,6 +139,6 @@ main().catch(error => {
   const message = safeGuards.has(error?.message)
     ? error.message
     : 'TradeMate customer authentication conformance failed. Check the synthetic staging fixture and redacted provider diagnostics.';
-  process.stderr.write(message + '\\n');
+  process.stderr.write(message + '\n');
   process.exitCode = 1;
 });
