@@ -183,6 +183,22 @@ test("MTS shared-host requests preserve bearer auth but never forward DII cookie
   assert.equal(mtsRequest.headers.has("cookie"), false);
 });
 
+test("MTS responses cannot set host-scoped cookies and internal redirects retain the MTS prefix", async () => {
+  const env = {
+    MTS_BACKEND: { fetch: async () => new Response(null, {
+      status: 302,
+      headers: {
+        location: "http://metadusk-mts-backend.internal/oauth/callback?state=synthetic",
+        "set-cookie": "__Host-mts_session=should-not-cross; Secure; HttpOnly; Path=/",
+      },
+    }) },
+  };
+  const response = await worker.fetch(new Request("https://identity.example/mts/login"), env);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://identity.example/mts/oauth/callback?state=synthetic");
+  assert.equal(response.headers.has("set-cookie"), false);
+});
+
 test("DII and MTS readiness are both required and reported independently", async () => {
   const env={
     DII_BACKEND:{fetch:async()=>new Response("ok",{status:200})},
