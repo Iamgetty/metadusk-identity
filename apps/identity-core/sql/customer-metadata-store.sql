@@ -17,3 +17,9 @@ CREATE INDEX IF NOT EXISTS dii_customer_metadata_expiry_idx
 CREATE UNIQUE INDEX IF NOT EXISTS dii_customer_metadata_federation_audience_uq
   ON dii_customer_metadata (tenant_id, (payload->>'audience'))
   WHERE namespace='federation' AND payload->>'status'='active';
+ALTER TABLE dii_customer_metadata ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dii_customer_metadata FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS dii_customer_metadata_tenant_policy ON dii_customer_metadata;
+CREATE POLICY dii_customer_metadata_tenant_policy ON dii_customer_metadata
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
