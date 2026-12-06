@@ -11,7 +11,11 @@ async function main() {
     throw new Error('Explicit authorization for synthetic account-security writes is required.');
   }
   const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_CONFORMANCE_MODULE;
-  if (!modulePath) throw new Error('A trusted account-security conformance fixture module is required.');
+  const tenantId = process.env.IDENTITY_CONFORMANCE_TENANT_ID;
+  if (!modulePath || typeof tenantId !== 'string' ||
+      !/^mdi-conformance-[a-z0-9][a-z0-9-]{0,80}$/.test(tenantId)) {
+    throw new Error('A fixture module and reserved synthetic conformance tenant are required.');
+  }
   const loaded = await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createAccountSecurityConformanceFixture ?? loaded.default;
   if (typeof factory !== 'function') {
