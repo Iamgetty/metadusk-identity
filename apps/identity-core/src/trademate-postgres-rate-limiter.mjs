@@ -37,6 +37,10 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   const connectionString = env.TRADEMATE_IDENTITY_DATABASE_URL;
   const sslMode = env.TRADEMATE_IDENTITY_PGSSLMODE;
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
+  const sslServername = env.TRADEMATE_IDENTITY_PGSSL_SERVERNAME;
+  if (sslServername !== undefined && (typeof sslServername !== 'string' || !/^[A-Za-z0-9.-]{1,253}$/.test(sslServername))) {
+    throw new TypeError('TRADEMATE_IDENTITY_PGSSL_SERVERNAME must be a DNS hostname.');
+  }
   if (typeof connectionString !== 'string' || !connectionString.startsWith('postgres')) {
     throw new Error('TRADEMATE_IDENTITY_DATABASE_URL must be a PostgreSQL connection URL.');
   }
@@ -50,7 +54,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   }
   const pool = new PoolClass({
     connectionString,
-    ssl: { rejectUnauthorized: true, ca },
+    ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) },
     max: 4,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
