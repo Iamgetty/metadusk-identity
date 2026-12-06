@@ -173,3 +173,29 @@ The exact target ARN and document ARN must be used in the simulator. Test both a
 - [ ] Only after all above: execute the fixed read-only document against the exact non-production host and capture sanitized evidence.
 
 **This proposal does not close MTS-HQ-038, MTS-HQ-039 or MTS-HQ-040. It does not authorize production deployment, provider activation, country activation, or any host command execution.**
+
+
+## Verified IAM simulation and AWS authorization result — 2026-12-06
+
+A non-mutating IAM `SimulateCustomPolicy` run was completed against the policy template above. The simulation evaluated the exact target instance ARN, a different EC2 instance ARN, the fixed document ARN, a different SSM document ARN, and wildcard-only SSM read actions.
+
+Observed decisions:
+- `ssm:SendCommand` evaluated **allowed** against the exact target instance and the fixed document; it evaluated **implicitDeny** against the different instance and different document. These were separate resource evaluations; they do not replace an end-to-end live authorization test for the request's combined resource set.
+- `ssm:GetCommandInvocation`, `ssm:ListCommandInvocations`, and `ssm:ListCommands` evaluated **allowed** under the wildcard statement.
+- SSM instance/document metadata reads evaluated **allowed**.
+- Session Manager, Automation, command/document mutation, IAM creation, KMS key-policy mutation and S3 write probes evaluated **explicitDeny** where covered by explicit deny statements. Secrets Manager read evaluated **implicitDeny**.
+- This was a custom-policy simulation only. It did not simulate the actual role trust policy, an attached permissions boundary, an SCP, or a real assumed principal. It does not prove deployed effective access.
+
+AWS's current Systems Manager Service Authorization Reference lists no resource type or action-specific condition key for `GetCommandInvocation`, `ListCommandInvocations`, or `ListCommands`. The reference explains that actions with no resource type do not support resource-level permissions and require `Resource: "*"`. Therefore the output/status wildcard is not removable by replacing it with the target instance ARN or an SSM document ARN. This confirms the wildcard is a structural AWS authorization limitation, not merely an untested template detail.
+
+References:
+- https://docs.aws.amazon.com/service-authorization/latest/reference/list_ssm.html
+- https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html
+
+### Revised decision on command-output access
+
+Do **not** deploy the human operator role with wildcard command-output permissions in a shared account. Keep the role proposal blocked until one of these designs is approved:
+1. **Account isolation:** place the MTS non-production qualification host and its SSM command history in a dedicated AWS account with no unrelated command output to expose. Then re-run effective-policy and trust-chain review in that account.
+2. **Controlled command broker:** a separately reviewed, tightly scoped broker assumes the command-execution responsibility and returns only a sanitized, schema-limited qualification result to the operator. Its role still needs SSM output-read permissions, so its trust, code, invocation path, logging, and output filtering must be independently reviewed. This is a new component and must receive separate cost/architecture approval; do not create it as part of this proposal.
+
+Neither option is implemented or approved by this document. Do not create resources, change IAM, execute SSM commands, or claim this blocker is closed until the design is selected, independently reviewed, and separately authorized.
