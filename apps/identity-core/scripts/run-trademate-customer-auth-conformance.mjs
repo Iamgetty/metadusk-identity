@@ -51,13 +51,14 @@ async function main() {
       'active and verified account policy');
     assert(typeof credential.passwordHash === 'string' && credential.passwordHash.length <= 512,
       'credential verifier returned');
+    assert(typeof credential.mfaEnabled === 'boolean', 'authoritative MFA policy returned');
 
     expectedPasswordHash = credential.passwordHash;
     const passwordValid = await verifyPassword(password, expectedPasswordHash);
     const wrongPasswordValid = await verifyPassword('Wrong-Conformance-' + randomBytes(8).toString('hex'), expectedPasswordHash);
     password = '';
-    assert(passwordValid === true && wrongPasswordValid === false, 'TradeMate scrypt password verification');
     credential.passwordHash = '';
+    assert(passwordValid === true && wrongPasswordValid === false, 'TradeMate scrypt password verification');
 
     const identity = await provider.getIdentity(expectedSubject, context);
     assert(identity?.subject === expectedSubject && identity.status === 'active', 'authoritative identity resolution');
@@ -112,8 +113,8 @@ async function main() {
     const verified = await provider.verifySession(sessionTokenHash, context);
     assert(verified?.subject === expectedSubject, 'persisted session verification');
     assert(await provider.revokeSession(sessionTokenHash, context) === true, 'customer-owned session revocation');
-    sessionRevoked = true;
     assert(await provider.verifySession(sessionTokenHash, context) === null, 'revocation survives subsequent lookup');
+    sessionRevoked = true;
     process.stdout.write(JSON.stringify({ passed: true, checks }, null, 2) + '\n');
   } finally {
     password = '';
