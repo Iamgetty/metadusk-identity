@@ -33,6 +33,34 @@ async function withinTimeout<T>(operation:()=>T|Promise<T>,timeoutMs:number):Pro
   try{return await Promise.race([Promise.resolve().then(operation),new Promise<T>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Timed out')),timeoutMs);})]);}
   finally{if(timer!==undefined)clearTimeout(timer);}
 }
+const VERIFICATION_KINDS: readonly VerificationKind[] = ['individual_identity','government_id','face_match','liveness','business_registry','business_ownership','age_verification','address_verification','phone_verification','email_verification','aml_screening','sanctions_screening','pep_screening','fraud_risk_assessment','transaction_monitoring','travel_rule'];
+const SUBJECT_TYPES = ['individual','business','transaction'] as const;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function isUniqueStringArray<T extends string>(value: unknown, allowed: readonly T[]): value is T[] {
+  return Array.isArray(value) && value.length > 0 &&
+    value.every((item): item is T => typeof item === 'string' && allowed.includes(item as T)) &&
+    new Set(value).size === value.length;
+}
+function parseProductCapability(value: unknown, expectedId: string): ProductCapability {
+  if (!isRecord(value) || value.id !== expectedId ||
+      !['partial','contract_only'].includes(value.implementationStatus as string) ||
+      value.providerIntegrationStatus !== 'not_configured' ||
+      value.operationalStatus !== 'disabled' ||
+      typeof value.requiredScope !== 'string' || !/^[a-z][a-z0-9:_-]{1,127}$/.test(value.requiredScope) ||
+      !isUniqueStringArray(value.supportedOperations, [value.requiredScope]) ||
+      !isUniqueStringArray(value.supportedVerificationKinds, VERIFICATION_KINDS) ||
+      !isUniqueStringArray(value.supportedSubjectTypes, SUBJECT_TYPES) ||
+      !['required','reference_only','transaction_context'].includes(value.evidencePolicy as string) ||
+      value.consentRequired !== true || value.countryApprovalRequired !== true ||
+      value.providerApprovalRequired !== true || value.customerDataRetention !== 'none' ||
+      typeof value.notes !== 'string' || value.notes.length < 1 || value.notes.length > 1000) {
+    throw new MtsSdkError(200, 'invalid_response', 'MTS returned an invalid product capability.');
+  }
+  return value as unknown as ProductCapability;
+}
+
 async function json(response:Response):Promise<unknown>{
   if(!response.body)throw new Error('Missing body');const reader=response.body.getReader();const chunks:Uint8Array[]=[];let size=0;
   try{while(true){const p=await reader.read();if(p.done)break;size+=p.value.byteLength;if(size>MAX){await reader.cancel().catch(()=>undefined);throw new Error('Too large');}chunks.push(p.value);}
@@ -61,7 +89,7 @@ export class MtsClient {
   async getReadiness():Promise<{status:'ready'|'not_ready';checks:{productCatalogue:'ok'|'unavailable'};verificationRuntime:'configured'|'disabled';requestId:string}>{return this.request('/mts/health/ready','GET',undefined,true);}
   async getVerificationReadiness():Promise<{status:'ready'|'not_ready';checks:{runtime:'configured'|'disabled';approvedLiveRoutes:number;releasePolicy:'blocked_no_persistence'|'not_applicable'};requestId:string}>{return this.request('/mts/health/verification-ready','GET',undefined,true);}
   async listProducts():Promise<Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>>{return (await this.request<{products:Array<{id:string;name:string;description:string;versions:Array<{version:string;status:string}>}>}>('/mts/v1/products')).products;}
-  async getProductCapabilities(id:string):Promise<ProductCapability>{if(!/^[a-z][a-z0-9-]{1,63}$/.test(id))throw new TypeError('Invalid product ID.');return (await this.request<{capability:ProductCapability}>(`/mts/v1/products/${encodeURIComponent(id)}/capabilities`)).capability;}
+  async getProductCapabilities(id:string):Promise<ProductCapability>{if(!/^[a-z][a-z0-9-]{1,63}$/.test(id))throw new TypeError('Invalid product ID.');const response=await this.request<{capability:unknown}>(`/mts/v1/products/${encodeURIComponent(id)}/capabilities`);return parseProductCapability(response?.capability,id);}
   async createVerification(productId:string,input:CreateVerificationRequest):Promise<MtsVerification>{
     if(!/^[a-z][a-z0-9-]{1,63}$/.test(productId))throw new TypeError('Invalid product ID.');
     if(!/^[A-Z]{2}$/.test(input.countryCode)||!input.consent?.captured||!input.consent.noticeVersion||!Array.isArray(input.evidence))throw new TypeError('A valid country, captured consent and evidence list are required.');
