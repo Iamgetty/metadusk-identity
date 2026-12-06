@@ -23,6 +23,9 @@ CREATE INDEX IF NOT EXISTS dii_customer_metadata_owner_idx
   ON dii_customer_metadata (tenant_id, namespace, owner_id);
 CREATE INDEX IF NOT EXISTS dii_customer_metadata_expiry_idx
   ON dii_customer_metadata (expires_at) WHERE expires_at IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS dii_customer_metadata_federation_audience_uq
+  ON dii_customer_metadata (tenant_id, (payload->>'audience'))
+  WHERE namespace='federation' AND payload->>'status'='active';
 `;
 
 /**
@@ -192,7 +195,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
     contractVersion: CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION,
     async getConsent(identityId, clientId) { const v = await get('consents', identityId + ':' + clientId); return v?.scopes ?? []; },
     async saveConsent(identityId, clientId, scopes) { const key = identityId + ':' + clientId, old = await get('consents', key); const granted = [...new Set([...(old?.scopes ?? []), ...scopes])]; return put('consents', key, { identityId, clientId, scopes: granted, grantedAt: old?.grantedAt ?? new Date().toISOString() }); },
-    async createPending(key, record, expiresAt) { return put('pending', Buffer.from(key).toString('hex'), record, { expiresAt }); },
+    async createPending(key, record, expiresAt) { return put('pending', Buffer.from(key).toString('hex'), record, { ownerId: record.identityId, expiresAt }); },
     async consumePending(key, identityId) {
       const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='pending' AND record_id=$2 AND owner_id=$3 AND expires_at>now() RETURNING payload", [tenant, Buffer.from(key).toString('hex'), identityId]);
       return rows[0]?.payload ?? null;
@@ -215,11 +218,17 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace IN ('consents','pending','authorizationCodes') AND (record_id=$2 OR owner_id=$3)", [tenant, identityId + ':' + clientId, identityId]);
+        await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='consents' AND record_id=$2", [tenant, identityId + ':' + clientId]);
+        await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace IN ('pending','authorizationCodes') AND payload->>'identityId'=$2 AND payload->>'clientId'=$3", [tenant, identityId, clientId]);
         await client.query('COMMIT'); return true;
       } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     },
     async createRefreshToken(record) { return put('refreshTokens', digest(record.tokenHash), record, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
+    async saveOidcLoginState(stateHash, record, expiresAt) { return put('oidcLoginState', stateHash, record, { ownerId: record.tenantId, expiresAt }); },
+    async consumeOidcLoginState(stateHash) {
+      const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='oidcLoginState' AND record_id=$2 AND expires_at>now() RETURNING payload", [tenant, stateHash]);
+      return rows[0]?.payload ?? null;
+    },
   };
   return Object.freeze({
     contractVersion: CUSTOMER_METADATA_STORE_CONTRACT_VERSION,
