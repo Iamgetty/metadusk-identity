@@ -74,16 +74,29 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
     }
     if (accessKeysRefresh) return accessKeysRefresh;
     accessKeysRefresh = (async () => {
-      const response = await fetchImpl(ACCESS_KEYS_URL, {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      });
+      let response;
+      try {
+        response = await fetchImpl(ACCESS_KEYS_URL, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch {
+        throw Object.assign(new Error('Cloudflare Access signing keys are unavailable.'), {
+          code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+        });
+      }
       if (!response.ok) throw Object.assign(new Error('Cloudflare Access signing keys are unavailable.'), {
         code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
       });
-      const body = await response.text();
+      let body;
+      try { body = await response.text(); }
+      catch {
+        throw Object.assign(new Error('Cloudflare Access signing-key response could not be read.'), {
+          code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
+        });
+      }
       if (body.length > 65536) throw Object.assign(new Error('Cloudflare Access signing-key response is too large.'), {
         code: 'ACCESS_KEY_UNAVAILABLE', status: 503,
       });
