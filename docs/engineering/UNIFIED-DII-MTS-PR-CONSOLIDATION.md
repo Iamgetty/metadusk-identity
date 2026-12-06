@@ -146,3 +146,20 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 - PR #66 latest source still returns the remote signature after checking only kid and base64url length; local cryptographic verification is not present in the fetched head. Keep blocked until fixed and tested.
 - PR #63 latest Worker gateway source still requires AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY as environment values and signs Lambda Function URL requests with them. Keep blocked; do not integrate as-is.
 - No PR merged or closed. No production infrastructure changed. Documentation updates are on the integration branch only.
+
+
+### 2026-12-06 — consolidation PR opened and selective feature integration
+
+- Opened draft consolidation PR #141: https://github.com/Iamgetty/metadusk-identity/pull/141
+- Current consolidation branch: integration/dii-mts-unified-pr. Latest verified branch/PR head at this note: 2d0855d11e887403c1ec2383d40dd765518ad884. Re-fetch before relying on this SHA.
+- PR #141 is draft, open, unmerged, and targets main. Original PRs remain open.
+- PR #62 optional customer-database authentication mode was ported selectively: customer auth provider contract, TradeMate reference adapter, tests, password-hash compatibility, self-hosted preflight, Docker adapter packaging and graceful provider lifecycle. The current main entrypoint was restored as the integration base and the optional customer DB mode was added without removing the existing first-party account-security or AWS workload OIDC code. DII's own persistence remains memory in customer modes.
+- The DII MFA route now supports both the existing /v1/sessions/mfa path and the documented /v1/sessions/mfa/verify path. AuthenticationService accepts the object-based and legacy argument forms so existing account-security behaviour remains compatible.
+- The optional TradeMate customer-owned metadata and rate-limiter adapters from the #63/#66 feature lineage were ported selectively with their synthetic tests. The #63 Lambda gateway and static AWS key design were not ported.
+- PR #66 remote Ed25519 signer and signing Worker modules/tests/runbook were ported selectively. The provider now checks canonical 64-byte Ed25519 signature encoding and verifies the signature locally against the configured active public JWK and exact signing input. A forged-signature regression test was added. The signing route was added to the existing shared DII/MTS Cloudflare Worker without replacing its service routing with the PR #63 Lambda gateway.
+- PR #66 graceful shutdown was improved to attempt all cleanup functions even when one provider cleanup fails; DII now closes customer auth, metadata, rate-limiter and signing provider integrations where supported.
+- Added explicit DII database-free runtime integration test: with no database URLs and no customer DB module configured, the process starts, becomes ready and successfully registers a synthetic identity.
+- First complete CI run for PR #141 exact head de06151597ac88346983ae71f2fda4b95388eef7 (run 47633244798) completed successfully: Identity Core tests, service typecheck/tests, MTS production-image isolated runtime qualification, container/Compose validation, SDK/CLI tests, DII/MTS SDK typechecks, x86_64 and aarch64 parser seccomp checks, secret/dependency/SBOM checks, and aggregate production-release gate all passed.
+- The later env-example-only commit 2d0855d11e887403c1ec2383d40dd765518ad884 occurred after that successful run; exact-head checks for this later commit must be re-confirmed.
+- The PR currently contains 57 changed files and 72 commits at the last metadata read. It remains a draft and must not merge until exact-head CI, complete review, independent approval and the remaining architecture/PR reconciliation are complete.
+- No original PR was closed or merged. No production infrastructure, secrets, IAM, Cloudflare configuration, provider activation or deployment was changed.
