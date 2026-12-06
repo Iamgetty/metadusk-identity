@@ -38,7 +38,8 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   const clientSecret = env.IDENTITY_OIDC_CLIENT_SECRET;
   const redirectUri = secureUrl(env.IDENTITY_OIDC_REDIRECT_URI, 'IDENTITY_OIDC_REDIRECT_URI');
   const tenantId = env.IDENTITY_CUSTOMER_TENANT_ID;
-  if (typeof clientId !== 'string' || !clientId || typeof clientSecret !== 'string' || !clientSecret ||
+  if (typeof clientId !== 'string' || !clientId || clientId.length > 256 ||
+      typeof clientSecret !== 'string' || !clientSecret || clientSecret.length > 4096 ||
       typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) {
     throw new TypeError('OIDC client credentials and a valid customer tenant are required.');
   }
@@ -47,6 +48,10 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
   const encryptionKey = decodeKey(env.IDENTITY_OIDC_SESSION_ENCRYPTION_KEY);
+  const allowedScopes = new Set((env.IDENTITY_OIDC_SCOPES ?? 'openid profile email').split(/\\s+/).filter(Boolean));
+  if (!allowedScopes.has('openid') || allowedScopes.size > 16 || [...allowedScopes].some(scope => !/^[A-Za-z0-9:_-]{1,64}$/.test(scope))) {
+    throw new TypeError('IDENTITY_OIDC_SCOPES must contain openid and valid bounded scope names.');
+  }
   const discoveryBase = issuer.endsWith('/') ? issuer : issuer + '/';
   const discoveryUrl = new URL('.well-known/openid-configuration', discoveryBase).href;
   const response = await fetchImpl(discoveryUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
@@ -110,7 +115,8 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
         !Number.isInteger(claims.exp) || claims.exp <= now ||
         !Number.isInteger(claims.iat) || claims.iat > now + 60 ||
         claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now) ||
-        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256 ||
+        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(claims.sub) ||
+        claims.auth_time !== undefined && (!Number.isInteger(claims.auth_time) || claims.auth_time > now + 60) ||
         !constantEqual(claims.nonce, nonce)) {
       throw fail('OIDC ID token claims are invalid.', 'INVALID_OIDC_TOKEN');
     }
@@ -128,6 +134,11 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   const provider = {
     contractVersion: '2.0.0',
     async beginLogin({ scope = 'openid profile email' } = {}) {
+      if (typeof scope !== 'string' || scope.length > 256) throw fail('OIDC scope request is invalid.', 'INVALID_OIDC_SCOPE');
+      const requestedScopes = scope.trim().split(/\\s+/).filter(Boolean);
+      if (!requestedScopes.includes('openid') || new Set(requestedScopes).size !== requestedScopes.length ||
+          requestedScopes.some(value => !allowedScopes.has(value))) throw fail('OIDC scope request is not permitted.', 'INVALID_OIDC_SCOPE');
+      scope = requestedScopes.join(' ');
       const state = b64(randomBytes(32)), nonce = b64(randomBytes(32)), verifier = b64(randomBytes(32));
       const challenge = b64(createHash('sha256').update(verifier).digest());
       const expiresAt = Math.floor(Date.now() / 1000) + 300;
