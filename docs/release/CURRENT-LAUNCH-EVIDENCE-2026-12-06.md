@@ -113,3 +113,20 @@ A fresh read-only API inventory confirmed the connected AWS identity is account 
 - The API calls succeeded. These are regional inventory findings, not a global account-wide attestation.
 
 No host command, IAM mutation, network mutation, database/key creation, backup-plan creation, alarm creation, paid resource or production change was performed during these checks.
+
+
+## Architecture decision requiring reconciliation before DII provisioning
+
+A source-level cross-check found an inconsistency in the current repository documentation/configuration:
+
+- `apps/identity-core/deploy/identity-metadusk.env.example` defines an isolated staging **Metadusk first-party authority** profile with `IDENTITY_AUTHORITY=metadusk` and `IDENTITY_PERSISTENCE=postgres`.
+- `apps/identity-core/src/postgres-persistence.mjs` implements PostgreSQL-backed identity/session persistence.
+- `apps/identity-core/src/customer-metadata-store.mjs` and `apps/identity-core/deploy/CUSTOMER-PROVIDER-INTEGRATION.md` define a delegated model in which the customer owns identity/session and durable metadata state.
+- `docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md` currently describes the delegated customer-owned model as the product baseline and explicitly says not to introduce a Metadusk-owned customer credential database or first-party authentication mode.
+
+These are materially different DII authority/persistence models. The current staging example alone does not authorize a production first-party database, and the delegated integration contract does not prove that the first-party profile is out of scope. Before provisioning DII production resources, the product/architecture owner must reconcile the intended launch profile and align the roadmap, environment templates, runtime gates and release evidence.
+
+Until that decision is recorded:
+- Do not create a DII production database or assume one is unnecessary.
+- If first-party authority is selected, qualify dedicated PostgreSQL/RLS, migrations, signing-key and MFA-key custody, backup/restore, recovery, monitoring and operational controls.
+- If delegated customer-owned authority is selected, qualify the customer's identity, metadata, signing and rate-limit providers and prove restart/multi-instance behavior without Metadusk-owned credential or metadata persistence.
