@@ -34,7 +34,8 @@ Customer-side prerequisites (TradeMate database owner approval required):
 - Review and apply the existing TradeMate migrations `063_customer_identity_authentication_adapter.sql`, `064_customer_identity_distributed_rate_limit.sql` and `065_customer_identity_metadata_oauth_state.sql` through TradeMate's normal migration process. Do not run these from DII and do not auto-migrate.
 - Confirm the reviewed role bootstrap provisions `trademate_identity` as NOLOGIN and `trademate_identity_login` as LOGIN/NOINHERIT, with membership only in the capability role and no superuser, create-role, create-db or BYPASSRLS privileges.
 - Confirm the role grants from migrations 063–065 are present. Do not use `trademate_app`, an administrator login or a database superuser.
-- Confirm private network reachability from the actual DII staging workload to the private RDS endpoint. Do not open the database publicly or change security groups as part of this qualification.
+- Current verified topology: the DII/MTS tunnel connector is on the MTS non-production host in VPC `10.80.0.0/16`; TradeMate RDS is in VPC `172.31.0.0/16`. AWS reports no VPC peering or Transit Gateway attachment. The RDS security group currently allows TCP 5432 only from the TradeMate backend security group, not the DII/MTS backend. Therefore the DII-to-RDS path is currently unavailable.
+- Before qualification, obtain customer-owner approval for a private VPC-to-VPC path (or an already approved equivalent) and a narrowly scoped RDS ingress rule for the DII workload. Do not expose RDS publicly, open 5432 to a CIDR range, or modify routes/security groups without explicit approval.
 - Inject the customer connection and existing TradeMate TOTP encryption key through the approved secret manager. Require PostgreSQL TLS `verify-full` and the current RDS CA certificate.
 
 DII adapter modules:
