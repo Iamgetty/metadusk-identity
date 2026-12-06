@@ -19,7 +19,7 @@ Before making any change in this repository, read these canonical records in thi
 - PostgreSQL adapters may exist for optional customer integrations or explicit development/test profiles; their existence does not make a database mandatory for DII.
 - MTS is database-free and transient. Do not add databases, caches, queues, object storage, result stores, evidence stores or other persistence to MTS.
 - Do not substitute Redis, KV, D1, DynamoDB, object storage, queues or filesystem state for a database without a separate explicit architecture decision.
-- Keep DII and MTS separate service domains with separate ownership and readiness boundaries.
+- DII and MTS retain distinct service responsibilities and security/readiness checks, but currently operate through the same shared non-production backend environment. Do not assume separate backend infrastructure, hosts or custom subdomains. Preserve internal service isolation and the agreed shared deployment model.
 
 ## Pull request consolidation
 
