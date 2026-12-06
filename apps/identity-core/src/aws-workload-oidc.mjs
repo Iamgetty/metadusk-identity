@@ -72,7 +72,11 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
   let cachedAccessKeys = new Map();
   let accessKeysFetchedAt = 0;
   let accessKeysRefresh;
-  const ACCESS_KEYS_URL = ACCESS_ISSUER + '/cdn-cgi/access/certs';
+  const ACCESS_KEYS_URL = env.IDENTITY_AWS_WORKLOAD_ACCESS_KEYS_URL || ACCESS_ISSUER + '/cdn-cgi/access/certs';
+  if (ACCESS_KEYS_URL !== ACCESS_ISSUER + '/cdn-cgi/access/certs' &&
+      ACCESS_KEYS_URL !== 'http://dii-email-egress:8080/access/certs') {
+    throw new TypeError('AWS workload Access key URL must use the fixed Cloudflare Access endpoint or internal DII egress proxy.');
+  }
   const ACCESS_KEYS_TTL_SECONDS = 300;
   const ACCESS_KEYS_REFRESH_MIN_INTERVAL_SECONDS = 30;
 
