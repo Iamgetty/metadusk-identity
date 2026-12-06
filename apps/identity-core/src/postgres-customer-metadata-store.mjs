@@ -71,7 +71,6 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
       await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
       const result = await client.query(sql, values);
       await client.query('COMMIT');
