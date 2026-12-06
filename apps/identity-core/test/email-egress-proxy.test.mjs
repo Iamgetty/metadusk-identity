@@ -82,3 +82,20 @@ test('email egress proxy rejects missing DII assertions and oversized payloads',
     assert.equal(large.status, 413);
   });
 });
+
+test('email egress proxy exposes only the fixed public Cloudflare Access signing-key endpoint', async () => {
+  const calls = [];
+  await withServer(async (url, options) => {
+    calls.push({ url: String(url), options });
+    return Response.json({ keys: [{ kid: 'synthetic' }] });
+  }, async base => {
+    const response = await fetch(base + '/access/certs');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { keys: [{ kid: 'synthetic' }] });
+    assert.equal(calls[0].url, 'https://lucky-hall-c3f1.cloudflareaccess.com/cdn-cgi/access/certs');
+    assert.equal(calls[0].options.redirect, 'error');
+    const denied = await fetch(base + '/access/certs?url=https://attacker.example');
+    assert.equal(denied.status, 404);
+    assert.equal(calls.length, 1);
+  });
+});
