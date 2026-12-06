@@ -133,7 +133,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/identities'){const body=await readBody(req);if(!await limitAccountSecurity('identity_registration',rateLimitSubject(body.email)))return;const identity=await identityService.register(body);let emailVerification={status:'not_configured',retryable:false};if(accountSecurityService){try{await accountSecurityService.requestEmailVerification(identity.id);emailVerification={status:'sent',retryable:false}}catch(error){if(error?.code!=='ACCOUNT_SECURITY_UNAVAILABLE')throw error;emailVerification={status:'temporarily_unavailable',retryable:true}}}return send(res,201,{identity,emailVerification});}
   if(method==='POST'&&path==='/v1/sessions'){const credentials=await readBody(req);if(!await limitAccountSecurity('authentication_login',rateLimitSubject(credentials.email)))return;const s=await authenticationService.login(credentials,providerRequestContext(req));if(s.requiresTwoFactor===true){if(typeof s.challengeToken!=='string'||!SESSION_TOKEN_PATTERN.test(s.challengeToken)||typeof s.expiresAt!=='string'||!Number.isFinite(Date.parse(s.expiresAt))||Date.parse(s.expiresAt)<=Date.now())throw Object.assign(new Error('Identity provider returned an invalid MFA challenge.'),{status:502,code:'INVALID_CUSTOMER_MFA_CHALLENGE'});return send(res,202,{requiresTwoFactor:true,challengeToken:s.challengeToken,expiresAt:s.expiresAt});}if(s.mfaRequired===true)return send(res,202,{mfaRequired:true,challengeToken:s.challengeToken,expiresIn:s.expiresIn});const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(s.expiresAt)-Date.now())/1000)));if(!SESSION_TOKEN_PATTERN.test(s.token)||!Number.isFinite(maxAge)||maxAge<1)throw Object.assign(new Error('Identity provider returned an invalid session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});res.setHeader('set-cookie','__Host-mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
   if(method==='POST'&&path==='/v1/account-deletion/cancel'){
-    const body=await readBody(req);
+    const body=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);
     if(!await limitAccountSecurity('account_deletion_cancel',rateLimitSubject(body.email)))return;
     if(Object.keys(body).some(key=>!['email','password','mfaCode','mfaResponse','mfaMethod'].includes(key))||
        typeof body.email!=='string'||typeof body.password!=='string'||body.password.length<12||body.password.length>128||
@@ -168,7 +168,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const authenticatedAt=Date.parse(auth.authTime);
     if(!Number.isFinite(authenticatedAt)||Date.now()-authenticatedAt>10*60*1000||authenticatedAt>Date.now()+60*1000)
       return send(res, 401, {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
-    const body=await readBody(req);
+    const body=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);
     if(Object.keys(body).some(key=>!['confirmation','mfaCode','mfaResponse','mfaMethod'].includes(key))||body.confirmation!=='DELETE MY ACCOUNT'||
        body.mfaCode!==undefined&&typeof body.mfaCode!=='string'||
        body.mfaMethod!==undefined&&!['totp','webauthn'].includes(body.mfaMethod)||
