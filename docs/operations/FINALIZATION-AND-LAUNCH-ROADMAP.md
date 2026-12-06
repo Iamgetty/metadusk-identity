@@ -122,3 +122,10 @@ Do not add unrelated product features, broaden the architecture, build a Metadus
 - Privacy/legal acceptance, provider agreements/DPAs, named operational ownership, recovery exercises, independent security assessment, and explicit production deployment/route activation authorizations remain outstanding.
 
 This roadmap is a launch control, not permission to merge, deploy, activate a provider, alter DNS/tunnels/Worker bindings, provision paid resources or process live identity evidence. DII and MTS remain separate release and activation decisions.
+
+
+## Non-production integration implementation update — 2026-12-06
+
+Code changes now add an explicit MTS staging entrypoint (`npm run start:staging`) guarded by `NODE_ENV=staging`, `METADUSK_VERIFICATION_STAGING_APPROVED=true`, and sandbox-only Smile ID configuration. The default `npm start` remains production-forced. The shared Cloudflare Worker also rejects encoded slash, backslash and NUL paths before DII/MTS routing, and strips DII browser cookies from MTS requests while preserving bearer authorization. Regression tests cover these shared-host boundaries.
+
+These changes are not yet deployed to the non-production host. Exact-head CI must pass before a staging rollout is considered; deployment still requires separate authorization.
