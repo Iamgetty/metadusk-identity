@@ -44,9 +44,16 @@ function exactRecord(value: unknown, keys: readonly string[], label: string): Re
 
 function readAdapterOptions(value: unknown) {
   const record = exactRecord(value,
-    ['adapterKey','countryCodes','productIds','assuranceLevels','verificationKinds','jobType','imageTypeIds'],
+    ['adapterKey','countryCodes','productIds','assuranceLevels','verificationKinds','jobType','imageTypeIds','partnerActivationConfirmed','partnerEvidenceRef','partnerConfirmedAt','partnerConfirmedBy'],
     'Async adapter configuration');
   if (typeof record.adapterKey !== 'string' ||
+      (record.partnerActivationConfirmed !== undefined && record.partnerActivationConfirmed !== true) ||
+      (record.partnerEvidenceRef !== undefined && (typeof record.partnerEvidenceRef !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:/-]{7,255}$/.test(record.partnerEvidenceRef))) ||
+      (record.partnerConfirmedAt !== undefined && (typeof record.partnerConfirmedAt !== 'string' ||
+        !Number.isFinite(Date.parse(record.partnerConfirmedAt)) ||
+        new Date(record.partnerConfirmedAt).toISOString() !== record.partnerConfirmedAt)) ||
+      (record.partnerConfirmedBy !== undefined && record.partnerConfirmedBy !== 'partner_admin') ||
       !Array.isArray(record.countryCodes) || !record.countryCodes.every(v => typeof v === 'string' && COUNTRY_CODES.has(v)) ||
       !Array.isArray(record.productIds) || !record.productIds.every(v => typeof v === 'string') ||
       !Array.isArray(record.assuranceLevels) || !record.assuranceLevels.every(v => typeof v === 'string') ||
@@ -68,6 +75,10 @@ function readAdapterOptions(value: unknown) {
     verificationKinds: record.verificationKinds as VerificationKind[],
     jobType: record.jobType as 2 | 4,
     imageTypeIds: imageTypes as Partial<Record<VerificationEvidenceType, 0 | 2>>,
+    partnerActivationConfirmed: record.partnerActivationConfirmed,
+    partnerEvidenceRef: record.partnerEvidenceRef,
+    partnerConfirmedAt: record.partnerConfirmedAt,
+    partnerConfirmedBy: record.partnerConfirmedBy,
   };
 }
 
@@ -127,10 +138,24 @@ export function loadAsyncProviderRuntimeFromEnv(
   const adapterOptions = readAdapterOptions(readProtectedJsonFile(adapterPath!, 'Async adapter configuration'));
   const tenantCallbackRegistry = readTenantRegistry(readProtectedJsonFile(tenantPath!, 'Tenant callback registry'));
   const callback = readMtsCallbackOrigin(callbackOrigin);
+  const enabledValue = env.METADUSK_ASYNC_ADAPTER_ENABLED ?? 'false';
+  if (enabledValue !== 'true' && enabledValue !== 'false') {
+    throw new Error('METADUSK_ASYNC_ADAPTER_ENABLED must be true or false.');
+  }
+  const activationEvidenceIsCurrent =
+    adapterOptions.partnerActivationConfirmed === true &&
+    typeof adapterOptions.partnerEvidenceRef === 'string' &&
+    typeof adapterOptions.partnerConfirmedAt === 'string' &&
+    adapterOptions.partnerConfirmedBy === 'partner_admin' &&
+    Date.parse(adapterOptions.partnerConfirmedAt) <= Date.now() &&
+    Date.now() - Date.parse(adapterOptions.partnerConfirmedAt) <= 365 * 24 * 60 * 60 * 1000;
+  if (enabledValue === 'true' && !activationEvidenceIsCurrent) {
+    throw new Error('Enabling the Smile ID async adapter requires current partner-admin evidence for the exact job and image mapping.');
+  }
   const adapter = createSmileIdWebApiAdapter({
     ...adapterOptions,
     configuration,
-    status: 'disabled',
+    status: enabledValue === 'true' ? 'enabled' : 'disabled',
   });
   return Object.freeze({
     providerAdapters: Object.freeze([adapter]),
