@@ -59,7 +59,8 @@ test('OIDC callback issues only a bounded HttpOnly secure customer session', asy
     assert.match(cookie, /SameSite=Lax/);
     assert.equal(cookie.includes(sessionToken), true);
     const body = await response.json();
-    assert.equal(body.session.token, sessionToken);
+    assert.equal(body.session.token, undefined);
+    assert.equal(JSON.stringify(body).includes(sessionToken), false);
     assert.equal(body.identity.subject, 'subject');
   });
 });
