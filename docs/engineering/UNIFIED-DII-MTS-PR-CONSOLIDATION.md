@@ -590,3 +590,22 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - The initial CI attempt exposed three test-fixture mismatches (session-expiry comparison, CLI JSON line ending and an updated typed-MFA assertion); these were corrected before the passing exact-head run.
 - CI and staging smoke are synthetic repository/runtime evidence. No actual customer WebAuthn, rate-limiter, identity, metadata or signing provider was qualified. No host failover, multi-region recovery, provider backup restore or independent external security assessment was performed.
 - No backend deployment, provider activation, merge, AWS/Cloudflare mutation, DNS/tunnel change, secret or IAM change occurred.
+
+
+## 2026-12-06 — delegated recovery, account deletion and WebAuthn completion
+
+### Implemented
+- Completed customer-owned MFA login flow: provider authentication can return a bounded MFA challenge; the HTTP API issues no session cookie until the account-security provider validates TOTP/WebAuthn and returns a customer-owned session.
+- Added guarded WebAuthn provider conformance command `npm run conformance:webauthn` with registration/assertion negative vectors, expiry, tenant/subject binding, concurrency, replay and session-revocation checks.
+- Customer MFA enrollment now safely passes a bounded, unique set of recovery codes to the user after successful provider confirmation. Delegated login accepts a `recovery_code` proof and delegates atomic one-time consumption to the provider.
+- Extended account-security provider conformance with recovery-code verifier-storage, tenant-binding, concurrent-consumption and replay checks.
+- Added delegated customer account-deletion adapter: tenant-bound request, exact 30-day scheduling validation, current-MFA step-up, password+MFA cancellation, active-identity verification, recent-session validation and revocation of invalid sessions. The customer provider owns deletion blockers, retention/finalization, atomic credential verification and old-session/refresh-token/grant revocation.
+- Account-deletion HTTP paths accept bounded WebAuthn proof payloads. First-party deletion remains on its separate PostgreSQL authority and continues to reject unsupported WebAuthn step-up rather than silently treating it as TOTP.
+- Added first-party recovery-code tests for SHA-256 verifier storage and atomic one-time use; added delegated account-deletion adapter and HTTP route tests.
+- Rate-limiter conformance now runs two separate OS worker processes against the same configured authority, checks atomic subject/IP thresholds, replaces one worker and verifies subject-counter survival across process restart.
+
+### Validation
+- Exact code head `8e7ba40251d89bbf9f2999052f3eb7605eef19ab` passed Verification platform CI run `47644892740`, including Identity Core tests, service typecheck/tests, MTS isolated runtime qualification, Compose/container, SDK/CLI, both SDK typechecks, parser seccomp x86_64/aarch64, secret/dependency/SBOM and production-release-gate checks.
+- Exact-head staging smoke run `47644892741` passed both synthetic provider runtime/HTTP smoke and first-party PostgreSQL account-security integration.
+- CI evidence is synthetic/repository validation. No real customer identity, metadata/OAuth, signing/KMS/HSM, rate-limiter or account-lifecycle provider has been qualified. No real host/region failover, backup/restore, independent security assessment or legal acceptance was completed.
+- No backend deployment, provider activation, merge, AWS/Cloudflare mutation, DNS/tunnel change, secret or IAM change occurred.
