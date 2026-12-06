@@ -129,3 +129,10 @@ This roadmap is a launch control, not permission to merge, deploy, activate a pr
 Code changes now add an explicit MTS staging entrypoint (`npm run start:staging`) guarded by `NODE_ENV=staging`, `METADUSK_VERIFICATION_STAGING_APPROVED=true`, and sandbox-only Smile ID configuration. The default `npm start` remains production-forced. The shared Cloudflare Worker also rejects encoded slash, backslash and NUL paths before DII/MTS routing, and strips DII browser cookies from MTS requests while preserving bearer authorization. Regression tests cover these shared-host boundaries.
 
 These changes are not yet deployed to the non-production host. Exact-head CI must pass before a staging rollout is considered; deployment still requires separate authorization.
+
+
+## Verification update — shared non-production integration code
+
+On code head `4e6b8574a0ac7e49e6cc13ab8b653fe0b184914c`, Verification platform CI run `47636098088` and GitHub-hosted staging smoke run `47636098061` both passed. CI includes the MTS production-image isolation checks and the new fail-closed staging image build/inspection, plus service tests, Identity Core tests, SDK/CLI, parser seccomp, SBOM and aggregate release gate.
+
+The new MTS staging entrypoint and shared-host Worker isolation changes are source-only and have not been rolled out to the existing non-production host. The next deployment action requires a separately approved non-production rollout using sandbox-only configuration. Production remains blocked by the independent provider, security, privacy/legal, operational and authorization gates.
