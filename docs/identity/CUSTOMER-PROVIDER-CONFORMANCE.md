@@ -174,3 +174,16 @@ The rate-limiter CLI now starts two separate Node.js worker processes, each inde
 The customer identity adapter now supports a provider-issued MFA challenge from `authenticate()` and routes completion through the account-security provider's `completeMfaLogin` capability. The HTTP login endpoint returns a challenge without issuing a session cookie; the MFA endpoint accepts `method: "webauthn"` plus the credential response, and only issues the customer session after the provider validates the ceremony. The customer provider must return a bounded challenge lifetime and a session bound to an active identity. The adapter rejects malformed/expired sessions and revokes an issued session if the identity is no longer active.
 
 The WebAuthn conformance command also checks registration and disable ceremonies. Provider-side cryptographic verification remains authoritative: it must validate challenge, origin, RP ID hash, ceremony type, attestation/signature, user presence/verification, credential ownership and authenticator counter/replay policy. Syntactically valid negative vectors must be supplied by the customer fixture. Do not treat the adapter's shape validation or synthetic mock-provider CI as proof of real cryptographic qualification.
+
+
+## Delegated account deletion and recovery
+
+The delegated adapter is `apps/identity-core/src/customer-account-deletion.mjs`. The customer identity provider owns:
+- `requestAccountDeletion(subject, {requestId}, {tenantId})`: enforce ownership-transfer blockers, move the account to `pending_deletion`, revoke sessions/refresh credentials and consent/grants as required, and return a fixed 30-day requested/scheduled timestamp pair;
+- `verifyCurrentMfa(subject, {method, proof}, {tenantId})`: enforce current, unused step-up proof for an authenticated deletion request; return explicit `{required, verified}` semantics (no configured MFA must return `required:false, verified:true`);
+- `cancelPendingDeletion({email, password, mfaMethod, mfaProof, requestId}, {tenantId})`: atomically verify credentials and MFA, cancel only within the 30-day window, restore active status, preserve all prior revocations, and issue a fresh customer-owned session;
+- `getIdentity` and `revokeSession` for validating and cleaning up the new session.
+
+The HTTP API accepts TOTP or WebAuthn step-up proofs with a 64 KiB bounded request body. The adapter verifies the tenant-bound identity reference, exact 30-day interval, session token/timestamps, recent authentication time and active identity; it revokes a newly issued session if the provider returns malformed or inactive identity state. It never restores previously revoked sessions. The first-party PostgreSQL implementation remains separate.
+
+These adapter checks do not prove the customer provider's ownership blockers, atomic transaction semantics, retention/deletion policy, session revocation or 30-day scheduling. Run the provider's integration tests against synthetic pending-deletion identities and retain evidence for: owned-resource blocking; active-to-pending transition; 30-day scheduling; revocation of sessions, refresh tokens and grants; cancellation before expiry; rejection after expiry; concurrent cancellation; no resurrection of old sessions; and fresh-session issuance after password+MFA recovery. Production provider qualification remains open.
