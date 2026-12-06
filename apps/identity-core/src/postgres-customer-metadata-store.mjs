@@ -17,6 +17,16 @@ function validateScopes(scopes) {
 }
 
 export const CUSTOMER_POSTGRES_METADATA_SCHEMA = `
+CREATE TABLE IF NOT EXISTS dii_customer_metadata_tenant_access (
+  db_role name PRIMARY KEY,
+  tenant_id text NOT NULL UNIQUE
+);
+ALTER TABLE dii_customer_metadata_tenant_access ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dii_customer_metadata_tenant_access FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS dii_customer_metadata_tenant_access_self ON dii_customer_metadata_tenant_access;
+CREATE POLICY dii_customer_metadata_tenant_access_self ON dii_customer_metadata_tenant_access
+  USING (db_role = current_user)
+  WITH CHECK (db_role = current_user);
 CREATE TABLE IF NOT EXISTS dii_customer_metadata (
   tenant_id text NOT NULL,
   namespace text NOT NULL,
@@ -40,8 +50,14 @@ ALTER TABLE dii_customer_metadata ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dii_customer_metadata FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS dii_customer_metadata_tenant_policy ON dii_customer_metadata;
 CREATE POLICY dii_customer_metadata_tenant_policy ON dii_customer_metadata
-  USING (tenant_id = current_setting('app.tenant_id', true))
-  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
+  USING (
+    tenant_id = current_setting('app.tenant_id', true)
+    AND tenant_id = (SELECT access.tenant_id FROM dii_customer_metadata_tenant_access access WHERE access.db_role = current_user)
+  )
+  WITH CHECK (
+    tenant_id = current_setting('app.tenant_id', true)
+    AND tenant_id = (SELECT access.tenant_id FROM dii_customer_metadata_tenant_access access WHERE access.db_role = current_user)
+  );
 `;
 
 /**
@@ -366,7 +382,12 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const result = await q('DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND expires_at IS NOT NULL AND expires_at<=now()', [tenant]);
       return result.rowCount ?? 0;
     },
-    async healthCheck() { try { await q('SELECT 1'); return true; } catch { return false; } },
+    async healthCheck() {
+      try {
+        const result = await q('SELECT tenant_id FROM dii_customer_metadata_tenant_access WHERE db_role=current_user');
+        return result.rows[0]?.tenant_id === tenant;
+      } catch { return false; }
+    },
     async close() { if (closed) return; closed = true; if (typeof pool.end === 'function') await pool.end(); },
   });
 }
