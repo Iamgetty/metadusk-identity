@@ -28,7 +28,7 @@ async function main() {
     const report = await runSigningKeyProviderConformance({
       provider, allowTestSigning: true, allowTestRotation: true, requireHealthCheck: true, requireRotation: true,
     });
-    process.stdout.write(JSON.stringify(report, null, 2) + '\\n');
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     if (!report.passed) process.exitCode = 1;
   } finally {
     if (typeof provider?.close === 'function') {
@@ -38,6 +38,6 @@ async function main() {
 }
 
 main().catch(() => {
-  process.stderr.write('Signing-key provider conformance failed. Verify isolated synthetic key configuration and inspect the redacted report.\\n');
+  process.stderr.write('Signing-key provider conformance failed. Verify isolated synthetic key configuration and inspect the redacted report.\n');
   process.exitCode = 1;
 });
