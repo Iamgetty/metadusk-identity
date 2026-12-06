@@ -134,3 +134,15 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 - #62 test seam issue and author follow-up captured. #63 static AWS key blocker captured. #66 local signature-verification finding captured.
 - No PR merged or closed. No production infrastructure changed.
 - Created integration branch from main. This ledger is the first durable record on that branch.
+
+
+### 2026-12-06 — durable architecture correction and documentation pass
+
+- Created owner-directed architecture contract: docs/architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md.
+- Updated README.md, architecture/mivc-architecture-and-service-boundaries.md, services/digital-identity-infrastructure/README.md and docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md to state that DII operates without a database and customer-owned DB integration is optional.
+- Updated apps/identity-core/deploy/SELF-HOSTED.md to mark the Metadusk first-party PostgreSQL profile and its separate Compose profile as legacy/non-default pending explicit review. No runtime code or environment templates were deleted or activated.
+- Consolidation branch current head after these documentation commits: f4f4dbfa9d2f224ca023f3dfdc749663aacc1069.
+- Additional PR review data captured: #61 has a historical scope-blocker review saying its first-party PostgreSQL authority must not merge into the delegated release without explicit owner scope approval. #45 has a stale-branch comment. #62 has a test-injection finding and author follow-up. #63 has the long-lived AWS key blocker. #66 has the local Ed25519 signature verification finding.
+- PR #66 latest source still returns the remote signature after checking only kid and base64url length; local cryptographic verification is not present in the fetched head. Keep blocked until fixed and tested.
+- PR #63 latest Worker gateway source still requires AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY as environment values and signs Lambda Function URL requests with them. Keep blocked; do not integrate as-is.
+- No PR merged or closed. No production infrastructure changed. Documentation updates are on the integration branch only.
