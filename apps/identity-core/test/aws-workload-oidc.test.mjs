@@ -34,13 +34,13 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
   try {
     const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
     writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
-    const issuer = 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc';
+    const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
     const service = createAwsWorkloadOidc({
       env: {
         IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
         IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
         IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
-        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
       },
       clock: () => 1796400000,
       fetchImpl: accessKeyFetcher,
@@ -68,6 +68,16 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(verify('sha384', Buffer.from(header + '.' + payload), {
       key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
     }, Buffer.from(signature, 'base64url')), true);
+    const kmsToken = service.issueIdentityKmsToken();
+    const [kmsHeader, kmsPayload, kmsSignature] = kmsToken.split('.');
+    const kmsClaims = JSON.parse(Buffer.from(kmsPayload, 'base64url').toString('utf8'));
+    assert.equal(kmsClaims.iss, issuer);
+    assert.equal(kmsClaims.sub, 'metadusk-dii-identity');
+    assert.equal(kmsClaims.aud, 'sts.amazonaws.com');
+    assert.equal(kmsClaims.exp - kmsClaims.iat, 120);
+    assert.equal(verify('sha384', Buffer.from(kmsHeader + '.' + kmsPayload), {
+      key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
+    }, Buffer.from(kmsSignature, 'base64url')), true);
     const relay = service.signRelayAssertion('email_verification');
     const [relayHeader, relayPayload, relaySignature] = relay.split('.');
     const relayClaims = JSON.parse(Buffer.from(relayPayload, 'base64url').toString('utf8'));
@@ -122,7 +132,7 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
     };
     assert.throws(() => createAwsWorkloadOidc({
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'http://issuer.example/aws-email-oidc' },
-    }), /shared Metadusk Workers hostname/);
+    }), /canonical HTTPS URL/);
     chmodSync(keyPath, 0o644);
     assert.throws(() => createAwsWorkloadOidc({
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc' },
@@ -133,7 +143,7 @@ test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
 });
 
 
-test('AWS workload OIDC rejects issuer and token endpoints outside the shared Metadusk hostname', () => {
+test('AWS workload OIDC accepts the temporary customer-owned hostname for the shared staging deployment', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-domain-'));
   chmodSync(directory, 0o700);
   try {
