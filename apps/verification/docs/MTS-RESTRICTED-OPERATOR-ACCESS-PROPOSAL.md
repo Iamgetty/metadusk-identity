@@ -199,3 +199,8 @@ Do **not** deploy the human operator role with wildcard command-output permissio
 2. **Controlled command broker:** a separately reviewed, tightly scoped broker assumes the command-execution responsibility and returns only a sanitized, schema-limited qualification result to the operator. Its role still needs SSM output-read permissions, so its trust, code, invocation path, logging, and output filtering must be independently reviewed. This is a new component and must receive separate cost/architecture approval; do not create it as part of this proposal.
 
 Neither option is implemented or approved by this document. Do not create resources, change IAM, execute SSM commands, or claim this blocker is closed until the design is selected, independently reviewed, and separately authorized.
+
+
+### Account-isolation check
+
+A fresh read-only EC2 inventory in `eu-north-1` found at least two running instances in this AWS account: the MTS non-production qualification host and `trademate-staging-backend` in a separate VPC. This confirms the account is not dedicated exclusively to MTS. Because the three SSM command-result actions require wildcard resource scope, granting them to a human MTS operator in this account would cross the intended project boundary and could expose unrelated command execution metadata/output. This makes the shared-account wildcard risk unacceptable as the default design. The SSM `ListCommands` inventory request was paginated and only its first page was inspected; no claim is made that the account has no prior SSM commands.
