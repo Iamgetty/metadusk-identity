@@ -135,9 +135,11 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/account-deletion/cancel'){
     const body=await readBody(req);
     if(!await limitAccountSecurity('account_deletion_cancel',rateLimitSubject(body.email)))return;
-    if(Object.keys(body).some(key=>!['email','password','mfaCode'].includes(key))||
+    if(Object.keys(body).some(key=>!['email','password','mfaCode','mfaResponse','mfaMethod'].includes(key))||
        typeof body.email!=='string'||typeof body.password!=='string'||body.password.length<12||body.password.length>128||
-       body.mfaCode!==undefined&&typeof body.mfaCode!=='string')
+       body.mfaCode!==undefined&&typeof body.mfaCode!=='string'||
+       body.mfaMethod!==undefined&&!['totp','webauthn'].includes(body.mfaMethod)||
+       body.mfaResponse!==undefined&&(!body.mfaResponse||typeof body.mfaResponse!=='object'||Array.isArray(body.mfaResponse)))
       return send(res,400,{error:{code:'invalid_deletion_recovery',message:'Valid account recovery details are required.'}});
     if(!accountDeletionService)return send(res,501,{error:{code:'capability_not_configured',message:'Account deletion recovery is not configured.'}});
     const recovered=await authenticationService.cancelPendingDeletion({...body,requestId});
@@ -167,11 +169,14 @@ export function createIdentityHttpServer({identityService,authenticationService,
     if(!Number.isFinite(authenticatedAt)||Date.now()-authenticatedAt>10*60*1000||authenticatedAt>Date.now()+60*1000)
       return send(res, 401, {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
     const body=await readBody(req);
-    if(Object.keys(body).some(key=>!['confirmation','mfaCode'].includes(key))||body.confirmation!=='DELETE MY ACCOUNT')
+    if(Object.keys(body).some(key=>!['confirmation','mfaCode','mfaResponse','mfaMethod'].includes(key))||body.confirmation!=='DELETE MY ACCOUNT'||
+       body.mfaCode!==undefined&&typeof body.mfaCode!=='string'||
+       body.mfaMethod!==undefined&&!['totp','webauthn'].includes(body.mfaMethod)||
+       body.mfaResponse!==undefined&&(!body.mfaResponse||typeof body.mfaResponse!=='object'||Array.isArray(body.mfaResponse)))
       return send(res,400,{error:{code:'explicit_confirmation_required',message:'Submit the exact confirmation phrase to request account deletion.'}});
     if(!accountSecurityService||typeof accountSecurityService.verifyCurrentMfa!=='function')
       return send(res,501,{error:{code:'mfa_confirmation_unavailable',message:'Account deletion confirmation is not fully configured.'}});
-    const mfa=await accountSecurityService.verifyCurrentMfa(actor,body.mfaCode);
+    const mfa=await accountSecurityService.verifyCurrentMfa(actor,body.mfaResponse??body.mfaCode,body.mfaMethod??'totp');
     if(!mfa.verified)
       return send(res,401,{error:{code:'mfa_confirmation_required',message:'A current, unused authenticator code is required when MFA is enabled.'}});
     const result=await accountDeletionService.request(actor,{requestId});
