@@ -143,3 +143,39 @@ test('customer MFA login revokes the issued session when the identity is no long
  assert.equal(await s.completeMfaLogin('c'.repeat(43),assertion,'webauthn'),null);
  assert.equal(revoked,true);
 });
+
+
+test('customer MFA enrollment returns bounded one-time recovery codes only after provider confirmation', async () => {
+ const recoveryCodes=Array.from({length:10},(_,i)=>('000000000000000'+i).slice(-16).toUpperCase().replace(/(.{4})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4'));
+ const s=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async confirmMfaEnrollment(){return{enabled:true,recoveryCodes};}
+ }});
+ const result=await s.confirmMfaEnrollment(identity,'enrollment-1','123456');
+ assert.deepEqual(result,{enabled:true,recoveryCodes});
+});
+
+test('customer recovery-code MFA login delegates atomic one-time consumption', async () => {
+ let consumed=false;
+ const provider={
+  async completeMfaLogin(input){
+   if(input.method!=='recovery_code'||input.proof!=='A1B2-C3D4-E5F6-7788'||consumed)return null;
+   consumed=true;
+   return{subject:'customer-user-1',sessionToken:'r'.repeat(43),
+    expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()};
+  },
+  async getIdentity(subject){return{subject,status:'active'};},
+ };
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ const first=await s.completeMfaLogin('a'.repeat(43),'A1B2-C3D4-E5F6-7788','recovery_code');
+ const replay=await s.completeMfaLogin('b'.repeat(43),'A1B2-C3D4-E5F6-7788','recovery_code');
+ assert.equal(first.token,'r'.repeat(43));
+ assert.equal(replay,null);
+ await assert.rejects(s.completeMfaLogin('c'.repeat(43),'not-a-recovery-code','recovery_code'),{code:'INVALID_MFA_RESPONSE'});
+});
+
+test('customer provider recovery-code lists must be unique and well-formed', async () => {
+ const invalid=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async confirmMfaEnrollment(){return{enabled:true,recoveryCodes:['A1B2-C3D4-E5F6-7788','A1B2-C3D4-E5F6-7788']};}
+ }});
+ await assert.rejects(invalid.confirmMfaEnrollment(identity,'enrollment-1','123456'),{code:'INVALID_MFA_RESPONSE'});
+});
