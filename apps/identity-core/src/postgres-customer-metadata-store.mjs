@@ -36,6 +36,12 @@ CREATE INDEX IF NOT EXISTS dii_customer_metadata_expiry_idx
 CREATE UNIQUE INDEX IF NOT EXISTS dii_customer_metadata_federation_audience_uq
   ON dii_customer_metadata (tenant_id, (payload->>'audience'))
   WHERE namespace='federation' AND payload->>'status'='active';
+ALTER TABLE dii_customer_metadata ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dii_customer_metadata FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS dii_customer_metadata_tenant_policy ON dii_customer_metadata;
+CREATE POLICY dii_customer_metadata_tenant_policy ON dii_customer_metadata
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 `;
 
 /**
@@ -62,7 +68,18 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
   let closed = false;
   const q = async (sql, values = []) => {
     if (closed) throw new Error('Customer metadata store is closed.');
-    return pool.query(sql, values);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+      await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+      const result = await client.query(sql, values);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
   };
   const get = async (namespace, recordId) => {
     if (!safe(recordId)) return null;
@@ -114,6 +131,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const scopes = validateScopes(requestedScopes), client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND owner_id=$3 FOR UPDATE", [tenant, clientId, owner]);
         if (!rows[0] || rows[0].payload.status !== 'active') { await client.query('COMMIT'); return null; }
         const current = rows[0].payload;
@@ -130,6 +148,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND owner_id=$3 FOR UPDATE", [tenant, clientId, owner]);
         if (!rows[0] || rows[0].payload.status !== 'active' || rows[0].payload.type !== 'confidential') { await client.query('COMMIT'); return null; }
         const secret = randomBytes(32).toString('base64url'), record = { ...rows[0].payload, tokenVersion: (rows[0].payload.tokenVersion ?? 1) + 1, updatedAt: new Date().toISOString() };
@@ -194,6 +213,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const scopes = validateScopes(requestedScopes), client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3 FOR UPDATE", [tenant, serviceId, orgId]);
         if (!rows[0] || rows[0].payload.status !== 'active') { await client.query('COMMIT'); return null; }
         const current = rows[0].payload;
@@ -267,6 +287,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='consents' AND record_id=$2", [tenant, identityId + ':' + clientId]);
         await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace IN ('pending','authorizationCodes') AND payload->>'identityId'=$2 AND payload->>'clientId'=$3", [tenant, identityId, clientId]);
         await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{revoked}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'identityId'=$2 AND payload->>'clientId'=$3", [tenant, identityId, clientId]);
@@ -280,6 +301,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         const key = digest(tokenHash), nextKey = digest(newTokenHash);
         const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE", [tenant, key]);
         const prior = rows[0]?.payload;
@@ -303,6 +325,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE", [tenant, digest(tokenHash)]);
         const prior = rows[0]?.payload;
         if (!prior || prior.clientId !== clientId) { await client.query('COMMIT'); return false; }
