@@ -613,16 +613,17 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 ## 2026-12-06 — customer provider adapter implementation batch
 
 - Consolidation PR: #141 (still draft/open; not merged).
-- Integration branch head at this update: `20e5115f8585e0c35dbf50073b91e109a42060a6`.
-- Exact-head Verification platform CI run: `47653135073` (queued at this ledger update; do not treat as passed).
+- Provider implementation source head: `1c3b7f33a42e6c01ae55b13f97ada0c11554e543`.
+- Exact-head Verification platform CI run: `47653555359`; identity-core, service, SDK, CLI, parser seccomp, MTS isolated runtime, container/Compose and secret/dependency/SBOM jobs all completed successfully. The final `Verify production release remains gated` job was queued at this ledger update.
+- Exact-head GitHub-hosted staging smoke run: `47653555319` completed successfully, including synthetic provider HTTP/runtime smoke and real PostgreSQL integration tests.
 - Prior head `d73d9bdaaf42c8d591197bd86ed38af46da66c5f` completed identity-core tests, service tests, both SDK typechecks/build tests, and secret/dependency/SBOM checks successfully. Its MTS production-image job was cancelled when a newer commit superseded it; this is not exact-head evidence.
 
 ### Implemented source
 
-- OIDC authorization-code + PKCE provider: discovery, JWKS/RS256 ID-token validation, state single-use, nonce, userinfo/introspection, encrypted PKCE verifier and upstream access-token storage, customer session verification and revocation.
+- OIDC authorization-code + PKCE provider: discovery, JWKS/RS256 ID-token validation, state single-use, nonce, userinfo/introspection, encrypted PKCE verifier and upstream access-token storage, customer session verification and revocation. The callback keeps the session token in the HttpOnly cookie rather than returning it in JSON.
 - OIDC HTTP authorize/callback routes; password login is explicitly disabled in OIDC mode.
 - Interactive, staging/test-only OIDC conformance runner using a loopback callback and reserved synthetic tenant; it verifies the synthetic subject and cleans up the session/identity snapshot.
-- Optional customer-owned PostgreSQL metadata adapter: tenant-keyed registries, RLS forced at table level, transaction-local tenant context, atomic authorization-code/pending-state consumption, refresh-token rotation/replay handling, consent/token revocation, OIDC state/session/identity snapshots, and explicit expiry cleanup. Schema is supplied for customer-controlled application; runtime does not migrate it.
+- Optional customer-owned PostgreSQL metadata adapter: tenant-keyed registries, forced RLS bound to a protected database-role-to-tenant mapping plus transaction-local tenant context, atomic authorization-code/pending-state consumption, refresh-token rotation/replay handling, consent/token revocation, OIDC state/session/identity snapshots, and explicit expiry cleanup. Schema is supplied for customer-controlled application; runtime does not migrate it.
 - AWS KMS Ed25519 signer: native SigV4/workload credential chain, tenant/purpose key-tag checks, RAW Ed25519 signing, local signature verification through the managed signer, and rotation to a pre-provisioned next key. No key creation/deletion is performed.
 - Redis/Valkey rate limiter: native RESP/TLS client, HMAC-derived tenant/action/subject/IP keys, atomic Lua subject+IP limits, cross-process shared authority and fail-closed behavior.
 - Tests added for OIDC provider and HTTP flow, PostgreSQL RLS/atomic state, AWS KMS signing/SigV4, and Redis RESP/Lua behavior.
