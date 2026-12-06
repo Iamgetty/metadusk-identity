@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createAwsWebIdentityCredentialProvider } from '../src/aws-web-identity-credentials.mjs';
 
 const expiration = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+const syntheticToken = syntheticToken.padEnd(200, 'x');
 const xml = subject => `<?xml version="1.0"?>
 <AssumeRoleWithWebIdentityResponse>
   <AssumeRoleWithWebIdentityResult>
@@ -21,7 +22,7 @@ test('DII web identity exchanges its dedicated subject for temporary STS credent
   const provider = createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1',
     roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
-    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    oidc: { issueIdentityKmsToken: () => syntheticToken },
     fetchImpl: async (url, options) => {
       request = { url: String(url), options };
       return new Response(xml('metadusk-dii-identity'), { status: 200 });
@@ -34,7 +35,7 @@ test('DII web identity exchanges its dedicated subject for temporary STS credent
   const form = new URLSearchParams(request.options.body);
   assert.equal(form.get('Action'), 'AssumeRoleWithWebIdentity');
   assert.equal(form.get('RoleArn'), 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole');
-  assert.equal(form.get('WebIdentityToken'), 'synthetic-signed-dii-oidc-token');
+  assert.equal(form.get('WebIdentityToken'), syntheticToken);
   assert.equal(form.get('DurationSeconds'), '900');
   assert.equal(credentials.AccessKeyId, 'ASIAEXAMPLEACCESS');
   assert.equal(credentials.SecretAccessKey, 'example-secret-value');
@@ -46,7 +47,7 @@ test('DII web identity uses only the fixed internal STS proxy when configured', 
   const provider = createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1',
     roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
-    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    oidc: { issueIdentityKmsToken: () => syntheticToken },
     stsEndpoint: 'http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity',
     fetchImpl: async (target) => { url = String(target); return new Response(xml('metadusk-dii-identity'), { status: 200 }); },
   });
@@ -54,7 +55,7 @@ test('DII web identity uses only the fixed internal STS proxy when configured', 
   assert.equal(url, 'http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity');
   assert.throws(() => createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1', roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
-    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    oidc: { issueIdentityKmsToken: () => syntheticToken },
     stsEndpoint: 'http://attacker.example/assume',
   }), /fixed internal DII egress proxy/);
 });
@@ -63,7 +64,7 @@ test('DII web identity refuses credentials for another subject', async () => {
   const provider = createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1',
     roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
-    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    oidc: { issueIdentityKmsToken: () => syntheticToken },
     fetchImpl: async () => new Response(xml('metadusk-dii-email-relay'), { status: 200 }),
   });
   await assert.rejects(provider(), /credential response is invalid/);
@@ -76,7 +77,7 @@ test('DII web identity refuses malformed role ARNs and failed STS exchanges', as
   const provider = createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1',
     roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
-    oidc: { issueIdentityKmsToken: () => 'synthetic-signed-dii-oidc-token' },
+    oidc: { issueIdentityKmsToken: () => syntheticToken },
     fetchImpl: async () => new Response('denied', { status: 403 }),
   });
   await assert.rejects(provider(), /credential exchange was rejected/);
