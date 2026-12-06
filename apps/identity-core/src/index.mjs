@@ -122,6 +122,12 @@ async function main() {
   if (!['customer', 'metadusk'].includes(authority)) throw new Error('IDENTITY_AUTHORITY must be customer or metadusk.');
   const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
   if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
+  if (process.env.NODE_ENV === 'production' && authority !== 'metadusk') {
+    throw new Error('Production DII must use Metadusk first-party identity authority.');
+  }
+  if (process.env.NODE_ENV === 'production' && mode !== 'postgres') {
+    throw new Error('Production DII requires PostgreSQL persistence.');
+  }
 
   let customerServices = null;
   let customerMetadata = null;
