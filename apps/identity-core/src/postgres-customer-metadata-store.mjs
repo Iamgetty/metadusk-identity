@@ -1,10 +1,20 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { CUSTOMER_METADATA_STORE_CONTRACT_VERSION, CUSTOMER_OAUTH_STATE_STORE_CONTRACT_VERSION } from './customer-metadata-store.mjs';
+import { validateRedirectUris } from './application-registry.mjs';
+import { ALL_PERMISSIONS } from './permissions.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const id = prefix => prefix + randomBytes(18).toString('base64url');
 const safe = value => typeof value === 'string' && value.length > 0 && value.length <= 512;
 const fail = (message, code) => Object.assign(new Error(message), { code });
+const OIDC_SCOPES = ['openid','profile','email','offline_access'];
+function validateScopes(scopes) {
+  if (!Array.isArray(scopes) || scopes.length > ALL_PERMISSIONS.length || new Set(scopes).size !== scopes.length ||
+      scopes.some(scope => !ALL_PERMISSIONS.includes(scope) && !OIDC_SCOPES.includes(scope))) {
+    throw fail('Scopes must be unique entries from the central permission catalogue.', 'INVALID_APPLICATION_SCOPES');
+  }
+  return [...scopes];
+}
 
 export const CUSTOMER_POSTGRES_METADATA_SCHEMA = `
 CREATE TABLE IF NOT EXISTS dii_customer_metadata (
@@ -85,10 +95,11 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
   };
   const app = {
     async create(input) {
-      if (!input || typeof input.name !== 'string' || !['public','confidential'].includes(input.type) ||
-          !Array.isArray(input.redirectUris) || !Array.isArray(input.scopes)) throw fail('Invalid application metadata.', 'INVALID_APPLICATION');
+      if (!input || typeof input.name !== 'string' || input.name.trim().length < 2 || input.name.trim().length > 100 ||
+          !['public','confidential'].includes(input.type)) throw fail('Invalid application metadata.', 'INVALID_APPLICATION');
+      const redirectUris = validateRedirectUris(input.redirectUris), scopes = validateScopes(input.scopes ?? []);
       const clientId = id('mdi_app_'), clientSecret = input.type === 'confidential' ? randomBytes(32).toString('base64url') : null;
-      const record = { ...input, id: clientId, clientId, status: 'active', tokenVersion: 1, createdAt: new Date().toISOString() };
+      const record = { ...input, name: input.name.trim(), redirectUris, scopes, id: clientId, clientId, status: 'active', tokenVersion: 1, createdAt: new Date().toISOString() };
       await put('applications', clientId, record, { ownerId: input.ownerIdentityId, secretHash: clientSecret ? digest(clientSecret) : null });
       return { application: record, clientSecret };
     },
@@ -98,6 +109,22 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const { rows } = await q("SELECT payload,secret_hash FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND payload->>'status'='active' AND (expires_at IS NULL OR expires_at>now())", [tenant, clientId]);
       const row = rows[0]; if (!row || !verifySecret(row.secret_hash, secret)) return null;
       return row.payload;
+    },
+    async updateScopes(clientId, owner, requestedScopes) {
+      const scopes = validateScopes(requestedScopes), client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND owner_id=$3 FOR UPDATE", [tenant, clientId, owner]);
+        if (!rows[0] || rows[0].payload.status !== 'active') { await client.query('COMMIT'); return null; }
+        const current = rows[0].payload;
+        if (current.scopes.length === scopes.length && current.scopes.every((scope,index) => scope === scopes[index])) { await client.query('COMMIT'); return current; }
+        const updated = { ...current, scopes, tokenVersion: (current.tokenVersion ?? 1) + 1, updatedAt: new Date().toISOString() };
+        await client.query("UPDATE dii_customer_metadata SET payload=$4::jsonb,updated_at=now() WHERE tenant_id=$1 AND namespace='applications' AND record_id=$2 AND owner_id=$3", [tenant, clientId, owner, JSON.stringify(updated)]);
+        await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace IN ('pending','authorizationCodes') AND payload->>'clientId'=$2", [tenant, clientId]);
+        await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{revoked}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'clientId'=$2", [tenant, clientId]);
+        await client.query("INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,payload,expires_at) SELECT $1,'revokedTokens',record_id,jsonb_build_object('jti',record_id,'clientId',payload->>'clientId','tokenUse','oidc_access'),expires_at FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='issuedTokens' AND payload->>'clientId'=$2 AND expires_at>now() ON CONFLICT(tenant_id,namespace,record_id) DO NOTHING", [tenant, clientId]);
+        await client.query('COMMIT'); return updated;
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
     },
     async rotate(clientId, owner) {
       const client = await pool.connect();
@@ -114,8 +141,9 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
   };
   const organisations = {
     async create(input) {
+      if (typeof input?.name !== 'string' || input.name.trim().length < 2 || input.name.trim().length > 100) throw fail('Organisation name must contain 2 to 100 characters.', 'INVALID_ORGANISATION_NAME');
       const orgId = id('mdi_org_');
-      const record = { id: orgId, name: input.name, ownerIdentityId: input.ownerIdentityId, status: 'active', createdAt: new Date().toISOString() };
+      const record = { id: orgId, name: input.name.trim(), ownerIdentityId: input.ownerIdentityId, status: 'active', createdAt: new Date().toISOString() };
       await put('organisations', orgId, record, { ownerId: input.ownerIdentityId });
       await put('memberships', orgId + ':' + input.ownerIdentityId, { organisationId: orgId, identityId: input.ownerIdentityId, role: 'owner', status: 'active' }, { ownerId: input.ownerIdentityId });
       return record;
@@ -153,12 +181,27 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
   };
   const services = {
     async create(input) {
+      if (typeof input?.name !== 'string' || input.name.trim().length < 2 || input.name.trim().length > 100) throw fail('Service identity name is invalid.', 'INVALID_SERVICE_IDENTITY_NAME');
+      const scopes = validateScopes(input.scopes);
       const serviceId = id('mdi_svc_'), secret = randomBytes(32).toString('base64url');
-      const record = { ...input, id: serviceId, status: 'active', tokenVersion: 1 };
+      const record = { ...input, name: input.name.trim(), scopes, id: serviceId, status: 'active', tokenVersion: 1 };
       await put('serviceIdentities', serviceId, record, { ownerId: input.organisationId, secretHash: digest(secret) });
       return { serviceIdentity: record, clientSecret: secret };
     },
     async find(serviceId) { const v = await get('serviceIdentities', serviceId); if (v) delete v.secretHash; return v; },
+    async list(orgId) { return list('serviceIdentities', orgId); },
+    async updateScopes(serviceId, orgId, requestedScopes) {
+      const scopes = validateScopes(requestedScopes), client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3 FOR UPDATE", [tenant, serviceId, orgId]);
+        if (!rows[0] || rows[0].payload.status !== 'active') { await client.query('COMMIT'); return null; }
+        const current = rows[0].payload;
+        const updated = { ...current, scopes, tokenVersion: (current.tokenVersion ?? 1) + 1, updatedAt: new Date().toISOString() };
+        await client.query("UPDATE dii_customer_metadata SET payload=$4::jsonb,updated_at=now() WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3", [tenant, serviceId, orgId, JSON.stringify(updated)]);
+        await client.query('COMMIT'); return updated;
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    },
     async authenticate(serviceId, secret) {
       const { rows } = await q("SELECT payload,secret_hash FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND payload->>'status'='active'", [tenant, serviceId]);
       const row = rows[0]; return row && verifySecret(row.secret_hash, secret) ? row.payload : null;
@@ -177,8 +220,13 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
   const federation = {
     async create(input) {
       const existing = await this.findByAudience(input.audience); if (existing) throw fail('Resource audience already exists.', 'RESOURCE_AUDIENCE_EXISTS');
-      const resourceId = id('mdi_resource_'), record = { ...input, id: resourceId, status: 'active', createdAt: new Date().toISOString() };
-      await put('federation', resourceId, record, { ownerId: input.ownerIdentityId }); return record;
+      if (typeof input.name !== 'string' || input.name.trim().length < 2 || input.name.trim().length > 100 ||
+          typeof input.audience !== 'string' || !input.audience.startsWith('https://') || !Array.isArray(input.clientIds) ||
+          input.clientIds.length < 1 || input.clientIds.length > 100) throw fail('Federation resource metadata is invalid.', 'INVALID_RESOURCE');
+      const resourceId = id('mdi_resource_'), record = { ...input, name: input.name.trim(), scopes: validateScopes(input.scopes), id: resourceId, status: 'active', createdAt: new Date().toISOString() };
+      try { await put('federation', resourceId, record, { ownerId: input.ownerIdentityId }); }
+      catch (error) { if (error?.code === '23505') throw fail('Resource audience already exists.', 'RESOURCE_AUDIENCE_EXISTS'); throw error; }
+      return record;
     },
     async list(owner) { return list('federation', owner); },
     async find(resourceId) { return get('federation', resourceId); },
