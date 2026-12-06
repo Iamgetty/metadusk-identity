@@ -106,7 +106,7 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 
 ## 7. Outstanding checklist
 
-- [ ] Re-fetch current main and all 20 PR heads/statuses.
+- [ ] Re-fetch current main and all 21 original PR heads/statuses.
 - [ ] Inspect full changed-file patches in per-file slices; earlier large patch output was truncated and is not a complete line-by-line review.
 - [ ] Capture missing comments/reviews/threads for #61, #52, #49, #56, #33 and #25.
 - [ ] Trace ancestry and commits of #61/#62/#63/#64/#65/#66.
@@ -128,8 +128,8 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 ### 2026-12-06 — initial consolidation inventory
 
 - GitHub search returned 20 open PRs listed above.
-- Metadata fetched for all 20: titles, state, base/head branches, head SHAs, commit counts and changed-file counts.
-- Patches fetched for all 20; major patches reviewed at summary level. Some large patch output was truncated and must be fetched in file-specific slices before claiming line-by-line review complete.
+- Metadata fetched for all 21: titles, state, base/head branches, head SHAs, commit counts and changed-file counts.
+- Patches fetched for all 21; major patches reviewed at summary level. Some large patch output was truncated and must be fetched in file-specific slices before claiming line-by-line review complete.
 - Reviews, inline threads and top-level comments fetched for #140, #139, #138, #137, #135, #134, #123, #119, #120, #132, #136, #45, #62, #63 and #66. Remaining #61, #52, #49, #56, #33 and #25 still need capture.
 - #62 test seam issue and author follow-up captured. #63 static AWS key blocker captured. #66 local signature-verification finding captured.
 - No PR merged or closed. No production infrastructure changed.
