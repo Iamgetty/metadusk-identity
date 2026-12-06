@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createAwsWebIdentityCredentialProvider } from '../src/aws-web-identity-credentials.mjs';
 
 const expiration = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-const syntheticToken = syntheticToken.padEnd(200, 'x');
+const syntheticToken = 'synthetic-signed-dii-oidc-token'.padEnd(200, 'x');
 const xml = subject => `<?xml version="1.0"?>
 <AssumeRoleWithWebIdentityResponse>
   <AssumeRoleWithWebIdentityResult>
