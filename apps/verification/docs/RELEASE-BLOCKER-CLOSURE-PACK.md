@@ -1,11 +1,14 @@
 # Metadusk Identity — MTS Release Blocker Closure Pack
 
 **Current release state:** owner-approved for retention, independent review, MTS/provider scope and production release (2026-12-04); technically gated pending infrastructure evidence, independent-review artifact attachment and exact release qualification  
-**PR:** [#80](https://github.com/Iamgetty/metadusk-identity/pull/80) — open, draft, unmerged  
+**Implementation foundation:** [PR #80](https://github.com/Iamgetty/metadusk-identity/pull/80) merged to `main` on 2026-12-04 (merge commit `cd2b630dbeded47bcb0a4bbeddabc258fd3273de`). Follow-up qualification and integration work remains in PRs #121–#126.  
 **Production deployment:** owner-authorized; execution remains technically gated  
 **Provider activation:** sandbox only; no real verification jobs have been submitted
 
 ## Current evidence baseline
+
+**Evidence refresh: 2026-12-05.** The merged PR #80 is the implementation foundation, not a production launch record. The live shared gateway and both backends are reachable, but the currently running DII/MTS stack is non-production. DII discovery now advertises `https://metadusk-identity.metadusk.workers.dev`; the JWKS key identifier is staging-prefixed. MTS `/health/ready` reports `verificationRuntime: disabled`. No production verification or customer traffic has been enabled.
+
 
 - Dedicated MTS host: isolated non-production EC2 instance, no inbound rules, HTTPS-only egress, SSM-managed.
 - Runtime: headless, stateless, database-free; no MTS-owned identity/evidence/session/result/audit persistence.
@@ -28,6 +31,14 @@
 
 ## Existing artifacts
 
+- [PR #121](https://github.com/Iamgetty/metadusk-identity/pull/121): public Smile ID catalogue qualification; draft/review follow-up remains open.
+- [PR #122](https://github.com/Iamgetty/metadusk-identity/pull/122): Basic KYC result-normalization tests; open, unmerged.
+- [PR #123](https://github.com/Iamgetty/metadusk-identity/pull/123): customer-owned source-resolution boundary; open, unmerged.
+- [PR #124](https://github.com/Iamgetty/metadusk-identity/pull/124): customer source resolver and sandbox Basic KYC adapter; open, unmerged, independent review requested.
+- [PR #125](https://github.com/Iamgetty/metadusk-identity/pull/125): production-capable V3 token/ID-status client qualification; CI passed, open, unmerged, independent review requested. No production token or ID-status call was made by this PR.
+- [PR #126](https://github.com/Iamgetty/metadusk-identity/pull/126): shared DII issuer correction; staging issuer correction was smoke-tested, CI passed, open, unmerged, independent review requested.
+
+
 **2026-12-04 update:** The fixed read-only SSM document is now deployed in `eu-north-1` as `MTS-ReadOnly-Qualification-Document`, version 1, status Active, SHA-256 `2e1541de049fc0fcf03c337f93b00cf80c0360d9598a41ecc3a0ad739d5af609`. Its repository source was corrected to avoid SSM parsing Docker Go-template braces as document parameters. The document has not been run on the host because the active connector remains `AccountFullAccessRole` with `AdministratorAccess`; no host command will be run through that broad principal. MTS-HQ-038/040 remain open until a named restricted operator role and negative-access tests are in place; MTS-HQ-039 remains open pending the SSM session/output retention configuration.
 
 
@@ -38,6 +49,18 @@
 - `apps/verification/docs/SMILE-ID-V3-COMPATIBILITY.md` — V3 authentication contract and V1 migration map.
 - `apps/verification/scripts/qualify-arm64-parser-sidecar.sh` — ARM64 qualification script.
 - `.gitleaksignore` — exact historical fingerprints for synthetic ARM64 fixture false positives only.
+
+## 2026-12-05 operational findings
+
+- DII and MTS continue to share the existing Metadusk Workers hostname; DII is routed at `/`, MTS under `/mts/`.
+- DII staging OIDC discovery and JWKS return HTTP 200 and use the shared hostname. The active signing key remains staging-prefixed; this is not production signing-key evidence.
+- Aggregate gateway readiness and MTS catalogue readiness return HTTP 200. MTS verification remains deliberately disabled.
+- The only identified EC2 host is the dedicated non-production qualification host. Its Smile ID configuration is sandbox-only; its instance role has access only to the sandbox secret.
+- The production Smile ID secret was previously structurally validated, but no successful authenticated production V3 token or ID-status response has been evidenced. A prior production authentication attempt returned HTTP 403. The provider must clarify whether the source IP, product entitlement or production-account access is responsible before activation.
+- The non-production host currently egresses through an automatically assigned public IPv4 address, not an Elastic IP. Do not treat it as a durable production allowlist address.
+- The current AWS connector principal is `AccountFullAccessRole` with `AdministratorAccess`. No IAM Identity Center instance or named restricted operator principal is present. The fixed read-only SSM document is Active, but it must not be executed through the broad administrator principal. MTS-HQ-038/040 remain open; MTS-HQ-039 remains open pending the approved SSM output/retention policy.
+- The staging DII issuer correction was applied using SSM Run Command through the broad administrator principal. This is recorded as an operational exception in PR #126. No further host commands are authorized until the restricted operator boundary and negative-access tests are complete.
+- AWS service-control-policy denies limited some Lambda/CloudFormation inventory calls outside the inspected region; absence of those resources is not asserted account-wide.
 
 ## Explicit non-goals until gates close
 
