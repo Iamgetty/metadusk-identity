@@ -1,3 +1,4 @@
+import { handleSigningRequest } from './cloudflare-signing-worker.mjs';
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff" },
 });
@@ -34,6 +35,8 @@ async function probe(service,request,env,name,origin,prefix=""){
 export default {
  async fetch(request,env){
   const url=new URL(request.url);
+  const signingResponse = await handleSigningRequest(request, env, url.pathname);
+  if (signingResponse) return signingResponse;
   if(request.method==="GET"&&url.pathname==="/health/live")return json({service:"metadusk-identity-edge",status:"alive"});
   if(request.method==="GET"&&url.pathname==="/health/edge")return json({service:"metadusk-identity-edge",status:"alive",backends:["dii","mts"]});
   if(request.method==="GET"&&url.pathname==="/health/ready"){
