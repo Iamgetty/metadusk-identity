@@ -204,3 +204,12 @@ Neither option is implemented or approved by this document. Do not create resour
 ### Account-isolation check
 
 A fresh read-only EC2 inventory in `eu-north-1` found at least two running instances in this AWS account: the MTS non-production qualification host and `trademate-staging-backend` in a separate VPC. This confirms the account is not dedicated exclusively to MTS. Because the three SSM command-result actions require wildcard resource scope, granting them to a human MTS operator in this account would cross the intended project boundary and could expose unrelated command execution metadata/output. This makes the shared-account wildcard risk unacceptable as the default design. The SSM `ListCommands` inventory request was paginated and only its first page was inspected; no claim is made that the account has no prior SSM commands.
+
+
+### AWS organization visibility and account-isolation feasibility
+
+The current AWS connector principal is an assumed `AccountFullAccessRole` session in account `661406600284`. A read-only Organizations `ListAccounts` request returned `AccessDeniedException`. Therefore the current evidence does **not** establish whether an existing dedicated MTS account is available, whether this account belongs to an AWS Organization, or whether a new account can be provisioned under the organization's governance. Do not interpret the denied call as proof that no organization or additional accounts exist.
+
+The MTS host is in VPC `vpc-07d8cf9f4f9a6ea1f`, subnet `subnet-00cd6eedd1ae2dcbe`, and has a public IPv4 address assigned. The account also contains the TradeMate staging environment in another VPC. VPC separation does not scope SSM command-output read permissions, so it does not resolve the wildcard exposure.
+
+**Preferred next design:** evaluate a dedicated AWS account for MTS non-production (and later production as a separately governed account/environment), with account-level identity boundaries and isolated SSM command history. Before provisioning, obtain organization-level account inventory and policy from an authorized organization administrator, confirm the account vending/guardrail model, cross-account support requirements, audit/log archive destination, region controls, and estimated recurring cost. No account creation, Organizations changes, or infrastructure provisioning is authorized by this proposal.
