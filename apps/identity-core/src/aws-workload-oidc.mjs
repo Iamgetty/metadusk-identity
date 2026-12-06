@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, createSign, randomBytes, verify } from 'node:crypto';
-import { lstatSync, readFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
 const SUBJECT = 'metadusk-dii-email-relay';
@@ -11,13 +11,25 @@ const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 function protectedFile(path, label) {
-  if (typeof path !== 'string' || !isAbsolute(path)) throw new TypeError(label + ' path must be absolute.');
-  const stat = lstatSync(path);
-  if (stat.isSymbolicLink() || !stat.isFile() || (stat.mode & 0o077) !== 0) {
-    throw new TypeError(label + ' must be a regular owner-only file.');
+  if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096 || path.includes('\\0')) {
+    throw new TypeError(label + ' path must be absolute.');
   }
-  return readFileSync(path);
+  let descriptor;
+  try {
+    descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    const stat = fstatSync(descriptor);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+    if (!stat.isFile() || stat.size < 1 || stat.size > 16 * 1024 ||
+        ![0o400, 0o600].includes(stat.mode & 0o777) ||
+        (uid !== undefined && stat.uid !== uid)) {
+      throw new TypeError(label + ' must be a bounded, regular owner-only file.');
+    }
+    return readFileSync(descriptor);
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
 }
+
 
 export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.floor(Date.now() / 1000), fetchImpl = globalThis.fetch } = {}) {
   const issuerValue = env.IDENTITY_AWS_WORKLOAD_ISSUER;
@@ -28,8 +40,12 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       issuerUrl.href !== SHARED_OIDC_ORIGIN + SHARED_OIDC_PATH) throw new TypeError('AWS workload OIDC issuer must use the shared Metadusk Workers hostname and path.');
   const issuer = issuerUrl.href;
   const privateBytes = protectedFile(env.IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE, 'AWS workload signing key');
-  const privateKey = createPrivateKey(privateBytes);
-  privateBytes.fill(0);
+  let privateKey;
+  try {
+    privateKey = createPrivateKey(privateBytes);
+  } finally {
+    privateBytes.fill(0);
+  }
   if (privateKey.asymmetricKeyType !== 'ec' || privateKey.asymmetricKeyDetails?.namedCurve !== 'secp384r1') {
     throw new TypeError('AWS workload signing key must use ECDSA P-384.');
   }
@@ -141,21 +157,27 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
     if (typeof assertion !== 'string' || assertion.length > 8192) return false;
     const parts = assertion.split('.');
     if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
+    if (parts.some(part => Buffer.from(part, 'base64url').toString('base64url') !== part)) return false;
     let header;
     let claims;
     try {
-      header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
-      claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(parts[0], 'base64url')));
+      claims = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(parts[1], 'base64url')));
     } catch { return false; }
-    if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string' ||
-        !/^[A-Za-z0-9_-]{16,128}$/.test(header.kid) ||
-        !claims || typeof claims !== 'object' || Array.isArray(claims)) return false;
+    if (!header || header.alg !== 'RS256' || header.typ !== 'JWT' ||
+        Object.keys(header).some(key => !['alg', 'typ', 'kid'].includes(key)) ||
+        typeof header.kid !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(header.kid) ||
+        !claims || typeof claims !== 'object' || Array.isArray(claims) ||
+        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 512) return false;
     const now = clock();
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (claims.iss !== ACCESS_ISSUER || !audiences.includes(accessAudience) ||
-        !Number.isSafeInteger(claims.exp) || claims.exp <= now ||
-        (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > now)) ||
-        (claims.iat !== undefined && (!Number.isSafeInteger(claims.iat) || claims.iat > now + 60))) return false;
+    if (!Number.isSafeInteger(now) || now < 1 || claims.iss !== ACCESS_ISSUER ||
+        audiences.length < 1 || audiences.length > 8 ||
+        audiences.some(audience => typeof audience !== 'string' || audience.length < 1 || audience.length > 512) ||
+        !audiences.includes(accessAudience) ||
+        !Number.isSafeInteger(claims.iat) || claims.iat > now + 60 ||
+        !Number.isSafeInteger(claims.exp) || claims.exp <= now || claims.exp <= claims.iat ||
+        (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > now))) return false;
 
     let keys = await loadAccessKeys();
     let publicKey = keys.get(header.kid);
@@ -164,10 +186,14 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
       publicKey = keys.get(header.kid);
     }
     if (!publicKey) return false;
+    const signature = Buffer.from(parts[2], 'base64url');
     try {
-      return verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), publicKey,
-        Buffer.from(parts[2], 'base64url'));
+      const expectedLength = publicKey.asymmetricKeyDetails?.modulusLength / 8;
+      if (!Number.isInteger(expectedLength) || signature.length !== expectedLength ||
+          signature.toString('base64url') !== parts[2]) return false;
+      return verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), publicKey, signature);
     } catch { return false; }
+    finally { signature.fill(0); }
   }
 
   function signClaims(claims) {
