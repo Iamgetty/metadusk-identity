@@ -160,6 +160,29 @@ test("MTS-prefixed requests route only to the MTS service and strip the public p
   assert.equal(new URL(seen.url).pathname,"/v1/products");
   assert.equal(new URL(seen.url).search,"?x=1");
 });
+test("MTS shared-host requests preserve bearer auth but never forward DII cookies", async () => {
+  let mtsRequest;
+  let diiCalled = false;
+  const env = {
+    DII_BACKEND: { fetch: async () => { diiCalled = true; return new Response("wrong backend"); } },
+    MTS_BACKEND: { fetch: async request => { mtsRequest = request; return new Response("ok"); } },
+  };
+  const response = await worker.fetch(new Request("https://identity.example/mts/v1/verifications", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer synthetic-mts-token",
+      cookie: "__Host-mdi_session=synthetic-dii-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ synthetic: true }),
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(diiCalled, false);
+  assert.equal(new URL(mtsRequest.url).pathname, "/v1/verifications");
+  assert.equal(mtsRequest.headers.get("authorization"), "Bearer synthetic-mts-token");
+  assert.equal(mtsRequest.headers.has("cookie"), false);
+});
+
 test("DII and MTS readiness are both required and reported independently", async () => {
   const env={
     DII_BACKEND:{fetch:async()=>new Response("ok",{status:200})},
