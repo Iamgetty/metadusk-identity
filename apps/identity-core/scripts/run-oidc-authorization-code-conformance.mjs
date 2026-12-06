@@ -36,9 +36,9 @@ async function main() {
       saveOidcIdentity: (...args) => metadata.saveOidcIdentity(...args),
       getOidcIdentity: (...args) => metadata.getOidcIdentity(...args),
     } });
-    let finishCallback;
+    let callbackTimer;
     const callbackResult = new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('OIDC authorization callback timed out after five minutes.')), 300000);
+      callbackTimer = setTimeout(() => reject(new Error('OIDC authorization callback timed out after five minutes.')), 300000);
       server = createServer((request, response) => {
         const url = new URL(request.url, redirect.origin);
         if (request.method !== 'GET' || url.pathname !== redirect.pathname) {
@@ -47,14 +47,14 @@ async function main() {
         const codes = url.searchParams.getAll('code'), states = url.searchParams.getAll('state');
         if (codes.length !== 1 || states.length !== 1 || url.searchParams.has('error')) {
           response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('OIDC callback rejected. Return to the conformance terminal.');
-          clearTimeout(timeout); reject(new Error('OIDC provider returned an invalid authorization callback.')); return;
+          clearTimeout(callbackTimer); reject(new Error('OIDC provider returned an invalid authorization callback.')); return;
         }
         response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
           .end('Authorization received. You may return to the conformance terminal.');
-        clearTimeout(timeout);
+        clearTimeout(callbackTimer);
         resolve({ code: codes[0], state: states[0] });
       });
-      server.once('error', error => { clearTimeout(timeout); reject(error); });
+      server.once('error', error => { clearTimeout(callbackTimer); reject(error); });
       server.listen(Number(redirect.port), '127.0.0.1');
     });
 
@@ -86,6 +86,7 @@ async function main() {
       checks: ['authorization-code', 'pkce-s256', 'state-single-use', 'nonce', 'id-token-signature', 'userinfo-subject', 'durable-session', 'session-revocation'],
     }, null, 2) + '\n');
   } finally {
+    if (callbackTimer) clearTimeout(callbackTimer);
     if (server?.listening) await new Promise(resolve => server.close(resolve));
     if (provider) await provider.close();
     await metadata.close();
