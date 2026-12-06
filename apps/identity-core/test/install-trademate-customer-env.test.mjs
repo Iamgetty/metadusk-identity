@@ -26,9 +26,11 @@ test('TradeMate DII secret sync writes only the three required customer environm
   const paths = setup();
   try {
     let received;
+    const ownershipRequests = [];
     const result = await installTradeMateCustomerEnv({
       ...paths,
       uid: 0,
+      chown: (path, uid, gid) => ownershipRequests.push({ path, uid, gid }),
       credentialProviderFactory: ({ env }) => {
         assert.equal(env.IDENTITY_AWS_WORKLOAD_ISSUER, 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc');
         return async () => ({ AccessKeyId: 'ASIAEXAMPLE', SecretAccessKey: 'secret', SessionToken: 'session' });
@@ -49,8 +51,8 @@ test('TradeMate DII secret sync writes only the three required customer environm
     assert.match(contents, new RegExp('^IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY=' + totpKey + '$', 'm'));
     assert.match(contents, new RegExp('^IDENTITY_AWS_WORKLOAD_ACCESS_AUD=' + accessAudience + '$', 'm'));
     assert.equal(statSync(paths.customerEnvFile).mode & 0o777, 0o600);
-    assert.equal(statSync(paths.customerEnvFile).uid, 0);
-    assert.equal(statSync(paths.customerEnvFile).gid, 0);
+    assert.equal(ownershipRequests.length, 2);
+    assert.ok(ownershipRequests.every(x => x.uid === 0 && x.gid === 0));
   } finally {
     rmSync(paths.root, { recursive: true, force: true });
   }
