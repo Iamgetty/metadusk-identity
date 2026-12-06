@@ -1,6 +1,6 @@
 # Smile ID public country/document catalogue — qualification record
 
-Status: **public catalogue presence confirmed for all eight planned markets; partner-account activation and exact API ID-type qualification remain unverified. No country or ID type is activated by this record.**
+Status: **public catalogue presence confirmed for all eight planned markets. The project owner confirmed on 2026-12-04 that Smile ID partner approval covers all eight launch countries, intended identity document types and biometric checks. Exact machine-readable country-to-API-ID mappings, partner evidence references and authenticated partner entitlement checks remain unverified; no country or ID type is activated by this document alone.**
 
 Checked: 2026-12-03.
 
@@ -62,14 +62,15 @@ Even after partner confirmation is received, a country/ID-type entry is not enab
 
 The service rejects missing, stale, future-dated, malformed or unknown-country evidence, duplicate country entries, duplicate ID types and unexpected configuration fields. The 365-day freshness check is a runtime guard, not a substitute for rechecking partner entitlements before production launch. Evidence references are metadata only; reviewers must inspect the underlying partner confirmation outside this repository and approve the exact scope.
 
-No evidence has been received or recorded for the eight launch markets at the time of this qualification record. The registry therefore remains empty by default and no Basic KYC request can reach Smile ID without a separately reviewed, evidence-backed configuration.
+The project owner has confirmed that partner approval has been granted for all eight launch countries and intended ID/biometric checks. This owner confirmation is acknowledged; this repository does not independently contain the partner's exact API ID-type mapping or opaque evidence references. The registry therefore remains empty by default until the exact approved identifiers and evidence metadata are supplied to the protected runtime configuration and reviewed. Do not ask the project owner to repeat the approval confirmation.
 
 ## Release decision
 
 - Public catalogue presence: **confirmed for all eight countries**.
-- Partner-account enablement: **not verified**.
-- Exact API ID-type identifiers: **not verified**.
-- Product/biometric/liveness coverage: **not verified per country**.
+- Partner approval: **owner-confirmed for all eight countries, intended identity document types and biometric checks (2026-12-04); signed partner evidence not attached**.
+- Exact API ID-type identifiers: **not yet mapped to the approved partner scope or recorded in protected runtime configuration**.
+- Authenticated partner entitlement / ID authority status: **not yet verified**.
+- Product/biometric/liveness coverage: **owner-confirmed in scope; exact per-country API job mappings still require qualification**.
 - Sandbox execution: **not performed**.
 - MTS provider/country activation: **disabled**.
 
