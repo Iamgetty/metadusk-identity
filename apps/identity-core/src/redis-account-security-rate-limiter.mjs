@@ -1,4 +1,6 @@
 import { createHmac } from 'node:crypto';
+import { createConnection } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
 
 export const REDIS_RATE_LIMITER_CONTRACT_VERSION = '1.0.0';
 
@@ -44,7 +46,93 @@ function decodeKey(value) {
 function digest(key, value) {
   return createHmac('sha256', key).update(value, 'utf8').digest('hex');
 }
-
+function respCommand(args) {
+  const parts = [Buffer.from('*' + args.length + '\r\n')];
+  for (const arg of args) {
+    const value = Buffer.isBuffer(arg) ? arg : Buffer.from(String(arg));
+    parts.push(Buffer.from('$' + value.length + '\r\n'), value, Buffer.from('\r\n'));
+  }
+  return Buffer.concat(parts);
+}
+function parseResp(buffer, offset = 0) {
+  if (offset >= buffer.length) return null;
+  const type = String.fromCharCode(buffer[offset]);
+  const lineEnd = buffer.indexOf('\r\n', offset);
+  if (lineEnd < 0) return null;
+  const line = buffer.toString('utf8', offset + 1, lineEnd);
+  if (type === '+' || type === '-') return { value: line, error: type === '-', next: lineEnd + 2 };
+  if (type === ':') return { value: Number(line), next: lineEnd + 2 };
+  if (type === '$') {
+    const length = Number(line);
+    if (length === -1) return { value: null, next: lineEnd + 2 };
+    const end = lineEnd + 2 + length;
+    if (end + 2 > buffer.length) return null;
+    return { value: buffer.toString('utf8', lineEnd + 2, end), next: end + 2 };
+  }
+  if (type === '*') {
+    const count = Number(line), values = [];
+    let cursor = lineEnd + 2;
+    for (let i = 0; i < count; i++) {
+      const parsed = parseResp(buffer, cursor);
+      if (!parsed) return null;
+      if (parsed.error) throw new Error('Redis command failed.');
+      values.push(parsed.value); cursor = parsed.next;
+    }
+    return { value: values, next: cursor };
+  }
+  throw new Error('Redis returned an unsupported RESP response.');
+}
+function createRedisRespClient(url) {
+  const parsed = new URL(url);
+  const host = parsed.hostname, port = Number(parsed.port || (parsed.protocol === 'rediss:' ? 6380 : 6379));
+  const database = parsed.pathname.length > 1 ? Number(parsed.pathname.slice(1)) : 0;
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isSafeInteger(database) || database < 0) throw new TypeError('Redis URL port or database is invalid.');
+  const auth = parsed.password ? (parsed.username ? ['AUTH', decodeURIComponent(parsed.username), decodeURIComponent(parsed.password)] : ['AUTH', decodeURIComponent(parsed.password)]) : null;
+  const command = async args => {
+    const commands = [];
+    if (auth) commands.push(auth);
+    if (database > 0) commands.push(['SELECT', String(database)]);
+    commands.push(args);
+    const expected = commands.length;
+    return new Promise((resolve, reject) => {
+      let buffer = Buffer.alloc(0), completed = 0, finalValue;
+      const socket = parsed.protocol === 'rediss:'
+        ? tlsConnect({ host, port, servername: host, rejectUnauthorized: true })
+        : createConnection({ host, port });
+      let settled = false;
+      const finish = (error, value) => {
+        if (settled) return; settled = true;
+        socket.destroy();
+        if (error) reject(error); else resolve(value);
+      };
+      socket.setTimeout(5000, () => finish(new Error('Redis request timed out.')));
+      socket.once(parsed.protocol === 'rediss:' ? 'secureConnect' : 'connect', () => {
+        socket.write(Buffer.concat(commands.map(respCommand)));
+      });
+      socket.on('data', chunk => {
+        buffer = Buffer.concat([buffer, chunk]);
+        try {
+          while (completed < expected) {
+            const parsedReply = parseResp(buffer);
+            if (!parsedReply) break;
+            buffer = buffer.subarray(parsedReply.next);
+            if (parsedReply.error) throw new Error('Redis command failed.');
+            finalValue = parsedReply.value; completed++;
+          }
+          if (completed === expected) finish(null, finalValue);
+        } catch { finish(new Error('Redis command failed.')); }
+      });
+      socket.once('error', () => finish(new Error('Redis connection failed.')));
+    });
+  };
+  return {
+    async eval(script, options) { return command(['EVAL', script, String(options.keys.length), ...options.keys, ...options.arguments]); },
+    async ping() { return command(['PING']); },
+    async quit() {},
+    async disconnect() {},
+    isOpen: true,
+  };
+}
 /**
  * Redis/Valkey limiter. Each invocation uses one atomic Lua script across the
  * subject and IP buckets. Redis is customer-owned; errors fail closed.
@@ -58,10 +146,7 @@ export async function createRedisAccountSecurityRateLimiter({ env = process.env,
   if (!client) {
     if (typeof clientFactory === 'function') client = await clientFactory({ url });
     else {
-      const redis = await import('redis');
-      client = redis.createClient({ url, socket: { reconnectStrategy: retries => Math.min(retries * 100, 3000) } });
-      client.on('error', () => {});
-      await client.connect();
+      client = createRedisRespClient(url);
     }
   }
   if (!client || typeof client.eval !== 'function' || typeof client.ping !== 'function') {
