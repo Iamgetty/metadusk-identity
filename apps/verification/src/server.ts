@@ -1,5 +1,5 @@
 import { createServer as createNodeServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { constants as fsConstants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +150,24 @@ function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buff
   } finally {
     bytes?.fill(0);
     if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+async function parserSocketReadiness(): Promise<'ok' | 'not_configured' | 'unavailable'> {
+  const socketPath = process.env.METADUSK_PARSER_SOCKET;
+  if (typeof socketPath !== 'string' || !socketPath.startsWith('/') ||
+      socketPath.length === 0 || Buffer.byteLength(socketPath) > 107 ||
+      socketPath.trim() !== socketPath || socketPath.includes('\\0')) {
+    return 'not_configured';
+  }
+  try {
+    const socket = await lstat(socketPath);
+    // The socket must be an actual AF_UNIX socket and inaccessible to
+    // group/other users. The systemd reference unit creates it as mode 0600.
+    if (!socket.isSocket() || (socket.mode & 0o077) !== 0) return 'unavailable';
+    return 'ok';
+  } catch {
+    return 'unavailable';
   }
 }
 
@@ -465,17 +483,38 @@ async function route(
     return;
   }
 
+  if (url.pathname === '/health/parser-ready') {
+    const parserSocket = await parserSocketReadiness();
+    const ready = parserSocket === 'ok';
+    sendJson(response, ready ? 200 : 503, {
+      status: ready ? 'ready' : 'not_ready',
+      checks: { parserSocket },
+      requestId: id,
+    }, method === 'HEAD');
+    return;
+  }
   if (url.pathname === '/health/live') {
     sendJson(response, 200, { status: 'ok', service: 'metadusk-identity', requestId: id }, method === 'HEAD');
     return;
   }
   if (url.pathname === '/health/ready') {
-    try {
-      await loadCatalogue();
-      sendJson(response, 200, { status: 'ready', checks: { productCatalogue: 'ok' }, verificationRuntime: runtime ? 'configured' : 'disabled', requestId: id }, method === 'HEAD');
-    } catch {
-      sendJson(response, 503, { status: 'not_ready', checks: { productCatalogue: 'unavailable' }, verificationRuntime: runtime ? 'configured' : 'disabled', requestId: id }, method === 'HEAD');
-    }
+    let catalogueReady = true;
+    try { await loadCatalogue(); }
+    catch { catalogueReady = false; }
+    const parserSocket = await parserSocketReadiness();
+    // Non-production instances may use the bounded child-process parser.
+    // Production must have the isolated, permission-restricted AF_UNIX socket.
+    const parserReady = process.env.NODE_ENV !== 'production' || parserSocket === 'ok';
+    const ready = catalogueReady && parserReady;
+    sendJson(response, ready ? 200 : 503, {
+      status: ready ? 'ready' : 'not_ready',
+      checks: {
+        productCatalogue: catalogueReady ? 'ok' : 'unavailable',
+        parserIsolation: process.env.NODE_ENV === 'production' ? parserSocket : 'non_production_child_allowed',
+      },
+      verificationRuntime: runtime ? 'configured' : 'disabled',
+      requestId: id,
+    }, method === 'HEAD');
     return;
   }
   if (url.pathname === '/health/verification-ready') {
