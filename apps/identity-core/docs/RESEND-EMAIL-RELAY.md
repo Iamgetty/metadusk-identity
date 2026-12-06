@@ -12,6 +12,21 @@ DII sends email-verification and password-reset messages through the existing re
 
 For this test phase, the sender is fixed to `Metadusk Identity <onboarding@resend.dev>` and the only permitted recipient is `delivered@resend.dev`. The Worker rejects all other recipients, even when the DII assertion is valid. This hard test-only restriction must remain until a verified sending domain and an explicitly approved production release. DII derives a stable idempotency key from the purpose, normalized recipient and one-time token; only the SHA-256 digest is sent to Resend.
 
+## DII workload OIDC host and Access boundary
+
+The AWS workload OIDC issuer and JWKS must use the existing shared Metadusk Worker:
+
+- Issuer: `https://metadusk-identity.metadusk.workers.dev/aws-email-oidc`
+- Discovery: `https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/.well-known/openid-configuration`
+- JWKS: `https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/jwks`
+- Token endpoint: `https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token`
+
+Protect only the token path with a Cloudflare Access self-hosted application and a Service Auth policy for the approved DII workload caller. Do not protect the DII root or the `/mts/` path. The edge Worker must preserve the `Cf-Access-Jwt-Assertion` header when forwarding the token request to DII. The DII workload issuer validates the Access JWT audience and issuer before issuing its short-lived AWS OIDC token.
+
+The Cloudflare Access application and its audience must be created/configured before setting `IDENTITY_AWS_WORKLOAD_ACCESS_AUD`. Do not delete the existing tunnel hostnames or Access application until the shared-host token path, JWKS, Access denial and authorized service-token success have been verified end to end.
+
+The relay Worker requires the non-secret variable `DII_OIDC_ISSUER` set to the exact issuer above. It fails closed if the variable is absent or names any other host.
+
 ## One-time Resend setup
 
 1. Create or use the Metadusk Resend account.
