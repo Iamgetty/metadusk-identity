@@ -43,6 +43,9 @@ async function main() {
   let sessionRevoked = false;
   try {
     provider = await createCustomerDatabaseAuthenticationProvider({ tenantId, env: process.env });
+    process.env.TRADEMATE_IDENTITY_DATABASE_URL = '';
+    process.env.IDENTITY_CUSTOMER_DATABASE_URL = '';
+    process.env.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY = '';
     assert(await provider.healthCheck(context) === true, 'customer database health');
     const credential = await provider.findCredentialByEmail(email, context);
     assert(Boolean(credential), 'synthetic account lookup');
@@ -82,7 +85,6 @@ async function main() {
         request: { ipAddress: '192.0.2.42', userAgent: 'DII synthetic conformance' },
       }, context);
       // The challenge must be bound to the exact password hash that was verified.
-      // Re-read the verifier only inside the trusted provider path for the MFA flow.
       if (!challenge) throw new Error('Synthetic MFA challenge was not issued.');
       issued = await provider.completeMfaLogin({
         challengeTokenHash,
