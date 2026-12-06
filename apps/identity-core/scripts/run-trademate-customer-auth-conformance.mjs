@@ -38,6 +38,7 @@ async function main() {
 
   const context = Object.freeze({ tenantId });
   let provider;
+  let expectedPasswordHash = null;
   let sessionTokenHash = null;
   let sessionRevoked = false;
   try {
@@ -51,8 +52,9 @@ async function main() {
     assert(typeof credential.passwordHash === 'string' && credential.passwordHash.length <= 512,
       'credential verifier returned');
 
-    const passwordValid = await verifyPassword(password, credential.passwordHash);
-    const wrongPasswordValid = await verifyPassword('Wrong-Conformance-' + randomBytes(8).toString('hex'), credential.passwordHash);
+    expectedPasswordHash = credential.passwordHash;
+    const passwordValid = await verifyPassword(password, expectedPasswordHash);
+    const wrongPasswordValid = await verifyPassword('Wrong-Conformance-' + randomBytes(8).toString('hex'), expectedPasswordHash);
     password = '';
     assert(passwordValid === true && wrongPasswordValid === false, 'TradeMate scrypt password verification');
     credential.passwordHash = '';
@@ -74,7 +76,7 @@ async function main() {
       const challengeTokenHash = digest();
       const challenge = await provider.createMfaLoginChallenge({
         subject: expectedSubject,
-        expectedPasswordHash: undefined,
+        expectedPasswordHash,
         challengeTokenHash,
         request: { ipAddress: '192.0.2.42', userAgent: 'DII synthetic conformance' },
       }, context);
@@ -89,20 +91,20 @@ async function main() {
         request: { ipAddress: '192.0.2.42', userAgent: 'DII synthetic conformance' },
       }, context);
       totpCode = '';
+      expectedPasswordHash = '';
       assert(issued?.subject === expectedSubject, 'customer-owned MFA session issuance');
     } else {
       // The database adapter performs a guarded compare-and-swap against the
-      // exact password hash that was verified above. The hash is reloaded only
-      // through the provider and never printed or included in the report.
-      const current = await provider.findCredentialByEmail(email, context);
+      // exact password hash that was verified above. It is never printed or
+      // included in the conformance report.
       issued = await provider.createSession({
         subject: expectedSubject,
-        expectedPasswordHash: current?.passwordHash,
+        expectedPasswordHash,
         tokenHash: sessionTokenHash,
         expiresAt: requestedExpiresAt,
         request: { ipAddress: '192.0.2.42', userAgent: 'DII synthetic conformance' },
       }, context);
-      if (current) current.passwordHash = '';
+      expectedPasswordHash = '';
       assert(issued && typeof issued.authTime === 'string' && typeof issued.expiresAt === 'string',
         'customer-owned session issuance');
     }
@@ -116,6 +118,7 @@ async function main() {
   } finally {
     password = '';
     totpCode = '';
+    expectedPasswordHash = '';
     if (sessionTokenHash && provider && !sessionRevoked) {
       try { await provider.revokeSession(sessionTokenHash, context); } catch { process.exitCode = 1; }
     }
