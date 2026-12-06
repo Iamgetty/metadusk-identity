@@ -358,7 +358,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
     const checks = requiredTables.map(table =>
       `to_regclass('trademate_private.${table}') IS NOT NULL`,
     );
-    const result = await q(`SELECT ${checks.join(' AND ')} AS available`);
+    const result = await q(`SELECT $1::text IS NOT NULL AND ${checks.join(' AND ')} AS available`);
     return result.rowCount === 1 && result.rows[0].available === true;
   };
 
