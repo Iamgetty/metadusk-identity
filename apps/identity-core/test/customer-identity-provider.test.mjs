@@ -465,3 +465,44 @@ test('delegated customer MFA challenge rejects malformed token and lifetime', as
   });
   await assert.rejects(services.authenticationService.login({}), { code: 'INVALID_CUSTOMER_MFA_CHALLENGE' });
 });
+
+
+test('HTTP MFA login route forwards WebAuthn assertions and issues a session only after provider success', async t => {
+  const { createIdentityHttpServer } = await import('../src/http-server.mjs');
+  let received;
+  const identity = { id: customerIdentityId('tenant-a', 'customer-user-1'), email: 'person@example.com', status: 'active' };
+  const token = 'customer-webauthn-session'.padEnd(48, 'x');
+  const expiresAt = new Date(Date.now()+120_000).toISOString();
+  const server = createIdentityHttpServer({
+    identityService: { async getById() { return identity; } },
+    authenticationService: {
+      async login() { return { mfaRequired: true, challengeToken: 'c'.repeat(43), expiresIn: 300 }; },
+      async completeMfaLogin(input, context) {
+        received = { input, context };
+        return { identity, token, expiresAt };
+      },
+      async authenticate() { return null; },
+      async logout() { return true; },
+    },
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const first = await fetch(base + '/v1/sessions', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'person@example.com', password: 'synthetic-password' }),
+  });
+  assert.equal(first.status, 202);
+  assert.equal((await first.json()).mfaRequired, true);
+  assert.equal(first.headers.get('set-cookie'), null);
+  const response = { id: 'AQID', rawId: 'AQID', type: 'public-key',
+    response: { clientDataJSON: 'AQID', authenticatorData: 'BAUG', signature: 'BwgJ' } };
+  const second = await fetch(base + '/v1/sessions/mfa', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ challengeToken: 'c'.repeat(43), method: 'webauthn', response }),
+  });
+  assert.equal(second.status, 201);
+  assert.equal(received.input.method, 'webauthn');
+  assert.equal(received.input.response.response.signature, 'BwgJ');
+  assert.match(second.headers.get('set-cookie'), /__Host-mdi_session=/);
+});
