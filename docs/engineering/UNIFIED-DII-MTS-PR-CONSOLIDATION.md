@@ -173,3 +173,213 @@ This ledger is the canonical index. GitHub retains immutable PR/commit/patch/com
 - Full CI run 47633244798 passed at code head de06151597ac88346983ae71f2fda4b95388eef7. It included Identity Core tests (including the new database-free runtime registration test and customer DB MFA tests), service typecheck/tests, MTS production image isolated qualification, Compose/container validation, SDK/CLI, parser seccomp on both architectures, secret/dependency/SBOM and aggregate release gate.
 - A later run at b9ab803cbebdc766346fd97c1a16b3964d89f94c passed the Identity Core, SDK/CLI, container, parser x86_64, secret/dependency/SBOM, synthetic-provider runtime smoke and first-party account-security integration checks. Service typecheck and MTS image qualification were cancelled by workflow concurrency; the aggregate release gate consequently failed on cancelled dependencies. The documentation-only AGENTS/env-example/ledger updates after the earlier full green run do not alter runtime source, but exact-head green checks remain a pre-merge requirement.
 - No original PRs were closed or merged. No infrastructure, secrets, IAM, Cloudflare configuration, provider activation or deployments changed.
+
+
+## 9. Exact changed-file inventory from original PR patches
+
+The following paths were read from each original PR's patch metadata. GitHub remains the immutable source for the complete patch text and commit history; this index preserves the changed-file scope so a future review does not need to rediscover it.
+
+### PR #140
+- apps/verification/scripts/qualify-container-runtime.mjs
+- apps/verification/src/server.ts
+- apps/verification/test/server.test.mjs
+
+### PR #139
+- apps/identity-core/src/index.mjs
+- apps/identity-core/src/migrations.mjs
+- apps/identity-core/test/migrations.test.mjs
+
+### PR #138
+- apps/identity-core/docs/RESEND-EMAIL-RELAY.md
+- apps/identity-core/src/aws-workload-oidc.mjs
+- apps/identity-core/src/http-server.mjs
+- apps/identity-core/test/aws-workload-oidc-http.test.mjs
+- apps/identity-core/test/aws-workload-oidc.test.mjs
+
+### PR #137
+- apps/verification/package.json
+- apps/verification/scripts/verify-no-persistence-dependencies.mjs
+
+### PR #135
+- docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md
+
+### PR #134
+- docs/release/CURRENT-LAUNCH-EVIDENCE-2026-12-06.md
+
+### PR #123
+- apps/verification/CUSTOMER-SOURCE-RESOLUTION-BOUNDARY.md
+
+### PR #119
+- apps/verification/deploy/ssm/MTS-Production-Host-Qualification-Document.json
+- apps/verification/src/production-host-qualification-document.test.ts
+
+### PR #120
+- apps/verification/deploy/MTS-PRODUCTION-DEPLOYMENT-PROPOSAL.md
+
+### PR #132
+- apps/verification/docs/MTS-RESTRICTED-OPERATOR-ACCESS-PROPOSAL.md
+
+### PR #136
+- apps/identity-core/test/cloudflare-worker.test.mjs
+
+### PR #45
+- .github/workflows/verification-platform.yml
+- docs/audits/RUN-1-BATCH-04-PARSER-DOCUMENT-ASSURANCE.md
+
+### PR #62
+- .gitleaksignore
+- README.md
+- apps/identity-core/Dockerfile
+- apps/identity-core/adapters/trademate-customer-database-auth.mjs
+- apps/identity-core/deploy/CUSTOMER-DATABASE-AUTHENTICATION.md
+- apps/identity-core/deploy/CUSTOMER-PROVIDER-INTEGRATION.md
+- apps/identity-core/deploy/SELF-HOSTED.md
+- apps/identity-core/deploy/identity.env.example
+- apps/identity-core/scripts/self-hosted-preflight.mjs
+- apps/identity-core/src/customer-database-authentication.mjs
+- apps/identity-core/src/http-server.mjs
+- apps/identity-core/src/index.mjs
+- apps/identity-core/src/passwords.mjs
+- apps/identity-core/src/runtime-lifecycle.mjs
+- apps/identity-core/test/customer-database-authentication.test.mjs
+- apps/identity-core/test/http-observability.test.mjs
+- apps/identity-core/test/runtime-lifecycle.test.mjs
+- apps/identity-core/test/self-hosted-operations.test.mjs
+- apps/identity-core/test/self-hosted-preflight.test.mjs
+- apps/identity-core/test/trademate-customer-database-auth.test.mjs
+- docs/operations/FINALIZATION-AND-LAUNCH-ROADMAP.md
+
+### PR #63
+- .github/workflows/identity-staging-runtime.yml
+- .gitleaksignore
+- apps/identity-core/Dockerfile
+- apps/identity-core/certs/README.md
+- apps/identity-core/deploy/.env.sandbox.example
+- apps/identity-core/deploy/CLOUDFLARE-EDGE-GATEWAY.md
+- apps/identity-core/deploy/CUSTOMER-PROVIDER-INTEGRATION.md
+- apps/identity-core/deploy/LAMBDA-EVENT-FUNCTION.md
+- apps/identity-core/deploy/SELF-HOSTED.md
+- apps/identity-core/deploy/TRADEMATE_SANDBOX_GATE.md
+- apps/identity-core/deploy/ZERO-COST-SANDBOX-DEPLOYMENT.md
+- apps/identity-core/deploy/build-lambda-zip.sh
+- apps/identity-core/scripts/self-hosted-preflight.mjs
+- apps/identity-core/src/aws-sigv4.mjs
+- apps/identity-core/src/cloudflare-worker.mjs
+- apps/identity-core/src/customer-metadata-store-conformance.mjs
+- apps/identity-core/src/customer-metadata-store.mjs
+- apps/identity-core/src/http-server.mjs
+- apps/identity-core/src/index.mjs
+- apps/identity-core/src/runtime-lifecycle.mjs
+- apps/identity-core/src/trademate-postgres-metadata-store.mjs
+- apps/identity-core/src/trademate-postgres-rate-limiter.mjs
+- apps/identity-core/test/aws-sigv4.test.mjs
+- apps/identity-core/test/cloudflare-worker.test.mjs
+- apps/identity-core/test/customer-metadata-registry-conformance.test.mjs
+- apps/identity-core/test/customer-metadata-store-conformance.test.mjs
+- apps/identity-core/test/customer-metadata-store.test.mjs
+- apps/identity-core/test/fixtures/github-staging-providers.mjs
+- apps/identity-core/test/runtime-lifecycle.test.mjs
+- apps/identity-core/test/self-hosted-preflight.test.mjs
+- apps/identity-core/test/trademate-postgres-metadata-store.test.mjs
+- apps/identity-core/test/trademate-postgres-rate-limiter.test.mjs
+
+### PR #66
+- .github/workflows/identity-lambda-package.yml
+- apps/identity-core/adapters/trademate-customer-database-auth.mjs
+- apps/identity-core/deploy/.env.sandbox.example
+- apps/identity-core/deploy/CUSTOMER-DATABASE-AUTHENTICATION.md
+- apps/identity-core/deploy/TRADEMATE_SANDBOX_GATE.md
+- apps/identity-core/deploy/build-lambda-zip.sh
+- apps/identity-core/src/cloudflare-remote-signing-provider.mjs
+- apps/identity-core/src/cloudflare-signing-worker.mjs
+- apps/identity-core/src/cloudflare-worker.mjs
+- apps/identity-core/src/customer-identity-provider.mjs
+- apps/identity-core/src/index.mjs
+- apps/identity-core/src/managed-signing-key-store.mjs
+- apps/identity-core/src/runtime-lifecycle.mjs
+- apps/identity-core/src/trademate-postgres-metadata-store.mjs
+- apps/identity-core/test/cloudflare-remote-signing-provider.test.mjs
+- apps/identity-core/test/cloudflare-signing-worker.test.mjs
+- apps/identity-core/test/customer-identity-provider.test.mjs
+- apps/identity-core/test/fixtures/github-staging-providers.mjs
+- apps/identity-core/test/runtime-lifecycle.test.mjs
+- apps/identity-core/test/signing-key-provider-conformance.test.mjs
+- apps/identity-core/test/trademate-customer-database-auth.test.mjs
+- apps/identity-core/test/trademate-postgres-metadata-store.test.mjs
+- docs/security/ed25519-key-rotation-runbook.md
+
+### PR #61
+- .github/workflows/identity-staging-runtime.yml
+- .gitleaksignore
+- README.md
+- apps/identity-core/README.md
+- apps/identity-core/deploy/SELF-HOSTED.md
+- apps/identity-core/deploy/identity-metadusk.env.example
+- apps/identity-core/deploy/identity.metadusk.env.example
+- apps/identity-core/migrations/0008_first_party_account_security.sql
+- apps/identity-core/migrations/0009_account_security_rate_limits.sql
+- apps/identity-core/migrations/0010_mfa_totp_replay_protection.sql
+- apps/identity-core/scripts/self-hosted-preflight.mjs
+- apps/identity-core/src/authentication-service.mjs
+- apps/identity-core/src/first-party-account-security.mjs
+- apps/identity-core/src/http-server.mjs
+- apps/identity-core/src/identity-service.mjs
+- apps/identity-core/src/index.mjs
+- apps/identity-core/src/permissions.mjs
+- apps/identity-core/src/postgres-account-security-rate-limiter.mjs
+- apps/identity-core/src/postgres-persistence.mjs
+- apps/identity-core/src/runtime-lifecycle.mjs
+- apps/identity-core/test/first-party-account-security.postgres.test.mjs
+- apps/identity-core/test/first-party-account-security.test.mjs
+- apps/identity-core/test/identity-platform.test.mjs
+- apps/identity-core/test/organisation-security.test.mjs
+- apps/identity-core/test/postgres-account-security-rate-limiter.test.mjs
+- apps/identity-core/test/postgres-integration.test.mjs
+- apps/identity-core/test/postgres-persistence.test.mjs
+- apps/identity-core/test/runtime-lifecycle.test.mjs
+- apps/identity-core/test/self-hosted-preflight.test.mjs
+- apps/verification/README.md
+- apps/verification/src/contracts.ts
+- apps/verification/src/country-coverage.ts
+- apps/verification/src/provider-execution.ts
+- apps/verification/src/request-validation.ts
+- apps/verification/src/scope-catalogue.ts
+- apps/verification/src/server.ts
+- apps/verification/src/stateless-verification.ts
+- apps/verification/test/country-coverage.test.mjs
+- apps/verification/test/provider-execution.test.mjs
+- apps/verification/test/request-validation.test.mjs
+- apps/verification/test/stateless-authorization.test.mjs
+- apps/verification/test/stateless-verification.test.mjs
+- architecture/mivc-architecture-and-service-boundaries.md
+- governance/service-capability-register.md
+- packages/verification-sdk/src/index.ts
+- packages/verification-sdk/test/client.test.mjs
+- services/digital-credential-services/README.md
+- services/digital-identity-infrastructure/README.md
+- services/digital-identity-infrastructure/package.json
+- services/digital-identity-infrastructure/service.json
+- services/digital-signature-and-trust-transactions/README.md
+- services/identity-governance-and-administration/README.md
+- services/identity-intelligence-services/README.md
+- services/metadusk-trust-services/README.md
+- services/metadusk-trust-services/package.json
+- services/metadusk-trust-services/service.json
+- services/privacy-and-consent-services/README.md
+
+### PR #52
+- docs/audits/RUN-3-BATCH-11-INDEPENDENT-PRODUCTION-ASSESSMENT-STATUS.md
+
+### PR #49
+- docs/audits/RUN-2-BATCH-08-CUSTOMER-PROVIDER-ASSURANCE.md
+
+### PR #56
+- .github/workflows/identity-cloudflare-worker-preflight.yml
+- apps/identity-core/cloudflare/worker.mjs
+- apps/identity-core/wrangler.toml
+
+### PR #33
+- docs/audits/POST-MERGE-NO-PERSISTENCE-QUALIFICATION-2026-12-01.md
+
+### PR #25
+- docs/verification-platform/RELEASE-GATES.md
