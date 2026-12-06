@@ -149,7 +149,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     if(!SESSION_TOKEN_PATTERN.test(session.sessionToken)||!Number.isFinite(maxAge)||maxAge<1||!session.identity)
       throw Object.assign(new Error('OIDC provider returned an invalid customer session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});
     res.setHeader('set-cookie','__Host-mdi_session='+session.sessionToken+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);
-    return send(res,201,{session:{token:session.sessionToken,expiresAt:session.expiresAt},identity:session.identity});
+    return send(res,201,{session:{expiresAt:session.expiresAt},identity:session.identity});
   }
   if(method==='POST'&&path==='/v1/sessions'&&oidcLoginProvider)
     return send(res,409,{error:{code:'oidc_authorization_required',message:'Use the OIDC authorization-code flow; password login is disabled for this provider.'}});
