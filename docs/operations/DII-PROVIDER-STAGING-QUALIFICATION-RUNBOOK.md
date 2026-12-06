@@ -65,7 +65,7 @@ npm run conformance:metadata
 npm run conformance:rate-limiter
 ```
 
-The authentication runner verifies the synthetic account's TradeMate scrypt credential, customer-owned MFA/session issuance, persisted session validation and revocation. It creates and revokes only the reserved synthetic session and emits a redacted report. Metadata and rate-limiter runners exercise the same customer-owned database from separate processes, including cross-process atomicity and restart durability. A green local/unit test is not a live-provider pass: retain the redacted reports and provider-side evidence after running against the actual isolated RDS staging database.
+The authentication runner verifies the synthetic account's TradeMate scrypt credential, customer-owned MFA/session issuance, persisted session validation and revocation. It creates and revokes only the reserved synthetic session and emits a redacted report. For metadata conformance also set `IDENTITY_ALLOW_CONFORMANCE_WRITES=true`, `IDENTITY_CONFORMANCE_TEST_IDENTITY_ID` and `IDENTITY_CONFORMANCE_TEST_CLIENT_ID` to the reserved synthetic fixtures. For rate-limiter conformance also set `IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES=true`, `IDENTITY_CONFORMANCE_RATE_LIMITER_MODULE` to the TradeMate rate-limiter module path, and the reserved `IDENTITY_CONFORMANCE_TENANT_ID` / `IDENTITY_CONFORMANCE_RATE_LIMIT_SUBJECT`. Metadata and rate-limiter runners exercise the same customer-owned database from separate processes, including cross-process atomicity and restart durability. A green local/unit test is not a live-provider pass: retain the redacted reports and provider-side evidence after running against the actual isolated RDS staging database.
 
 The TradeMate PostgreSQL rate-limiter adapter is the selected first-customer path. Redis/Valkey is an alternative adapter, not an additional prerequisite; do not provision Redis just to satisfy this runbook.
 
@@ -174,7 +174,7 @@ npm run conformance:rate-limiter
 
 Pass criteria: health check, atomic subject/IP limit behavior, two independent worker processes sharing state, restart persistence, and fail-closed behavior. Verify that the synthetic test keys expire under the configured TTL and do not contain raw identifiers.
 
-## 5. Evidence and release gate
+## 6. Evidence and release gate
 
 For each provider, store a signed or access-controlled evidence record containing:
 - Repository commit SHA and provider adapter version.
