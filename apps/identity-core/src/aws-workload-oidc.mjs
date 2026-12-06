@@ -242,6 +242,15 @@ export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.fl
         jti: randomBytes(24).toString('base64url'),
       });
     },
+    issueIdentityKmsToken() {
+      const now = clock();
+      if (!Number.isSafeInteger(now) || now < 1) throw new Error('AWS workload token clock is invalid.');
+      return signClaims({
+        iss: issuer, sub: 'metadusk-dii-identity', aud: AUDIENCE,
+        iat: now, exp: now + TOKEN_TTL_SECONDS,
+        jti: randomBytes(24).toString('base64url'),
+      });
+    },
     async issueToken(accessAssertion) {
       if (!await validateAccessAssertion(accessAssertion)) {
         throw Object.assign(new Error('Cloudflare Access workload authentication failed.'), { code: 'INVALID_CLIENT', status: 401 });
