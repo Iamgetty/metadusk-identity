@@ -23,7 +23,7 @@ The AWS workload OIDC issuer and JWKS must use the existing shared Metadusk Work
 
 Protect only the token path with a Cloudflare Access self-hosted application and a Service Auth policy for the approved DII workload caller. Do not protect the DII root or the `/mts/` path. The edge Worker must preserve the `Cf-Access-Jwt-Assertion` header when forwarding the token request to DII. The DII workload issuer validates the Access JWT audience and issuer before issuing its short-lived AWS OIDC token.
 
-The Cloudflare Access application and its audience must be created/configured before setting `IDENTITY_AWS_WORKLOAD_ACCESS_AUD`. Do not delete the existing tunnel hostnames or Access application until the shared-host token path, JWKS, Access denial and authorized service-token success have been verified end to end.
+The Cloudflare Access application and its audience must be created/configured before setting `IDENTITY_AWS_WORKLOAD_ACCESS_AUD`. DII validates the `Cf-Access-Jwt-Assertion` RS256 signature against the Cloudflare Access team signing keys at `https://lucky-hall-c3f1.cloudflareaccess.com/cdn-cgi/access/certs`, selects the key by JWT `kid`, checks the exact team issuer and application audience, and enforces token expiry/not-before claims. The signing-key set is cached briefly and refreshed on key rotation; inability to retrieve keys fails closed. Do not delete the existing tunnel hostnames or Access application until the shared-host token path, JWKS, Access denial and authorized service-token success have been verified end to end.
 
 The relay Worker requires the non-secret variable `DII_OIDC_ISSUER` set to the exact issuer above. It fails closed if the variable is absent or names any other host.
 
