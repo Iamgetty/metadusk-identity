@@ -202,3 +202,48 @@ test('first-party MFA recovery codes are hashed and atomically single-use across
 function createHashForTest(value) {
   return createHash('sha256').update(value.replace(/[^A-Z0-9]/g, '').toUpperCase(), 'utf8').digest();
 }
+
+
+test('authentication service forwards WebAuthn MFA proof and request context to the customer authority', async () => {
+  const credential = { id: 'AQID', rawId: 'AQID', type: 'public-key',
+    response: { clientDataJSON: 'AQID', authenticatorData: 'BAUG', signature: 'BwgJ' } };
+  let received;
+  const service = new AuthenticationService({
+    identityRepository: {},
+    identityService: { async getById(id) { return { id, status: 'active' }; } },
+    sessions: {},
+    accountSecurityService: {
+      async completeMfaLogin(challengeToken, proof, method, requestContext) {
+        received = { challengeToken, proof, method, requestContext };
+        return { identity: { id: 'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItdXNlci0x' },
+          token: 's'.repeat(43), expiresAt: new Date(Date.now()+60_000).toISOString() };
+      },
+    },
+  });
+  const context = { ipAddress: '192.0.2.20', userAgent: 'synthetic-test' };
+  const result = await service.completeMfaLogin({
+    challengeToken: 'c'.repeat(43), method: 'webauthn', response: credential,
+  }, context);
+  assert.equal(received.method, 'webauthn');
+  assert.equal(received.challengeToken, 'c'.repeat(43));
+  assert.equal(received.proof.response.signature, 'BwgJ');
+  assert.deepEqual(received.requestContext, context);
+  assert.equal(result.identity.status, 'active');
+});
+
+test('authentication service refuses a customer MFA session for an inactive identity', async () => {
+  const service = new AuthenticationService({
+    identityRepository: {},
+    identityService: { async getById(id) { return { id, status: 'suspended' }; } },
+    sessions: {},
+    accountSecurityService: {
+      async completeMfaLogin() {
+        return { identity: { id: 'mdi_test_identity' }, token: 's'.repeat(43),
+          expiresAt: new Date(Date.now()+60_000).toISOString() };
+      },
+    },
+  });
+  assert.equal(await service.completeMfaLogin({
+    challengeToken: 'c'.repeat(43), method: 'totp', code: '123456',
+  }), null);
+});
