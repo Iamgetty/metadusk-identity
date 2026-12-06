@@ -436,6 +436,7 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     if (providerA) await providerA.close().catch(() => {});
     else if (runtime) await runtime.end().catch(() => {});
     await admin.query("DELETE FROM dii_customer_metadata WHERE tenant_id LIKE 'metadata-test-%'").catch(() => {});
+    await admin.query('DELETE FROM dii_customer_metadata_tenant_access WHERE db_role=$1', [role]).catch(() => {});
     await admin.query('DROP OWNED BY ' + role).catch(() => {});
     await admin.query('DROP ROLE IF EXISTS ' + role).catch(() => {});
     await admin.end();
