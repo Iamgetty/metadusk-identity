@@ -61,7 +61,9 @@ export function createFirstPartyAccountSecurityService({pool,identityRepository,
   async revokeAllSessions(id){const{rowCount}=await pool.query('UPDATE identity_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE identity_id=$1 AND revoked_at IS NULL AND expires_at>now()',[id]);return{revoked:rowCount}},
   async listSessions(id){const{rows}=await pool.query("SELECT encode(token_hash,'hex') id,created_at,last_seen_at,expires_at FROM identity_sessions WHERE identity_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 100",[id]);return rows.map(r=>({id:r.id,createdAt:new Date(r.created_at).toISOString(),lastSeenAt:new Date(r.last_seen_at??r.created_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString(),current:false}))},
   async revokeSession(id,sid){if(typeof sid!=='string'||!/^[a-f0-9]{64}$/.test(sid))return{revoked:false};const{rowCount}=await pool.query("UPDATE identity_sessions SET revoked_at=now() WHERE identity_id=$1 AND token_hash=decode($2,'hex') AND revoked_at IS NULL",[id,sid]);return{revoked:rowCount>0}},
-  async verifyCurrentMfa(id,proof,{allowPendingDeletion=false,method='totp'}={}){
+  async verifyCurrentMfa(id,proof,options={}){
+    const allowPendingDeletion=options&&typeof options==='object'&&options.allowPendingDeletion===true;
+    const method=typeof options==='string'?options:(options?.method??'totp');
     if(method!=='totp')return{required:true,verified:false};
     const client=await pool.connect();
     try{
