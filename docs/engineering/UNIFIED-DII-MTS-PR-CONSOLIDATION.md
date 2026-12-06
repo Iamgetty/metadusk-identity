@@ -1,0 +1,136 @@
+# Unified DII + MTS Pull Request Consolidation Ledger
+
+Status: Active consolidation record; not a merge approval
+Repository: Iamgetty/metadusk-identity
+Branch: integration/dii-mts-unified-pr
+Base: main at branch creation; verify exact SHA before each integration
+Created: 2026-12-06
+
+This is the canonical working record for consolidating the open DII/MTS pull requests into one reviewed integration PR. Update it whenever a PR, review, decision, test, branch head or integration result changes. Do not rely on chat history as the project record.
+
+## 1. Binding architecture decisions
+
+### DII — Digital Identity Infrastructure
+
+- DII must operate without requiring a database.
+- A client's own database is an optional integration. The client owns its database, schema, credentials, identity data, sessions, metadata, backups, retention and availability.
+- DII must also work in its database-free configuration. The chosen provider/delegation contract determines the authority for identity/session/metadata/protocol state. Never silently fall back to a Metadusk-owned DB or process-local state where durable customer authority is required.
+- A PostgreSQL driver/adapter does not prove that DII requires a Metadusk database. Distinguish a driver for an optional client-owned DB, an optional development/test adapter, and a Metadusk-owned database.
+- Do not make first-party PostgreSQL authority mandatory through docs, runtime guards, release gates, Docker/Compose, CI, migrations or env templates unless the owner explicitly changes the architecture.
+- A TradeMate-specific customer adapter is an optional integration example, not a default DII dependency. Never use TradeMate infrastructure or credentials as Metadusk infrastructure.
+- Delegated customer-provider mode and database-free operation must remain supported. Customer-database mode is optional, never universal.
+- Any stateful capability must declare its authority and consistency semantics. Do not replace a DB with Redis, KV, D1, DynamoDB, object storage, queues, filesystem state or another hidden persistence service without explicit approval.
+
+### MTS — Metadusk Trust Services
+
+- MTS remains database-free and must not retain customer identities, credentials, sessions, MFA secrets, verification evidence, provider payloads, screening results or transaction payloads.
+- MTS processes verification requests transiently. Customers own durable attempts, correlation, retention, deletion, audit, appeals and final business decisions.
+- Do not add a DB, cache, queue, evidence/result store or retry ledger to MTS.
+- Parser isolation/readiness must fail closed when the required isolated parser boundary is absent or insecure.
+
+### Cross-service rules
+
+- No production activation, provider activation, Cloudflare/AWS mutation, IAM change, paid resource, secret change or deployment is implied by this code/documentation consolidation.
+- Green CI is not merge authorization. Preserve branch protection and independent review; do not describe self-approval as independent approval.
+- Never use Render for current checks; current Metadusk checks are Cloudflare and AWS. Do not use AppDeploy.
+- Do not touch TradeMate infrastructure, credentials, domains or databases.
+- Tie factual status claims to exact SHAs and timestamps.
+
+## 2. Live open PR inventory — snapshot 2026-12-06
+
+GitHub search returned the following 20 PRs as open. Re-fetch state and exact head before integration.
+
+| PR | Title | Head branch | Head SHA | Base | Commits / files | Disposition |
+|---|---|---|---|---|---|---|
+| [#140](https://github.com/Iamgetty/metadusk-identity/pull/140) | MTS isolated parser readiness | security/mts-parser-socket-readiness | e4946ae32bbbb812a185b5d268269b762b14ecce | main | 3 / 3 | Candidate; readiness endpoint and private AF_UNIX socket checks; inspect full source and tests. |
+| [#139](https://github.com/Iamgetty/metadusk-identity/pull/139) | DII production migration verification | security/dii-production-migration-verification | 47644cebe1e33837e82226fdc987a457af41a1a0 | main | 8 / 3 | Read-only migration checksum verifier may apply to optional client-DB adapter only. Mandatory first-party PostgreSQL production gate conflicts with DII optional-DB architecture; redesign. |
+| [#138](https://github.com/Iamgetty/metadusk-identity/pull/138) | DII Cloudflare Access JWT signatures | security/verify-cloudflare-access-jwt-signature | 4b15107767156af674c57aca5f27d5b42e7225a9 | main | 14 / 5 | Candidate security fix: RS256 signature verification, JWKS caching/rotation, claims, fail-closed outage handling. Re-review exact head. |
+| [#137](https://github.com/Iamgetty/metadusk-identity/pull/137) | MTS database-free runtime guard | security/mts-database-free-runtime-guard | 6f9fdf7c1044d29e122886c6520a2ea10af6d797 | main | 4 / 2 | Candidate; checks MTS manifest, lockfile and imports for DB clients/drivers/ORMs. Review guard coverage. |
+| [#135](https://github.com/Iamgetty/metadusk-identity/pull/135) | DII first-party/delegated profile docs | docs/dii-first-party-authority-profile | 61b1061a87f16489f17f95df5dc47fee6052d337 | main | 1 / 1 | Do not merge as-is. Rewrite to state client DB is optional and DII works without one; remove any mandatory first-party PostgreSQL premise unless explicitly approved. |
+| [#134](https://github.com/Iamgetty/metadusk-identity/pull/134) | Dec 6 launch evidence | docs/current-launch-evidence-2026-12-06 | 8f5990137a3d2217df3c92fc803319feb995bfa8 | main | 9 / 1 | Reconcile dated evidence. Remove absence of DII-owned DB as blocker. Revalidate all time-sensitive Cloudflare/AWS/MTS/Smile ID claims. |
+| [#123](https://github.com/Iamgetty/metadusk-identity/pull/123) | MTS customer-owned source resolver boundary | docs/mts-customer-source-resolution-boundary | f26485a58fe5da6094617993896c7f21ed35a2c4 | main | 4 / 1 | Proposed signed tenant-bound resolver. Design only; privacy/security review; no persistence or raw ID fields in public request. |
+| [#119](https://github.com/Iamgetty/metadusk-identity/pull/119) | MTS read-only production host qualification | release/mts-production-host-qualification | 577d6a2642173d247f61bd49c3b501e4f89dbceb | main | 7 / 2 | Candidate evidence docs/scripts only after current infrastructure and authorization revalidation. |
+| [#120](https://github.com/Iamgetty/metadusk-identity/pull/120) | MTS production topology proposal | release/mts-production-deployment-proposal | 61c6f5affba189586776c889a72d42caa9763bb8 | main | 10 / 1 | Design proposal only; egress/operator access/cost gates unresolved; no infrastructure changes. |
+| [#132](https://github.com/Iamgetty/metadusk-identity/pull/132) | MTS restricted non-production operator | security/mts-restricted-operator-proposal | 74b53092bc837341374cd5f06a74b47e564607ad | main | 5 / 1 | Proposal only. SSM command-output wildcard permission is a material shared-account risk; do not deploy as-is. |
+| [#136](https://github.com/Iamgetty/metadusk-identity/pull/136) | Shared-host Access assertion forwarding test | test/shared-host-access-assertion-forwarding | 844af209a71996fa7006465c472dd962b219c083 | main | 2 / 1 | Candidate test: Worker preserves Cf-Access-Jwt-Assertion to DII token endpoint. |
+| [#45](https://github.com/Iamgetty/metadusk-identity/pull/45) | Parser/document assurance | assurance/run1-batch04-parser-document-assurance | 814e60f6e0ef235900c0218101d82fd467e40802 | main | 2 / 2 | Stale branch. Comment says workflow filter change already superseded on main. Do not merge wholesale; reconcile only still-valid report delta. |
+| [#62](https://github.com/Iamgetty/metadusk-identity/pull/62) | Customer-owned DB authentication mode | feature/customer-database-authentication-mode | 584cac0ec42f3986a1f328db112af62ad69f7844 | release/run3-batch12-controlled-rollout | 74 / 21 | Optional customer-owned PostgreSQL adapter, not Metadusk DB. Verify test seam fix, TLS/tenant/role/function security and full database-free DII profile. Stacked on stale release base. |
+| [#63](https://github.com/Iamgetty/metadusk-identity/pull/63) | Zero-cost Lambda sandbox gateway | sandbox/zero-cost-lambda-runtime | 922068f353e59eec6ab082001390eac4cc45af12 | feature/customer-database-authentication-mode | 60 / 32 | Stacked on #62. Blocked: long-lived AWS access/secret keys in Worker secrets; Function URL network reachable. Require short-lived/federated auth, least privilege and end-to-end qualification. #64/#65 are integrated into this branch but do not clear blocker. |
+| [#66](https://github.com/Iamgetty/metadusk-identity/pull/66) | Cloudflare remote Ed25519 signer | feature/cloudflare-remote-ed25519-signer | 4fc258b198c3d8825293160ed41453f1f522b794 | feature/trademate-customer-metadata-store | 50 / 23 | Stacked remote signer. Review finding: returned signature was not locally verified against active public JWK and exact signing input. Verify latest fix; never trust signature length alone. |
+| [#61](https://github.com/Iamgetty/metadusk-identity/pull/61) | First-party identity and account security | batch1/metadusk-first-party-authority | 779d74d1d813590c2ce85bbdb8283ba4d782531b | release/run3-batch12-controlled-rollout | 119 / 57 | Large historical branch, stale/diverged. Do not merge wholesale. Extract only features approved under current DII boundaries; reconcile MAS ownership and no-required-DB model. |
+| [#52](https://github.com/Iamgetty/metadusk-identity/pull/52) | Independent production assessment protocol | assessment/run3-batch11-independent-production-assessment | bdffc16e59f8ddead38cf76d84a9ce5cebb7a170 | main | 1 / 1 | Process/evidence document, not an actual independent assessment. |
+| [#49](https://github.com/Iamgetty/metadusk-identity/pull/49) | Customer provider integration assurance | integration/run2-batch08-customer-provider-assurance | 63b9da639dda94a9fcf9bf2f6d24bb6cc0e94f6c | main | 1 / 1 | Assurance report; provider conformance, privacy/legal and recovery evidence remain distinct gates. |
+| [#56](https://github.com/Iamgetty/metadusk-identity/pull/56) | Cloudflare Worker HTTP bridge preflight | cloudflare/worker-http-bridge-preflight | 2451e5414647b98078178aabd147bf39397b4bd1 | release/run3-batch12-controlled-rollout | 4 / 3 | Compatibility preflight only; Worker intentionally fail-closed/not-ready, not live DII runtime. Stale release base; selective review. |
+| [#33](https://github.com/Iamgetty/metadusk-identity/pull/33) | No-persistence qualification gaps | audit/post-merge-no-persistence-qualification | 1ce2eb7a1900a5510405bc147e8479ad0a033b22 | main | 1 / 1 | MTS static review report only; does not prove live privacy/runtime behavior. |
+| [#25](https://github.com/Iamgetty/metadusk-identity/pull/25) | Release gate reconciliation | docs/post-merge-release-gate-status | b39852c2eb8e720b972e66e9f66b8c0136e89fea | main | 1 / 1 | Historical release-gate correction; recheck current rulesets and branch protection. |
+
+## 3. Review findings and comments to preserve
+
+- PR #45: a top-level comment says workflow-trigger changes are superseded on current main; branch stale; do not merge wholesale.
+- PR #62: review found test seam mismatch. Factory ignored injected readFileImpl/poolFactory, risking real filesystem read and real pg pool in tests. Author said readFileImpl injection was added and PoolClass retained. Verify latest head.
+- PR #63: review found long-lived AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY in Worker secrets and publicly reachable Function URL. Author explicitly held PR in draft until short-lived/federated invocation and least privilege replace static keys. #64/#65 do not clear this.
+- PR #66: review found remote signer checked kid and base64url length only, not Ed25519 signature locally against active public JWK and exact signing input. Verify fix and add invalid-signature regression test.
+- PR #120/#132: operator access proposals retain unresolved account isolation, wildcard SSM output-read permission, egress and audit/retention concerns. #132 records IAM simulation and says not to deploy human operator role with wildcard in shared account.
+- PR #134: dated evidence incorrectly lists missing DII production PostgreSQL as a blocker under the earlier first-party profile interpretation. Under current owner instruction, absence of a DII-owned DB is not a blocker. Revalidate every time-sensitive infrastructure observation.
+
+## 4. Branch topology warnings
+
+GitHub compare against main at inventory time:
+- #61 branch: diverged, 18 ahead / 81 behind.
+- #62 branch: diverged, 81 ahead / 182 behind.
+- #63 branch: diverged, 128 ahead / 182 behind.
+- #66 branch: diverged, 184 ahead / 182 behind.
+- release/run3-batch12-controlled-rollout: diverged, 8 ahead / 40 behind.
+
+These are compare metadata, not a statement that all commits are unique or should be merged. Do not merge stale branches wholesale. Re-fetch all refs before use.
+
+## 5. Consolidation process
+
+1. Re-fetch main SHA, every PR state/head/base, commits, changed-file patches, comments, reviews, inline threads and exact-head workflow results.
+2. For every changed file classify: carry forward, rewrite, superseded, blocked, or historical evidence only.
+3. Integrate by reviewed capability, not by merging stale branches.
+4. Preserve provenance: original PR, exact source head SHA, source commits, review findings and integrated commit.
+5. Rewrite DII documentation to accurately distinguish optional customer-owned DB integration from database-free DII operation. A client DB is optional; DII must work without one.
+6. Ensure optional client DB mode is not a required package/config/deployment gate. Test database-free mode end-to-end without DB driver, DB URL, migrations or DB service. Separately test optional client DB mode with synthetic fixtures.
+7. Keep MTS database-free and transient; retain dependency/runtime guards.
+8. Correct release docs: absence of DII-owned DB is not a blocker. Keep MTS, provider, security, legal and operational blockers separate.
+9. Review #63 static credential blocker and #66 signature-verification finding before considering those capabilities.
+10. Reconcile #119/#120/#123/#132 proposals and accurately mark design-only/non-deployed status.
+11. Run full tests, typecheck, security/SBOM/secret scans, lockfile checks, container/Compose qualification and exact-head GitHub Actions.
+12. Open one consolidated draft PR from this branch to main, linking every source PR. Do not close original PRs until consolidated PR is accepted and merged.
+13. No merge/deployment without owner approval and required independent review.
+
+## 6. What is saved
+
+This ledger is the canonical index. GitHub retains immutable PR/commit/patch/comment/review/workflow history. This file must keep exact source heads and link to that history. Append dated corrections; never silently overwrite earlier decisions. Update it at every work session.
+
+## 7. Outstanding checklist
+
+- [ ] Re-fetch current main and all 20 PR heads/statuses.
+- [ ] Inspect full changed-file patches in per-file slices; earlier large patch output was truncated and is not a complete line-by-line review.
+- [ ] Capture missing comments/reviews/threads for #61, #52, #49, #56, #33 and #25.
+- [ ] Trace ancestry and commits of #61/#62/#63/#64/#65/#66.
+- [ ] Verify #62 test seam and customer DB isolation.
+- [ ] Verify/fix #66 local cryptographic signature validation.
+- [ ] Redesign or exclude #63 until federated/short-lived gateway auth is qualified.
+- [ ] Rewrite #135 and reconcile #134 with optional-client-DB/database-free DII.
+- [ ] Inspect #139 for optional adapter-only applicability; remove mandatory first-party PostgreSQL production gate.
+- [ ] Integrate compatible #136/#137/#138/#140 changes after exact-head re-review.
+- [ ] Reconcile #119/#120/#123/#132 and their non-deployed status.
+- [ ] Reconcile #25/#33/#45/#49/#52 historical evidence.
+- [ ] Add endpoint-by-endpoint DII DB-free and optional-client-DB capability matrix.
+- [ ] Add unified architecture contract and ADR/change history.
+- [ ] Run full exact-head CI and independent review.
+- [ ] Open one consolidated draft PR; keep originals open until accepted/merged.
+
+## 8. Session log
+
+### 2026-12-06 — initial consolidation inventory
+
+- GitHub search returned 20 open PRs listed above.
+- Metadata fetched for all 20: titles, state, base/head branches, head SHAs, commit counts and changed-file counts.
+- Patches fetched for all 20; major patches reviewed at summary level. Some large patch output was truncated and must be fetched in file-specific slices before claiming line-by-line review complete.
+- Reviews, inline threads and top-level comments fetched for #140, #139, #138, #137, #135, #134, #123, #119, #120, #132, #136, #45, #62, #63 and #66. Remaining #61, #52, #49, #56, #33 and #25 still need capture.
+- #62 test seam issue and author follow-up captured. #63 static AWS key blocker captured. #66 local signature-verification finding captured.
+- No PR merged or closed. No production infrastructure changed.
+- Created integration branch from main. This ledger is the first durable record on that branch.
