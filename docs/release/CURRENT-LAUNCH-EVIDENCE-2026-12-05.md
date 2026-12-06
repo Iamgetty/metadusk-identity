@@ -156,3 +156,10 @@ GitHub exact-head verification for PR #141 head `dd61f056a7760731c49c8dee66a0e5d
 ### DII container network isolation — 2026-12-06
 
 The first-party DII Compose profile places the Identity service only on the internal `metadusk-dii-private` Docker network. Its email egress is routed through a separate restricted proxy. Therefore a VPC peering connection and RDS security-group rule alone are insufficient for the current direct PostgreSQL adapter. A DII-only, destination-restricted database egress path is also required. MTS must remain excluded from this path and DII must not gain unrestricted internet egress. No Compose or AWS networking changes were made.
+
+
+### TradeMate customer-mode and AWS signing identity — 2026-12-06
+
+The first-party Compose profile `docker-compose.metadusk.yml` is not the TradeMate customer profile: it sets `IDENTITY_AUTHORITY=metadusk`, `IDENTITY_PERSISTENCE=postgres`, and local migrations. Runtime code rejects customer-owned authentication/metadata modules in that mode. TradeMate integration requires the customer authority profile with memory persistence, no automatic migrations, and the existing TradeMate adapters. Cloudflare's DII tunnel origin name matches the first-party profile's container name, but the active host Compose configuration has not been inspected; do not infer it from the route alone.
+
+The MTS EC2 instance profile uses `MetaduskMTSNonProdSSMRole`, which has SSM core permissions, read access to the Smile ID sandbox secret and access to read/decrypt the Cloudflare tunnel token. It has no KMS `Sign` permission. No Ed25519 KMS signing key was identified. Do not add DII signing permission to the shared MTS role; use a DII-only temporary credential source for the KMS adapter, with EC2 metadata fallback disabled until that source exists.
