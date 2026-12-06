@@ -39,7 +39,7 @@ Use one dedicated EC2 host in a customer-approved private subnet, with no public
    - Do not treat passing CI container isolation tests as proof of host-level isolation.
 
 4. **AWS Systems Manager**
-   - Use SSM Session Manager for operator access; do not add SSH ingress or a long-lived EC2 key pair.
+   - Do not enable interactive Session Manager access by default. Human operator access remains blocked pending an approved restricted operator identity and output/session-retention design. The fixed read-only SSM Run Command document may be used only after a named restricted role, exact trust policy, permissions boundary, connector identity switch and real negative-access tests are approved. Never execute host commands through the broad `AccountFullAccessRole` / `AdministratorAccess` principal.
    - Install and qualify the SSM agent and host logging/telemetry policy.
    - Use a dedicated production instance profile. Grant only the minimum actions required for SSM, the exact production Smile ID secret ARN when explicitly approved, and the exact KMS key if a customer-managed key is used.
    - Do not attach the non-production MTS role or grant wildcard Secrets Manager access.
@@ -87,7 +87,7 @@ Before any provider activation:
 
 - A dedicated host is tagged and inventoried as production; it is not shared with TradeMate or non-production MTS.
 - The host has no public IP, no inbound security-group rules and no SSH access path.
-- SSM Session Manager access works for authorized operators, and no broad interactive role is attached to the application.
+- The approved operator-access path is proven with a named restricted principal, audited fixed-command allowlist and negative-access tests. Do not grant interactive Session Manager or use the broad administrator connector. SSM command-output read actions may require wildcard resource scope; resolve that cross-project exposure before granting access.
 - The production instance profile is separate from non-production and can access only approved resources.
 - The exact MTS image digest is verified; image scanning, SBOM and provenance are retained.
 - The host-level systemd, container, cgroup, swap, core-dump, filesystem, logging and telemetry settings pass the read-only qualification document.
@@ -168,6 +168,8 @@ Both subnet route tables have only the VPC-local routes plus IPv6 `::/0` through
 
 The security group has no ingress rules. Its only egress is TCP and UDP port 7844 to the two Cloudflare Tunnel IPv6 endpoint ranges `2606:4700:a0::/124` and `2606:4700:a8::/124`. It has no IPv4 egress and no port 443 egress. This is the documented Cloudflare Tunnel transport path; the endpoint ranges and ports are sourced from Cloudflare's [Tunnel firewall documentation](https://developers.cloudflare.com/tunnel/configuration/). Cloudflare documents TCP/UDP 7844 as required for Tunnel operation and port 443 as optional for update checks and Access JWT validation.
 
+The VPC also contains its automatically created `default` security group, which permits all egress and self-referencing ingress. A production workload must attach only the dedicated `metadusk-mts-production-deny-by-default` group unless a separately reviewed rule requires another group. Never attach the default group as a convenience; doing so would defeat the intended egress restriction. Verify effective group membership after provisioning.
+
 **Cost boundary:** the VPC, subnets, route tables, security group, Amazon-provided IPv6 allocation and egress-only Internet Gateway do not add hourly resource charges. Data transfer charges may apply if a workload sends traffic; this is not a guarantee of zero total AWS bill. No workload has been attached, so no traffic or data-transfer charge has been initiated by this setup.
 
 **Remaining constraints:** the security group intentionally does not yet permit SSM, ECR/image pulls, Secrets Manager/KMS or Smile ID. Do not broaden egress to `0.0.0.0/0` or `::/0`. Before compute is launched, design a zero-recurring-cost-compatible and auditable SSM/image delivery path, confirm whether IPv6-only operation is supported by the selected AMI and all required AWS/provider endpoints, and obtain explicit approval for any unavoidable compute, storage, logging or data-transfer charges. No production host is running in this VPC yet.
@@ -200,7 +202,7 @@ The following options are therefore **not approved or implemented**:
 | Capability | Documentation status | Production VPC status |
 | --- | --- | --- |
 | Cloudflare Tunnel transport | IPv6 endpoint ranges and TCP/UDP 7844 documented | Narrow egress configured; no workload test |
-| SSM Session Manager | IPv6-only service endpoints documented | Blocked by current SG egress policy; not tested |
+| SSM Run Command / restricted operator path | IPv6-only service endpoints documented | Blocked by current SG egress policy and unresolved output-read scope; no restricted operator identity deployed |
 | Private ECR pulls | IPv6 dual-stack API and OCI endpoints documented | Blocked by current SG egress policy; not tested |
 | S3 dependencies | IPv6 dual-stack endpoints documented | Blocked by current SG egress policy; not tested |
 | Secrets Manager | IPv6-capable dual-stack endpoint documented | Blocked by current SG egress policy; not tested |
@@ -217,7 +219,7 @@ A read-only inspection of AWS-managed prefix lists in account `661406600284`, re
 | AWS-managed prefix list | Address family | Account observation | Relevance |
 | --- | --- | --- | --- |
 | `com.amazonaws.eu-north-1.ipv6.s3` | IPv6 | Present; one entry: `2a05:d030:6000::/40` | Candidate for narrowly scoped S3 IPv6 egress |
-| `com.amazonaws.eu-north-1.ipv6.ec2-instance-connect` | IPv6 | Present | EC2 Instance Connect service only; not a substitute for SSM Session Manager |
+| `com.amazonaws.eu-north-1.ipv6.ec2-instance-connect` | IPv6 | Present | EC2 Instance Connect service only; not a substitute for SSM Run Command/State Manager or a restricted operator workflow |
 | `com.amazonaws.global.ipv6.cloudfront.origin-facing` | IPv6 | Present | CloudFront origin-facing traffic; not an SSM/ECR endpoint allowlist |
 | `com.amazonaws.eu-north-1.secretsmanager-managed-external-secrets` | IPv4 | Present | External-secrets managed integration; not a general IPv6 Secrets Manager prefix list |
 
