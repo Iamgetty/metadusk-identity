@@ -54,17 +54,17 @@ test('AWS KMS Ed25519 adapter signs RAW input and rotates only to a pre-provisio
   const sent = [];
   const client = {
     async send(command) {
-      const name = command.constructor.name, input = command.input;
+      const name = command.operation, input = command.input;
       sent.push({ name, input });
       const entry = keys.get(input.KeyId);
-      if (name === 'DescribeKeyCommand') return { KeyMetadata: { KeySpec: 'ECC_NIST_EDWARDS25519', KeyUsage: 'SIGN_VERIFY', Enabled: true, KeyState: 'Enabled' } };
-      if (name === 'GetPublicKeyCommand') return { KeySpec: 'ECC_NIST_EDWARDS25519', PublicKey: entry.publicKey.export({ format: 'der', type: 'spki' }) };
-      if (name === 'ListResourceTagsCommand') return { Tags: [
+      if (name === 'DescribeKey') return { KeyMetadata: { KeySpec: 'ECC_NIST_EDWARDS25519', KeyUsage: 'SIGN_VERIFY', Enabled: true, KeyState: 'Enabled' } };
+      if (name === 'GetPublicKey') return { KeySpec: 'ECC_NIST_EDWARDS25519', PublicKey: entry.publicKey.export({ format: 'der', type: 'spki' }) };
+      if (name === 'ListResourceTags') return { Tags: [
         { TagKey: 'metadusk:tenant-id', TagValue: 'tenant-a' },
         { TagKey: 'metadusk:key-namespace', TagValue: 'dii-staging' },
         { TagKey: 'metadusk:purpose', TagValue: 'identity-signing' },
       ] };
-      if (name === 'SignCommand') return { Signature: signBytes(null, input.Message, entry.privateKey) };
+      if (name === 'Sign') return { Signature: signBytes(null, input.Message, entry.privateKey) };
       throw new Error('Unexpected KMS command');
     },
     destroy() {},
@@ -83,7 +83,7 @@ test('AWS KMS Ed25519 adapter signs RAW input and rotates only to a pre-provisio
   const newToken = await store.signClaims({ sub: 'after-rotation' });
   assert.equal(store.verifyToken(newToken).sub, 'after-rotation');
   assert.equal(store.verifyToken(oldToken).sub, 'before-rotation');
-  const signCall = sent.find(call => call.name === 'SignCommand');
+  const signCall = sent.find(call => call.name === 'Sign');
   assert.equal(signCall.input.MessageType, 'RAW');
   assert.equal(signCall.input.SigningAlgorithm, 'ED25519_SHA_512');
   await provider.close();
