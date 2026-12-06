@@ -1,18 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPrivateKey, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAwsWorkloadOidc } from '../src/aws-workload-oidc.mjs';
 
+const accessKeyPair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const accessJwk = {
+  ...accessKeyPair.publicKey.export({ format: 'jwk' }),
+  kid: 'a'.repeat(64),
+  alg: 'RS256',
+  use: 'sig',
+};
+const accessKeyFetcher = async (url, options) => {
+  assert.equal(String(url), 'https://lucky-hall-c3f1.cloudflareaccess.com/cdn-cgi/access/certs');
+  assert.equal(options.redirect, 'error');
+  return new Response(JSON.stringify({ keys: [accessJwk] }), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  });
+};
 const accessAssertion = (audience, issuer = 'https://lucky-hall-c3f1.cloudflareaccess.com', exp = 1796400120) => {
-  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: accessJwk.kid })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({ iss: issuer, aud: audience, exp })).toString('base64url');
-  return header + '.' + payload + '.synthetic-signature';
+  const input = header + '.' + payload;
+  return input + '.' + sign('RSA-SHA256', Buffer.from(input), accessKeyPair.privateKey).toString('base64url');
 };
 
-test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-lived tokens', () => {
+test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-lived tokens', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-'));
   chmodSync(directory, 0o700);
   const keyPath = join(directory, 'signing-key.pem');
@@ -28,7 +43,9 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
         IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
       },
       clock: () => 1796400000,
+      fetchImpl: accessKeyFetcher,
     });
+    assert.equal(await service.healthCheck(), true);
     const metadata = service.metadata();
     assert.equal(metadata.issuer, issuer);
     assert.equal(metadata.jwks_uri, issuer + '/jwks');
@@ -38,7 +55,7 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(jwk.alg, 'ES384');
     assert.equal(jwk.crv, 'P-384');
 
-    const token = service.issueToken(accessAssertion('a'.repeat(64))).id_token;
+    const token = (await service.issueToken(accessAssertion('a'.repeat(64)))).id_token;
     const [header, payload, signature] = token.split('.');
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url').toString('utf8')), {
@@ -62,8 +79,14 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
     assert.equal(verify('sha384', Buffer.from(relayHeader + '.' + relayPayload), {
       key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
     }, Buffer.from(relaySignature, 'base64url')), true);
-    assert.throws(() => service.issueToken('not-a-jwt'), /authentication failed/);
-    assert.throws(() => service.issueToken(accessAssertion('wrong-audience')), /authentication failed/);
+    await assert.rejects(() => service.issueToken('not-a-jwt'), /authentication failed/);
+    await assert.rejects(() => service.issueToken(accessAssertion('wrong-audience')), /authentication failed/);
+    const validAssertion = accessAssertion('a'.repeat(64));
+    const [validHeader, validPayload, validSignature] = validAssertion.split('.');
+    const changedSignature = (validSignature[0] === 'A' ? 'B' : 'A') + validSignature.slice(1);
+    await assert.rejects(() => service.issueToken(validHeader + '.' + validPayload + '.' + changedSignature), /authentication failed/);
+    await assert.rejects(() => service.issueToken(accessAssertion('a'.repeat(64), 'https://attacker.cloudflareaccess.com')), /authentication failed/);
+    await assert.rejects(() => service.issueToken(accessAssertion('a'.repeat(64), undefined, 1796399999)), /authentication failed/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -113,6 +136,85 @@ test('AWS workload OIDC rejects issuer and token endpoints outside the shared Me
       env: { ...base, IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
         IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token' },
     }), /shared Metadusk Workers hostname/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('AWS workload OIDC fails closed when Cloudflare Access signing keys are unavailable', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-access-keys-'));
+  chmodSync(directory, 0o700);
+  const keyPath = join(directory, 'signing-key.pem');
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
+      },
+      clock: () => 1796400000,
+      fetchImpl: async () => { throw new Error('network unavailable'); },
+    });
+    assert.equal(await service.healthCheck(), false);
+    await assert.rejects(
+      () => service.issueToken(accessAssertion('a'.repeat(64))),
+      error => error?.code === 'ACCESS_KEY_UNAVAILABLE' && error?.status === 503,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('AWS workload OIDC refreshes the Cloudflare Access JWKS when the signing kid rotates', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-rotation-'));
+  chmodSync(directory, 0o700);
+  const keyPath = join(directory, 'signing-key.pem');
+  let now = 1796400000;
+  let fetchCount = 0;
+  const rotatedPair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rotatedJwk = {
+    ...rotatedPair.publicKey.export({ format: 'jwk' }),
+    kid: 'b'.repeat(64),
+    alg: 'RS256',
+    use: 'sig',
+  };
+  let activeKeys = [accessJwk];
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token',
+      },
+      clock: () => now,
+      fetchImpl: async () => {
+        fetchCount += 1;
+        return Response.json({ keys: activeKeys });
+      },
+    });
+    assert.equal(await service.healthCheck(), true);
+    activeKeys = [rotatedJwk];
+    now += 31;
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: rotatedJwk.kid })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({
+      iss: 'https://lucky-hall-c3f1.cloudflareaccess.com',
+      aud: 'a'.repeat(64),
+      iat: now,
+      exp: now + 60,
+    })).toString('base64url');
+    const input = header + '.' + payload;
+    const assertion = input + '.' + sign('RSA-SHA256', Buffer.from(input), rotatedPair.privateKey).toString('base64url');
+    const token = await service.issueToken(assertion);
+    assert.equal(typeof token.id_token, 'string');
+    assert.equal(fetchCount, 2);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
