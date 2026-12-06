@@ -162,3 +162,9 @@ Exact code head `72c1848e41f9c512736dbb6905888507dba24617` passed Verification p
 The metadata/OAuth and signing-key provider conformance entrypoints now enforce their safety gates before importing customer-supplied modules. Metadata requires a reserved tenant, tenant-bound synthetic identity, dedicated conformance client and explicit write authorization. Signing requires a reserved tenant, an exactly matching synthetic key namespace, and explicit signing plus rotation authorization. Both close providers when supported and redact CLI errors.
 
 CLI isolation tests cover production refusal, missing authorization and invalid tenant/namespace values. This remains conformance tooling only: no customer metadata store or KMS/HSM provider has been selected or qualified. Exact-head workflow evidence is pending for the implementation revision; no deployment or provider activation occurred.
+
+## Gate 2 and Gate 3 implementation update — Access assertion and parser readiness
+
+The DII AWS workload OIDC boundary now rejects non-canonical or malformed Access JWTs, unexpected headers, missing subject/issued-at, invalid time claims and invalid RS256 signatures. The protected workload signing-key file is opened without following symlinks and must be owner-controlled, mode 0400/0600 and no larger than 16 KiB. MTS readiness now uses the same AF_UNIX socket ownership, mode and parent-directory trust validation as the actual parser request path.
+
+Exact code head 51429388625d205dd2567b4f9b047b2e02e58293 passed Verification platform CI run 47640816197 and staging smoke run 47640816193. The code was validated with synthetic fixtures and isolated CI, not against live Cloudflare Access or an actual MTS host. No deployment, provider activation or infrastructure mutation occurred. Production remains blocked by the real-provider, independent security, privacy/legal, operational and written-authorization gates.
