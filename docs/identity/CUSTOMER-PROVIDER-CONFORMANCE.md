@@ -62,7 +62,9 @@ Never run these commands against production. The explicit write flag is a safety
 
 The signing-key conformance command is `npm run conformance:signing` from `apps/identity-core`. It is restricted to `NODE_ENV=staging` or `test` and requires all of the following:
 
-- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` pointing to a trusted provider module;
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` pointing to an absolute trusted provider module path;
+- `IDENTITY_CONFORMANCE_TENANT_ID` set to a reserved `mdi-conformance-*` tenant;
+- `IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE` set to exactly the same synthetic tenant identifier (the provider factory receives both values);
 - `IDENTITY_ALLOW_CONFORMANCE_SIGNING=true`;
 - `IDENTITY_ALLOW_CONFORMANCE_ROTATION=true`;
 - a provider factory exported as `createSigningKeyProvider()` or the default export;
