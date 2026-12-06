@@ -129,7 +129,16 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  process.stderr.write('TradeMate customer authentication conformance failed. Check the synthetic staging fixture and redacted provider diagnostics.\n');
+main().catch(error => {
+  const safeGuards = new Set([
+    'TradeMate authentication conformance is restricted to staging or test.',
+    'Explicit authorization for synthetic TradeMate authentication conformance is required.',
+    'A reserved synthetic tenant, .invalid email, expected UUID and protected test password are required.',
+    'The synthetic account has MFA enabled; inject its current six-digit test TOTP code securely.',
+  ]);
+  const message = safeGuards.has(error?.message)
+    ? error.message
+    : 'TradeMate customer authentication conformance failed. Check the synthetic staging fixture and redacted provider diagnostics.';
+  process.stderr.write(message + '\\n');
   process.exitCode = 1;
 });
