@@ -70,6 +70,20 @@ test('DII web identity refuses credentials for another subject', async () => {
   await assert.rejects(provider(), /credential response is invalid/);
 });
 
+test('DII web identity refuses credentials too close to expiry', async () => {
+  const expiringXml = xml('metadusk-dii-identity').replace(
+    expiration,
+    new Date(Date.now() + 30000).toISOString(),
+  );
+  const provider = createAwsWebIdentityCredentialProvider({
+    region: 'eu-north-1',
+    roleArn: 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole',
+    oidc: { issueIdentityKmsToken: () => syntheticToken },
+    fetchImpl: async () => new Response(expiringXml, { status: 200 }),
+  });
+  await assert.rejects(provider(), /expired or too close to expiry/);
+});
+
 test('DII web identity refuses malformed role ARNs and failed STS exchanges', async () => {
   assert.throws(() => createAwsWebIdentityCredentialProvider({
     region: 'eu-north-1', roleArn: 'not-an-arn', oidc: { issueIdentityKmsToken: () => 'x' },
