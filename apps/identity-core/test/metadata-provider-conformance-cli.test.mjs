@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,19 +28,19 @@ test('metadata conformance CLI rejects unsafe modes and fixtures before importin
     assert.equal(denied.status, 1);
     assert.equal(denied.stderr.includes('Customer metadata conformance failed.'), true);
     assert.equal(denied.stdout.includes('mdi-conformance-cli'), false);
-    assert.equal((await import('node:fs')).existsSync(markerPath), false);
+    assert.equal(existsSync(markerPath), false);
 
     const production = spawnSync(process.execPath, [scriptPath], {
       env: { ...base, NODE_ENV: 'production', IDENTITY_ALLOW_CONFORMANCE_WRITES: 'true' }, encoding: 'utf8',
     });
     assert.equal(production.status, 1);
-    assert.equal((await import('node:fs')).existsSync(markerPath), false);
+    assert.equal(existsSync(markerPath), false);
 
     const invalidTenant = spawnSync(process.execPath, [scriptPath], {
       env: { ...base, IDENTITY_ALLOW_CONFORMANCE_WRITES: 'true', IDENTITY_CUSTOMER_TENANT_ID: 'customer-live' }, encoding: 'utf8',
     });
     assert.equal(invalidTenant.status, 1);
-    assert.equal((await import('node:fs')).existsSync(markerPath), false);
+    assert.equal(existsSync(markerPath), false);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
