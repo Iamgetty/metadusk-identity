@@ -142,7 +142,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       const state = b64(randomBytes(32)), nonce = b64(randomBytes(32)), verifier = b64(randomBytes(32));
       const challenge = b64(createHash('sha256').update(verifier).digest());
       const expiresAt = Math.floor(Date.now() / 1000) + 300;
-      await stateStore.saveOidcLoginState(sha(state), { tenantId, nonce, verifier, createdAt: Math.floor(Date.now() / 1000) }, expiresAt);
+      await stateStore.saveOidcLoginState(sha(state), { tenantId, nonce, encryptedVerifier: encrypt(encryptionKey, verifier), createdAt: Math.floor(Date.now() / 1000) }, expiresAt);
       const url = new URL(authorizationEndpoint);
       for (const [key, value] of Object.entries({ response_type: 'code', response_mode: 'query', client_id: clientId,
         redirect_uri: redirectUri, scope, state, nonce, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
@@ -151,12 +151,16 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
     async completeLogin({ code, state }) {
       if (typeof code !== 'string' || code.length < 1 || code.length > 4096 || !STATE.test(state ?? '')) throw fail('OIDC callback is invalid.', 'INVALID_OIDC_CALLBACK');
       const transaction = await stateStore.consumeOidcLoginState(sha(state));
-      if (!transaction || transaction.tenantId !== tenantId || Date.now() / 1000 - transaction.createdAt > 300 || !VERIFIER.test(transaction.verifier)) {
+      if (!transaction || transaction.tenantId !== tenantId || Date.now() / 1000 - transaction.createdAt > 300 || !transaction.encryptedVerifier) {
         throw fail('OIDC login state is invalid, expired or already used.', 'INVALID_OIDC_STATE');
       }
+      let codeVerifier;
+      try { codeVerifier = decrypt(encryptionKey, transaction.encryptedVerifier); }
+      catch { throw fail('OIDC login state is invalid, expired or already used.', 'INVALID_OIDC_STATE'); }
+      if (!VERIFIER.test(codeVerifier)) throw fail('OIDC login state is invalid, expired or already used.', 'INVALID_OIDC_STATE');
       const tokenResponse = await requestJson(tokenEndpoint, {
         method: 'POST', headers: { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-        body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: transaction.verifier }),
+        body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: codeVerifier }),
       });
       if (tokenResponse.token_type?.toLowerCase() !== 'bearer' || typeof tokenResponse.access_token !== 'string' ||
           !tokenResponse.access_token || tokenResponse.access_token.length > 8192 || !Number.isInteger(tokenResponse.expires_in) || tokenResponse.expires_in < 30 || tokenResponse.expires_in > 86400 ||
