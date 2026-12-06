@@ -470,3 +470,21 @@ Follow-up hardening after section 10:
 - Verification platform CI run `47636349927` completed successfully, including all service, Identity Core, SDK/CLI, parser seccomp, isolated MTS image, staging-image, SBOM and aggregate release-gate jobs.
 - Identity GitHub-hosted staging smoke run `47636349702` completed successfully.
 - No live Worker configuration or shared non-production backend deployment was changed. The source changes are ready for the separately authorized non-production rollout step; production remains gated.
+
+
+## 12. Distributed account-security rate-limiter qualification implementation — 2026-12-06
+
+### Implemented
+- Added `apps/identity-core/src/account-security-rate-limiter-conformance.mjs`, an isolated provider conformance runner for the existing asynchronous account-security rate-limiter contract.
+- The runner requires explicit synthetic-write authorization, a reserved `mdi-conformance-*` tenant and a synthetic subject. It checks provider health, concurrent atomic enforcement for login and password-reset subject/IP policies, and rejection of unknown actions.
+- Reports contain only random run IDs and check IDs/outcomes. They do not include tenant IDs, subject identifiers, IP addresses or provider error details. Test addresses use the reserved TEST-NET range. Rate-limit bucket records remain in the selected customer-owned test authority only until the provider's normal policy expiry.
+- Added `npm run conformance:rate-limiter` with a staging/test-only CLI, explicit write-authorization flag, provider-module loading and redacted failure output.
+- Added unit coverage for exact threshold/concurrency behavior, health failures, synthetic-tenant validation, CLI production refusal, explicit authorization and redacted output.
+- Added operator instructions to `docs/identity/CUSTOMER-PROVIDER-CONFORMANCE.md`, including the distinction between in-memory harness tests and actual multi-process provider qualification.
+
+### Validation and correction
+- Implementation commits: `d8ed69a4bb748757380a601f09f21e8d350c629b`, `c52fdb7aa4899e1f294aaab70de6a021c9d76192`, `8e05a721e2a3fe09ae868af5d6d6aaa9d93a6aa8`, `845d45b8ab0bcfa5ee3a4d880e9bc7aad2c22e4d`, `8af4374d1f48a32db1f3ebbf4ffa5b45f6f81f08`, `f28737a33e5d04d974fc32673d06e57d348ce9ad`, and `b216a01f1c4e35fd00132bdf930140d30dc51ee5`.
+- An initial CI run exposed a test assertion that expected a detailed CLI error, while the CLI intentionally emits a redacted generic failure. The assertion was corrected; no provider failure detail is printed.
+- Exact code head `b216a01f1c4e35fd00132bdf930140d30dc51ee5`: Verification platform CI run `47637639661` passed; Identity GitHub-hosted staging smoke run `47637639517` passed.
+- This qualifies the harness and repository tests only. No actual customer-owned rate-limiter provider has been run through it, and no production/distributed provider is thereby approved.
+- No staging backend, database, secrets, Cloudflare, AWS or production configuration was changed.
