@@ -46,7 +46,10 @@ async function main() {
   const modulePath = process.env.IDENTITY_CONFORMANCE_PROVIDER_MODULE;
   const tenantId = process.env.IDENTITY_CONFORMANCE_TENANT_ID;
   const expectedSubject = process.env.IDENTITY_CONFORMANCE_EXPECTED_SUBJECT;
-  if (!modulePath || !tenantId || !expectedSubject) {
+  if (!modulePath || typeof tenantId !== 'string' ||
+      !/^mdi-conformance-[a-z0-9][a-z0-9-]{0,80}$/.test(tenantId) ||
+      typeof expectedSubject !== 'string' ||
+      !/^(?:synthetic|conformance)-[A-Za-z0-9._:-]{1,100}$/.test(expectedSubject)) {
     throw new Error('Conformance requires a provider module, reserved synthetic tenant and synthetic subject.');
   }
   const { credentials, invalidCredentials } = readCredentials(process.env.IDENTITY_CONFORMANCE_CREDENTIALS_FILE);
