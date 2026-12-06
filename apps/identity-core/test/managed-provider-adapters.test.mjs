@@ -168,13 +168,19 @@ test('PostgreSQL metadata adapter remains opt-in, tenant-scoped and never runs c
   const calls = [];
   const pool = {
     async query(sql, values = []) { calls.push({ sql, values }); return { rows: [], rowCount: 1 }; },
-    async connect() { throw new Error('No transaction expected in this check.'); },
+    async connect() {
+      return {
+        async query(sql, values = []) { calls.push({ sql, values }); return { rows: [], rowCount: 1 }; },
+        release() {},
+      };
+    },
     async end() {},
   };
   const provider = await createPostgresCustomerMetadataStore({ tenantId: 'tenant-a', pool });
   assert.equal(await provider.healthCheck(), true);
   assert.match(CUSTOMER_POSTGRES_METADATA_SCHEMA, /PRIMARY KEY \(tenant_id, namespace, record_id\)/);
   assert.equal(calls.some(call => /CREATE TABLE|CREATE INDEX/i.test(call.sql)), false);
+  assert.ok(calls.some(call => call.sql.includes("set_config('app.tenant_id'")));
   await provider.applications.find('mdi_app_synthetic');
   assert.equal(calls.at(-1).values[0], 'tenant-a');
   await provider.close();
