@@ -33,7 +33,16 @@ Set:
 - `IDENTITY_CUSTOMER_METADATA_STORE_MODULE=builtin:postgres`
 - `IDENTITY_CUSTOMER_METADATA_DATABASE_URL=<customer-owned PostgreSQL URL>`
 
-The database must be owned and administered by the customer. Apply `apps/identity-core/sql/customer-metadata-store.sql` manually as the customer database owner before enabling the adapter. The runtime never runs this DDL or applies migrations. Use a dedicated role restricted to the required schema/table, enforce tenant-specific access at the database boundary, and configure TLS with certificate verification. Do not point this at a TradeMate or Metadusk-owned database.
+The database must be owned and administered by the customer. Apply `apps/identity-core/sql/customer-metadata-store.sql` manually as the customer database owner before enabling the adapter. The runtime never runs this DDL or applies migrations. After creating a dedicated non-superuser login role, the customer database owner binds it to exactly one tenant and grants it the required privileges, for example:
+
+```sql
+INSERT INTO dii_customer_metadata_tenant_access (db_role, tenant_id)
+VALUES ('dii_runtime_tenant_a', 'tenant-a');
+GRANT SELECT ON dii_customer_metadata_tenant_access TO dii_runtime_tenant_a;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dii_customer_metadata TO dii_runtime_tenant_a;
+```
+
+Use a dedicated role restricted to the required schema/table, enforce tenant-specific access at the database boundary, and configure TLS with certificate verification. Do not point this at a TradeMate or Metadusk-owned database.
 
 The schema enables and forces PostgreSQL row-level security. The policy checks both transaction-local `app.tenant_id` and a protected `dii_customer_metadata_tenant_access` mapping from `current_user` to one tenant. Runtime queries set the transaction-local value, but changing that value alone cannot cross the role-to-tenant mapping. Use a separate dedicated non-superuser runtime role for each tenant, without `BYPASSRLS`; the customer database owner must insert that role-to-tenant mapping and grant the role `SELECT` on the mapping table. Do not grant the runtime role permission to modify the mapping. The metadata adapter provides tenant-keyed registries, OAuth/OIDC protocol state, atomic single-use authorization-code/pending-state consumption, refresh-token rotation and revocation. The adapter exposes `cleanupExpired()` for customer-controlled retention scheduling; it deletes only expired rows for its tenant. Schedule it under the customer's retention policy. The DII database-free operating mode remains supported when this optional adapter is not configured; capabilities requiring durable state must fail closed without an authority.
 
