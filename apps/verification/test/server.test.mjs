@@ -129,6 +129,56 @@ test('configures bounded HTTP header, body and keep-alive deadlines', () => {
   // The server is intentionally not listened on in this configuration-only test.
 });
 
+test('production readiness requires a private isolated parser socket', async () => {
+  const previous = {
+    nodeEnv: process.env.NODE_ENV,
+    socket: process.env.METADUSK_PARSER_SOCKET,
+  };
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-health-'));
+  const socketPath = join(directory, 'parser.sock');
+  const parser = createNetServer();
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.METADUSK_PARSER_SOCKET;
+    const withoutSocket = createVerificationServer();
+    await new Promise(resolve => withoutSocket.listen(0, '127.0.0.1', resolve));
+    const missingAddress = withoutSocket.address();
+    if (!missingAddress || typeof missingAddress === 'string') throw new Error('Test server did not bind a TCP port.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${missingAddress.port}/health/ready`);
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).checks.parserIsolation, 'not_configured');
+    } finally {
+      await new Promise((resolve, reject) => withoutSocket.close(error => error ? reject(error) : resolve()));
+    }
+
+    await new Promise((resolve, reject) => parser.listen(socketPath, error => error ? reject(error) : resolve()));
+    chmodSync(socketPath, 0o600);
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    const withSocket = createVerificationServer();
+    await new Promise(resolve => withSocket.listen(0, '127.0.0.1', resolve));
+    const address = withSocket.address();
+    if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/health/parser-ready`);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).checks.parserSocket, 'ok');
+      const ready = await fetch(`http://127.0.0.1:${address.port}/health/ready`);
+      assert.equal(ready.status, 200);
+      assert.equal((await ready.json()).checks.parserIsolation, 'ok');
+    } finally {
+      await new Promise((resolve, reject) => withSocket.close(error => error ? reject(error) : resolve()));
+    }
+  } finally {
+    if (parser.listening) await new Promise(resolve => parser.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+    if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous.nodeEnv;
+    if (previous.socket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previous.socket;
+  }
+});
+
 test('liveness and readiness endpoints respond independently', async () => {
   await withServer(async (base) => {
     const live = await fetch(`${base}/health/live`);
