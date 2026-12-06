@@ -488,3 +488,20 @@ Follow-up hardening after section 10:
 - Exact code head `b216a01f1c4e35fd00132bdf930140d30dc51ee5`: Verification platform CI run `47637639661` passed; Identity GitHub-hosted staging smoke run `47637639517` passed.
 - This qualifies the harness and repository tests only. No actual customer-owned rate-limiter provider has been run through it, and no production/distributed provider is thereby approved.
 - No staging backend, database, secrets, Cloudflare, AWS or production configuration was changed.
+
+
+## 13. Customer identity and account-security conformance execution blocks — 2026-12-06
+
+### Implemented
+- Added `npm run conformance:identity-provider` to execute the existing customer identity provider conformance runner against a trusted customer provider module. It requires staging/test mode, explicit write authorization, a reserved synthetic tenant and subject, and a protected absolute credential fixture file (owner-only mode 0400/0600, no symlink, bounded size). Valid and invalid synthetic credential objects are cleared after use; provider `close()` is invoked when available.
+- Added `npm run conformance:account-security` to execute the account-security lifecycle conformance runner through a trusted fixture module. It requires staging/test mode, explicit write authorization, a reserved synthetic tenant matching the fixture, synthetic mail/recovery/MFA fixtures and the required post-reset/post-MFA session-observation callbacks. Fixture secrets are cleared and optional cleanup is invoked.
+- Added a bounded best-effort `clearSensitiveValues()` utility for mutable synthetic fixture objects.
+- Added CLI safety tests for production refusal, missing write authorization and rejection of non-synthetic tenants before provider/fixture module loading.
+- Documented both execution contracts in `docs/identity/CUSTOMER-PROVIDER-CONFORMANCE.md`.
+
+### Validation
+- Implementation commits: `c9fa52090d38ebac25938e6024d751c09a877488`, `02c0c87daa49b21c2da7fe0bfd4ea1dfdd9f3562`, `a4911c7160d95bf9217b76928dd98c25d40eca42`, `8f5330be49b11ab4f44008a7b4424b32b96fb9cf`, `c13a22a9a0d7405957e3593b50b4da5ff0f8264e`, `d9556a12807f6c3f430a84e416c054559f0831c0`, `ccf050d61efd1f5daa81aa6fa1314ea5b8e41a85`, `67f735257b382bb525adc9f76f4f84d5a3647166`, `d61bc4d0f9258519510faa85082114fd7adccdb7`, `c0971adbde0a5ab81951791cc2f51fb034ecdc7f`, `7e4168fad2f5a9f62c82e6a49e45d85bd0ef6435`, `ecf41bdd6ee5d6bf34502e78a8b61f8ccd8ed091`, `944aa3727b325bafd9679a3aaadd9979a3e2049c`, and `72c1848e41f9c512736dbb6905888507dba24617`.
+- One intermediate CI run found the CLI importing a sensitive-memory utility that exists only in the MTS package, not Identity Core. Replaced it with the new Identity Core utility and reran the full suite.
+- Exact code head `72c1848e41f9c512736dbb6905888507dba24617`: Verification platform CI run `47638193870` passed; Identity GitHub-hosted staging runtime smoke run `47638198453` passed.
+- These commands make real-provider qualification executable; no actual customer identity/account-security provider has yet been run through them. Gate 2 remains open pending real isolated-provider reports, cross-instance/restart evidence and outage/recovery review.
+- No backend deployment, provider activation, database, secrets, AWS or Cloudflare configuration was changed.
