@@ -316,3 +316,8 @@ The empty placeholder secret ARN is `arn:aws:secretsmanager:eu-north-1:661406600
 Latest Cloudflare read-only status: the `metadusk-identity` Worker retains separate `DII_BACKEND` and `MTS_BACKEND` bindings; both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels are healthy with one current connection each. DII OIDC metadata/JWKS and token routes continue to resolve to `metadusk-dii-identity:8788`.
 
 No DB roles/passwords, migrations, secret values, or service deployment/cutover have been applied.
+
+
+### DII host secret-sync runtime — 2026-12-06
+
+Installed official Node v24.22.1 Linux x64 on the non-production DII host after verifying the vendor SHA-256. It is available at `/opt/node24/bin/node` and `/usr/local/bin/node-24`; AWS CLI v2.38.0 is already installed. No default system `node` symlink was created. The root-only secret sync script can be invoked after the updated source is present in the V2 checkout. The script has not been run because the DII customer secret is still empty.
