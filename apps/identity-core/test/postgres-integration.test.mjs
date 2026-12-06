@@ -394,7 +394,9 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     await admin.query(CUSTOMER_POSTGRES_METADATA_SCHEMA);
     await admin.query("CREATE ROLE " + role + " LOGIN PASSWORD '" + password + "' NOSUPERUSER NOBYPASSRLS");
     await admin.query('GRANT USAGE ON SCHEMA public TO ' + role);
+    await admin.query('GRANT SELECT ON dii_customer_metadata_tenant_access TO ' + role);
     await admin.query('GRANT SELECT, INSERT, UPDATE, DELETE ON dii_customer_metadata TO ' + role);
+    await admin.query("INSERT INTO dii_customer_metadata_tenant_access(db_role,tenant_id) VALUES ('" + role + "','" + tenantA + "')");
     const runtimeUrl = new URL(connectionString);
     runtimeUrl.username = role;
     runtimeUrl.password = password;
