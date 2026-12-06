@@ -37,6 +37,9 @@ export default {
   const url=new URL(request.url);
   const signingResponse = await handleSigningRequest(request, env, url.pathname);
   if (signingResponse) return signingResponse;
+  // Reject encoded path separators and NUL before routing so intermediaries and
+  // backend frameworks cannot disagree about the DII/MTS route boundary.
+  if (/%(?:2f|5c|00)/i.test(url.pathname)) return json({ error: "invalid_path" }, 400);
   if(request.method==="GET"&&url.pathname==="/health/live")return json({service:"metadusk-identity-edge",status:"alive"});
   if(request.method==="GET"&&url.pathname==="/health/edge")return json({service:"metadusk-identity-edge",status:"alive",backends:["dii","mts"]});
   if(request.method==="GET"&&url.pathname==="/health/ready"){
