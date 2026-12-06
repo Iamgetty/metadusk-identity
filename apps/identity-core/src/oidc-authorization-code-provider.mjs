@@ -42,7 +42,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId)) {
     throw new TypeError('OIDC client credentials and a valid customer tenant are required.');
   }
-  for (const method of ['saveOidcLoginState','consumeOidcLoginState','saveOidcSession','getOidcSession','deleteOidcSession']) {
+  for (const method of ['saveOidcLoginState','consumeOidcLoginState','saveOidcSession','getOidcSession','deleteOidcSession','saveOidcIdentity','getOidcIdentity']) {
     if (typeof stateStore?.[method] !== 'function') throw new TypeError('Durable customer OIDC state store is missing ' + method + '().');
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
@@ -148,8 +148,9 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       if (info.sub !== idClaims.sub || typeof info.sub !== 'string') throw fail('OIDC user information does not match the ID token subject.', 'INVALID_OIDC_SUBJECT');
       const expiresAt = Math.floor(Date.now() / 1000) + tokenResponse.expires_in;
       const sessionToken = b64(randomBytes(32));
-      const identity = { subject: info.sub, email: typeof info.email === 'string' ? info.email : null,
+      const identity = { id: 'mdi_ext_' + b64(Buffer.from(tenantId)) + '.' + b64(Buffer.from(info.sub)), subject: info.sub, email: typeof info.email === 'string' ? info.email : null,
         displayName: typeof info.name === 'string' ? info.name.slice(0,100) : null, status: 'active' };
+      await stateStore.saveOidcIdentity(info.sub, { subject: identity.subject, email: identity.email, displayName: identity.displayName, status: 'active' });
       const authTime = new Date((Number.isInteger(idClaims.auth_time) ? idClaims.auth_time : idClaims.iat) * 1000).toISOString();
       const encrypted = encrypt(encryptionKey, tokenResponse.access_token);
       await stateStore.saveOidcSession(sha(sessionToken), { tenantId, identity, authTime, encryptedAccessToken: encrypted }, expiresAt);
@@ -169,10 +170,10 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
         if (info.sub !== session.identity.subject) return null;
         const expiresAt = new Date(session.expiresAt ?? (Math.floor(Date.now()/1000) + 300) * 1000).toISOString();
         if (Date.parse(expiresAt) <= Date.now()) return null;
-        return { subject: info.sub, expiresAt, authTime: session.authTime, identity: {
-          subject: info.sub, email: typeof info.email === 'string' ? info.email : null,
-          displayName: typeof info.name === 'string' ? info.name.slice(0,100) : null, status: 'active',
-        } };
+        const identity = { subject: info.sub, email: typeof info.email === 'string' ? info.email : null,
+          displayName: typeof info.name === 'string' ? info.name.slice(0,100) : null, status: 'active' };
+        await stateStore.saveOidcIdentity(info.sub, identity);
+        return { subject: info.sub, expiresAt, authTime: session.authTime, identity };
       } catch { return null; }
       finally { /* JavaScript strings are immutable; the encrypted customer record is the durable secret boundary. */ }
     },
@@ -195,7 +196,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       }
       return true;
     },
-    async getIdentity() { return null; },
+    async getIdentity(subject) { return stateStore.getOidcIdentity(subject); },
     async updateProfile() { throw fail('Profile updates are owned by the configured OIDC identity provider.', 'IDENTITY_PROFILE_DELEGATED', 409); },
     async healthCheck() { try { const value = await requestJson(jwksUri, { headers: { accept: 'application/json' } }); return Array.isArray(value.keys) && value.keys.length > 0; } catch { return false; } },
     async close() { encryptionKey.fill(0); },
