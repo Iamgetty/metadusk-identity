@@ -25,6 +25,10 @@ import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-
 import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
+import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
+import { PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
+import { createSmileIdBasicKycAdapter } from './smile-id-basic-kyc-adapter.js';
 
 const API_VERSION = 'v1';
 // Bounded headroom for base64 passport SOD/data groups plus ordinary document evidence.
@@ -620,14 +624,39 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(process.env, smileIdConfiguration);
   const callbackKey = loadCallbackStateKeyFromEnv();
   if (asyncProviderRuntime && !callbackKey) {
-    throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous callback configuration is present.');
+    throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
   }
-  const runtime = loadVerificationRuntimeFromEnv(process.env, asyncProviderRuntime ? {
-    providerAdapters: asyncProviderRuntime.providerAdapters,
-    tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry,
-  } : {});
-  if (asyncProviderRuntime && !runtime) {
-    throw new Error('OIDC and coverage configuration are required when asynchronous provider configuration is present.');
+
+  const basicKycEnabledValue = process.env.SMILE_ID_BASIC_KYC_ADAPTER_ENABLED ?? 'false';
+  if (basicKycEnabledValue !== 'true' && basicKycEnabledValue !== 'false') {
+    throw new Error('SMILE_ID_BASIC_KYC_ADAPTER_ENABLED must be true or false.');
+  }
+  const sourceResolverRuntime = loadCustomerSourceResolverRuntimeFromEnv(process.env);
+  const smileIdIdTypeRegistry = loadSmileIdIdTypeRegistry(process.env);
+  if (sourceResolverRuntime && !smileIdConfiguration) {
+    throw new Error('Smile ID credentials are required when customer source resolver registrations are configured.');
+  }
+  const resolverTransport = sourceResolverRuntime
+    ? new PinnedHttpsResolverTransport(sourceResolverRuntime.allowedEndpoints)
+    : undefined;
+  const basicKycAdapter = smileIdConfiguration && sourceResolverRuntime && resolverTransport
+    ? createSmileIdBasicKycAdapter(smileIdConfiguration, smileIdIdTypeRegistry,
+        sourceResolverRuntime, resolverTransport, { enabled: basicKycEnabledValue === 'true' })
+    : undefined;
+  if (basicKycEnabledValue === 'true' && !basicKycAdapter) {
+    throw new Error('Basic KYC requires sandbox Smile ID credentials, tenant resolver registrations and at least one evidenced country ID-type activation.');
+  }
+
+  const providerAdapters = [
+    ...(asyncProviderRuntime?.providerAdapters ?? []),
+    ...(basicKycAdapter ? [basicKycAdapter] : []),
+  ];
+  const runtime = loadVerificationRuntimeFromEnv(process.env, {
+    providerAdapters,
+    ...(asyncProviderRuntime ? { tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry } : {}),
+  });
+  if ((asyncProviderRuntime || basicKycEnabledValue === 'true') && !runtime) {
+    throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
   const callbackRelay = smileIdConfiguration && callbackKey && asyncProviderRuntime
     ? {
