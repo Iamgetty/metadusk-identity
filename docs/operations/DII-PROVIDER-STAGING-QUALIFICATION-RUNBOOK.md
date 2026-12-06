@@ -147,7 +147,7 @@ Required environment:
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` set to the trusted absolute path of the provider factory module.
 - AWS region, active key ID, verify key IDs, and optional pre-provisioned next key ID supplied securely.
 - `IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN` set to the DII-only role; `IDENTITY_AWS_WORKLOAD_ISSUER` and the owner-only P-384 workload signing key path; `IDENTITY_KMS_STS_PROXY_URL=http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity`; `AWS_EC2_METADATA_DISABLED=true`.
-- The DII workload exchanges a short-lived OIDC token with subject `metadusk-dii-identity` for temporary STS credentials through the fixed internal egress proxy. The MTS EC2 instance profile is not used and receives no KMS permissions. Do not create long-lived access keys.
+- The DII workload exchanges a short-lived OIDC token with subject `metadusk-dii-identity` for temporary STS credentials through the fixed internal egress proxy. Set `IDENTITY_AWS_WORKLOAD_ACCESS_KEYS_URL=http://dii-email-egress:8080/access/certs` so DII obtains Cloudflare Access JWKS through the existing restricted email egress proxy rather than direct internet access. The MTS EC2 instance profile is not used and receives no KMS permissions. Do not create long-lived access keys.
 
 Run:
 
