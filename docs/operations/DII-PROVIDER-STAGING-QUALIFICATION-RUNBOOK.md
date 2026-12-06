@@ -53,6 +53,7 @@ Required environment:
 - `NODE_ENV=staging`
 - `IDENTITY_PERSISTENCE=memory`
 - `IDENTITY_CUSTOMER_TENANT_ID=mdi-conformance-<unique>`
+- `IDENTITY_CUSTOMER_PROVIDER_MODULE=` (empty; do not configure both customer auth modes)
 - `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE=/app/adapters/trademate-customer-database-auth.mjs`
 - `IDENTITY_CUSTOMER_METADATA_STORE_MODULE=/app/src/trademate-postgres-metadata-store.mjs`
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE=/app/src/trademate-postgres-rate-limiter.mjs`
