@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { runCustomerIdentityProviderConformance } from '../src/customer-identity-provider-conformance.mjs';
-import { clearSensitiveMemory } from '../src/sensitive-memory.mjs';
+import { clearSensitiveValues } from '../src/clear-sensitive-values.mjs';
 
 function readCredentials(path) {
   if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
