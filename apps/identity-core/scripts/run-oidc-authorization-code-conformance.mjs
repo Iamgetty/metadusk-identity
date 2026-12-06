@@ -55,8 +55,14 @@ async function main() {
         resolve({ code: codes[0], state: states[0] });
       });
       server.once('error', error => { clearTimeout(callbackTimer); reject(error); });
+      const listening = new Promise((resolve, reject) => {
+        server.once('listening', resolve);
+        server.once('error', reject);
+      });
       server.listen(Number(redirect.port), '127.0.0.1');
+      listening.catch(() => {});
     });
+    callbackResult.catch(() => {});
 
     const login = await provider.beginLogin();
     process.stdout.write(JSON.stringify({
