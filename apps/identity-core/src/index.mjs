@@ -30,23 +30,27 @@ import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycl
 import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
 import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
 
-async function loadCustomerIdentityServices() {
+async function loadCustomerIdentityServices(metadataStore = null) {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
   if (!modulePath) return null;
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
   if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required when a customer provider module is configured.');
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
-  const factory = loaded.createCustomerIdentityProvider ?? loaded.default;
+  const loaded = modulePath === 'builtin:oidc'
+    ? await import('./oidc-authorization-code-provider.mjs')
+    : await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = modulePath === 'builtin:oidc'
+    ? loaded.createOidcAuthorizationCodeProvider
+    : loaded.createCustomerIdentityProvider ?? loaded.default;
   if (typeof factory !== 'function') {
     throw new Error('Customer provider module must export createCustomerIdentityProvider().');
   }
-  const provider = await factory({ tenantId, env: process.env });
+  const provider = await factory({ tenantId, env: process.env, stateStore: metadataStore?.oidcLoginStateStore });
   if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
     throw new Error('Self-hosted profile requires customer identity provider healthCheck().');
   }
   const accountSecurityService = createCustomerAccountSecurityServices({ provider, tenantId });
   const accountDeletionService = createCustomerAccountDeletionServices({ provider, tenantId });
-  return { ...createCustomerIdentityServices({ provider, tenantId, accountSecurityService, accountDeletionService }), accountSecurityService, accountDeletionService };
+  return { ...createCustomerIdentityServices({ provider, tenantId, accountSecurityService, accountDeletionService }), accountSecurityService, accountDeletionService, oidcLoginProvider: typeof provider.beginLogin === 'function' ? provider : null, close: typeof provider.close === 'function' ? provider.close.bind(provider) : null };
 }
 
 async function loadCustomerDatabaseAuthenticationServices() {
@@ -77,8 +81,12 @@ async function loadCustomerMetadataRegistries(customerServices) {
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
   if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required for the customer metadata store.');
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
-  const factory = loaded.createCustomerMetadataStore ?? loaded.default;
+  const loaded = modulePath === 'builtin:postgres'
+    ? await import('./postgres-customer-metadata-store.mjs')
+    : await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = modulePath === 'builtin:postgres'
+    ? loaded.createPostgresCustomerMetadataStore
+    : loaded.createCustomerMetadataStore ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Customer metadata store module must export createCustomerMetadataStore().');
   const provider = await factory({ tenantId, env: process.env });
   if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
@@ -106,8 +114,12 @@ async function loadAccountSecurityRateLimiter(pool) {
     if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a distributed account-security rate limiter.');
     return undefined;
   }
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
-  const factory = loaded.createAccountSecurityRateLimiter ?? loaded.default;
+  const loaded = modulePath === 'builtin:redis'
+    ? await import('./redis-account-security-rate-limiter.mjs')
+    : await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = modulePath === 'builtin:redis'
+    ? loaded.createRedisAccountSecurityRateLimiter
+    : loaded.createAccountSecurityRateLimiter ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
   const limiter = await factory({ env: process.env, pool });
   if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
@@ -123,8 +135,12 @@ async function loadSigningKeyStore() {
     if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a managed Ed25519 signing-key provider.');
     return new Ed25519SigningKeyStore();
   }
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
-  const factory = loaded.createSigningKeyProvider ?? loaded.default;
+  const loaded = modulePath === 'builtin:aws-kms'
+    ? await import('./aws-kms-signing-provider.mjs')
+    : await import(pathToFileURL(resolve(modulePath)).href);
+  const factory = modulePath === 'builtin:aws-kms'
+    ? loaded.createAwsKmsSigningKeyProvider
+    : loaded.createSigningKeyProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
   const provider = await factory({ env: process.env });
   if (process.env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK === 'true' && typeof provider.healthCheck !== 'function') {
@@ -162,14 +178,16 @@ async function main() {
       throw new Error('Metadusk authority requires managed signing-key and distributed rate-limiter providers.');
     }
   } else {
-    const delegatedCustomerServices = await loadCustomerIdentityServices();
+    const oidcLoginMode = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE === 'builtin:oidc';
+    if (oidcLoginMode) customerMetadata = await loadCustomerMetadataRegistries(null);
+    const delegatedCustomerServices = await loadCustomerIdentityServices(customerMetadata);
     const databaseCustomerServices = await loadCustomerDatabaseAuthenticationServices();
     if (delegatedCustomerServices && databaseCustomerServices) {
       throw new Error('Configure exactly one customer authentication mode: delegated customer provider or customer database authentication.');
     }
     customerServices = delegatedCustomerServices ?? databaseCustomerServices;
-    customerAuthMode = delegatedCustomerServices ? 'delegated-provider' : databaseCustomerServices ? 'customer-database' : 'development-local';
-    customerMetadata = await loadCustomerMetadataRegistries(customerServices);
+    customerAuthMode = oidcLoginMode ? 'oidc-authorization-code' : delegatedCustomerServices ? 'delegated-provider' : databaseCustomerServices ? 'customer-database' : 'development-local';
+    if (!oidcLoginMode) customerMetadata = await loadCustomerMetadataRegistries(customerServices);
     if (customerServices && mode === 'postgres') {
       throw new Error('Customer authentication mode cannot use the Metadusk PostgreSQL identity repository. Use customer-owned authentication and metadata adapters.');
     }
@@ -243,6 +261,7 @@ async function main() {
     accountSecurityService: customerServices?.accountSecurityService ?? firstPartyAccountSecurity,
     accountDeletionService,
     accountSecurityRateLimiter,
+    oidcLoginProvider: customerServices?.oidcLoginProvider,
     authorizationService, oauthServer, oidcServer, awsWorkloadOidc,
   });
   configureHttpServerPolicy(server);
