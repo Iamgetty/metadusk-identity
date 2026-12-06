@@ -48,7 +48,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
   const encryptionKey = decodeKey(env.IDENTITY_OIDC_SESSION_ENCRYPTION_KEY);
-  const allowedScopes = new Set((env.IDENTITY_OIDC_SCOPES ?? 'openid profile email').split(/\\s+/).filter(Boolean));
+  const allowedScopes = new Set((env.IDENTITY_OIDC_SCOPES ?? 'openid profile email').split(/\s+/).filter(Boolean));
   if (!allowedScopes.has('openid') || allowedScopes.size > 16 || [...allowedScopes].some(scope => !/^[A-Za-z0-9:_-]{1,64}$/.test(scope))) {
     throw new TypeError('IDENTITY_OIDC_SCOPES must contain openid and valid bounded scope names.');
   }
@@ -115,7 +115,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
         !Number.isInteger(claims.exp) || claims.exp <= now ||
         !Number.isInteger(claims.iat) || claims.iat > now + 60 ||
         claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now) ||
-        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(claims.sub) ||
+        typeof claims.sub !== 'string' || claims.sub.length < 1 || claims.sub.length > 256 || /[\u0000-\u001f\u007f]/.test(claims.sub) ||
         claims.auth_time !== undefined && (!Number.isInteger(claims.auth_time) || claims.auth_time > now + 60) ||
         !constantEqual(claims.nonce, nonce)) {
       throw fail('OIDC ID token claims are invalid.', 'INVALID_OIDC_TOKEN');
@@ -135,7 +135,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
     contractVersion: '2.0.0',
     async beginLogin({ scope = 'openid profile email' } = {}) {
       if (typeof scope !== 'string' || scope.length > 256) throw fail('OIDC scope request is invalid.', 'INVALID_OIDC_SCOPE');
-      const requestedScopes = scope.trim().split(/\\s+/).filter(Boolean);
+      const requestedScopes = scope.trim().split(/\s+/).filter(Boolean);
       if (!requestedScopes.includes('openid') || new Set(requestedScopes).size !== requestedScopes.length ||
           requestedScopes.some(value => !allowedScopes.has(value))) throw fail('OIDC scope request is not permitted.', 'INVALID_OIDC_SCOPE');
       scope = requestedScopes.join(' ');
