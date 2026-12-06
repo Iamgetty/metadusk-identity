@@ -1,0 +1,97 @@
+import { createHmac } from 'node:crypto';
+
+export const REDIS_RATE_LIMITER_CONTRACT_VERSION = '1.0.0';
+
+const POLICIES = Object.freeze({
+  authentication_login: { subject: [5, 900], ip: [30, 900] },
+  password_reset_request: { subject: [3, 3600], ip: [10, 3600] },
+  password_reset_complete: { subject: [5, 900], ip: [20, 900] },
+  email_verification_request: { subject: [3, 3600], ip: [10, 3600] },
+  email_verification_complete: { subject: [5, 900], ip: [20, 900] },
+  mfa_login: { subject: [5, 900], ip: [20, 900] },
+  mfa_enrollment_begin: { subject: [5, 3600], ip: [20, 3600] },
+  mfa_enrollment_confirm: { subject: [5, 900], ip: [20, 900] },
+  mfa_disable: { subject: [3, 900], ip: [10, 900] },
+  session_revoke: { subject: [10, 900], ip: [30, 900] },
+  session_revoke_all: { subject: [3, 900], ip: [10, 900] },
+  account_deletion_request: { subject: [2, 86400], ip: [5, 86400] },
+  account_deletion_cancel: { subject: [3, 900], ip: [10, 900] },
+});
+
+const LUA = `
+local first = redis.call('INCR', KEYS[1])
+if first == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+local second = redis.call('INCR', KEYS[2])
+if second == 1 then redis.call('EXPIRE', KEYS[2], ARGV[2]) end
+if first > tonumber(ARGV[3]) or second > tonumber(ARGV[4]) then return 0 end
+return 1
+`;
+
+function decodeKey(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
+    throw new TypeError('IDENTITY_RATE_LIMIT_HMAC_KEY must be a 32-byte base64url key.');
+  }
+  const key = Buffer.from(value, 'base64url');
+  if (key.length !== 32 || key.toString('base64url') !== value) throw new TypeError('Rate-limit HMAC key is invalid.');
+  return key;
+}
+function digest(key, value) {
+  return createHmac('sha256', key).update(value, 'utf8').digest('hex');
+}
+
+/**
+ * Redis/Valkey limiter. Each invocation uses one atomic Lua script across the
+ * subject and IP buckets. Redis is customer-owned; errors fail closed.
+ */
+export async function createRedisAccountSecurityRateLimiter({ env = process.env, client, clientFactory } = {}) {
+  const url = env.IDENTITY_RATE_LIMIT_REDIS_URL;
+  if (typeof url !== 'string' || !/^rediss?:\\/\\//.test(url)) throw new TypeError('IDENTITY_RATE_LIMIT_REDIS_URL must be a redis:// or rediss:// URL.');
+  const hmacKey = decodeKey(env.IDENTITY_RATE_LIMIT_HMAC_KEY);
+  if (!client) {
+    if (typeof clientFactory === 'function') client = await clientFactory({ url });
+    else {
+      const redis = await import('redis');
+      client = redis.createClient({ url, socket: { reconnectStrategy: retries => Math.min(retries * 100, 3000) } });
+      client.on('error', () => {});
+      await client.connect();
+    }
+  }
+  if (!client || typeof client.eval !== 'function' || typeof client.ping !== 'function') {
+    throw new TypeError('Redis client must implement eval() and ping().');
+  }
+  let closed = false;
+  const limiter = async ({ action, subject, requestContext = {} } = {}) => {
+    if (closed) return false;
+    const policy = POLICIES[action];
+    if (!policy) return false;
+    if (typeof subject !== 'string' || !subject || subject.length > 256) return false;
+    const ip = typeof requestContext.ipAddress === 'string' && requestContext.ipAddress.length <= 128
+      ? requestContext.ipAddress : 'unknown';
+    const tenant = typeof requestContext.tenantId === 'string' ? requestContext.tenantId : 'default';
+    const prefix = 'mdi:rl:v1:' + digest(hmacKey, tenant) + ':' + action + ':';
+    const subjectKey = prefix + 's:' + digest(hmacKey, subject);
+    const ipKey = prefix + 'i:' + digest(hmacKey, ip);
+    try {
+      const result = await client.eval(LUA, {
+        keys: [subjectKey, ipKey],
+        arguments: [String(policy.subject[1]), String(policy.ip[1]), String(policy.subject[0]), String(policy.ip[0])],
+      });
+      return result === 1 || result === 1n || result === '1';
+    } catch {
+      return false;
+    }
+  };
+  limiter.contractVersion = REDIS_RATE_LIMITER_CONTRACT_VERSION;
+  limiter.healthCheck = async () => {
+    if (closed) return false;
+    try { return (await client.ping()) === 'PONG'; } catch { return false; }
+  };
+  limiter.close = async () => {
+    if (closed) return;
+    closed = true;
+    hmacKey.fill(0);
+    if (typeof client.quit === 'function' && client.isOpen) await client.quit();
+    else if (typeof client.disconnect === 'function') await client.disconnect();
+  };
+  return limiter;
+}
