@@ -131,6 +131,28 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='GET'&&path==='/health/live')return send(res,200,{status:'ok',service:'metadusk-identity-core'});
   if(method==='GET'&&path==='/health/ready'){let ready=false;try{ready=(await readinessCheck())===true;}catch{}return ready?send(res,200,{status:'ready',service:'metadusk-identity-core'}):send(res,503,{status:'not_ready',service:'metadusk-identity-core'});}
   if(method==='POST'&&path==='/v1/identities'){const body=await readBody(req);if(!await limitAccountSecurity('identity_registration',rateLimitSubject(body.email)))return;const identity=await identityService.register(body);let emailVerification={status:'not_configured',retryable:false};if(accountSecurityService){try{await accountSecurityService.requestEmailVerification(identity.id);emailVerification={status:'sent',retryable:false}}catch(error){if(error?.code!=='ACCOUNT_SECURITY_UNAVAILABLE')throw error;emailVerification={status:'temporarily_unavailable',retryable:true}}}return send(res,201,{identity,emailVerification});}
+  if(method==='POST'&&path==='/v1/oidc/authorize'){
+    if(!oidcLoginProvider)return send(res,501,{error:{code:'capability_not_configured',message:'OIDC login is not configured.'}});
+    const body=await readBody(req);
+    if(Object.keys(body).some(key=>key!=='scope')||body.scope!==undefined&&typeof body.scope!=='string')
+      return send(res,400,{error:{code:'invalid_oidc_request',message:'Only an optional scope string is accepted.'}});
+    const result=await oidcLoginProvider.beginLogin({scope:body.scope});
+    return send(res,200,{authorizationUrl:result.authorizationUrl,expiresIn:result.expiresIn});
+  }
+  if(method==='GET'&&path==='/v1/oidc/callback'){
+    if(!oidcLoginProvider)return send(res,501,{error:{code:'capability_not_configured',message:'OIDC login is not configured.'}});
+    const codes=requestUrl.searchParams.getAll('code'),states=requestUrl.searchParams.getAll('state');
+    if(codes.length!==1||states.length!==1||requestUrl.searchParams.has('error'))
+      return send(res,400,{error:{code:'invalid_oidc_callback',message:'A valid OIDC authorization callback is required.'}});
+    const session=await oidcLoginProvider.completeLogin({code:codes[0],state:states[0]});
+    const maxAge=Math.max(0,Math.min(86400,Math.floor((Date.parse(session.expiresAt)-Date.now())/1000)));
+    if(!SESSION_TOKEN_PATTERN.test(session.sessionToken)||!Number.isFinite(maxAge)||maxAge<1||!session.identity)
+      throw Object.assign(new Error('OIDC provider returned an invalid customer session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});
+    res.setHeader('set-cookie','__Host-mdi_session='+session.sessionToken+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);
+    return send(res,201,{session:{token:session.sessionToken,expiresAt:session.expiresAt},identity:session.identity});
+  }
+  if(method==='POST'&&path==='/v1/sessions'&&oidcLoginProvider)
+    return send(res,409,{error:{code:'oidc_authorization_required',message:'Use the OIDC authorization-code flow; password login is disabled for this provider.'}});
   if(method==='POST'&&path==='/v1/sessions'){const credentials=await readBody(req);if(!await limitAccountSecurity('authentication_login',rateLimitSubject(credentials.email)))return;const s=await authenticationService.login(credentials,providerRequestContext(req));if(s.requiresTwoFactor===true){if(typeof s.challengeToken!=='string'||!SESSION_TOKEN_PATTERN.test(s.challengeToken)||typeof s.expiresAt!=='string'||!Number.isFinite(Date.parse(s.expiresAt))||Date.parse(s.expiresAt)<=Date.now())throw Object.assign(new Error('Identity provider returned an invalid MFA challenge.'),{status:502,code:'INVALID_CUSTOMER_MFA_CHALLENGE'});return send(res,202,{requiresTwoFactor:true,challengeToken:s.challengeToken,expiresAt:s.expiresAt});}if(s.mfaRequired===true)return send(res,202,{mfaRequired:true,challengeToken:s.challengeToken,expiresIn:s.expiresIn});const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(s.expiresAt)-Date.now())/1000)));if(!SESSION_TOKEN_PATTERN.test(s.token)||!Number.isFinite(maxAge)||maxAge<1)throw Object.assign(new Error('Identity provider returned an invalid session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});res.setHeader('set-cookie','__Host-mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
   if(method==='POST'&&path==='/v1/account-deletion/cancel'){
     const body=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);
