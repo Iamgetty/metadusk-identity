@@ -295,3 +295,13 @@ Approved non-production AWS changes completed:
 The DII-only egress implementation is being added to the existing PR #141 branch: DII remains on internal networks; only the fixed-destination database/STS proxy is attached to a separate egress bridge. The proxy does not accept arbitrary destinations and MTS/email relay are not attached to the database network. The customer Compose profile has not yet been deployed.
 
 Remaining customer-side tasks: verify/apply TradeMate migrations 063–065 using the TradeMate migration process; verify/create the restricted `trademate_identity_login` credential and role grants; create a secret containing only that DII login URL and the TradeMate TOTP key; install the RDS CA bundle; deploy the customer Compose profile in non-production; run actual authentication, metadata and rate-limiter conformance against the live staging RDS. No DB migrations, role/password changes, secret values or service deployments have been made.
+
+
+### TradeMate DII customer secret provisioning — 2026-12-06
+
+- Created the customer-owned placeholder secret `trademate/staging/dii-identity` (currently `{}`, no credentials yet).
+- Created DII-only role `MetaduskDIITradeMateCustomerSecretReaderRole`, trusted to the existing DII OIDC issuer/audience/subject and granted only `secretsmanager:GetSecretValue` on that exact secret.
+- Added `secretsmanager:PutSecretValue` on the exact secret to the existing TradeMate staging publish role; no broader secret access added.
+- TradeMate PR #391 extends the protected staging credential workflow to set/verify the dedicated `trademate_identity_login` password and write only the DII database URL plus TOTP encryption key into the dedicated secret. It is open pending CI/review and has not run.
+- Added `install-trademate-customer-env.mjs`: on the DII host it uses the DII OIDC key to assume the read-only secret role, fetches the one secret, validates the fixed proxy/database/user/TOTP constraints, and atomically writes a root-only env file. It does not print or persist temporary AWS credentials.
+- No database password was set, no secret value was written, and no customer Compose deployment occurred.

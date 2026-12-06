@@ -199,3 +199,12 @@ Production remains blocked pending real-provider staging reports for the selecte
 
 
 Customer staging deployment file: `apps/identity-core/deploy/docker-compose.trademate-customer.yml`. It mounts only the RDS CA bundle and the DII OIDC signing key into the identity container. The root-owned env file `/etc/metadusk-identity/trademate-customer.env` must contain only the TradeMate identity DB URL, TradeMate TOTP encryption key, and non-secret Cloudflare Access audience value. Do not copy the first-party database credentials into it. The connection URL must target the internal `dii-db-egress:5432` TCP proxy, while `TRADEMATE_IDENTITY_PGSSL_SERVERNAME` remains the actual RDS endpoint so the client verifies the RDS certificate end-to-end.
+
+
+### Dedicated TradeMate customer secret and host sync
+
+The non-production secret `trademate/staging/dii-identity` has been created with an empty placeholder; it contains no credentials yet. The DII-only reader role is `arn:aws:iam::661406600284:role/MetaduskDIITradeMateCustomerSecretReaderRole`. Its trust accepts only the existing DII OIDC issuer, audience `sts.amazonaws.com`, and subject `metadusk-dii-identity`; its only permission is `secretsmanager:GetSecretValue` on that one secret. The TradeMate GitHub staging publish role has `secretsmanager:PutSecretValue` only on that secret.
+
+TradeMate PR #391 extends the existing protected staging migrator-credential workflow. After the role-bootstrap workflow, it verifies `trademate_identity_login` is LOGIN/NOINHERIT and a member of `trademate_identity`, creates a random password, verifies explicit `SET ROLE trademate_identity`, and writes only the dedicated DII login URL and `TOTP_ENCRYPTION_KEY` to the DII secret. It preserves the existing API secret and continues to update only `MIGRATION_DATABASE_URL` there. The PR must be reviewed/merged before this credential workflow is run.
+
+After the secret is populated and the DII workload signing key is installed, run `apps/identity-core/deploy/staging/install-trademate-customer-env.mjs` as root on the DII host. It signs a short-lived DII OIDC token, assumes the DII-only secret-reader role, fetches the single secret with temporary credentials, validates the RDS proxy hostname/database/user and 32-byte TOTP key, then atomically writes `/etc/metadusk-identity/trademate-customer.env` as root:root mode 0600. It prints no secret values. The DII container receives the variables through Compose `env_file`; the secret file is not mounted into the container. MTS does not receive the secret or the DII signing key.
