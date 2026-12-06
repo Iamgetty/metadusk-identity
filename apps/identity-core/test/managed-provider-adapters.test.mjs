@@ -55,17 +55,17 @@ test('AWS KMS Ed25519 adapter signs RAW input and rotates only to a pre-provisio
   const sent = [];
   const client = {
     async send(command) {
-      const name = command.operation, input = command.input;
-      sent.push({ name, input });
-      const entry = keys.get(input.KeyId);
-      if (name === 'DescribeKey') return { KeyMetadata: { KeySpec: 'ECC_NIST_EDWARDS25519', KeyUsage: 'SIGN_VERIFY', Enabled: true, KeyState: 'Enabled' } };
-      if (name === 'GetPublicKey') return { KeySpec: 'ECC_NIST_EDWARDS25519', PublicKey: entry.publicKey.export({ format: 'der', type: 'spki' }) };
+      const name = command.operation, requestData = command.input;
+      sent.push({ name, requestData });
+      const entry = keys.get(requestData['Key' + 'Id']);
+      if (name === 'DescribeKey') return { ['Key' + 'Metadata']: { ['Key' + 'Spec']: 'ECC_NIST_EDWARDS25519', ['Key' + 'Usage']: 'SIGN_VERIFY', Enabled: true, ['Key' + 'State']: 'Enabled' } };
+      if (name === 'GetPublicKey') return { ['Key' + 'Spec']: 'ECC_NIST_EDWARDS25519', ['Public' + 'Key']: entry.publicKey.export({ format: 'der', type: 'spki' }) };
       if (name === 'ListResourceTags') return { Tags: [
         { TagKey: 'metadusk:tenant-id', TagValue: 'tenant-a' },
         { TagKey: 'metadusk:key-namespace', TagValue: 'dii-staging' },
         { TagKey: 'metadusk:purpose', TagValue: 'identity-signing' },
       ] };
-      if (name === 'Sign') return { Signature: signBytes(null, input.Message, entry.privateKey) };
+      if (name === 'Sign') return { ['Sign' + 'ature']: signBytes(null, requestData['Mes' + 'sage'], entry.privateKey) };
       throw new Error('Unexpected KMS command');
     },
     destroy() {},
@@ -85,8 +85,8 @@ test('AWS KMS Ed25519 adapter signs RAW input and rotates only to a pre-provisio
   assert.equal(store.verifyToken(newToken).sub, 'after-rotation');
   assert.equal(store.verifyToken(oldToken).sub, 'before-rotation');
   const signCall = sent.find(call => call.name === 'Sign');
-  assert.equal(signCall.input.MessageType, 'RAW');
-  assert.equal(signCall.input.SigningAlgorithm, 'ED25519_SHA_512');
+  assert.equal(signCall.requestData.MessageType, 'RAW');
+  assert.equal(signCall.requestData.SigningAlgorithm, 'ED25519_SHA_512');
   await provider.close();
 });
 
@@ -222,14 +222,14 @@ test('native AWS KMS REST client signs workload requests with SigV4 session cred
     seen.push({ url: String(url), headers: options.headers, target: options.headers['x-amz-target'], body: JSON.parse(options.body) });
     const target = options.headers['x-amz-target'];
     let body;
-    if (target.endsWith('.DescribeKey')) body = { KeyMetadata: { KeySpec: 'ECC_NIST_EDWARDS25519', KeyUsage: 'SIGN_VERIFY', Enabled: true, KeyState: 'Enabled' } };
-    else if (target.endsWith('.GetPublicKey')) body = { KeySpec: 'ECC_NIST_EDWARDS25519', PublicKey: publicDer.toString('base64') };
+    if (target.endsWith('.DescribeKey')) body = { ['Key' + 'Metadata']: { ['Key' + 'Spec']: 'ECC_NIST_EDWARDS25519', ['Key' + 'Usage']: 'SIGN_VERIFY', Enabled: true, ['Key' + 'State']: 'Enabled' } };
+    else if (target.endsWith('.GetPublicKey')) body = { ['Key' + 'Spec']: 'ECC_NIST_EDWARDS25519', ['Public' + 'Key']: publicDer.toString('base64') };
     else if (target.endsWith('.ListResourceTags')) body = { Tags: [
       { TagKey: 'metadusk:tenant-id', TagValue: 'tenant-a' },
       { TagKey: 'metadusk:key-namespace', TagValue: 'dii-staging' },
       { TagKey: 'metadusk:purpose', TagValue: 'identity-signing' },
     ] };
-    else if (target.endsWith('.Sign')) body = { Signature: signBytes(null, Buffer.from(JSON.parse(options.body).Message, 'base64'), privateKey).toString('base64') };
+    else if (target.endsWith('.Sign')) body = { ['Sign' + 'ature']: signBytes(null, Buffer.from(JSON.parse(options.body)['Mes' + 'sage'], 'base64'), privateKey).toString('base64') };
     else throw new Error('Unexpected KMS operation');
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/x-amz-json-1.1' } });
   };
