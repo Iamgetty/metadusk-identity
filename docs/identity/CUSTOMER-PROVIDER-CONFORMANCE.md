@@ -103,3 +103,35 @@ The runner requires a health check that returns exactly `true`. It issues concur
 The runner deliberately leaves only hashed rate-limit bucket counters in the selected customer-owned test authority until their configured expiry. The current PostgreSQL adapter expires counters after two policy windows. Run it only against a dedicated isolated non-production schema/tenant; do not use a production account or a shared live customer namespace. Repeat the command from separate processes or service instances against the same provider to collect multi-instance evidence.
 
 A passing in-memory unit fixture proves the conformance harness behaves as intended. Only a successful run against the actual customer-owned distributed provider, combined with cross-instance and outage tests, qualifies the provider. The HTTP server must continue to fail closed with HTTP 503 when the configured rate limiter throws or is unavailable; HTTP tests cover that boundary.
+
+
+## Guarded customer identity and account-security conformance commands
+
+Two CLI entrypoints now make the previously importable provider conformance runners executable against isolated customer implementations:
+
+- `npm run conformance:identity-provider`
+- `npm run conformance:account-security`
+
+Both commands are restricted to `NODE_ENV=staging` or `test`, require explicit write authorization, and print only redacted check reports. They must never be pointed at a production tenant.
+
+### Identity provider CLI
+
+Required environment:
+- `IDENTITY_CONFORMANCE_PROVIDER_MODULE` — trusted module exporting `createCustomerIdentityProvider({ tenantId, env })` or a default factory;
+- `IDENTITY_CONFORMANCE_TENANT_ID` — reserved `mdi-conformance-*` tenant;
+- `IDENTITY_CONFORMANCE_EXPECTED_SUBJECT` — `synthetic-*` or `conformance-*` subject;
+- `IDENTITY_CONFORMANCE_CREDENTIALS_FILE` — absolute path to a JSON file owned by the service user, mode 0400 or 0600, containing exactly `credentials` and `invalidCredentials` objects;
+- `IDENTITY_ALLOW_CONFORMANCE_WRITES=true`.
+
+The CLI loads the trusted provider module only after its mode and write-authorization gates pass. Credential fixture bytes are bounded and cleared after parsing; credential objects are cleared after the runner completes. Provider modules may expose `close()` for cleanup.
+
+### Account-security CLI
+
+Required environment:
+- `IDENTITY_ACCOUNT_SECURITY_CONFORMANCE_MODULE` — trusted module exporting `createAccountSecurityConformanceFixture({ env })` or a default factory;
+- `IDENTITY_CONFORMANCE_TENANT_ID` — reserved `mdi-conformance-*` tenant, which must match the fixture tenant;
+- `IDENTITY_ALLOW_ACCOUNT_SECURITY_CONFORMANCE_WRITES=true`.
+
+The fixture factory returns the provider, synthetic subject/email identifiers, synthetic recovery/MFA token fixtures and the four observation callbacks required by the account-security runner. The module is trusted deployment code; it must source test tokens from a dedicated synthetic mail sink and must not use production identities, credentials, MFA secrets or sessions. The CLI clears fixture token objects after execution and invokes an optional fixture `close()`.
+
+These commands make the provider tests runnable; they do not mean any customer provider has passed. Retain the redacted reports and separately verify restart durability, cross-instance concurrency, recovery, revocation and provider-outage behavior against the actual selected implementation.
