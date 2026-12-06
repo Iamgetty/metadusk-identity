@@ -23,6 +23,9 @@ function credentialShape(value) {
 }
 async function loadAwsCredentials(env, fetchImpl) {
   if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) {
+    if (!env.AWS_SESSION_TOKEN && env.IDENTITY_KMS_ALLOW_STATIC_CREDENTIALS !== 'true') {
+      throw new Error('Long-lived AWS access keys are disabled; use temporary workload credentials.');
+    }
     return { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
       sessionToken: env.AWS_SESSION_TOKEN, expiration: Date.now() + 300000 };
   }
