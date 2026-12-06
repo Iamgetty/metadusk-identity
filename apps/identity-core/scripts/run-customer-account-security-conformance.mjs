@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { runCustomerAccountSecurityConformance } from '../src/customer-account-security-conformance.mjs';
-import { clearSensitiveMemory } from '../src/sensitive-memory.mjs';
+import { clearSensitiveValues } from '../src/clear-sensitive-values.mjs';
 
 async function main() {
   if (!['staging', 'test'].includes(process.env.NODE_ENV)) {
