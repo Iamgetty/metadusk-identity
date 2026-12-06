@@ -45,7 +45,7 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
       clock: () => 1796400000,
       fetchImpl: accessKeyFetcher,
     });
-    const metadata = service.metadata();
+    assert.equal(await service.healthCheck(), true);\n    const metadata = service.metadata();
     assert.equal(metadata.issuer, issuer);
     assert.equal(metadata.jwks_uri, issuer + '/jwks');
     assert.deepEqual(metadata.id_token_signing_alg_values_supported, ['ES384']);
