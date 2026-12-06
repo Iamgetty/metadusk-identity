@@ -16,6 +16,9 @@ function backendRequest(request, origin, prefix="") {
   target.pathname=prefix?(incoming.pathname.slice(prefix.length)||"/"):incoming.pathname;
   target.search=incoming.search;
   const headers=new Headers(request.headers);stripHop(headers);headers.delete("host");headers.delete("forwarded");
+  // The shared hostname can carry DII browser cookies. MTS is bearer/API-only;
+  // never forward DII session cookies across the service boundary.
+  if(prefix === MTS_PREFIX) headers.delete("cookie");
   for(const n of [...headers.keys()])if(n.startsWith("x-forwarded-")||n==="x-real-ip")headers.delete(n);
   headers.set("x-forwarded-host",incoming.host);headers.set("x-forwarded-proto",incoming.protocol.slice(0,-1));headers.set("cache-control","no-store");
   return new Request(target,{method:request.method,headers,body:["GET","HEAD"].includes(request.method)?undefined:request.body,redirect:"manual",duplex:"half"});
