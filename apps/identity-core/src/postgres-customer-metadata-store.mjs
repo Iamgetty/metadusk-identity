@@ -209,7 +209,8 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND payload->>'codeChallenge'=$5 AND expires_at>now() RETURNING payload", [tenant, Buffer.from(key).toString('hex'), clientId, redirectUri, expectedChallenge]);
       return rows[0]?.payload ?? null;
     },
-    async recordIssuedToken(jti, identityId, clientId, expiresAt, familyId = null) {
+    async recordIssuedToken(jti, identityId, clientId, expiresAt, familyIdOrContext = null) {
+      const familyId = familyIdOrContext && typeof familyIdOrContext === 'object' ? null : familyIdOrContext;
       return put('issuedTokens', jti, { jti, identityId, clientId, familyId }, { ownerId: identityId, expiresAt });
     },
     async isTokenRevoked(jti) { return (await get('revokedTokens', jti)) !== null; },
