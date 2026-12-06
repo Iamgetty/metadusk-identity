@@ -116,7 +116,7 @@ test('customer account-security delegates WebAuthn login proof and validates the
  assert.equal(received.input.proof.response.signature,'BwgJ');
  assert.equal(result.identity.id,identity);
  assert.equal(result.token,'s'.repeat(43));
- assert.equal(result.expiresAt>Date.now(),true);
+ assert.equal(Date.parse(result.expiresAt)>Date.now(),true);
  await assert.rejects(s.completeMfaLogin('c'.repeat(43),'123456','webauthn'),{code:'INVALID_MFA_RESPONSE'});
 });
 
