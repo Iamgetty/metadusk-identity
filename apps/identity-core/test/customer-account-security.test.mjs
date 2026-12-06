@@ -179,3 +179,24 @@ test('customer provider recovery-code lists must be unique and well-formed', asy
  }});
  await assert.rejects(invalid.confirmMfaEnrollment(identity,'enrollment-1','123456'),{code:'INVALID_MFA_RESPONSE'});
 });
+
+
+test('customer current-MFA verification is tenant-bound and reports required versus verified state', async () => {
+ let received;
+ const s=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async verifyCurrentMfa(subject,input,context){received={subject,input,tenantId:context.tenantId};return{required:true,verified:true};}
+ }});
+ const result=await s.verifyCurrentMfa(identity,'123456','totp');
+ assert.deepEqual(result,{required:true,verified:true});
+ assert.equal(received.subject,'customer-user-1');
+ assert.equal(received.tenantId,'tenant-a');
+ assert.equal(received.input.method,'totp');
+ assert.equal(received.input.proof,'123456');
+});
+
+test('customer current-MFA verification fails closed on malformed provider responses', async () => {
+ const s=createCustomerAccountSecurityServices({tenantId:'tenant-a',provider:{
+  async verifyCurrentMfa(){return{required:false,verified:false};}
+ }});
+ await assert.rejects(s.verifyCurrentMfa(identity,'123456','totp'),{code:'INVALID_MFA_RESPONSE'});
+});
