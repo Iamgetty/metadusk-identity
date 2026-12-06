@@ -86,3 +86,30 @@ Inspection scope previously established for this release is Metadusk-owned resou
 - No production deployment, provider activation, customer traffic, real identity processing, Cloudflare infrastructure mutation, AWS infrastructure mutation or paid resource creation occurred in this work.
 
 **Decision:** continue code and evidence close-out, but do not represent Metadusk Identity or MTS as production-launched until the outstanding gates are independently evidenced and accepted.
+
+
+## Fresh Cloudflare and AWS read-only checks — 2026-12-06
+
+A new control-plane inspection was performed after PR #128 merged. It was read-only and scoped to the Metadusk-owned resources; TradeMate resources were identified only to exclude them from the Metadusk inventory.
+
+### Cloudflare
+
+- The `metadusk-identity` Worker is present in the Metadusk account.
+- The `metadusk-identity-vpc` tunnel reports **healthy**, with four active edge connections.
+- Its current ingress configuration remains on the old `dii-aws-oidc.trademate.cfd` and `dii-aws-oidc-token.trademate.cfd` hosts for the AWS workload OIDC metadata/JWKS and token paths. The token ingress still has its Access origin-request integration.
+- The only Metadusk DII workload-token Access application returned by the account inventory still targets `dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token`. No Access application for the shared Worker token path was found.
+- This confirms the code migration in PR #128 is not yet matched by the required Cloudflare Access/tunnel configuration migration. Do not remove the old route or Access application before end-to-end verification.
+- The account inventory also contains separate TradeMate Workers/tunnel resources. They are not part of this project and were not changed or used.
+
+### AWS
+
+A fresh read-only API inventory confirmed the connected AWS identity is account `661406600284` in `eu-north-1`.
+
+- The only identified Metadusk EC2 instance is `metadusk-mts-nonprod`, running in the non-production VPC with a public IPv4 address. No Metadusk production EC2 instance was found.
+- The `metadusk-mts-production-vpc` exists, but it has no identified production compute attached.
+- No Metadusk-named RDS instance or KMS alias was returned.
+- AWS Backup returned zero backup plans in the inspected region.
+- CloudWatch returned no Metadusk-named metric/composite alarms.
+- The API calls succeeded. These are regional inventory findings, not a global account-wide attestation.
+
+No host command, IAM mutation, network mutation, database/key creation, backup-plan creation, alarm creation, paid resource or production change was performed during these checks.
