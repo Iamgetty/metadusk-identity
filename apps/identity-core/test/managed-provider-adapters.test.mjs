@@ -4,6 +4,7 @@ import { createHmac, generateKeyPairSync, sign as signBytes } from 'node:crypto'
 import { createRedisAccountSecurityRateLimiter } from '../src/redis-account-security-rate-limiter.mjs';
 import { createOidcAuthorizationCodeProvider } from '../src/oidc-authorization-code-provider.mjs';
 import { createAwsKmsSigningKeyProvider } from '../src/aws-kms-signing-provider.mjs';
+import { createPostgresCustomerMetadataStore, CUSTOMER_POSTGRES_METADATA_SCHEMA } from '../src/postgres-customer-metadata-store.mjs';
 import { ManagedEd25519SigningKeyStore } from '../src/managed-signing-key-store.mjs';
 
 const b64 = value => Buffer.from(value).toString('base64url');
@@ -161,4 +162,25 @@ test('OIDC provider refuses non-HTTPS issuers and incomplete durable state autho
       IDENTITY_CUSTOMER_TENANT_ID: 'tenant-a', IDENTITY_OIDC_SESSION_ENCRYPTION_KEY: key32 },
     stateStore: {},
   }), /Durable customer OIDC state store/);
+});
+
+test('PostgreSQL metadata adapter remains opt-in, tenant-scoped and never runs customer DDL', async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values = []) { calls.push({ sql, values }); return { rows: [], rowCount: 1 }; },
+    async connect() { throw new Error('No transaction expected in this check.'); },
+    async end() {},
+  };
+  const provider = await createPostgresCustomerMetadataStore({ tenantId: 'tenant-a', pool });
+  assert.equal(await provider.healthCheck(), true);
+  assert.match(CUSTOMER_POSTGRES_METADATA_SCHEMA, /PRIMARY KEY \(tenant_id, namespace, record_id\)/);
+  assert.equal(calls.some(call => /CREATE TABLE|CREATE INDEX/i.test(call.sql)), false);
+  await provider.applications.find('mdi_app_synthetic');
+  assert.equal(calls.at(-1).values[0], 'tenant-a');
+  await provider.close();
+  await assert.rejects(provider.healthCheck(), /closed/);
+});
+
+test('PostgreSQL metadata adapter refuses missing customer database configuration', async () => {
+  await assert.rejects(createPostgresCustomerMetadataStore({ tenantId: 'tenant-a', env: {} }), /DATABASE_URL is required/);
 });
