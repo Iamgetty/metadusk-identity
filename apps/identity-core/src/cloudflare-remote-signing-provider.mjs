@@ -1,4 +1,4 @@
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, verify } from 'node:crypto';
 import { SIGNING_KEY_PROVIDER_CONTRACT_VERSION } from './managed-signing-key-store.mjs';
 
 const validKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
@@ -90,6 +90,15 @@ export function createCloudflareRemoteSigningKeyProvider({
       if (result?.kid !== config.activeKid || typeof result.signature !== 'string' ||
           !/^[A-Za-z0-9_-]{86}$/.test(result.signature)) {
         throw new Error('Remote signing service returned invalid signature metadata.');
+      }
+      const signature = Buffer.from(result.signature, 'base64url');
+      if (signature.length !== 64 || signature.toString('base64url') !== result.signature) {
+        throw new Error('Remote signing service returned a non-canonical Ed25519 signature.');
+      }
+      const active = config.keys.find(key => key.kid === config.activeKid);
+      const publicKey = createPublicKey({ key: active.publicJwk, format: 'jwk' });
+      if (!verify(null, Buffer.from(signingInput, 'utf8'), publicKey, signature)) {
+        throw new Error('Remote signing service returned a cryptographically invalid signature.');
       }
       return result.signature;
     },
