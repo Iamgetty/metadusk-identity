@@ -58,7 +58,7 @@ test('real authentication service requires the correct password and current MFA 
     (error) => error.code === 'INVALID_DELETION_RECOVERY' && error.status === 401,
   );
   assert.equal(calls.mfa, 1);
-  assert.deepEqual(calls.mfaInput.options, { allowPendingDeletion: true });
+  assert.deepEqual(calls.mfaInput.options, { allowPendingDeletion: true, method: 'totp' });
   assert.equal(calls.cancel, 0);
   assert.equal(calls.sessions, 0);
 });
