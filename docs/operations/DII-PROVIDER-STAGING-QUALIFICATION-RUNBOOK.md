@@ -132,7 +132,7 @@ Pass criteria: authorization-code exchange, PKCE S256, one-time state, nonce, ID
 ## 4. AWS KMS Ed25519 signing provider
 
 Preconditions:
-- Customer-owned AWS staging account and dedicated workload role.
+- Customer-owned AWS staging account and dedicated DII workload role. The non-production DII role `MetaduskDIITradeMateKmsSignerRole` has been created with a federated trust policy for the existing AWS OIDC provider, audience `sts.amazonaws.com`, and subject `metadusk-dii-identity`. It is separate from the MTS EC2 role.
 - Pre-provisioned, enabled KMS key(s) using `ECC_NIST_EDWARDS25519` and `SIGN_VERIFY`.
 - Exact tenant, namespace and purpose tags documented in `DII-CUSTOMER-PROVIDER-ADAPTERS.md`.
 - IAM limited to key-scoped DescribeKey, GetPublicKey, ListResourceTags and Sign. Runtime must not have CreateKey or ScheduleKeyDeletion.
@@ -146,7 +146,8 @@ Required environment:
 - `IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE` exactly equal to the synthetic tenant.
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` set to the trusted absolute path of the provider factory module.
 - AWS region, active key ID, verify key IDs, and optional pre-provisioned next key ID supplied securely.
-- Prefer temporary workload credentials; do not create long-lived access keys for this exercise.
+- `IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN` set to the DII-only role; `IDENTITY_AWS_WORKLOAD_ISSUER` and the owner-only P-384 workload signing key path; `IDENTITY_KMS_STS_PROXY_URL=http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity`; `AWS_EC2_METADATA_DISABLED=true`.
+- The DII workload exchanges a short-lived OIDC token with subject `metadusk-dii-identity` for temporary STS credentials through the fixed internal egress proxy. The MTS EC2 instance profile is not used and receives no KMS permissions. Do not create long-lived access keys.
 
 Run:
 
