@@ -14,7 +14,7 @@ const issuer = required(process.env.IDENTITY_AWS_WORKLOAD_ISSUER, 'IDENTITY_AWS_
 const MAX_STS_BODY = 16 * 1024;
 const MAX_STS_RESPONSE = 64 * 1024;
 
-if (!/^[A-Za-z0-9.-]{1,253}$/.test(rdsHost) || !Number.isInteger(rdsPort) || rdsPort !== 5432) {
+if (!/^[A-Za-z0-9.-]{1,253}$/.test(rdsHost) || !Number.isInteger(rdsPort) || rdsPort !== 5432 || !/^[a-z]{2}-[a-z]+-\\d$/.test(region)) {
   throw new TypeError('TradeMate database destination is invalid.');
 }
 if (!/^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]{1,512}$/.test(roleArn)) {
@@ -73,12 +73,19 @@ const stsServer = http.createServer(async (request, response) => {
     const raw = Buffer.concat(chunks).toString('utf8');
     const form = new URLSearchParams(raw);
     const allowed = new Set(['Action', 'Version', 'RoleArn', 'RoleSessionName', 'DurationSeconds', 'WebIdentityToken']);
+    const seen = new Set();
     for (const key of form.keys()) {
-      if (!allowed.has(key)) {
+      if (!allowed.has(key) || seen.has(key)) {
         response.writeHead(400, { 'cache-control': 'no-store' });
         response.end();
         return;
       }
+      seen.add(key);
+    }
+    if (seen.size !== allowed.size) {
+      response.writeHead(400, { 'cache-control': 'no-store' });
+      response.end();
+      return;
     }
     const token = form.get('WebIdentityToken') || '';
     const parts = token.split('.');
@@ -101,8 +108,9 @@ const stsServer = http.createServer(async (request, response) => {
     }
     const now = Math.floor(Date.now() / 1000);
     if (claims.iss !== issuer || claims.sub !== 'metadusk-dii-identity' ||
-        claims.aud !== 'sts.amazonaws.com' || !Number.isSafeInteger(claims.iat) ||
-        !Number.isSafeInteger(claims.exp) || claims.exp <= now || claims.exp - claims.iat > 120) {
+        claims.aud !== 'sts.amazonaws.com' || !Number.isSafeInteger(claims.iat) || claims.iat > now + 60 ||
+        !Number.isSafeInteger(claims.exp) || claims.exp <= now || claims.exp <= claims.iat ||
+        claims.exp - claims.iat > 120 || typeof claims.jti !== 'string' || claims.jti.length < 16 || claims.jti.length > 128) {
       response.writeHead(403, { 'cache-control': 'no-store' });
       response.end();
       return;
