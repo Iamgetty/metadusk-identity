@@ -47,3 +47,7 @@ CMD ["dist/server.js"]
 FROM runtime AS staging
 ENV NODE_ENV=staging METADUSK_VERIFICATION_STAGING_APPROVED=false
 CMD ["dist/staging-server.js"]
+
+# Keep the default Docker build target production-forced and fail-closed.
+FROM runtime AS production
+CMD ["dist/server.js"]
