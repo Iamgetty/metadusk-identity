@@ -4,8 +4,19 @@ import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+
+function runCli(scriptPath, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [scriptPath], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => stdout += chunk);
+    child.stderr.setEncoding('utf8').on('data', chunk => stderr += chunk);
+    child.once('error', reject);
+    child.once('close', status => resolve({ status, stdout, stderr }));
+  });
+}
 
 test('rate-limiter conformance CLI uses separate processes against one shared authority', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'mdi-rate-limit-conformance-'));
@@ -70,26 +81,17 @@ test('rate-limiter conformance CLI uses separate processes against one shared au
     IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'false',
   };
   try {
-    const denied = spawnSync(process.execPath, [scriptPath], { env, encoding: 'utf8' });
+    const denied = await runCli(scriptPath, env);
     assert.equal(denied.status, 1);
     assert.match(denied.stderr, /conformance failed/);
     assert.equal(existsSync(markerPath), false);
-    const production = spawnSync(process.execPath, [scriptPath], {
-      env: { ...env, NODE_ENV: 'production', IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' },
-      encoding: 'utf8',
-    });
+    const production = await runCli(scriptPath, { ...env, NODE_ENV: 'production', IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' });
     assert.equal(production.status, 1);
     assert.equal(existsSync(markerPath), false);
-    const invalidTenant = spawnSync(process.execPath, [scriptPath], {
-      env: { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true', IDENTITY_CONFORMANCE_TENANT_ID: 'customer-live' },
-      encoding: 'utf8',
-    });
+    const invalidTenant = await runCli(scriptPath, { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true', IDENTITY_CONFORMANCE_TENANT_ID: 'customer-live' });
     assert.equal(invalidTenant.status, 1);
     assert.equal(existsSync(markerPath), false);
-    const passed = spawnSync(process.execPath, [scriptPath], {
-      env: { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' },
-      encoding: 'utf8',
-    });
+    const passed = await runCli(scriptPath, { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' });
     assert.equal(passed.status, 0, passed.stderr);
     const report = JSON.parse(passed.stdout);
     assert.equal(report.passed, true, JSON.stringify(report.checks.filter(item => !item.passed)));
