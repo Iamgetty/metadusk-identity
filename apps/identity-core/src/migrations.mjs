@@ -83,7 +83,7 @@ export async function migrate(pool) {
 export async function verifyMigrations(pool) {
   if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL pool is required.');
   const files = (await readdir(directory))
-    .filter((name) => /^\\d+_[a-z0-9_-]+\\.sql$/.test(name))
+    .filter((name) => /^\d+_[a-z0-9_-]+\.sql$/.test(name))
     .sort();
   const expected = new Map();
   for (const file of files) {
