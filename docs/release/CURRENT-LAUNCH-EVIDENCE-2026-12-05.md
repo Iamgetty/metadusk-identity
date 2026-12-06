@@ -131,3 +131,10 @@ The DII candidate adds `npm run conformance:trademate-auth` for the TradeMate au
 PR #141 is open, not draft and unmerged at head `54c71e37781f0d22409844eda3fb443540eccd6a`. Exact-head Verification platform CI run `47692617695` and Identity staging runtime smoke run `47692617693` passed. No submitted reviews or inline review threads are recorded.
 
 No AWS or Cloudflare resources, secrets, DNS, tunnels or Worker bindings were changed. No database migration or host command was run. No deployment or production activation occurred.
+
+
+### TradeMate RDS private-network reachability — 2026-12-06
+
+The DII/MTS tunnel connector originates from the MTS non-production EC2 host in VPC `10.80.0.0/16`; the TradeMate staging RDS instance is in VPC `172.31.0.0/16`. AWS read-only inspection found no VPC peering connections or Transit Gateway attachments. The RDS security group allows TCP 5432 only from the TradeMate backend EC2 security group. The current DII/MTS workload therefore has no verified network path to the customer database.
+
+This is a live integration blocker, not a missing code adapter. It requires TradeMate customer-owner approval for a private network route and narrowly scoped RDS ingress from the DII workload. No public RDS exposure or infrastructure changes were made.
