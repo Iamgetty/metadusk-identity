@@ -145,11 +145,12 @@ export async function createAwsKmsSigningKeyProvider({ env = process.env, client
     const metadata = description?.KeyMetadata;
     if (!metadata || metadata.KeySpec !== 'ECC_NIST_EDWARDS25519' || metadata.KeyUsage !== 'SIGN_VERIFY' ||
         metadata.Enabled !== true || metadata.KeyState !== 'Enabled' || publicKey?.KeySpec !== 'ECC_NIST_EDWARDS25519' ||
-        !(publicKey.PublicKey instanceof Uint8Array)) throw new Error('Configured KMS key is not an enabled Ed25519 signing key.');
+        !(publicKey.PublicKey instanceof Uint8Array) && typeof publicKey.PublicKey !== 'string') throw new Error('Configured KMS key is not an enabled Ed25519 signing key.');
     const tags = new Map((tagResponse?.Tags ?? []).map(tag => [tag.TagKey, tag.TagValue]));
     if (tags.get('metadusk:tenant-id') !== tenantId || tags.get('metadusk:key-namespace') !== keyNamespace ||
         tags.get('metadusk:purpose') !== 'identity-signing') throw new Error('Configured KMS key is outside the approved tenant signing namespace.');
-    records.push(Object.freeze({ kid: keyId, publicJwk: Object.freeze({ ...toJwk(publicKey.PublicKey), kid: keyId }) }));
+    const spki = typeof publicKey.PublicKey === 'string' ? Buffer.from(publicKey.PublicKey, 'base64') : Buffer.from(publicKey.PublicKey);
+    records.push(Object.freeze({ kid: keyId, publicJwk: Object.freeze({ ...toJwk(spki), kid: keyId }) }));
   }
   let active = records.find(record => record.kid === activeKeyId);
   if (!active) throw new Error('Active KMS signing key is not in the verification key set.');
