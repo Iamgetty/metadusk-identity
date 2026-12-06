@@ -242,3 +242,31 @@ test('AWS workload OIDC refreshes the Cloudflare Access JWKS when the signing ki
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('AWS workload OIDC uses only the fixed internal egress proxy when configured for Access keys', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-proxy-'));
+  chmodSync(directory, 0o700);
+  const keyPath = join(directory, 'signing-key.pem');
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    let requested;
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_ACCESS_KEYS_URL: 'http://dii-email-egress:8080/access/certs',
+      },
+      fetchImpl: async url => {
+        requested = String(url);
+        return Response.json({ keys: [accessJwk] });
+      },
+    });
+    assert.equal(await service.healthCheck(), true);
+    assert.equal(requested, 'http://dii-email-egress:8080/access/certs');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
