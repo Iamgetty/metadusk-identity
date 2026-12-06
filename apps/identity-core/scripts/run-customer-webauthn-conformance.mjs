@@ -33,7 +33,7 @@ async function main() {
       checkSessionsAfterDisable: fixture.checkSessionsAfterDisable,
       allowTestWrites: true,
     });
-    process.stdout.write(JSON.stringify(report, null, 2) + '\\n');
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     if (!report.passed) process.exitCode = 1;
   } finally {
     clearSensitiveValues(fixture.fixtures);
@@ -43,6 +43,6 @@ async function main() {
   }
 }
 main().catch(() => {
-  process.stderr.write('Customer WebAuthn conformance failed. Verify isolated synthetic fixtures and inspect the redacted report.\\n');
+  process.stderr.write('Customer WebAuthn conformance failed. Verify isolated synthetic fixtures and inspect the redacted report.\n');
   process.exitCode = 1;
 });
