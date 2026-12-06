@@ -22,7 +22,10 @@ function toJwk(spki) {
  */
 export async function createAwsKmsSigningKeyProvider({ env = process.env, client, clientFactory } = {}) {
   const region = required(env.AWS_REGION ?? env.AWS_DEFAULT_REGION, 'AWS_REGION');
-  const activeKeyId = required(env.IDENTITY_KMS_ACTIVE_KEY_ID, 'IDENTITY_KMS_ACTIVE_KEY_ID');
+  let activeKeyId = required(env.IDENTITY_KMS_ACTIVE_KEY_ID, 'IDENTITY_KMS_ACTIVE_KEY_ID');
+  const nextKeyId = env.IDENTITY_KMS_NEXT_KEY_ID || null;
+  const tenantId = required(env.IDENTITY_CUSTOMER_TENANT_ID, 'IDENTITY_CUSTOMER_TENANT_ID');
+  const keyNamespace = required(env.IDENTITY_KMS_KEY_NAMESPACE, 'IDENTITY_KMS_KEY_NAMESPACE');
   const configured = required(env.IDENTITY_KMS_VERIFY_KEY_IDS ?? activeKeyId, 'IDENTITY_KMS_VERIFY_KEY_IDS')
     .split(',').map(value => value.trim()).filter(Boolean);
   if (configured.length > 12 || !configured.includes(activeKeyId) || new Set(configured).size !== configured.length) {
@@ -35,12 +38,13 @@ export async function createAwsKmsSigningKeyProvider({ env = process.env, client
       client = new sdk.KMSClient({ region });
     }
   }
-  const { GetPublicKeyCommand, SignCommand, DescribeKeyCommand } = await import('@aws-sdk/client-kms');
+  const { GetPublicKeyCommand, SignCommand, DescribeKeyCommand, ListResourceTagsCommand } = await import('@aws-sdk/client-kms');
   const records = [];
   for (const keyId of configured) {
-    const [description, publicKey] = await Promise.all([
+    const [description, publicKey, tagResponse] = await Promise.all([
       client.send(new DescribeKeyCommand({ KeyId: keyId })),
       client.send(new GetPublicKeyCommand({ KeyId: keyId })),
+      client.send(new ListResourceTagsCommand({ KeyId: keyId })),
     ]);
     const metadata = description?.KeyMetadata;
     if (!metadata || metadata.KeySpec !== 'ECC_NIST_EDWARDS25519' ||
@@ -49,14 +53,21 @@ export async function createAwsKmsSigningKeyProvider({ env = process.env, client
         !Buffer.isBuffer(publicKey.PublicKey) && !(publicKey.PublicKey instanceof Uint8Array)) {
       throw new Error('Configured KMS key is not an enabled Ed25519 signing key.');
     }
+    const tags = new Map((tagResponse?.Tags ?? []).map(tag => [tag.TagKey, tag.TagValue]));
+    if (tags.get('metadusk:tenant-id') !== tenantId ||
+        tags.get('metadusk:key-namespace') !== keyNamespace ||
+        tags.get('metadusk:purpose') !== 'identity-signing') {
+      throw new Error('Configured KMS key is outside the approved tenant signing namespace.');
+    }
     const jwk = toJwk(publicKey.PublicKey);
     records.push(Object.freeze({
       kid: keyId,
       publicJwk: Object.freeze({ ...jwk, kid: keyId }),
     }));
   }
-  const active = records.find(record => record.kid === activeKeyId);
+  let active = records.find(record => record.kid === activeKeyId);
   if (!active) throw new Error('Active KMS signing key is not in the verification key set.');
+  if (nextKeyId && !records.some(record => record.kid === nextKeyId)) throw new Error('Next KMS signing key must be included in the verification key set.');
   let closed = false;
   return Object.freeze({
     contractVersion: AWS_KMS_ED25519_PROVIDER_CONTRACT_VERSION,
@@ -77,6 +88,16 @@ export async function createAwsKmsSigningKeyProvider({ env = process.env, client
         throw new Error('AWS KMS returned an invalid Ed25519 signature.');
       }
       return Buffer.from(result.Signature).toString('base64url');
+    },
+    async rotate() {
+      if (closed || !nextKeyId || nextKeyId === activeKeyId) throw new Error('A pre-provisioned next KMS key is required for rotation.');
+      const next = records.find(record => record.kid === nextKeyId);
+      if (!next) throw new Error('Next KMS key is not in the approved verification set.');
+      const result = await client.send(new DescribeKeyCommand({ KeyId: nextKeyId }));
+      if (result?.KeyMetadata?.Enabled !== true || result?.KeyMetadata?.KeyState !== 'Enabled') throw new Error('Next KMS key is not enabled.');
+      activeKeyId = nextKeyId;
+      active = next;
+      return next;
     },
     async healthCheck() {
       if (closed) return false;
