@@ -22,8 +22,6 @@
     "conformance:webauthn": "node scripts/run-customer-webauthn-conformance.mjs"
   },
   "optionalDependencies": {
-    "pg": "8.23.1",
-    "@aws-sdk/client-kms": "^3.800.0",
-    "redis": "^5.5.6"
+    "pg": "8.23.1"
   }
 }
