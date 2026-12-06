@@ -35,8 +35,6 @@ services:
       TRADEMATE_IDENTITY_PGSSL_SERVERNAME: trademate-db.cnoaequa8k6z.eu-north-1.rds.amazonaws.com
       TRADEMATE_IDENTITY_PGSSLROOTCERT: /etc/metadusk-identity/certs/rds-global-bundle.pem
       NODE_OPTIONS: --max-old-space-size=384
-    group_add:
-      - "${METADUSK_IDENTITY_GID:?Set METADUSK_IDENTITY_GID to the read-only provider-module group ID}"
     volumes:
       - /etc/metadusk-identity:/etc/metadusk-identity:ro
       - /var/lib/metadusk-identity:/var/lib/metadusk-identity:ro
