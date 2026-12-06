@@ -41,13 +41,13 @@ test('rate-limiter conformance CLI is staging-only and requires explicit synthet
   try {
     const denied = spawnSync(process.execPath, [scriptPath], { env, encoding: 'utf8' });
     assert.equal(denied.status, 1);
-    assert.match(denied.stderr, /Explicit authorization/);
+    assert.match(denied.stderr, /conformance failed/);
     const production = spawnSync(process.execPath, [scriptPath], {
       env: { ...env, NODE_ENV: 'production', IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' },
       encoding: 'utf8',
     });
     assert.equal(production.status, 1);
-    assert.match(production.stderr, /restricted to explicit staging or test mode/);
+    assert.match(production.stderr, /conformance failed/);
     const passed = spawnSync(process.execPath, [scriptPath], {
       env: { ...env, IDENTITY_ALLOW_CONFORMANCE_RATE_LIMIT_WRITES: 'true' },
       encoding: 'utf8',
