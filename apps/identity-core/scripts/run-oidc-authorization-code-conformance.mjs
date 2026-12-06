@@ -25,7 +25,7 @@ async function main() {
   }
 
   const metadata = await createPostgresCustomerMetadataStore({ tenantId, env });
-  let provider, server;
+  let provider, server, sessionToken = null, verifiedSubject = null;
   try {
     provider = await createOidcAuthorizationCodeProvider({ tenantId, env, stateStore: {
       saveOidcLoginState: (...args) => metadata.saveOidcLoginState(...args),
@@ -68,6 +68,8 @@ async function main() {
 
     const callback = await callbackResult;
     const session = await provider.completeLogin(callback);
+    sessionToken = session.sessionToken;
+    verifiedSubject = expectedSubject;
     if (session.identity?.subject !== expectedSubject) throw new Error('OIDC subject did not match the approved synthetic account.');
     const verified = await provider.verifySession(session.sessionToken);
     if (!verified || verified.subject !== expectedSubject || verified.identity?.subject !== expectedSubject) {
@@ -79,6 +81,9 @@ async function main() {
     if (revoked !== true || await provider.verifySession(session.sessionToken) !== null) {
       throw new Error('OIDC session revocation did not invalidate the DII session.');
     }
+    sessionToken = null;
+    await metadata.deleteOidcIdentity(expectedSubject);
+    verifiedSubject = null;
     process.stdout.write(JSON.stringify({
       status: 'passed',
       provider: 'oidc-authorization-code-pkce',
@@ -88,6 +93,8 @@ async function main() {
   } finally {
     if (callbackTimer) clearTimeout(callbackTimer);
     if (server?.listening) await new Promise(resolve => server.close(resolve));
+    if (provider && sessionToken) await provider.revokeSession(sessionToken).catch(() => {});
+    if (verifiedSubject) await metadata.deleteOidcIdentity(verifiedSubject).catch(() => {});
     if (provider) await provider.close();
     await metadata.close();
   }
