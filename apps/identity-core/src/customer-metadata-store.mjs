@@ -95,32 +95,32 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
     revocationStore: oauthStateStore,
     oidcLoginStateStore: Object.freeze({
       saveOidcLoginState: (...args) => {
-        if (typeof provider.saveOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
-        return provider.saveOidcLoginState(...args, context);
+        if (typeof provider.oauthState?.saveOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
+        return provider.oauthState?.saveOidcLoginState(...args, context);
       },
       consumeOidcLoginState: (...args) => {
-        if (typeof provider.consumeOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
-        return provider.consumeOidcLoginState(...args, context);
+        if (typeof provider.oauthState?.consumeOidcLoginState !== 'function') throw new TypeError('Customer metadata provider does not support OIDC login state.');
+        return provider.oauthState?.consumeOidcLoginState(...args, context);
       },
       saveOidcSession: (...args) => {
-        if (typeof provider.saveOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
-        return provider.saveOidcSession(...args, context);
+        if (typeof provider.oauthState?.saveOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.oauthState?.saveOidcSession(...args, context);
       },
       getOidcSession: (...args) => {
-        if (typeof provider.getOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
-        return provider.getOidcSession(...args, context);
+        if (typeof provider.oauthState?.getOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.oauthState?.getOidcSession(...args, context);
       },
       deleteOidcSession: (...args) => {
-        if (typeof provider.deleteOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
-        return provider.deleteOidcSession(...args, context);
+        if (typeof provider.oauthState?.deleteOidcSession !== 'function') throw new TypeError('Customer metadata provider does not support OIDC sessions.');
+        return provider.oauthState?.deleteOidcSession(...args, context);
       },
       saveOidcIdentity: (...args) => {
-        if (typeof provider.saveOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
-        return provider.saveOidcIdentity(...args, context);
+        if (typeof provider.oauthState?.saveOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
+        return provider.oauthState?.saveOidcIdentity(...args, context);
       },
       getOidcIdentity: (...args) => {
-        if (typeof provider.getOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
-        return provider.getOidcIdentity(...args, context);
+        if (typeof provider.oauthState?.getOidcIdentity !== 'function') throw new TypeError('Customer metadata provider does not support OIDC identity snapshots.');
+        return provider.oauthState?.getOidcIdentity(...args, context);
       },
     }),
     cleanupExpired: async () => {
