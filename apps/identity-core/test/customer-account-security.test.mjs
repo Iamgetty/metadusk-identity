@@ -108,7 +108,7 @@ test('customer account-security delegates WebAuthn login proof and validates the
   received={input,tenantId:context.tenantId};
   return {subject:'customer-user-1',sessionToken:'s'.repeat(43),
    expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()};
- }};
+ },async getIdentity(subject){return{subject,status:'active'}},async revokeSession(){return true}};
  const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
  const result=await s.completeMfaLogin('c'.repeat(43),assertion,'webauthn',{ipAddress:'192.0.2.10',userAgent:'synthetic-test'});
  assert.equal(received.tenantId,'tenant-a');
@@ -127,4 +127,19 @@ test('customer account-security rejects malformed or expired MFA provider sessio
   authTime:new Date(Date.now()-2000).toISOString(),
  }}}});
  await assert.rejects(invalid.completeMfaLogin('c'.repeat(43),proof,'webauthn'),{code:'INVALID_CUSTOMER_SESSION'});
+});
+
+
+test('customer MFA login revokes the issued session when the identity is no longer active', async () => {
+ let revoked = false;
+ const provider = {
+  async completeMfaLogin() { return {subject:'customer-user-1',sessionToken:'s'.repeat(43),
+   expiresAt:new Date(Date.now()+60_000).toISOString(),authTime:new Date(Date.now()-1_000).toISOString()}; },
+  async getIdentity(subject) { return {subject,status:'suspended'}; },
+  async revokeSession(token,context) { revoked = token === 's'.repeat(43) && context.tenantId === 'tenant-a'; return true; },
+ };
+ const s=createCustomerAccountSecurityServices({provider,tenantId:'tenant-a'});
+ const assertion={id:'AQID',rawId:'AQID',type:'public-key',response:{clientDataJSON:'AQID',authenticatorData:'BAUG',signature:'BwgJ'}};
+ assert.equal(await s.completeMfaLogin('c'.repeat(43),assertion,'webauthn'),null);
+ assert.equal(revoked,true);
 });
