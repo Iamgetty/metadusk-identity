@@ -69,6 +69,59 @@ test('delegated login forwards credentials to the customer authority without rec
   assert.deepEqual(Object.keys(records[0]).sort(), ['durationMs', 'event', 'method', 'requestId', 'statusCode'].sort());
 });
 
+test('MFA login challenge issues no session until the customer second factor succeeds and telemetry is redacted', async () => {
+  const records = [];
+  const challengeToken = 'opaque-mfa-challenge-token'.padEnd(48, 'x');
+  const sessionToken = 'customer-session-after-mfa'.padEnd(48, 'y');
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const calls = [];
+  const server = createIdentityHttpServer({
+    identityService: {},
+    authenticationService: {
+      async login(credentials) {
+        assert.equal(credentials.password, 'first-factor-password');
+        return { requiresTwoFactor: true, challengeToken, expiresAt };
+      },
+      async completeMfaLogin(input) {
+        calls.push(input);
+        return {
+          token: sessionToken,
+          expiresAt,
+          identity: { id: 'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItdXNlci0x', email: 'person@example.com', displayName: 'Customer User', status: 'active' },
+        };
+      },
+    },
+    logger: record => records.push(record),
+  });
+  await withServer(server, async origin => {
+    const first = await fetch(origin + '/v1/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'person@example.com', password: 'first-factor-password' }),
+    });
+    assert.equal(first.status, 202);
+    assert.equal(first.headers.get('set-cookie'), null);
+    assert.deepEqual(await first.json(), { requiresTwoFactor: true, challengeToken, expiresAt });
+
+    const second = await fetch(origin + '/v1/sessions/mfa/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ challengeToken, code: '123456' }),
+    });
+    assert.equal(second.status, 201);
+    assert.match(second.headers.get('set-cookie'), /__Host-mdi_session=/);
+    assert.equal((await second.json()).session.token, sessionToken);
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].challengeToken, challengeToken);
+  assert.equal(calls[0].code, '123456');
+  const telemetry = JSON.stringify(records);
+  for (const secret of ['first-factor-password', challengeToken, '123456', sessionToken, 'person@example.com']) {
+    assert.equal(telemetry.includes(secret), false);
+  }
+  assert.equal(records.length, 2);
+});
+
 test('HTTP telemetry logger failures do not break request responses', async () => {
   const server = createIdentityHttpServer({
     identityService: {}, authenticationService: {}, logger: () => { throw new Error('logging backend down'); },
