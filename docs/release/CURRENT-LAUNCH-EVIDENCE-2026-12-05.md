@@ -34,7 +34,7 @@ A fresh read-only inventory on 2026-12-05 found:
 | Resource | Current result | Launch implication |
 |---|---|---|
 | EC2 | `metadusk-mts-nonprod` and a separate TradeMate staging host | No dedicated Metadusk production DII/MTS runtime identified |
-| RDS | Only `trademate-db`, tagged TradeMate / Staging | Must not be reused for DII |
+| RDS | `trademate-db`, PostgreSQL 18.1, available, private, encrypted and tagged TradeMate / Staging | Explicitly selected by the user as the customer-owned DII first-customer staging integration target; not a Metadusk-owned database and never used by MTS |
 | S3 | No buckets | No Metadusk backup/evidence bucket available |
 | AWS Backup | No backup plans | No qualified automated backup plan |
 | KMS aliases | TradeMate DB alias and AWS-managed aliases; no Metadusk production alias | No qualified DII production key alias |
@@ -113,3 +113,21 @@ The relay remains test-only: the Worker source fixes the sender to `onboarding@r
 7. Exact-artifact release and rollback evidence is complete.
 
 No new paid infrastructure was created for this evidence refresh.
+
+## 2026-12-06 — TradeMate first-customer update
+
+The prior statement that TradeMate RDS must not be reused for DII is superseded by the user's explicit decision to use TradeMate as DII's first customer. The existing TradeMate staging RDS instance is the customer-owned integration target; DII must connect only through the reviewed customer adapters and a dedicated least-privilege database principal. DII remains database-free when this optional integration is not configured. MTS remains zero-database and must never connect to TradeMate PostgreSQL.
+
+Fresh read-only AWS observations:
+- `trademate-db` is PostgreSQL 18.1, `available`, private, encrypted, 20 GiB, with one-day backup retention and deletion protection enabled.
+- TradeMate staging backend EC2 and MTS non-production EC2 are running; both SSM agents report online.
+- Five KMS keys were discovered and described; all are symmetric encryption keys. No Ed25519 `ECC_NIST_EDWARDS25519` / `SIGN_VERIFY` key was identified.
+- No ElastiCache cache cluster was returned. The existing TradeMate PostgreSQL distributed rate-limiter adapter is the selected first-customer path; Redis/Valkey is not an additional prerequisite.
+
+The TradeMate repository contains customer-controlled migrations 063 (authentication adapter functions), 064 (distributed rate-limit counters) and 065 (metadata/OAuth state). Their presence in GitHub does not prove they are applied to the live staging RDS database. The live schema, role grants, DII-to-RDS network path and TLS/secret injection remain unverified. Do not run migrations from DII or access TradeMate production data.
+
+The DII candidate adds `npm run conformance:trademate-auth` for the TradeMate authentication adapter, guarded to staging/test and reserved synthetic `.invalid` accounts. It complements the existing metadata and rate-limiter conformance runners. These commands have not yet been run against the actual RDS instance.
+
+PR #141 is open, not draft and unmerged at head `54c71e37781f0d22409844eda3fb443540eccd6a`. Exact-head Verification platform CI run `47692617695` and Identity staging runtime smoke run `47692617693` passed. No submitted reviews or inline review threads are recorded.
+
+No AWS or Cloudflare resources, secrets, DNS, tunnels or Worker bindings were changed. No database migration or host command was run. No deployment or production activation occurred.
