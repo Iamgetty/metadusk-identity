@@ -69,7 +69,7 @@ async function loadCustomerDatabaseAuthenticationServices() {
 async function loadCustomerMetadataRegistries(customerServices) {
   const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
   if (!modulePath) {
-    if (customerServices) throw new Error('Customer-provider mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    if (customerServices) throw new Error('Customer authentication mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
     return null;
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
