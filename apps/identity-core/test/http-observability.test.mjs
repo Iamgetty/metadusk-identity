@@ -114,7 +114,8 @@ test('MFA login challenge issues no session until the customer second factor suc
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].challengeToken, challengeToken);
-  assert.equal(calls[0].code, '123456');
+  assert.equal(calls[0].method, 'totp');
+  assert.equal(calls[0].response, '123456');
   const telemetry = JSON.stringify(records);
   for (const secret of ['first-factor-password', challengeToken, '123456', sessionToken, 'person@example.com']) {
     assert.equal(telemetry.includes(secret), false);
