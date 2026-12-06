@@ -132,7 +132,8 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
     return claims;
   };
   const userInfo = async accessToken => requestJson(userinfoEndpoint, { headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' } });
-  const basic = 'Basic ' + Buffer.from(encodeURIComponent(clientId) + ':' + encodeURIComponent(clientSecret)).toString('base64');
+  const formEncode = value => new URLSearchParams({ value }).toString().slice('value='.length);
+  const basic = 'Basic ' + Buffer.from(formEncode(clientId) + ':' + formEncode(clientSecret)).toString('base64');
   const callIntrospection = async accessToken => {
     if (!introspectionEndpoint) return null;
     return requestJson(introspectionEndpoint, {
