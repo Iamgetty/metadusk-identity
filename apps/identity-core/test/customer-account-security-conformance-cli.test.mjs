@@ -28,6 +28,12 @@ test('customer account-security conformance CLI refuses production and unauthori
     });
     assert.equal(production.status, 1);
     assert.match(production.stderr, /conformance failed/);
+    const invalidTenant = spawnSync(process.execPath, [scriptPath], {
+      env: { ...base, IDENTITY_ALLOW_ACCOUNT_SECURITY_CONFORMANCE_WRITES: 'true', IDENTITY_CONFORMANCE_TENANT_ID: 'customer-production' },
+      encoding: 'utf8',
+    });
+    assert.equal(invalidTenant.status, 1);
+    assert.match(invalidTenant.stderr, /conformance failed/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
