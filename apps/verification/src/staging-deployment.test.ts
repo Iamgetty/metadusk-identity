@@ -10,6 +10,7 @@ test('MTS staging deployment uses the explicit sandbox-only entrypoint and appro
   assert.match(startScript, /@sha256:\[a-f0-9\]\{64\}/);
   assert.match(startScript, /NODE_ENV=staging/);
   assert.match(startScript, /METADUSK_VERIFICATION_STAGING_APPROVED=true/);
+  assert.match(startScript, /Set METADUSK_VERIFICATION_STAGING_APPROVED=true/);
   assert.match(startScript, /SMILE_ID_ENVIRONMENT=sandbox/);
   assert.match(startScript, /dist\/staging-server\.js/);
   assert.doesNotMatch(startScript, /^\s*dist\/server\.js\s*$/m);
