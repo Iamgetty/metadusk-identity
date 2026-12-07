@@ -7,7 +7,7 @@ import { createAccountSecurityRateLimiter, customerRateLimitSubjectDigest, TRADE
 
 test('TradeMate PostgreSQL adapter covers every HTTP account-security rate-limit action', async () => {
   const source = await readFile(new URL('../src/http-server.mjs', import.meta.url), 'utf8');
-  const httpActions = [...source.matchAll(/limitAccountSecurity\\(\\s*'([^']+)'/g)].map(match => match[1]);
+  const httpActions = [...source.matchAll(/limitAccountSecurity\(\s*'([^']+)'/g)].map(match => match[1]);
   assert.deepEqual([...new Set(httpActions)].sort(), [...TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS].sort());
 });
 
