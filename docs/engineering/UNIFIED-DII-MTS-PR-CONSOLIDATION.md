@@ -721,3 +721,12 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Added regression tests for the null-prototype assertion and required identifier mapping. Source/test commits: `ee38dced90a6f450636740ac7f4e1e719222acbd`, `4ff2bb2e44cf9fb66db46911bcf4419938914afd`, `a929a53c36bcb3793dfbec3428280b91b11ec2b6`, `3005f74bde19d0a157988db672d574770e29a984`.
 - Latest focused workflow run `47924694409` checks out exact head `3005f74bde19d0a157988db672d574770e29a984`; it was in progress when recorded. No post-fix typecheck or test pass is claimed.
 - All eight country adapters remain disabled. No Persona credential, webhook secret, provider request, customer callback, database, infrastructure, IAM, Cloudflare, AWS, PR, merge, or deployment change occurred.
+
+
+### Final-head Persona adapter validation passed — 2026-12-07
+- Focused workflow run `47924694409` completed with conclusion `success` on exact source head `3005f74bde19d0a157988db672d574770e29a984`.
+- Node 24 TypeScript typecheck passed. The no-persistence checks, compile and full verification-service test step passed. Job log confirms **242 tests, 242 passed, 0 failed, 0 cancelled, 0 skipped**.
+- This validates the branch's local code and automated tests only. It does not establish Persona sandbox credentials/entitlement, eight-country Database Verification coverage, live transaction compatibility, webhook round-trip behavior, production readiness or deployment.
+- The corrected identifier mapping now fails closed when an explicitly mapped identifier does not resolve exactly once, and sandbox config requires that mapped identifier to be listed as required.
+- All eight Persona country adapters remain hard-disabled. No provider credentials or webhook secrets were provisioned; no provider or customer callback network calls were made; no database, IAM, Cloudflare, AWS runtime, PR merge or deployment changes occurred.
+- Next gate: controlled sandbox compatibility review after explicit approval and credentials, verifying country-specific transaction types/entitlements, identifier inputs, `reference_id` compatibility, webhook signature/event shape and end-to-end callback round trip. Do not activate adapters automatically after this CI pass.
