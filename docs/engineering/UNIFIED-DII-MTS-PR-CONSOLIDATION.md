@@ -704,3 +704,11 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Validation run `47923311790` was observed in progress for intermediate head `0a4d1eeee49961ad7b6e9b795c62e4214035940a`; its job details/logs were not yet available from the GitHub API at this checkpoint.
 - A final-head run `47923323522` was recorded as pending for `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`. No post-fix compiler or test pass is claimed. The next gate is the final-head workflow result, then fix any remaining diagnostics and rerun.
 - Country adapters remain disabled; no Persona credentials, provider calls, customer callback calls outside local fake fixtures, database, IAM, Cloudflare, AWS runtime, PR, merge, or deployment changes occurred.
+
+
+### Follow-up validation queue and static consistency review — 2026-12-07
+- Runs `47923311790` (intermediate head `0a4d1eeee49961ad7b6e9b795c62e4214035940a`) remained in progress with no job steps/log URL exposed by the connector; run `47923323522` (head `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`) was subsequently cancelled by the branch concurrency group before execution. The earlier run remained in progress at the time of this check. No post-fix test result is claimed.
+- Static review found a mismatch between the webhook configuration loader (which accepted secrets up to 512 bytes) and the signature verifier (which accepts keys up to 256 bytes). Tightened the loader limit to 256 bytes and added a regression case rejecting a 257-byte secret.
+- Fix commits: `77f625265bb2f9bdd5d43893a7fba8c88181ffca` and `a0f51d22e4a29c4b27f2d522c7aabf5495973dc7`.
+- The new source commits should trigger the focused feature workflow. Exact-head validation remains pending; check Actions for the latest head before claiming a result.
+- All eight country adapters remain disabled. No provider credential, webhook secret, provider network call, customer callback, database, IAM, Cloudflare, AWS, PR, merge, or deployment change occurred.
