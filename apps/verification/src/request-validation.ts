@@ -131,7 +131,7 @@ export async function validateCreateVerificationRequest(
 
   let identityProfile: CreateVerificationRequest['identityProfile'];
   if (value.identityProfile !== undefined) {
-    if (value.subject.type !== 'individual') throw new VerificationRequestValidationError();
+    if (value.subject.type !== 'individual' || value.kind !== 'government_id') throw new VerificationRequestValidationError();
     try {
       identityProfile = validateIdentityProfile(value.identityProfile, now);
     } catch {
