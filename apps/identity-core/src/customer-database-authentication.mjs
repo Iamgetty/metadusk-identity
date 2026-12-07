@@ -206,8 +206,10 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
     },
     async completeMfaLogin(input, requestContext = {}) {
       const challengeToken = typeof input?.challengeToken === 'string' ? input.challengeToken : '';
-      const code = typeof input?.code === 'string' ? input.code : '';
-      if (!SESSION_TOKEN_PATTERN.test(challengeToken) || !/^\d{6}$/.test(code)) {
+      const method = input?.method ?? 'totp';
+      const response = input?.response ?? input?.code;
+      const code = typeof response === 'string' ? response : '';
+      if (method !== 'totp' || !SESSION_TOKEN_PATTERN.test(challengeToken) || !/^\d{6}$/.test(code)) {
         throw fail('The authenticator code is invalid or the challenge has expired.', 'INVALID_MFA_CHALLENGE');
       }
       const challengeTokenHash = createHash('sha256').update(challengeToken, 'utf8').digest('hex');
