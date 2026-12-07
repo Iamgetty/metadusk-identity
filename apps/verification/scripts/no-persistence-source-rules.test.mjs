@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { findPersistenceApiViolations } from './no-persistence-source-rules.mjs';
+
+test('rejects direct and namespaced filesystem writes', () => {
+  const source = "import { writeFile as save } from 'node:fs'; import * as fs from 'node:fs'; save('/x', 'y'); fs.promises.appendFile('/x', 'y');";
+  const violations = findPersistenceApiViolations(source, 'src/bad.ts');
+  assert.ok(violations.some(value => value.includes('save')));
+  assert.ok(violations.some(value => value.includes('appendFile')));
+});
+
+test('rejects write-enabled open flags and stream writers', () => {
+  const source = "openSync('/x', constants.O_CREAT | constants.O_WRONLY); createWriteStream('/x');";
+  const violations = findPersistenceApiViolations(source, 'src/bad.ts');
+  assert.ok(violations.some(value => value.includes('write/create flags')));
+  assert.ok(violations.some(value => value.includes('createWriteStream')));
+});
+
+test('rejects browser storage and queue mutations', () => {
+  const source = "localStorage.setItem('k', 'v'); indexedDB.open('db'); bucket.put('k', body); queue.send(message);";
+  assert.ok(findPersistenceApiViolations(source, 'src/bad.ts').length >= 4);
+});
+
+test('allows read-only access and parser socket cleanup in its designated module', () => {
+  const readOnly = "import { readFileSync, openSync } from 'node:fs'; readFileSync('/etc/config'); openSync('/etc/config', constants.O_RDONLY);";
+  assert.deepEqual(findPersistenceApiViolations(readOnly, 'src/config.ts'), []);
+  const parser = "function removeOwnedStaleSocket(path) { unlinkSync(path); }";
+  assert.deepEqual(findPersistenceApiViolations(parser, 'src/evidence-parser-supervisor.ts'), []);
+});
+
+test('does not grant parser socket exception to other files', () => {
+  assert.ok(findPersistenceApiViolations('unlinkSync(path);', 'src/other.ts').length > 0);
+});
