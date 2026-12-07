@@ -24,7 +24,7 @@ import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
 import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
-import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
 import { PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
@@ -656,6 +656,7 @@ export function loadConfiguredVerificationRuntime(
     throw new Error('The dedicated MTS runtime is restricted to sandbox provider credentials.');
   }
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
+  const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
@@ -684,12 +685,13 @@ export function loadConfiguredVerificationRuntime(
   const providerAdapters = [
     ...(asyncProviderRuntime?.providerAdapters ?? []),
     ...(basicKycAdapter ? [basicKycAdapter] : []),
+    ...personaDatabaseAdapters,
   ];
   const runtime = loadVerificationRuntimeFromEnv(env, {
     providerAdapters,
     ...(asyncProviderRuntime ? { tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry } : {}),
   });
-  if ((asyncProviderRuntime || basicKycEnabledValue === 'true') && !runtime) {
+  if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaDatabaseAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
   const callbackRelay = smileIdConfiguration && callbackKey && asyncProviderRuntime
