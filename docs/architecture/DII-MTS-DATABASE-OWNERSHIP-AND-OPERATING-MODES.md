@@ -121,3 +121,22 @@ The test remains restricted to a database name clearly marked as test/testing an
 
 Enabling the account-security-specific database URL caused the account-security PostgreSQL suite to run against the same disposable CI database as the general identity PostgreSQL suite. The first run exposed a test-order assumption in `postgres-integration.test.mjs`: it required its first call to `migrate()` to apply at least one migration. Since the other integration suite may have already applied the complete migration set, this assumption was invalid. The migration implementation uses a transaction-scoped advisory lock and checksum verification; the test now accepts either initial migration outcome and still requires the next migration call to be a no-op. This is a test concurrency correction, not a production migration change.
 
+## 10. First-party DII with customer-owned PostgreSQL
+
+The first-party Metadusk authority can now be configured to use a customer-owned PostgreSQL database without allowing the DII runtime to apply schema changes.
+
+Required runtime configuration:
+
+- `IDENTITY_AUTHORITY=metadusk`
+- `IDENTITY_PERSISTENCE=postgres`
+- `IDENTITY_DATABASE_OWNER=customer`
+- `IDENTITY_AUTO_MIGRATE=false`
+- `IDENTITY_CUSTOMER_DATABASE_URL` set to the customer-provisioned database connection
+- Existing required managed signing-key and distributed account-security rate-limiter providers remain mandatory
+
+In this mode the runtime connects only through the explicit customer database URL, verifies the complete local migration version/checksum set using a read-only query, and refuses startup for missing, unknown, or checksum-mismatched migrations. It does not create the migration table, execute migration SQL, or silently fall back to `DATABASE_URL`. The customer applies the published versioned migration bundle through its own database change-control process.
+
+The existing Metadusk-owned staging mode remains separate: `IDENTITY_DATABASE_OWNER=metadusk` (the default), explicit `IDENTITY_AUTO_MIGRATE=true`, and the configured staging database URL. No staging database was changed by this implementation.
+
+This establishes the database ownership and migration boundary, not a complete customer deployment qualification. Before customer production use, qualify the supported PostgreSQL versions, customer role grants/least privilege, TLS CA/hostname verification, backup/restore, upgrade/rollback procedures, and cross-instance account-security conformance against a disposable customer-owned test database. The first-party runtime still requires PostgreSQL; database-free first-party durable account security is not claimed.
+
