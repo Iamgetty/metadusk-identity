@@ -47,6 +47,7 @@ function fixture() {
 test('customer provider readiness fails closed when its data source is unavailable', async () => {
   const { provider } = fixture();
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  provider.healthCheck = async () => true;
   assert.equal(await services.healthCheck(), true);
   provider.healthCheck = async () => false;
   assert.equal(await services.healthCheck(), false);
@@ -58,7 +59,7 @@ test('customer provider health check fails closed when missing', async () => {
   const { provider } = fixture();
   delete provider.healthCheck;
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
-  assert.equal(await services.healthCheck(), true);
+  assert.equal(await services.healthCheck(), false);
 });
 
 test('customer adapter delegates credential verification and session issuance', async () => {
