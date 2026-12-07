@@ -16,9 +16,11 @@ export interface PersonaDatabaseAdapterOptions {
   assuranceLevels: readonly string[];
   submitTransaction: PersonaDatabaseTransactionSubmitter;
   status?: 'enabled' | 'disabled';
+  adapterKey?: string;
 }
 
 const ADAPTER_KEY = 'persona-database';
+const ADAPTER_KEY_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 const PRODUCT = /^[a-z][a-z0-9-]{1,63}$/;
 const ASSURANCE = /^[a-z][a-z0-9_-]{0,31}$/;
 const KINDS: readonly VerificationKind[] = ['government_id'];
@@ -49,6 +51,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
       options.assuranceLevels.some(value => typeof value !== 'string' || !ASSURANCE.test(value)) ||
       new Set(options.assuranceLevels).size !== options.assuranceLevels.length ||
       typeof options.submitTransaction !== 'function' ||
+      (options.adapterKey !== undefined && (typeof options.adapterKey !== 'string' || !ADAPTER_KEY_PATTERN.test(options.adapterKey))) ||
       (options.status !== undefined && options.status !== 'enabled' && options.status !== 'disabled')) {
     throw new TypeError('The internal Persona adapter configuration is invalid.');
   }
@@ -57,6 +60,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
   const productIds = Object.freeze([...options.productIds]);
   const assuranceLevels = Object.freeze([...options.assuranceLevels]);
   const status = options.status ?? 'disabled';
+  const adapterKey = options.adapterKey ?? ADAPTER_KEY;
 
   const validateRequest = (request: CreateVerificationRequest): void => {
     if (!request || request.kind !== 'government_id' || request.subject.type !== 'individual' ||
@@ -76,8 +80,8 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
     readonly assuranceLevels: readonly string[];
     readonly status: 'enabled' | 'disabled';
   } = {
-    key: ADAPTER_KEY,
-    adapterKey: ADAPTER_KEY,
+    key: adapterKey,
+    adapterKey,
     countryCodes,
     productIds,
     assuranceLevels,
