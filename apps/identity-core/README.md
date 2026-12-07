@@ -51,7 +51,7 @@ The default DII mode remains database-free and the explicitly named ephemeral pr
 - `IDENTITY_KMS_ACTIVE_KEY_ID=<pre-provisioned Ed25519 KMS key>`
 - `IDENTITY_KMS_VERIFY_KEY_IDS=<active and retained previous key IDs>`
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE=builtin:postgres`
-- `IDENTITY_MFA_ENCRYPTION_KEY=<32-byte base64url key from the approved secret manager>`
+- Either `IDENTITY_MFA_ENCRYPTION_KEY=<32-byte base64url key from the approved secret manager>` or `IDENTITY_MFA_ENCRYPTION_KEY_FILE=<absolute path to a regular owner-only file>`; configure exactly one. File-backed keys must not be group/world-readable or symlinks.
 - `IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE=builtin:cloudflare-relay` or a reviewed absolute provider-module path.
 
 The database owner must apply and verify every versioned migration in `apps/identity-core/migrations` before startup. DII checks migration checksums and refuses to start if migrations are missing or drifted; it never migrates a customer-owned database. Identities, password hashes, sessions, OAuth state, MFA ciphertext, recovery-code verifiers, one-time password-reset/email-verification tokens and rate-limit buckets are stored in PostgreSQL. MFA secrets are encrypted with AES-256-GCM using the externally managed 32-byte key. Raw recovery codes and reset tokens are never stored; only one-way digests/verifiers are persisted.
