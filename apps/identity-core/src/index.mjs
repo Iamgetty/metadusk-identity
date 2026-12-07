@@ -24,6 +24,7 @@ import { createCustomerDatabaseAuthenticationServices } from './customer-databas
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createCustomerAccountDeletionServices } from './customer-account-deletion.mjs';
 import { createFirstPartyAccountSecurityService } from './first-party-account-security.mjs';
+import { assertFirstPartyAccountSecurityProvider } from './first-party-account-security-provider-contract.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
@@ -215,11 +216,11 @@ async function main() {
     }));
   const emailDelivery = authority === 'metadusk' ? await loadFirstPartyEmailDelivery() : null;
   const firstPartyAccountSecurity = authority === 'metadusk'
-    ? createFirstPartyAccountSecurityService({
+    ? assertFirstPartyAccountSecurityProvider(createFirstPartyAccountSecurityService({
       pool, identityRepository, sessions,
       encryptionKey: process.env.IDENTITY_MFA_ENCRYPTION_KEY,
       emailDelivery,
-    })
+    }), { requireProductionGuarantees: true })
     : null;
   const accountDeletionService = customerServices?.accountDeletionService ??
     (authority === 'metadusk' ? persistence?.accountDeletion : undefined);
