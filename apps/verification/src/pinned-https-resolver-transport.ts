@@ -124,7 +124,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
     if (!extraHeaders || Object.entries(extraHeaders).length > 16 ||
         Object.entries(extraHeaders).some(([name, value]) =>
           !/^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$/i.test(name) ||
-          typeof value !== 'string' || value.length > 8192 || /[\\r\\n\\u0000]/.test(value) ||
+          typeof value !== 'string' || value.length > 8192 || /[\r\n\u0000]/.test(value) ||
           ['host','content-length','connection','transfer-encoding','cookie','set-cookie'].includes(name.toLowerCase()))) {
       throw new Error('Resolver request headers are invalid.');
     }
