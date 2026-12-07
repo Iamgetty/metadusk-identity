@@ -39,8 +39,9 @@ Keep the values on one line. Do not put provider credentials, AWS credentials, c
 Build and review the image from the approved source commit, then use its immutable image digest:
 
 ```sh
-sudo METADUSK_VERIFICATION_IMAGE='registry/image@sha256:reviewed-digest' \
-  bash /opt/metadusk-identity-host/apps/verification/deploy/start-mts-staging-runtime.sh
+sudo METADUSK_VERIFICATION_STAGING_APPROVED=true \
+  METADUSK_VERIFICATION_IMAGE='registry/image@sha256:<64-character-reviewed-digest>' \
+  bash <reviewed-checkout>/apps/verification/deploy/start-mts-staging-runtime.sh
 ```
 
 The launcher validates the staging policy and configuration before replacing only the staging containers. It then checks:
