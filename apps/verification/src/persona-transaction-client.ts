@@ -23,7 +23,7 @@ export interface PersonaTransactionInput {
 function validateOptions(options: PersonaTransactionClientOptions): void {
   if (!options || options.environment !== 'sandbox' ||
       typeof options.apiKey !== 'string' || options.apiKey.length < 24 ||
-      options.apiKey.length > 4096 || !/^[A-Za-z0-9._~-]+$/.test(options.apiKey) ||
+      options.apiKey.length > 4096 || !/^persona_sandbox_[A-Za-z0-9._~-]+$/.test(options.apiKey) ||
       (options.timeoutMs !== undefined &&
         (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 500 || options.timeoutMs > 4000))) {
     throw new TypeError('Persona sandbox client configuration is invalid.');
