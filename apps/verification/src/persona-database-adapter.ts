@@ -94,6 +94,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
       context: ProviderAsyncSubmissionContext,
       signal?: AbortSignal,
     ): Promise<void> {
+      if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
       const target = resolveTenantCallbackTarget(
         context.callback.tenantCallbackRegistry as TenantCallbackRegistry,
