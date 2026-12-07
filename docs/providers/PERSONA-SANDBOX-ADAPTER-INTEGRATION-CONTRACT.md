@@ -26,7 +26,19 @@ Official references:
 
 Persona's Database Verification guide states that the organization must be configured with the requisite transaction type and workflows and should coordinate country-specific matching requirements with its Persona team. The documented transaction fields include first/last name, birthdate, address, country code and tax identification number; exact required fields depend on country and configured workflow. It uses a transaction_type_id, reference_id, and fields in the transaction request. Statuses include created, approved, declined, needs_review, and errored.
 
-Persona's docs also state that API-only integration methods are Enterprise-plan-only. The sandbox account's actual entitlement, transaction type configuration, country coverage, webhook availability and sandbox behavior must be confirmed before implementation. Public documentation does not prove that this account has those capabilities.
+Persona's current Database Verification plan matrix says the capability is unavailable on Startup, limited on Essential, and available on Growth and Enterprise; access may require requesting the Database Verification add-on. This does not establish that a particular account has API-only Transactions entitlement. The sandbox account's actual entitlement, transaction type configuration, country coverage, webhook availability and sandbox behavior must be confirmed before implementation. Public documentation does not prove that this account has those capabilities.
+
+### Country-specific qualification: Nigeria
+
+Persona's current Nigeria Database Verification article describes a default database-check configuration that requires four categories of input: the individual's name, birthdate, one supported national identifier, and address details. Listed identifier examples include Driver's License Number, Voter Identification Number, BVN, NIN and Virtual NIN. It also says the full country coverage and advanced configuration are account/dashboard-dependent.
+
+Consequences for this adapter:
+- A generic `identifierValue` is not sufficient as a country policy by itself. The approved mapping must bind an explicit, allowlisted identifier type to the correct configured transaction field and must reject unsupported or ambiguous identifiers.
+- The current profile/mapping code must not be treated as Nigeria-ready until the exact transaction field names, required address attributes, accepted identifier types and matching policy are confirmed against the account's configured Nigeria transaction type.
+- Nigeria's documented out-of-the-box Database Verification capability is shown as unavailable on Startup and Essential, and available on Growth and Enterprise. Confirm entitlement before building against this route.
+- Do not infer that Nigeria is the only launch country; each country needs its own reviewed field mapping and approval.
+
+Persona's public Reference IDs guidance describes the value as an internal identifier and recommends a non-PII user ID, but does not publish a maximum length or accepted character set. Therefore the current encrypted callback-state token in `reference_id` is **not qualified for transaction submission**. Obtain a written limit/character-set confirmation from Persona or prove acceptance in the controlled sandbox before enabling the adapter. Do not shorten, truncate or otherwise weaken the token's integrity to fit an assumed limit.
 
 **Critical fallback rule:** Persona's documented database-verification solution can optionally fall back to a Persona Inquiry UI for checks such as Government ID and Selfie. MTS must disable that fallback entirely. If the workflow can enter a pending_fallback_inquiry state or populate a fallback_inquiry_id, MTS must not surface it to the customer; it must fail closed into a Metadusk-controlled unavailable/manual-review state and must not redirect.
 
@@ -102,3 +114,9 @@ This is a real implementation dependency, not a Persona credential issue. Do not
 ## External inputs required
 
 The operator must provide sandbox credentials and approved transaction type/country configuration through the approved secret/configuration process, never source code or chat. Before enabling or implementing the concrete adapter, confirm the account's API-only entitlement, database verification configuration, country match requirements, webhook signature details and complete absence of UI fallback for the selected workflow.
+
+## Current implementation qualification note (2026-12-07)
+
+The branch contains provider-neutral identity-profile validation, private country field mapping, raw-body webhook authentication, strict transaction-status event normalization and a stateless customer callback relay. The Persona webhook HTTP route, protected Persona webhook configuration, and Persona transaction-submission adapter are not yet wired. The Persona callback relay uses a 3-second timeout to stay below the documented five-second webhook acknowledgement deadline; this does not itself prove end-to-end delivery within five seconds under production load.
+
+No Persona API request has been made, no sandbox credentials or account-specific transaction configuration have been verified, and no tests or CI run have been confirmed for this branch. Keep the route disabled.
