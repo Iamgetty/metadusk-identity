@@ -54,7 +54,7 @@ test('customer provider readiness fails closed when its data source is unavailab
   await assert.rejects(services.healthCheck(), /private database connection detail/);
 });
 
-test('customer provider health check is optional and defaults to ready', async () => {
+test('customer provider health check fails closed when missing', async () => {
   const { provider } = fixture();
   delete provider.healthCheck;
   const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
