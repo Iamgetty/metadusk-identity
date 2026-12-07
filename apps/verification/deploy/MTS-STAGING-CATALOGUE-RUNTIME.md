@@ -1,0 +1,64 @@
+# MTS catalogue-only staging runtime
+
+This is a non-production deployment profile for validating the current MTS API image, product catalogue, and isolated parser socket without enabling verification traffic.
+
+## Safety boundary
+
+- Uses the explicit `dist/staging-server.js` entrypoint with `NODE_ENV=staging` and `METADUSK_VERIFICATION_STAGING_APPROVED=true`.
+- Requires `SMILE_ID_ENVIRONMENT=sandbox`; provider credentials are not mounted or copied into the container.
+- Rejects provider-adapter configuration and any country/product coverage entry marked `live`.
+- Uses an internal Docker network with no published host port. It is not attached to the Cloudflare connector.
+- The parser runs with `--network none`, a read-only root filesystem, no capabilities, no-new-privileges, bounded resources, and a transient named IPC volume.
+- Adds no database, Redis/Valkey, queue, KV, evidence store, or other persistence.
+- Does not modify or stop `mts-production-qualification` or `mts-parser-sidecar`.
+- Does not activate a provider, country, product, callback, or production route.
+
+## Host configuration
+
+Create the configuration directory and file as root:
+
+```sh
+sudo install -d -o root -g root -m 0700 /etc/metadusk-mts-staging
+sudo install -o root -g root -m 0600 /dev/null /etc/metadusk-mts-staging/runtime.env
+```
+
+The file must contain verified DII OIDC issuer and audience metadata plus a coverage registry. Use the exact issuer, audience, and JWKS URI from the current DII deployment; do not guess them.
+
+Example shape only:
+
+```dotenv
+METADUSK_OIDC_ISSUERS_JSON=[{"issuer":"https://verified-dii-issuer","audience":"verified-mts-audience","jwksUri":"https://verified-dii-jwks-uri"}]
+METADUSK_COVERAGE_REGISTRY_JSON={"version":"catalogue-only","entries":[]}
+```
+
+Keep the values on one line. Do not put provider credentials, AWS credentials, callback secrets, or customer source-resolver configuration in this file. The launcher rejects provider-adapter configuration and live coverage.
+
+## Start and validate
+
+Build and review the image from the approved source commit, then use its immutable image digest:
+
+```sh
+sudo METADUSK_VERIFICATION_IMAGE='registry/image@sha256:reviewed-digest' \
+  bash /opt/metadusk-identity-host/apps/verification/deploy/start-mts-staging-runtime.sh
+```
+
+The launcher validates the staging policy and configuration before replacing only the staging containers. It then checks:
+
+- `GET /health/live` → 200
+- `GET /health/ready` → 200
+- `GET /health/parser-ready` → 200
+- `GET /health/verification-ready` → 503 (expected: no live provider routes)
+
+The API has no published port. Validate it through the container's local health checks and the operator's approved host qualification process. Do not add it to Cloudflare or expose it publicly as part of this profile.
+
+## Stop
+
+```sh
+sudo bash /opt/metadusk-identity-host/apps/verification/deploy/stop-mts-staging-runtime.sh
+```
+
+This removes only `mts-staging-api`, `mts-staging-parser-sidecar`, and their staging-only Docker network/IPC volume.
+
+## Release meaning
+
+A successful catalogue-only staging run proves that the reviewed MTS API image starts, its catalogue loads, and its parser socket is available. It does **not** qualify Smile ID, any other provider, any country/product route, customer callbacks, production no-persistence policy, or production launch. Those remain separate release gates.
