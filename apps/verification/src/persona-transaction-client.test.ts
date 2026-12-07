@@ -60,7 +60,7 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   let capturedHeaders: Readonly<Record<string, string>> | undefined;
   let capturedSignal: AbortSignal | undefined;
   const responseBytes = new TextEncoder().encode(JSON.stringify({
-    data: { id: 'txn_sandbox_123', type: 'transaction' },
+    data: { id: 'txn_sandbox_123', type: 'transaction', attributes: { status: 'created' } },
   }));
   const responseStream = new ReadableStream<Uint8Array>({
     start(controller) { controller.enqueue(responseBytes); controller.close(); },
@@ -91,6 +91,8 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   assert.equal(capturedSignal?.aborted, false);
   assert.equal(capturedHeaders?.authorization, 'Bearer persona_sandbox_key_for_tests_123456');
   assert.match(capturedHeaders?.['idempotency-key'] ?? '', /^[0-9a-f-]{36}$/i);
+  assert.equal(capturedHeaders?.['persona-version'], '2026-09-29');
+  assert.equal(capturedHeaders?.['key-inflection'], 'kebab');
   assert.ok(capturedBody);
   assert.ok(capturedBodySnapshot);
   const parsed = JSON.parse(new TextDecoder().decode(capturedBodySnapshot)) as {
