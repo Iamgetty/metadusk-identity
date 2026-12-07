@@ -7,16 +7,29 @@ const filesystemWriteApis = [
 ];
 
 const persistentStorePatterns = [
-  /\b(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|removeItem|clear)\s*\(/g,
-  /\bindexedDB\s*\.\s*(?:open|deleteDatabase)\s*\(/g,
-  /\b(?:caches|cache)\s*\.\s*(?:open|put|add|addAll|delete)\s*\(/g,
-  /\b(?:put|send|sendBatch|publish|enqueue)\s*\(/g
+  /\\b(?:localStorage|sessionStorage)\\s*\\.\\s*(?:setItem|removeItem|clear)\\s*\\(/g,
+  /\\bindexedDB\\s*\\.\\s*(?:open|deleteDatabase)\\s*\\(/g,
+  /\\b(?:caches|cache)\\s*\\.\\s*(?:open|put|add|addAll|delete)\\s*\\(/g,
+  /\\b(?:bucket|kv|namespace|objectStore|queue|queueBinding|persistentStore|storage)\\s*\\.\\s*(?:put|send|sendBatch|publish|enqueue)\\s*\\(/g
 ];
+
+function functionBody(source, functionName) {
+  const declaration = new RegExp('function\\s+' + functionName + '\\s*\\([^)]*\\)\\s*\\{');
+  const match = declaration.exec(source);
+  if (!match) return null;
+  const open = source.indexOf('{', match.index);
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === '{') depth += 1;
+    if (source[index] === '}' && --depth === 0) return source.slice(open + 1, index);
+  }
+  return null;
+}
 
 export function findPersistenceApiViolations(source, relativePath = '<source>') {
   const violations = [];
   const parserSocketModule = relativePath === 'src/evidence-parser-supervisor.ts';
-  const hasSocketCleanup = /function\s+removeOwnedStaleSocket\s*\(/.test(source);
+  const cleanupBody = parserSocketModule ? functionBody(source, 'removeOwnedStaleSocket') : null;
   for (const api of filesystemWriteApis) {
     const aliases = new Set([api]);
     const aliasPattern = new RegExp('\\b' + api + '\\s+as\\s+([A-Za-z_$][\\w$]*)', 'g');
@@ -26,12 +39,16 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
       for (const match of source.matchAll(callPattern)) {
         if (api === 'open' || api === 'openSync') {
           const tail = source.slice(match.index, Math.min(source.length, match.index + 600));
-          if (/\b(?:O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND)\b/.test(tail)) {
+          if (/\\b(?:O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND)\\b/.test(tail) ||
+              /,\\s*['"](?:w|a|x|r\\+|w\\+|a\\+|wx|ax|w\\+x|a\\+x)['"]/.test(tail)) {
             violations.push(relativePath + ' opens a filesystem path with write/create flags');
           }
           continue;
         }
-        if ((api === 'unlink' || api === 'unlinkSync') && parserSocketModule && hasSocketCleanup) continue;
+        const inOwnedSocketCleanup = cleanupBody !== null &&
+          match.index >= source.indexOf(cleanupBody) &&
+          match.index < source.indexOf(cleanupBody) + cleanupBody.length;
+        if ((api === 'unlink' || api === 'unlinkSync') && inOwnedSocketCleanup) continue;
         violations.push(relativePath + ' uses filesystem mutation API ' + alias);
       }
     }
