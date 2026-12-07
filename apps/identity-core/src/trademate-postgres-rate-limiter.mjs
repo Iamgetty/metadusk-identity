@@ -49,8 +49,8 @@ export function customerRateLimitSubjectDigest(subject, requestContext = {}, key
 }
 
 /**
- * TradeMate-owned PostgreSQL rate limiter. It stores only a one-way digest of
- * the supplied subject and delegates atomic counter updates to a narrow
+ * TradeMate-owned PostgreSQL rate limiter. It stores only a keyed HMAC digest
+ * of the supplied subject and delegates atomic counter updates to a narrow
  * SECURITY DEFINER function owned by the customer's migration role.
  */
 export async function createAccountSecurityRateLimiter({ env = process.env, PoolClass = Pool } = {}) {
@@ -58,7 +58,6 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   const sslMode = env.TRADEMATE_IDENTITY_PGSSLMODE;
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
   const sslServername = env.TRADEMATE_IDENTITY_PGSSL_SERVERNAME;
-  const hmacKey = decodeHmacKey(env.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY);
   if (sslServername !== undefined && (typeof sslServername !== 'string' || !/^[A-Za-z0-9.-]{1,253}$/.test(sslServername))) {
     throw new TypeError('TRADEMATE_IDENTITY_PGSSL_SERVERNAME must be a DNS hostname.');
   }
@@ -73,7 +72,9 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) {
     throw new Error('TradeMate Identity database CA certificate is invalid.');
   }
-  const pool = new PoolClass({
+  const hmacKey = decodeHmacKey(env.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY);
+  let pool;
+  try { pool = new PoolClass({
     connectionString,
     ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) },
     max: 4,
@@ -82,7 +83,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
     allowExitOnIdle: true,
     application_name: 'metadusk-identity-rate-limiter',
     onConnect: async client => { await client.query('SET ROLE trademate_identity'); },
-  });
+  }); } catch (error) { hmacKey.fill(0); throw error; }
 
   const limiter = async ({ action, subject, requestContext } = {}) => {
     if (!ACTIONS.has(action)) return false;
