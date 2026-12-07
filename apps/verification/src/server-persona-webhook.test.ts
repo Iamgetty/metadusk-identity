@@ -76,6 +76,31 @@ test('Persona webhook route fails closed when signing secrets are not configured
   });
 });
 
+test('Persona webhook ingress remains disabled under the production no-persistence policy', async () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  const server = createVerificationServer(undefined, {
+    encryptionKey,
+    personaWebhookSecrets: [webhookSecret],
+    fetcher: async () => new Response(null, { status: 204 }),
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/internal/persona/webhooks`, { method: 'POST' });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, 'webhook_unavailable');
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+});
+
 test('Persona webhook route rejects non-POST methods', async () => {
   await withServer({ encryptionKey, personaWebhookSecrets: [webhookSecret] }, async baseUrl => {
     const response = await fetch(`${baseUrl}/internal/persona/webhooks`, { method: 'GET' });
