@@ -102,3 +102,26 @@ test('remote signer rejects a well-formed Ed25519 signature from the wrong priva
     /cryptographically invalid signature/,
   );
 });
+
+test('remote signer bounds and validates untrusted Worker response bodies', async () => {
+  const { env, kid } = fixture();
+  const oversized = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(' '.repeat(5000), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }),
+  });
+  await assert.rejects(
+    oversized.sign({ kid, signingInput: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ' }),
+    /invalid response/,
+  );
+  assert.equal(await oversized.healthCheck(), false);
+
+  const wrongContentType = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), {
+      status: 200, headers: { 'content-type': 'text/plain' },
+    }),
+  });
+  assert.equal(await wrongContentType.healthCheck(), false);
+});
