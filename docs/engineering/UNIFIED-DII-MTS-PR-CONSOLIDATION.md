@@ -653,3 +653,31 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Commit 4af7a0324da2d5030cc01a585feabf17e0993510 passed Verification Platform CI run 47891277906 (all 12 jobs successful) and staging runtime smoke run 47891277918 (both jobs successful).
 - The additional scanner coverage was committed in fa5ce472091c96299976b63ed6d2224e51ca48e3 and fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127. At this ledger update, no workflow run or combined status had yet been returned for the latest source head fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127; its CI remains unverified.
 - No independent security approval, merge, production deployment, provider activation, Cloudflare/AWS mutation, secret or IAM change occurred. PR #141 remains open and unmerged.
+
+
+## 2026-12-07 — Persona webhook integration verification checkpoint
+
+### Exact source state
+- Branch: `feat/mts-persona-sandbox-adapter`
+- Source head inspected: `326ce096262b9be3ac4be676b3b4d2cf8af6e3b4` (`test(mts): remove redundant awaits in webhook fixtures`)
+- The branch head was re-fetched from GitHub immediately before this ledger update.
+- No pull request exists for this feature branch. PR #141 remains the separate consolidation PR and remains unmerged.
+
+### Work inspected
+- Reviewed the provider-neutral tenant callback runtime, protected Persona webhook secret loader, Persona signature/event normalization, callback relay, and dedicated HTTP ingress.
+- Confirmed the Persona webhook route is fail-closed when secrets/runtime are absent and remains blocked under the production no-persistence policy.
+- Confirmed the adapter factory continues to register the eight launch-country adapters as disabled; no provider activation or provider/customer network call occurred.
+- Confirmed `apps/verification/package.json` provides a focused service test command: no-persistence checks, TypeScript build, then serial Node tests. The service requires Node.js >=24.
+- Added HTTP integration test source contains nine cases covering disabled configuration, production fail-closed behavior, method handling, signature-before-parse, signed relay, retryable delivery failure, request size limit, and malformed signed payload. These are source-level observations only.
+
+### Validation status and blocker
+- No workflow run or combined status was returned for exact source head `326ce096262b9be3ac4be676b3b4d2cf8af6e3b4`.
+- `.github/workflows/verification-platform.yml` push branch filters do not include `feat/**`; its pull-request trigger targets base branch `main`, but no PR for this branch exists. The workflow includes a service job, but also a broader multi-job verification matrix.
+- The available GitHub connector exposed workflow-run reads but no workflow-dispatch operation. No PR was opened merely to trigger CI.
+- The available local runtime reports Node.js `v22.16.0`, below the service's declared `>=24` engine. No unsupported local test/build was attempted.
+- Therefore none of the new Persona tests, TypeScript compilation, no-persistence scanner, or full service test suite is claimed as passing. No code/runtime validation was performed in this checkpoint.
+
+### Next gate
+- Obtain an exact-head Node.js 24 service test/build run without triggering unrelated infrastructure or broad matrix work; fix any compile/test failures and record exact run evidence.
+- Keep all eight country adapters disabled. After code tests pass, proceed only to a controlled, explicitly approved Persona sandbox compatibility check. Do not provision secrets, activate routes, merge, or deploy without the required authorization.
+- No infrastructure, IAM, Cloudflare, AWS, secret, database, production route, provider activation, merge, or deployment changes occurred.
