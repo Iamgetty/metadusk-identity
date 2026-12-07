@@ -4,7 +4,7 @@ import { buildPersonaDatabaseVerificationInput, type PersonaCountryFieldMapping 
 import { createMtsCallbackStateToken } from './provider-callback-relay.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
-import { isMtsInitialLaunchCountry } from './mts-launch-countries.js';
+import { isMtsInitialLaunchCountry, type MtsInitialLaunchCountryCode } from './mts-launch-countries.js';
 
 export interface PersonaDatabaseTransactionSubmitter {
   (input: { transactionTypeId: string; referenceId: string; fields: Record<string, string> }, signal?: AbortSignal): Promise<void>;
@@ -37,7 +37,7 @@ const KINDS: readonly VerificationKind[] = ['government_id'];
  */
 export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOptions): ProviderAdapter & {
   readonly adapterKey: string;
-  readonly countryCodes: readonly string[];
+  readonly countryCodes: readonly MtsInitialLaunchCountryCode[];
   readonly productIds: readonly string[];
   readonly assuranceLevels: readonly string[];
   readonly status: 'enabled' | 'disabled';
@@ -56,7 +56,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
     throw new TypeError('The internal Persona adapter configuration is invalid.');
   }
 
-  const countryCodes = Object.freeze([mapping.countryCode]);
+  const countryCodes = Object.freeze([mapping.countryCode as MtsInitialLaunchCountryCode]);
   const productIds = Object.freeze([...options.productIds]);
   const assuranceLevels = Object.freeze([...options.assuranceLevels]);
   const status = options.status ?? 'disabled';
