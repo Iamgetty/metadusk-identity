@@ -18,7 +18,7 @@ import { OpenIdConnectServer } from './oidc-server.mjs';
 import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
-import { migrate } from './migrations.mjs';
+import { migrate, verifyMigrations } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerDatabaseAuthenticationServices } from './customer-database-authentication.mjs';
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
@@ -172,8 +172,21 @@ async function main() {
         process.env.IDENTITY_CUSTOMER_TENANT_ID) {
       throw new Error('Metadusk authority cannot load customer-owned identity or metadata providers.');
     }
-    if (mode !== 'postgres' || process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
-      throw new Error('Metadusk authority requires PostgreSQL persistence and explicit staging migrations.');
+    if (mode !== 'postgres') {
+      throw new Error('Metadusk authority requires PostgreSQL persistence or an explicitly configured first-party persistence provider.');
+    }
+    const databaseOwner = process.env.IDENTITY_DATABASE_OWNER ?? 'metadusk';
+    if (!['metadusk', 'customer'].includes(databaseOwner)) {
+      throw new Error('IDENTITY_DATABASE_OWNER must be metadusk or customer.');
+    }
+    if (databaseOwner === 'metadusk' && process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
+      throw new Error('Metadusk-owned staging persistence requires explicit IDENTITY_AUTO_MIGRATE=true.');
+    }
+    if (databaseOwner === 'customer' && process.env.IDENTITY_AUTO_MIGRATE === 'true') {
+      throw new Error('Customer-owned database migrations must be applied by the customer; runtime auto-migration is forbidden.');
+    }
+    if (databaseOwner === 'customer' && !process.env.IDENTITY_CUSTOMER_DATABASE_URL) {
+      throw new Error('Customer-owned first-party persistence requires IDENTITY_CUSTOMER_DATABASE_URL.');
     }
     if (!process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || !process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE) {
       throw new Error('Metadusk authority requires managed signing-key and distributed rate-limiter providers.');
@@ -197,9 +210,18 @@ async function main() {
   let pool = null;
   let persistence = null;
   if (mode === 'postgres') {
-    if (process.env.IDENTITY_AUTO_MIGRATE !== 'true') throw new Error('PostgreSQL development mode requires explicit IDENTITY_AUTO_MIGRATE=true; migrations are never run implicitly.');
-    pool = await createPostgresPool();
-    await migrate(pool);
+    const customerOwnedFirstParty = authority === 'metadusk' &&
+      process.env.IDENTITY_DATABASE_OWNER === 'customer';
+    if (customerOwnedFirstParty) {
+      pool = await createPostgresPool({ connectionString: process.env.IDENTITY_CUSTOMER_DATABASE_URL });
+      await verifyMigrations(pool);
+    } else {
+      if (process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
+        throw new Error('PostgreSQL development mode requires explicit IDENTITY_AUTO_MIGRATE=true; migrations are never run implicitly.');
+      }
+      pool = await createPostgresPool();
+      await migrate(pool);
+    }
     persistence = createPostgresPersistence(pool);
   }
 
