@@ -13,7 +13,7 @@ const body = Buffer.from(JSON.stringify({
       name: 'transaction.status-updated',
       'created-at': '2026-12-07T12:00:00.000Z',
       payload: { data: { type: 'transaction', attributes: {
-        status: 'approved', 'reference-id': 'opaque-callback-state-token',
+        status: 'approved', 'reference-id': 'A'.repeat(256),
       } } },
     },
   },
@@ -26,13 +26,14 @@ function signature(bytes: Uint8Array): string {
 
 test('authenticates exact raw bytes before returning a normalized event', () => {
   const event = authenticateAndNormalizePersonaWebhook(body, signature(body), secret, now);
-  assert.equal(event.verification.outcome, 'approved');
-  assert.equal(event.correlationId, 'opaque-callback-state-token');
+  assert.equal(event.status, 'approved');
+  assert.equal(event.stateToken, 'A'.repeat(256));
 });
 
 test('rejects altered bytes and invalid signatures', () => {
   const changed = Buffer.from(body);
-  changed[changed.length - 2] ^= 1;
+  const changedIndex = changed.length - 2;
+  changed[changedIndex] = changed[changedIndex]! ^ 1;
   assert.throws(() => authenticateAndNormalizePersonaWebhook(changed, signature(body), secret, now), PersonaWebhookAuthenticationError);
   assert.throws(() => authenticateAndNormalizePersonaWebhook(body, 'invalid', secret, now), PersonaWebhookAuthenticationError);
 });
