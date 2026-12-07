@@ -70,7 +70,7 @@ test('omits absent optional attributes rather than sending empty values', () => 
     },
     required: ['givenName', 'familyName', 'dateOfBirth'],
   });
-  assert.deepEqual(result.fields, {
+  assert.deepEqual({ ...result.fields }, {
     name_first: 'Ada',
     name_last: 'Byron',
     birthdate: '1815-12-10',
