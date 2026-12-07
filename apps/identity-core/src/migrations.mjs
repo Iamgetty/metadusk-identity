@@ -82,7 +82,7 @@ export async function migrate(pool) {
  */
 export async function verifyMigrations(pool) {
   const files = (await readdir(directory))
-    .filter((name) => /^\\d+_[a-z0-9_-]+\\.sql$/.test(name))
+    .filter((name) => /^\d+_[a-z0-9_-]+\.sql$/.test(name))
     .sort();
   const localVersions = new Set(files.map((file) => file.slice(0, -4)));
   const { rows } = await pool.query(
