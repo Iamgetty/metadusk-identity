@@ -23,14 +23,14 @@ sudo install -d -o root -g root -m 0700 /etc/metadusk-mts-staging
 sudo install -o root -g root -m 0600 /dev/null /etc/metadusk-mts-staging/runtime.env
 ```
 
-The file must contain verified DII OIDC issuer and audience metadata plus a coverage registry. Use the exact issuer, audience, and JWKS URI from the current DII deployment; do not guess them.
-
-Example shape only:
+The file must contain verified DII OIDC issuer and audience metadata plus a coverage registry. The current non-production DII deployment was checked on 2026-12-07: its discovery document reports the issuer below, the audience is the configured DII API audience, and the JWKS endpoint publishes Ed25519/EdDSA public keys. The MTS validator accepts this DII signing profile.
 
 ```dotenv
-METADUSK_OIDC_ISSUERS_JSON=[{"issuer":"https://verified-dii-issuer","audience":"verified-mts-audience","jwksUri":"https://verified-dii-jwks-uri"}]
+METADUSK_OIDC_ISSUERS_JSON=[{"issuer":"https://metadusk-identity.metadusk.workers.dev","audience":"metadusk-platform","jwksUri":"https://metadusk-identity.metadusk.workers.dev/oauth2/jwks"}]
 METADUSK_COVERAGE_REGISTRY_JSON={"version":"catalogue-only","entries":[]}
 ```
+
+This is an explicit trust relationship to the existing DII staging issuer. Do not add any production issuer or mark any country/product coverage live in this catalogue-only profile.
 
 Keep the values on one line. Do not put provider credentials, AWS credentials, callback secrets, or customer source-resolver configuration in this file. The launcher rejects provider-adapter configuration and live coverage.
 
