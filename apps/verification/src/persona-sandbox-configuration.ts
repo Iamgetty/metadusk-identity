@@ -80,7 +80,9 @@ function readCountry(value: unknown): PersonaSandboxCountryConfiguration {
       (typeof item.identifierType !== 'string' || !/^[A-Z][A-Z0-9_-]{1,31}$/.test(item.identifierType))) {
     throw new Error('Persona identifier mapping is invalid.');
   }
-  if (Object.prototype.hasOwnProperty.call(fieldsRecord, 'identifierValue') !== (item.identifierType !== undefined)) {
+  if (Object.prototype.hasOwnProperty.call(fieldsRecord, 'identifierValue') !== (item.identifierType !== undefined) ||
+      (Object.prototype.hasOwnProperty.call(fieldsRecord, 'identifierValue') &&
+        (!Array.isArray(item.required) || !item.required.includes('identifierValue')))) {
     throw new Error('Persona identifier mapping is incomplete.');
   }
   return {
