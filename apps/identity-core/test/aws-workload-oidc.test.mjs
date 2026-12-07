@@ -118,6 +118,37 @@ test('AWS workload OIDC publishes ES384 JWKS and issues narrowly scoped short-li
   }
 });
 
+test('root-only staging installer can read the UID-1000 0400 workload key only with explicit opt-in', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-root-installer-'));
+  chmodSync(directory, 0o700);
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const keyPath = join(directory, 'signing-key.pem');
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const env = {
+      IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+    };
+    const serviceUid = process.getuid();
+    assert.throws(() => createAwsWorkloadOidc({ env, uid: 0, serviceUid }), /owner-only/);
+    const service = createAwsWorkloadOidc({
+      env, uid: 0, serviceUid, allowRootReadServiceOwnedKey: true,
+    });
+    const token = service.issueIdentityKmsToken();
+    const [header, payload, signature] = token.split('.');
+    const jwk = createPublicKey(pair.privateKey).export({ format: 'jwk' });
+    assert.equal(JSON.parse(Buffer.from(header, 'base64url').toString('utf8')).alg, 'ES384');
+    assert.equal(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).sub, 'metadusk-dii-identity');
+    assert.equal(verify('sha384', Buffer.from(header + '.' + payload), {
+      key: createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363',
+    }, Buffer.from(signature, 'base64url')), true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('AWS workload OIDC refuses non-HTTPS issuers and unsafe key files', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-'));
   chmodSync(directory, 0o700);
