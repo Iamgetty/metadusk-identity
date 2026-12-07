@@ -6,7 +6,7 @@ import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { normalizeSmileIdCallback } from './smile-id-callback.js';
 import type { PersonaTransactionUpdate } from './persona-webhook-event.js';
 
-const MAX_STATE_TOKEN_CHARS = 8192;
+const MAX_STATE_TOKEN_CHARS = 2048;
 const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
 const MAX_CALLBACK_TIMEOUT_MS = 8_000;
 // Persona's webhook acknowledgement budget is five seconds. Keep its synchronous
