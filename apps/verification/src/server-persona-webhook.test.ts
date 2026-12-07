@@ -151,7 +151,7 @@ test('Persona webhook route relays a valid signed event through the injected tes
     const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'persona-signature': signed.signature },
-      body: signed.body,
+      body: new Uint8Array(signed.body),
     });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).status, 'accepted');
@@ -179,7 +179,7 @@ test('Persona webhook route returns retryable 503 when tenant delivery fails', a
     const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'persona-signature': signed.signature },
-      body: signed.body,
+      body: new Uint8Array(signed.body),
     });
     assert.equal(response.status, 503);
     assert.equal(response.headers.get('retry-after'), '2');
