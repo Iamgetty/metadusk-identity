@@ -23,9 +23,9 @@ async function cancelResponseBody(response) {
 async function readBoundedJsonResponse(response, maximumBytes = 4096) {
   const contentType = response.headers?.get?.('content-type') ?? '';
   const declaredLength = response.headers?.get?.('content-length');
-  if (!/^application\\/json(?:\\s*;|$)/i.test(contentType) ||
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType) ||
       (declaredLength !== null && declaredLength !== undefined &&
-        (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes)) ||
+        (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes)) ||
       !response.body || typeof response.body.getReader !== 'function') {
     await cancelResponseBody(response);
     throw new Error('Remote signing service returned an invalid response.');
