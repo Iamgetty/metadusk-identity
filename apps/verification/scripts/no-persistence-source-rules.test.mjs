@@ -24,7 +24,7 @@ test('rejects browser storage and queue mutations', () => {
 test('allows read-only access and parser socket cleanup in its designated module', () => {
   const readOnly = "import { readFileSync, openSync } from 'node:fs'; readFileSync('/etc/config'); openSync('/etc/config', constants.O_RDONLY);";
   assert.deepEqual(findPersistenceApiViolations(readOnly, 'src/config.ts'), []);
-  const parser = "function removeOwnedStaleSocket(path) { unlinkSync(path); }";
+  const parser = "function removeOwnedStaleSocket(path) { const socket = lstatSync(path); const uid = process.getuid(); if (!socket.isSocket() || socket.uid !== uid) throw new Error('unowned'); unlinkSync(path); }";
   assert.deepEqual(findPersistenceApiViolations(parser, 'src/evidence-parser-supervisor.ts'), []);
 });
 
@@ -54,14 +54,18 @@ test('allows filesystem fixtures only in test-suffixed source files', () => {
 });
 
 test('recognizes the parser cleanup exception using verifier-relative paths', () => {
-  const parser = "function removeOwnedStaleSocket(path) { unlinkSync(path); }";
+  const parser = "function removeOwnedStaleSocket(path) { const socket = lstatSync(path); const uid = process.getuid(); if (!socket.isSocket() || socket.uid !== uid) throw new Error('unowned'); unlinkSync(path); }";
   assert.deepEqual(findPersistenceApiViolations(parser, 'apps/verification/src/evidence-parser-supervisor.ts'), []);
+  assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { unlinkSync(path); }", 'apps/verification/src/evidence-parser-supervisor.ts').length > 0);
+  assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { const socket = lstatSync(path); unlinkSync(path); }", 'apps/verification/src/evidence-parser-supervisor.ts').length > 0);
+  assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { const socket = lstatSync(path); const uid = process.getuid(); if (!socket.isSocket()) throw new Error('not socket'); unlinkSync(path); }", 'apps/verification/src/evidence-parser-supervisor.ts').length > 0);
+  assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { const socket = lstatSync(path); const uid = process.getuid(); if (socket.uid !== uid) throw new Error('unowned'); unlinkSync(path); }", 'apps/verification/src/evidence-parser-supervisor.ts').length > 0);
   assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { unlinkSync(path); }", 'apps/verification/src/other.ts').length > 0);
 });
 
 
 test('recognizes typed TypeScript parser cleanup function signatures', () => {
-  const parser = "function removeOwnedStaleSocket(socketPath: string): void { unlinkSync(socketPath); }";
+  const parser = "function removeOwnedStaleSocket(socketPath: string): void { const socket = lstatSync(socketPath); const uid = process.getuid(); if (!socket.isSocket() || socket.uid !== uid) throw new Error('unowned'); unlinkSync(socketPath); }";
   assert.deepEqual(findPersistenceApiViolations(parser, 'src/evidence-parser-supervisor.ts'), []);
   assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(socketPath: string): void { unlinkSync(socketPath); }", 'src/other.ts').length > 0);
 });
