@@ -52,15 +52,7 @@ function signedPayload(stateToken: string): { body: Buffer; signature: string } 
   return { body, signature: `t=${timestamp},v1=${digest}` };
 }
 
-async function callbackRuntime(fetcher: typeof fetch): Promise<ProviderCallbackRelayRuntime> {
-  const now = Date.now();
-  const stateToken = createMtsCallbackStateToken(encryptionKey, {
-    callbackUrl: 'https://tenant-callback.example.test/events',
-    callbackSecret,
-    correlationId: 'test-correlation-01',
-    allowedCustomerCallbackHosts: ['tenant-callback.example.test'],
-    expiresAt: now + 60 * 60 * 1000,
-  }, now);
+function callbackRuntime(fetcher: typeof fetch): ProviderCallbackRelayRuntime {
   return {
     encryptionKey,
     personaWebhookSecrets: [webhookSecret],
@@ -86,7 +78,7 @@ test('Persona webhook route rejects non-POST methods', async () => {
 
 test('Persona webhook route authenticates raw bytes before attempting JSON parsing', async () => {
   let relayCalls = 0;
-  const relay = await callbackRuntime(async () => {
+  const relay = callbackRuntime(async () => {
     relayCalls += 1;
     return new Response(null, { status: 204 });
   });
