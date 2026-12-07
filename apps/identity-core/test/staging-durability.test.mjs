@@ -80,7 +80,7 @@ test('durable staging loads MFA encryption material from a protected owner-only 
   const path = join(directory, 'mfa-encryption-key');
   const encoded = Buffer.alloc(32, 11).toString('base64url');
   try {
-    writeFileSync(path, encoded + '\\n', { mode: 0o400 });
+    writeFileSync(path, encoded, { mode: 0o400 });
     chmodSync(path, 0o400);
     const env = { ...valid(), IDENTITY_MFA_ENCRYPTION_KEY: undefined, IDENTITY_MFA_ENCRYPTION_KEY_FILE: path };
     assert.deepEqual(validateDurableStagingEnvironment(env), { ok: true, errors: [] });
