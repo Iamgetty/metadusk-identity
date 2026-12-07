@@ -81,3 +81,9 @@ test('rejects browser origin-private file system write capabilities', () => {
   const source = "const root = await navigator.storage.getDirectory(); const writable = await fileHandle.createWritable();";
   assert.ok(findPersistenceApiViolations(source, 'src/bad.ts').length >= 2);
 });
+
+test('rejects Node filesystem descriptor writes without flagging network writes', () => {
+  const source = "import * as fs from 'node:fs'; fs.writeSync(fd, buffer); fs.promises.writeFile('/x', 'y');";
+  assert.ok(findPersistenceApiViolations(source, 'src/bad.ts').some(value => value.includes('descriptor write API')));
+  assert.deepEqual(findPersistenceApiViolations("socket.write(frame); response.write(payload);", 'src/network.ts'), []);
+});
