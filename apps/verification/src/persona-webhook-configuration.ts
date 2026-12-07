@@ -52,7 +52,7 @@ export function loadPersonaWebhookConfiguration(path: string): PersonaWebhookCon
   }
   const secrets = [record.currentSecret, record.previousSecret].filter((value): value is string => typeof value === 'string');
   if (secrets.some(secret => Buffer.byteLength(secret) < 32 || Buffer.byteLength(secret) > 512 ||
-      /[\\u0000-\\u001f\\u007f]/.test(secret)) ||
+      /[\u0000-\u001f\u007f]/.test(secret)) ||
       new Set(secrets).size !== secrets.length) {
     throw new Error('Persona webhook signing secrets are invalid.');
   }
