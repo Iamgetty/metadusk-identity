@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 
-const ACTIONS = new Set([
+export const TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS = Object.freeze([
   'authentication_login',
   'authentication_mfa',
   'password_reset_request',
@@ -24,6 +24,8 @@ const ACTIONS = new Set([
   'account_deletion_request',
   'account_deletion_cancel',
 ]);
+
+const ACTIONS = new Set(TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS);
 
 function decodeHmacKey(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
