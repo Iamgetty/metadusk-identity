@@ -69,3 +69,15 @@ test('recognizes typed TypeScript parser cleanup function signatures', () => {
   assert.deepEqual(findPersistenceApiViolations(parser, 'src/evidence-parser-supervisor.ts'), []);
   assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(socketPath: string): void { unlinkSync(socketPath); }", 'src/other.ts').length > 0);
 });
+
+test('rejects computed filesystem mutation methods and alternate runtime persistence APIs', () => {
+  const computed = "const fs = require('node:fs'); fs['writeFileSync']('/x', 'y'); fs.promises['appendFile']('/x', 'y');";
+  assert.ok(findPersistenceApiViolations(computed, 'src/bad.ts').length >= 2);
+  const alternateRuntimes = "Deno.writeFile('/x', data); Bun.write('/x', data); Deno.remove('/x');";
+  assert.ok(findPersistenceApiViolations(alternateRuntimes, 'src/bad.ts').length >= 3);
+});
+
+test('rejects browser origin-private file system write capabilities', () => {
+  const source = "const root = await navigator.storage.getDirectory(); const writable = await fileHandle.createWritable();";
+  assert.ok(findPersistenceApiViolations(source, 'src/bad.ts').length >= 2);
+});
