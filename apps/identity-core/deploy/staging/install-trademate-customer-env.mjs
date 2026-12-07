@@ -58,8 +58,15 @@ function validateCustomerSecret(secret, accessAudience) {
   }
   const totpKey = secret.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY.trim();
   if (!/^[0-9a-fA-F]{64}$/.test(totpKey)) throw new Error('TradeMate TOTP encryption key is malformed.');
+  const rateLimitHmacKey = typeof secret.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY === 'string'
+    ? secret.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY.trim() : '';
+  if (!/^[A-Za-z0-9_-]{43}$/.test(rateLimitHmacKey) ||
+      Buffer.from(rateLimitHmacKey, 'base64url').length !== 32 ||
+      Buffer.from(rateLimitHmacKey, 'base64url').toString('base64url') !== rateLimitHmacKey) {
+    throw new Error('TradeMate customer rate-limit HMAC key is missing or malformed.');
+  }
   if (!/^[A-Za-z0-9_-]{20,256}$/.test(accessAudience)) throw new Error('Cloudflare Access audience is missing or malformed.');
-  return { databaseUrl, totpKey, accessAudience };
+  return { databaseUrl, totpKey, rateLimitHmacKey, accessAudience };
 }
 
 function defaultCredentialProvider({ env, fetchImpl }) {
@@ -132,6 +139,7 @@ export async function installTradeMateCustomerEnv({
   const output = [
     'TRADEMATE_IDENTITY_DATABASE_URL=' + values.databaseUrl,
     'IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY=' + values.totpKey,
+    'TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY=' + values.rateLimitHmacKey,
     'IDENTITY_AWS_WORKLOAD_ACCESS_AUD=' + values.accessAudience,
     '',
   ].join('\n');
@@ -150,7 +158,7 @@ export async function installTradeMateCustomerEnv({
   } finally {
     remove(tempDirectory, { recursive: true, force: true });
   }
-  return Object.freeze({ path: customerEnvFile, fields: 3 });
+  return Object.freeze({ path: customerEnvFile, fields: 4 });
 }
 
 if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).href) {
