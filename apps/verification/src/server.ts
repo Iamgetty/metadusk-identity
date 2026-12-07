@@ -426,6 +426,73 @@ async function route(
   const method = request.method ?? 'GET';
   const url = new URL(request.url ?? '/', 'http://localhost');
 
+  if (url.pathname === '/internal/persona/webhooks') {
+    if (method !== 'POST') {
+      closeRejectedRequest(request, response);
+      response.setHeader('allow', 'POST');
+      sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for webhook delivery.', requestId: id } });
+      return;
+    }
+    if (productionNoPersistence || !callbackRelay?.personaWebhookSecrets?.length) {
+      closeRejectedRequest(request, response);
+      sendError(response, 503, 'webhook_unavailable', 'Webhook delivery is not enabled for this service instance.', id);
+      return;
+    }
+    if (activeProviderCallbacks >= MAX_ACTIVE_PROVIDER_CALLBACKS) {
+      response.setHeader('retry-after', '1');
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'webhook_capacity_reached', 'Webhook processing is temporarily busy.', id);
+      return;
+    }
+    activeProviderCallbacks += 1;
+    let rawBody: Buffer | undefined;
+    const abortController = new AbortController();
+    const abortOnRequest = () => abortController.abort();
+    const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
+    request.once('aborted', abortOnRequest);
+    response.once('close', abortOnResponseClose);
+    try {
+      try {
+        rawBody = await readRawJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
+        verifyPersonaWebhookSignature(
+          rawBody,
+          request.headers['persona-signature'],
+          callbackRelay.personaWebhookSecrets,
+        );
+      } catch (error) {
+        closeRejectedRequest(request, response);
+        const tooLarge = error instanceof RequestBodyTooLargeError;
+        sendError(response, tooLarge ? 413 : 401, tooLarge ? 'webhook_too_large' : 'webhook_unauthenticated',
+          'The webhook could not be authenticated.', id);
+        return;
+      }
+      try {
+        const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody)) as unknown;
+        const update = normalizePersonaTransactionWebhook(payload);
+        await relayPersonaTransactionUpdate(callbackRelay.encryptionKey, update, {
+          signal: abortController.signal,
+          ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
+        });
+        if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
+      } catch (error) {
+        if (!response.destroyed) {
+          if (error instanceof CustomerCallbackDeliveryError) {
+            response.setHeader('retry-after', '2');
+            sendError(response, 503, 'webhook_delivery_unavailable', 'The notification destination is temporarily unavailable.', id);
+          } else {
+            sendError(response, 400, 'invalid_webhook', 'The webhook could not be processed.', id);
+          }
+        }
+      }
+    } finally {
+      rawBody?.fill(0);
+      request.removeListener('aborted', abortOnRequest);
+      response.removeListener('close', abortOnResponseClose);
+      activeProviderCallbacks -= 1;
+    }
+    return;
+  }
+
   const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,8192})$/.exec(url.pathname);
   if (providerCallbackMatch) {
     if (method !== 'POST') {
