@@ -371,3 +371,86 @@ export async function relayProviderCallback(
     state.callbackUrl = '';
   }
 }
+
+
+import type { PersonaTransactionUpdate } from './persona-webhook-event.js';
+
+/** Relay an authenticated Persona transaction update using its encrypted reference_id. */
+export async function relayPersonaTransactionUpdate(
+  encryptionKeyBytes: Uint8Array,
+  update: PersonaTransactionUpdate,
+  options: { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal } = {},
+): Promise<{ delivered: true; eventId: string }> {
+  const now = options.now ?? Date.now;
+  const currentTime = now();
+  if (!Number.isSafeInteger(currentTime) || !update ||
+      !/^[a-f0-9]{64}$/.test(update.eventId) ||
+      !Number.isFinite(Date.parse(update.occurredAt)) ||
+      !['created', 'approved', 'declined', 'needs_review', 'errored'].includes(update.status)) {
+    throw new ProviderCallbackRelayError();
+  }
+  const eventTime = Date.parse(update.occurredAt);
+  if (eventTime > currentTime + 5 * 60 * 1000 || currentTime - eventTime > 24 * 60 * 60 * 1000) {
+    throw new ProviderCallbackRelayError();
+  }
+
+  const state = decryptStateToken(encryptionKeyBytes, update.stateToken, currentTime);
+  let body: Buffer | undefined;
+  try {
+    const outcome: MtsVerificationEvent['verification']['outcome'] =
+      update.status === 'created' ? 'pending' :
+      update.status === 'approved' ? 'approved' :
+      update.status === 'declined' ? 'rejected' :
+      update.status === 'needs_review' ? 'review_required' : 'inconclusive';
+    const event: MtsVerificationEvent = Object.freeze({
+      apiVersion: 'v1',
+      eventId: update.eventId,
+      type: 'verification.updated',
+      occurredAt: new Date(eventTime).toISOString(),
+      correlationId: state.correlationId,
+      verification: Object.freeze({
+        status: update.status === 'created' ? 'processing' : 'completed',
+        outcome,
+        checks: Object.freeze([]),
+      }),
+    });
+    body = Buffer.from(JSON.stringify(event), 'utf8');
+    if (body.byteLength > MAX_CALLBACK_BODY_BYTES) throw new ProviderCallbackRelayError();
+    const timestamp = new Date(currentTime).toISOString();
+    const signature = createHmac('sha256', state.callbackSecret)
+      .update(timestamp).update('.').update(body).digest('base64');
+    const url = new URL(state.callbackUrl);
+    const headers = {
+      'content-type': 'application/json',
+      'x-metadusk-event-id': event.eventId,
+      'x-metadusk-event-timestamp': timestamp,
+      'x-metadusk-event-signature': signature,
+    };
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS)])
+      : AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS);
+    try {
+      if (options.fetcher) {
+        const response = await options.fetcher(url, {
+          method: 'POST', headers, body: body as unknown as BodyInit, signal, redirect: 'error', cache: 'no-store',
+        });
+        await response.body?.cancel().catch(() => undefined);
+        if (!response.ok) throw new CustomerCallbackDeliveryError();
+      } else {
+        await postPinnedCallback(url, body, headers, signal);
+      }
+    } catch {
+      throw new CustomerCallbackDeliveryError();
+    }
+    return { delivered: true, eventId: event.eventId };
+  } catch (error) {
+    if (error instanceof CustomerCallbackDeliveryError) throw error;
+    if (error instanceof ProviderCallbackRelayError) throw error;
+    throw new ProviderCallbackRelayError();
+  } finally {
+    body?.fill(0);
+    state.callbackSecret = '';
+    state.correlationId = '';
+    state.callbackUrl = '';
+  }
+}
