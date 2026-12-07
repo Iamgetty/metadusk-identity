@@ -276,3 +276,9 @@ No numbered acceptance item is marked complete solely because synthetic code tes
 - The current branch contains the TradeMate PostgreSQL rate-limiter and metadata adapters plus their tests. Reviewed source deltas include explicit PostgreSQL TLS server-name support and metadata readiness checks for all six required tables. The customer-owned metadata/OAuth contract is maintained in the current provider interfaces and versioned tests.
 - The old Lambda/SigV4 gateway and long-lived AWS-key approach remain excluded, consistent with the unified PR architecture. The historical source ancestry is identified; full semantic review of every historical file and all excluded paths remains part of independent PR review.
 - No provider/country route was activated, no AWS resource or secret was changed, and no production DII customer cutover was performed.
+## 2026-12-07 — Cloudflare signer secret audit
+
+- Read-only Cloudflare control-plane inspection confirms the `metadusk-identity` Worker has the `DII_BACKEND` and `MTS_BACKEND` VPC service bindings and the `metadusk` workers.dev subdomain.
+- The Worker secret-binding API currently returns an empty list. In particular, `MDI_SIGNING_KEYS_JSON` and `MDI_SIGNER_SHARED_SECRET` are not provisioned. Therefore the newly deployed internal Ed25519 signing handler is present in code but is not operationally configured; `/internal/signing/v1/health` cannot report ready and remote signing must remain unavailable.
+- The DII remote-signing client separately requires `IDENTITY_SIGNER_URL`, `IDENTITY_SIGNER_SHARED_SECRET`, and `IDENTITY_SIGNING_PUBLIC_KEYS_JSON` in the DII backend runtime. No production DII runtime exists yet to receive that matching configuration. Do not configure only the Worker side.
+- No secret values were created, read, printed, rotated, or changed. No private key was generated or placed in Git. This is an explicit readiness finding, not a production launch claim.
