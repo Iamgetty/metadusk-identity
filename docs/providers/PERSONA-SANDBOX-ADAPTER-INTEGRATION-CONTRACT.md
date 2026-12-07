@@ -439,3 +439,34 @@ these tests use NODE_ENV=test only. No secrets, provider calls, webhook delivery
 activation, deployment or merge occurred. All eight Persona country adapters
 remain disabled. Stateless delivery remains at-least-once/best-effort; customer
 systems must deduplicate by stable event ID and reject stale event timestamps.
+
+
+## Latest automated validation supersedes earlier test-pending notes (7 December 2026)
+
+The focused Node 24 GitHub Actions workflow completed successfully on source
+head `3005f74bde19d0a157988db672d574770e29a984` (run `47924694409`). TypeScript
+typecheck passed, as did the no-persistence checks, compilation and complete
+verification-service test step. The job log reports **242 tests passed, 0 failed,
+0 cancelled, 0 skipped**. This includes the Persona country-readiness,
+configuration, adapter, transaction-client, database-field mapping, webhook
+authentication/configuration, callback-runtime and HTTP webhook integration
+tests, alongside the existing verification-service regression suite.
+
+This result supersedes earlier checkpoint statements in this document that
+those tests had not yet been executed. It establishes only automated local-code
+validation. It does not establish a live Persona API call, sandbox entitlement,
+transaction-type correctness, eight-country coverage, accepted
+`reference_id` constraints, real webhook delivery, real identity matching,
+production readiness or deployment.
+
+The identifier mapping hardening in this validated head now rejects a mapped
+identifier unless exactly one submitted identifier matches the configured
+identifier type and issuing country. Configuration also requires a mapped
+identifier to be explicitly included in the required-field list. A missing or
+ambiguous identifier therefore fails closed.
+
+All eight country adapters remain hard-disabled in runtime composition. No
+Persona API key or webhook secret has been provisioned; no provider or customer
+callback network request has been made; no country has been qualified; and no
+PR has been merged or deployment performed. The next gate remains an explicitly
+authorized, controlled sandbox compatibility exercise, not activation.
