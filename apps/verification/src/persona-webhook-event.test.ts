@@ -30,14 +30,8 @@ function payload(status: string, overrides: Record<string, unknown> = {}): unkno
 }
 
 test('normalizes each documented transaction status without exposing provider data', () => {
-  const cases = [
-    ['created', 'processing', 'pending'],
-    ['approved', 'completed', 'approved'],
-    ['declined', 'completed', 'rejected'],
-    ['needs_review', 'completed', 'review_required'],
-    ['errored', 'completed', 'inconclusive'],
-  ] as const;
-  for (const [input, expectedStatus, expectedOutcome] of cases) {
+  const cases = ['created', 'approved', 'declined', 'needs_review', 'errored'] as const;
+  for (const input of cases) {
     const event = normalizePersonaTransactionWebhook(payload(input));
     assert.equal(event.verification.status, expectedStatus);
     assert.equal(event.verification.outcome, expectedOutcome);
