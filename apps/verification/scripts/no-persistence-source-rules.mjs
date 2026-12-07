@@ -27,10 +27,10 @@ function functionBody(source, functionName) {
 }
 
 function hasOwnedSocketRemovalGuards(body) {
-  return /\\blstatSync\\s*\\(/.test(body) &&
-    /\\.isSocket\\s*\\(\\s*\\)/.test(body) &&
-    /\\bprocess\\.getuid\\s*\\(\\s*\\)/.test(body) &&
-    /\\.uid\\s*!==?\\s*uid\\b/.test(body);
+  return /\blstatSync\s*\(/.test(body) &&
+    /\.isSocket\s*\(\s*\)/.test(body) &&
+    /\bprocess\.getuid\s*\(\s*\)/.test(body) &&
+    /\.uid\s*!==?\s*uid\b/.test(body);
 }
 
 export function findPersistenceApiViolations(source, relativePath = '<source>') {
