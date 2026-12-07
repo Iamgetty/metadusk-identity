@@ -712,3 +712,12 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Fix commits: `77f625265bb2f9bdd5d43893a7fba8c88181ffca` and `a0f51d22e4a29c4b27f2d522c7aabf5495973dc7`.
 - The new source commits should trigger the focused feature workflow. Exact-head validation remains pending; check Actions for the latest head before claiming a result.
 - All eight country adapters remain disabled. No provider credential, webhook secret, provider network call, customer callback, database, IAM, Cloudflare, AWS, PR, merge, or deployment change occurred.
+
+
+### Node 24 test-stage findings and focused corrections — 2026-12-07
+- Run `47924078857` checked out exact head `a0f51d22e4a29c4b27f2d522c7aabf5495973dc7`. Node 24 TypeScript typecheck passed. The no-persistence/build/test step reached the serial test suite: 241 tests, 239 passed, 2 failed.
+- Failure 1 was a test assertion comparing a null-prototype field record directly with a normal object. The adapter intentionally uses a null-prototype record; the assertion now compares a shallow ordinary-object view while retaining the explicit null-prototype assertion in the primary mapping test.
+- Failure 2 exposed a real fail-open mapping edge: when `identifierValue` was mapped but no unique identifier matched the configured type and issuing country, the value was silently omitted if not separately listed as required. The builder now fails closed whenever an identifier field is mapped but does not resolve exactly once. Sandbox configuration now also requires a mapped identifier to appear in the explicit required-field list.
+- Added regression tests for the null-prototype assertion and required identifier mapping. Source/test commits: `ee38dced90a6f450636740ac7f4e1e719222acbd`, `4ff2bb2e44cf9fb66db46911bcf4419938914afd`, `a929a53c36bcb3793dfbec3428280b91b11ec2b6`, `3005f74bde19d0a157988db672d574770e29a984`.
+- Latest focused workflow run `47924694409` checks out exact head `3005f74bde19d0a157988db672d574770e29a984`; it was in progress when recorded. No post-fix typecheck or test pass is claimed.
+- All eight country adapters remain disabled. No Persona credential, webhook secret, provider request, customer callback, database, infrastructure, IAM, Cloudflare, AWS, PR, merge, or deployment change occurred.
