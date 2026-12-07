@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+const stateToken = 'A'.repeat(256);
 import { normalizePersonaTransactionWebhook, PersonaWebhookEventError } from './persona-webhook-event.js';
 
 function payload(status: string, overrides: Record<string, unknown> = {}): unknown {
@@ -16,7 +18,7 @@ function payload(status: string, overrides: Record<string, unknown> = {}): unkno
             id: 'txn_private_upstream_id',
             attributes: {
               status,
-              'reference-id': 'opaque-callback-state-token',
+              'reference-id': stateToken,
               fields: { name_first: { type: 'string', value: 'Private' } },
             },
           },
@@ -68,6 +70,10 @@ test('rejects missing, malformed or oversized correlation references and timesta
   const malformedReference = payload('approved') as { data: { attributes: { payload: { data: { attributes: Record<string, unknown> } } } } };
   malformedReference.data.attributes.payload.data.attributes['reference-id'] = 'bad/value';
   assert.throws(() => normalizePersonaTransactionWebhook(malformedReference), PersonaWebhookEventError);
+
+  const oversizedReference = payload('approved') as { data: { attributes: { payload: { data: { attributes: Record<string, unknown> } } } } };
+  oversizedReference.data.attributes.payload.data.attributes['reference-id'] = 'A'.repeat(8193);
+  assert.throws(() => normalizePersonaTransactionWebhook(oversizedReference), PersonaWebhookEventError);
 
   assert.throws(() => normalizePersonaTransactionWebhook(payload('approved', { 'created-at': 'not-a-date' })), PersonaWebhookEventError);
 });
