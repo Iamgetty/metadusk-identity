@@ -177,11 +177,11 @@ class InvalidRequestBodyError extends Error {}
 
 async function readRawJsonBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const contentType = request.headers['content-type'];
-  if (typeof contentType !== 'string' || !/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
+  if (typeof contentType !== 'string' || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
     throw new InvalidRequestBodyError();
   }
   const contentLength = request.headers['content-length'];
-  if (contentLength !== undefined && (!/^\\d+$/.test(contentLength) || Number(contentLength) > maxBytes)) {
+  if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes)) {
     throw new RequestBodyTooLargeError();
   }
   const chunks: Buffer[] = [];
