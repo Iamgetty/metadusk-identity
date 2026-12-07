@@ -103,7 +103,9 @@ export function buildPersonaDatabaseVerificationInput(
 
   // If the supplied profile includes an address, require the configured mapping
   // to include its country to prevent sending ambiguous address components.
-  if (profile.address && !mapping.fields.addressCountryCode) throw new PersonaFieldMappingError();
+  if (profile.address && (!mapping.fields.addressCountryCode || profile.address.countryCode !== mapping.countryCode)) {
+    throw new PersonaFieldMappingError();
+  }
 
   return {
     transactionTypeId: mapping.transactionTypeId,
