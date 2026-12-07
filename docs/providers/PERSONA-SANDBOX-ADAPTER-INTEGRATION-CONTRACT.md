@@ -386,3 +386,36 @@ composed. The common verification runtime receives the provider-neutral tenant
 registry. This prepares the existing async request path to generate tenant-bound
 callback state for any approved provider, while the Persona webhook ingress is
 still not implemented and all Persona adapters remain disabled.
+
+
+### Dedicated Persona webhook ingress checkpoint (7 December 2026)
+
+The MTS HTTP server now has a dedicated POST endpoint at
+/internal/persona/webhooks. It is separate from the legacy Smile ID callback
+path. When the explicit METADUSK_PERSONA_WEBHOOK_CONFIG_FILE is supplied, the
+server loads the protected current/previous Persona signing secrets and
+requires the provider-neutral tenant callback registry, MTS callback origin
+and callback-state encryption key. Without that configuration the endpoint
+returns unavailable and does not consume the request body.
+
+The ingress enforces a 64 KiB streaming body limit, requires JSON content type,
+verifies Persona-Signature against the untouched raw bytes before parsing,
+normalizes only transaction.status-updated events, decrypts the encrypted
+reference_id callback state and relays only the normalized MTS verification
+event. The customer relay has a three-second timeout, below Persona's
+five-second acknowledgement budget. Delivery failures return a retryable 503;
+invalid signatures or event payloads fail closed. Raw request buffers are
+cleared after handling. No provider payload or identity fields are forwarded.
+
+The existing strict production no-persistence launch gate remains in force:
+production-mode requests to callback ingress are rejected, just as the existing
+provider callback relay is. Explicit local test/development or separately
+approved isolated staging is required for controlled endpoint tests. No
+Persona secrets have been provisioned, no webhook has been received, no
+provider calls have been made, and no tests or CI runs have been confirmed.
+
+This is best-effort, stateless delivery, not exactly-once delivery. Persona may
+retry and reorder events; MTS maintains no durable event ledger. Tenant systems
+must deduplicate using the stable event ID and reject stale event times. The
+route does not enable any Persona country adapter. All eight country adapters
+remain disabled pending independent country and provider qualification.
