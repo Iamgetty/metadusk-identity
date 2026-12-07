@@ -134,4 +134,29 @@ test('remote signer bounds and validates untrusted Worker response bodies', asyn
   });
   assert.equal(await rejectedContentType.healthCheck(), false);
   assert.equal(rejectedBodyCancelled, true);
+
+  for (const invalidLength of ['unknown', '-1', '4097']) {
+    const invalidLengthProvider = createCloudflareRemoteSigningKeyProvider({
+      env,
+      fetchImpl: async () => new Response('{}', {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'content-length': invalidLength },
+      }),
+    });
+    assert.equal(await invalidLengthProvider.healthCheck(), false);
+  }
+
+  let streamCancelled = false;
+  const interruptedStream = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'));
+        controller.error(new Error('private stream detail'));
+      },
+      cancel() { streamCancelled = true; },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  });
+  assert.equal(await interruptedStream.healthCheck(), false);
+  assert.equal(streamCancelled, false);
 });
