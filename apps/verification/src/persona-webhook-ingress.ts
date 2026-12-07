@@ -1,6 +1,6 @@
 import { verifyPersonaWebhookSignature } from './persona-webhook-signature.js';
 import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
-import type { MtsVerificationEvent } from './provider-callback-relay.js';
+import type { PersonaTransactionUpdate } from './persona-webhook-event.js';
 
 export class PersonaWebhookAuthenticationError extends Error {
   constructor() {
@@ -18,7 +18,7 @@ export function authenticateAndNormalizePersonaWebhook(
   signatureHeader: string,
   webhookSecret: string | Uint8Array,
   nowSeconds = Math.floor(Date.now() / 1000),
-): MtsVerificationEvent {
+): PersonaTransactionUpdate {
   if (!verifyPersonaWebhookSignature(rawBody, signatureHeader, webhookSecret, nowSeconds)) {
     throw new PersonaWebhookAuthenticationError();
   }
