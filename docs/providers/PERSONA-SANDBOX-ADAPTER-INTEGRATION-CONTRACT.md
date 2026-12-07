@@ -57,6 +57,12 @@ Therefore, a Persona transaction adapter must not be implemented by guessing the
 
 This is a real implementation dependency, not a Persona credential issue. Do not enable or advertise Persona database verification until this input contract exists and is tested.
 
+## Implementation checkpoint (7 December 2026)
+
+- The request-scoped identity profile is validated by MTS before adapter use.
+- Country mappings now require an explicit identifier type whenever an identifier field is configured. The value is selected only when exactly one submitted identifier matches both that type and the approved issuing country; ambiguous or mismatched values fail closed. Unit tests cover mixed identifiers and duplicate matches, but have not yet been executed in CI.
+- Persona's current Create Transaction reference confirms `POST https://api.withpersona.com/api/v1/transactions`, Bearer API-key authentication, and an optional `Idempotency-Key` header. This confirms the API transport shape, not the sandbox account's entitlement, configured transaction type, accepted reference-id constraints, webhook behavior, or country match quality.
+
 ## Required implementation
 
 1. **Configuration**
@@ -75,7 +81,7 @@ This is a real implementation dependency, not a Persona credential issue. Do not
 
 3. **Server-to-server transport and transaction handling**
    - Fixed HTTPS destination, pinned/allowlisted transport, no redirects, bounded request/response sizes, strict timeouts and cancellation.
-   - Use the documented Transactions API; do not use Inquiry creation, hosted links, embedded flows or SDKs.
+   - Use `POST https://api.withpersona.com/api/v1/transactions` with server-held Bearer API-key authentication and a reviewed idempotency key; do not use Inquiry creation, hosted links, embedded flows or SDKs.
    - Validate the transaction response schema and correlate only through the opaque reference.
    - A created transaction, accepted request, unknown status, timeout, missing result or errored status is never approval.
    - Normalize only explicitly documented terminal statuses. needs_review remains review, not approval.
