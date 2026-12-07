@@ -14,7 +14,7 @@ const persistentStorePatterns = [
 ];
 
 function functionBody(source, functionName) {
-  const declaration = new RegExp('function\\s+' + functionName + '\\s*\\([^)]*\\)\\s*\\{');
+  const declaration = new RegExp('function\\s+' + functionName + '\\s*\\([^)]*\\)\\s*(?::\\s*[^\\{]+)?\\{');
   const match = declaration.exec(source);
   if (!match) return null;
   const open = source.indexOf('{', match.index);
