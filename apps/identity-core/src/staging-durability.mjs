@@ -1,4 +1,6 @@
 import { Buffer } from 'node:buffer';
+import { lstatSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 
 const required = (env, name) => typeof env[name] === 'string' && env[name].trim().length > 0;
 const decodeKey = value => {
@@ -6,6 +8,26 @@ const decodeKey = value => {
   const decoded = Buffer.from(value, 'base64url');
   return decoded.length === 32 && decoded.toString('base64url') === value ? decoded : null;
 };
+
+export function loadMfaEncryptionKey(env = process.env) {
+  if (required(env, 'IDENTITY_MFA_ENCRYPTION_KEY') && required(env, 'IDENTITY_MFA_ENCRYPTION_KEY_FILE')) {
+    throw new TypeError('Configure either the MFA encryption key or its protected file, not both.');
+  }
+  if (required(env, 'IDENTITY_MFA_ENCRYPTION_KEY_FILE')) {
+    const path = env.IDENTITY_MFA_ENCRYPTION_KEY_FILE;
+    if (!isAbsolute(path)) throw new TypeError('The MFA encryption key file path must be absolute.');
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink() || !stat.isFile() || (stat.mode & 0o077) !== 0) {
+      throw new TypeError('The MFA encryption key file must be a regular owner-only file.');
+    }
+    const key = decodeKey(readFileSync(path, 'utf8').trim());
+    if (!key) throw new TypeError('The MFA encryption key file must contain a canonical 32-byte base64url key.');
+    return key;
+  }
+  const key = decodeKey(env.IDENTITY_MFA_ENCRYPTION_KEY);
+  if (!key) throw new TypeError('IDENTITY_MFA_ENCRYPTION_KEY must be a canonical 32-byte base64url key.');
+  return key;
+}
 
 /**
  * Durable first-party staging is deliberately opt-in and customer-database-owned.
@@ -30,7 +52,7 @@ export function validateDurableStagingEnvironment(env = process.env) {
   if (!required(env, 'IDENTITY_SIGNING_KEY_PROVIDER_MODULE')) errors.push('A durable signing-key provider is required.');
   if (!required(env, 'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE')) errors.push('A distributed account-security rate limiter is required.');
   if (!required(env, 'IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE')) errors.push('A first-party email delivery provider is required for recovery.');
-  if (!decodeKey(env.IDENTITY_MFA_ENCRYPTION_KEY)) errors.push('IDENTITY_MFA_ENCRYPTION_KEY must be a canonical 32-byte base64url key.');
+  try { loadMfaEncryptionKey(env).fill(0); } catch { errors.push('A protected canonical 32-byte MFA encryption key is required.'); }
   if (env.IDENTITY_CUSTOMER_PROVIDER_MODULE || env.IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE ||
       env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE || env.IDENTITY_CUSTOMER_TENANT_ID) {
     errors.push('First-party durable staging cannot load delegated customer identity or metadata adapters.');
