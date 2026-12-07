@@ -493,7 +493,7 @@ async function route(
     return;
   }
 
-  const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,8192})$/.exec(url.pathname);
+  const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
   if (providerCallbackMatch) {
     if (method !== 'POST') {
       closeRejectedRequest(request, response);
