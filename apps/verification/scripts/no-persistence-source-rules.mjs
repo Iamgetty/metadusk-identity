@@ -26,11 +26,21 @@ function functionBody(source, functionName) {
   return null;
 }
 
+function hasOwnedSocketRemovalGuards(body) {
+  return /\\blstatSync\\s*\\(/.test(body) &&
+    /\\.isSocket\\s*\\(\\s*\\)/.test(body) &&
+    /\\bprocess\\.getuid\\s*\\(\\s*\\)/.test(body) &&
+    /\\.uid\\s*!==?\\s*uid\\b/.test(body);
+}
+
 export function findPersistenceApiViolations(source, relativePath = '<source>') {
   const violations = [];
   const parserSocketModule = relativePath.endsWith('/src/evidence-parser-supervisor.ts') || relativePath === 'src/evidence-parser-supervisor.ts';
   const testOnlySource = /\.test\.(?:[cm]?js|tsx?)$/.test(relativePath);
-  const cleanupBody = parserSocketModule ? functionBody(source, 'removeOwnedStaleSocket') : null;
+  const candidateCleanupBody = parserSocketModule ? functionBody(source, 'removeOwnedStaleSocket') : null;
+  const cleanupBody = candidateCleanupBody !== null && hasOwnedSocketRemovalGuards(candidateCleanupBody)
+    ? candidateCleanupBody
+    : null;
   for (const api of filesystemWriteApis) {
     const aliases = new Set([api]);
     const aliasPatterns = [
