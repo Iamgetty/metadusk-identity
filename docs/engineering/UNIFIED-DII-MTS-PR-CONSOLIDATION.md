@@ -639,3 +639,17 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Obtain independent security/privacy review, operational recovery/rotation evidence, legal/privacy acceptance, and explicit written production authorization.
 - No AWS/Cloudflare/IAM/DNS/secret mutation, provider activation, paid resource, deployment, merge, or original-PR closure was performed in this batch.
 - DII remains database-optional; PostgreSQL is customer-owned and opt-in. MTS remains stateless and database-free.
+
+
+## 2026-12-07 — MTS zero-persistence scanner hardening
+
+### Implemented
+- Hardened the MTS source scanner's parser-socket cleanup exception: the exception remains limited to the designated parser module and now requires explicit lstatSync, socket-type, process-UID and owner-UID checks before unlinking.
+- Added regression cases for missing ownership/type checks and incorrect module/function scope.
+- Extended source scanning to reject computed filesystem mutation calls (including quoted property access), Deno file mutation APIs, Bun file writes, and browser Origin Private File System writable capabilities.
+- Added regression tests for these alternate persistence paths. No MTS runtime persistence, database, cache, queue, infrastructure or deployment was introduced.
+
+### Exact-head validation
+- Commit 4af7a0324da2d5030cc01a585feabf17e0993510 passed Verification Platform CI run 47891277906 (all 12 jobs successful) and staging runtime smoke run 47891277918 (both jobs successful).
+- The additional scanner coverage was committed in fa5ce472091c96299976b63ed6d2224e51ca48e3 and fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127. At this ledger update, no workflow run or combined status had yet been returned for the latest source head fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127; its CI remains unverified.
+- No independent security approval, merge, production deployment, provider activation, Cloudflare/AWS mutation, secret or IAM change occurred. PR #141 remains open and unmerged.
