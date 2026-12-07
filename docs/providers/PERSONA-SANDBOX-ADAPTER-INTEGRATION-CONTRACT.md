@@ -84,9 +84,9 @@ This is a real implementation dependency, not a Persona credential issue. Do not
 
 6. **Qualification and release**
    - Unit tests: config validation, country/field policy, request minimization, transport allowlist, response schema, timeout/cancellation, body limits, secret scrubbing, webhook signature/rotation, timestamp skew, malformed/unknown events, status mapping, tenant isolation and duplicate/out-of-order delivery.
-   - Sandbox qualification must exercise a genuine server-to-server database check and signed result callback. Keep redacted evidence only.
-   - Confirm the sandbox plan supports API-only Transactions, database verification, the required countries and no-fallback configuration with Persona support/account configuration.
-   - Never use Persona's sandbox debug: passed/failed field as evidence of a real database match. It is an explicit synthetic test override.
+   - Sandbox qualification can validate API authentication, transaction creation, request schema, webhook signatures, status mapping, callback delivery and fallback suppression only. It must not be described as proof of a real-world database match: Persona's guide says the sandbox debug field can force pass/fail and that, when omitted, the sandbox verification passes by default.
+   - Never use a sandbox approved status as evidence that an identity matched an authoritative database. Never send the debug field in normal MTS requests. Keep any permitted synthetic sandbox test explicitly labelled as a protocol test, never as a genuine verification.
+   - Confirm the sandbox plan supports API-only Transactions, database verification, the required countries and no-fallback configuration with Persona support/account configuration. Separately establish the controlled production qualification process, legal basis, privacy/data-transfer terms and provider contract before any real database verification is enabled.
    - If the sandbox account cannot run the API-only database check without customer-facing fallback, stop this adapter and select another provider capability. Do not weaken the invisibility rule.
    - Keep disabled until sandbox qualification and legal, privacy, data-transfer, provider-contract, security and operational approvals exist for the exact checks and countries.
 
