@@ -54,7 +54,7 @@ TradeMate is the selected first DII customer. Its existing PostgreSQL database r
 - Metadata and OAuth/OIDC state: `apps/identity-core/src/trademate-postgres-metadata-store.mjs`
 - Distributed account-security rate limiting: `apps/identity-core/src/trademate-postgres-rate-limiter.mjs`
 
-The TradeMate repository contains customer-controlled migrations 063 (authentication functions and grants), 064 (atomic distributed rate-limit counters) and 065 (customer-owned metadata/OAuth state). The database owner must review and apply them to isolated staging through TradeMate's migration process. The DII runtime must never apply them. The dedicated login is `trademate_identity_login`, which may assume the restricted `trademate_identity` capability role; do not use the broad `trademate_app` role. Confirm exact role attributes, function grants and network reachability before enabling the adapters.
+The TradeMate repository contains customer-controlled migrations 063 (authentication functions and grants), 064 (initial atomic distributed rate-limit counters), 065 (customer-owned metadata/OAuth state) and 066 (additive rate-limit action-contract update). The database owner must review and apply them to isolated staging through TradeMate's migration process. The DII runtime must never apply them. The dedicated login is `trademate_identity_login`, which may assume the restricted `trademate_identity` capability role; do not use the broad `trademate_app` role. Confirm exact role attributes, function grants and network reachability before enabling the adapters.
 
 Configure the DII runtime with:
 
