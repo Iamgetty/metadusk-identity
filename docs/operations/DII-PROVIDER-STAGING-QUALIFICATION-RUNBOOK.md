@@ -233,3 +233,16 @@ After the secret is populated and the DII workload signing key is installed, run
 ### DII host runtime prerequisite
 
 Installed the official Node v24.22.1 Linux x64 distribution on the non-production DII host. Its SHA-256 was verified against the official `SHASUMS256.txt` before extraction. Runtime path is `/opt/node24/bin/node`, invoked through `/usr/local/bin/node-24`; npm is `/usr/local/bin/npm-24`. AWS CLI v2.38.0 was already present. No default `node` command was installed and no running container or service was restarted. The secret-sync script has not been run because the dedicated secret remains an empty placeholder.
+
+## 2026-12-07 non-production launch checkpoint
+
+- The MTS catalogue-only staging runtime is running privately on the non-production DII/MTS host. Its API live/ready/parser health checks return 200; verification readiness remains 503 because no country/provider routes are approved. The API has no published host port, the parser sidecar has no network, and IPC is a 16 MiB tmpfs volume.
+- The DII customer database egress proxy is running and healthy with no published host port. The customer DII image has been built, but the customer identity container has not been started or attached to the Cloudflare origin.
+- The dedicated Secrets Manager secret `trademate/staging/dii-identity` currently has no usable JSON fields. The installer correctly refused to create a runtime env file. Do not place database administrator or migrator credentials in this secret.
+- To provision the customer identity credentials and apply only pending customer migrations, run the existing TradeMate staging workflows in this order from `main`, using the exact current main SHA and their explicit confirmation inputs:
+  1. **AWS Staging Database Role Bootstrap** — `confirm_bootstrap=yes`. This applies the reviewed least-privilege role/ownership bootstrap and its companion assertions.
+  2. **AWS Staging Migrator Credential Setup** — `confirm_credential_setup=yes`. This creates and verifies the dedicated `trademate_identity_login` credential, updates only `MIGRATION_DATABASE_URL` in the API secret, and writes only the dedicated DII login URL plus existing TOTP key to `trademate/staging/dii-identity`.
+  3. **AWS Staging Database Migration on EC2** — `confirm_migration=yes`. This applies pending migrations through the reviewed migration runner after the first two steps succeed.
+- At this checkpoint, TradeMate main was `9d1f05fcef8e37daf17bca88b368a58402e24f5d`; the ten checks required by these workflows were successful. The separate deployed-Cloudflare-worker verification check was failing and is not included in those workflow-specific required-check lists; do not describe the entire TradeMate check suite as green.
+- After the customer secret is populated and migrations are complete, run the DII live authentication, metadata, distributed rate-limit and KMS-signing conformance commands. Keep the customer identity alias `metadusk-dii-identity-customer-staging` separate from the active first-party origin until all conformance passes. Only then schedule the controlled staging origin cutover.
+- These workflow dispatches are manual gates. No production database, role, secret, API promotion, Cloudflare Worker or public verification route is changed by this staging checkpoint.
