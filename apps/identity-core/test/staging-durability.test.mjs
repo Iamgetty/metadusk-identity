@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadMfaEncryptionKey, validateDurableStagingEnvironment } from '../src/staging-durability.mjs';
@@ -100,6 +100,24 @@ test('durable staging rejects permissive or symlinked MFA key files', () => {
     chmodSync(path, 0o644);
     const env = { ...valid(), IDENTITY_MFA_ENCRYPTION_KEY: undefined, IDENTITY_MFA_ENCRYPTION_KEY_FILE: path };
     assert.equal(validateDurableStagingEnvironment(env).ok, false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('durable staging rejects a symlinked MFA key file and duplicate key sources', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-mfa-key-'));
+  const target = join(directory, 'target');
+  const link = join(directory, 'link');
+  try {
+    writeFileSync(target, Buffer.alloc(32, 13).toString('base64url'), { mode: 0o400 });
+    chmodSync(target, 0o400);
+    symlinkSync(target, link);
+    const fileEnv = { ...valid(), IDENTITY_MFA_ENCRYPTION_KEY: undefined, IDENTITY_MFA_ENCRYPTION_KEY_FILE: link };
+    assert.equal(validateDurableStagingEnvironment(fileEnv).ok, false);
+    const duplicateEnv = { ...valid(), IDENTITY_MFA_ENCRYPTION_KEY_FILE: target };
+    assert.equal(validateDurableStagingEnvironment(duplicateEnv).ok, false);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
