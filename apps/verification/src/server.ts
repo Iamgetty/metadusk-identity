@@ -175,6 +175,34 @@ function requestId(): string { return crypto.randomUUID(); }
 class RequestBodyTooLargeError extends Error {}
 class InvalidRequestBodyError extends Error {}
 
+async function readRawJsonBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const contentType = request.headers['content-type'];
+  if (typeof contentType !== 'string' || !/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
+    throw new InvalidRequestBodyError();
+  }
+  const contentLength = request.headers['content-length'];
+  if (contentLength !== undefined && (!/^\\d+$/.test(contentLength) || Number(contentLength) > maxBytes)) {
+    throw new RequestBodyTooLargeError();
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for await (const chunk of request) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      if (total > maxBytes) {
+        buffer.fill(0);
+        throw new RequestBodyTooLargeError();
+      }
+      chunks.push(buffer);
+    }
+    if (total === 0) throw new InvalidRequestBodyError();
+    return Buffer.concat(chunks, total);
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+  }
+}
+
 async function readJsonBody(request: IncomingMessage, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
   const contentType = request.headers['content-type'];
   if (typeof contentType !== 'string' || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
