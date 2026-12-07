@@ -2,6 +2,11 @@
 set -euo pipefail
 
 : "${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the exact reviewed MTS image}"
+: "${METADUSK_VERIFICATION_STAGING_APPROVED:?Set METADUSK_VERIFICATION_STAGING_APPROVED=true to explicitly approve this non-production staging start}"
+if [[ "$METADUSK_VERIFICATION_STAGING_APPROVED" != "true" ]]; then
+  echo "MTS staging start requires METADUSK_VERIFICATION_STAGING_APPROVED=true." >&2
+  exit 1
+fi
 if [[ ! "$METADUSK_VERIFICATION_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]; then
   echo "MTS staging requires an immutable image digest." >&2
   exit 1
@@ -53,10 +58,10 @@ fi
 # live country route is configured before creating or replacing containers.
 docker run --rm --network none --read-only --user 65532:65532 \
   --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 8 \
-  --memory 64m --memory-swap 64m --log-driver none \
+  --memory 256m --memory-swap 256m --log-driver none \
   --env-file "$env_file" \
   --env NODE_ENV=staging \
-  --env METADUSK_VERIFICATION_STAGING_APPROVED=true \
+  --env "METADUSK_VERIFICATION_STAGING_APPROVED=$METADUSK_VERIFICATION_STAGING_APPROVED" \
   --env SMILE_ID_ENVIRONMENT=sandbox \
   --env METADUSK_ABUSE_CONTROL_MODE=process-local-single-instance \
   --entrypoint /nodejs/bin/node "$METADUSK_VERIFICATION_IMAGE" \
