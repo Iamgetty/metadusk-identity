@@ -55,7 +55,7 @@ The API has no published port. Validate it through the container's local health 
 ## Stop
 
 ```sh
-sudo bash /opt/metadusk-identity-host/apps/verification/deploy/stop-mts-staging-runtime.sh
+sudo bash <reviewed-checkout>/apps/verification/deploy/stop-mts-staging-runtime.sh
 ```
 
 This removes only `mts-staging-api`, `mts-staging-parser-sidecar`, and their staging-only Docker network/IPC volume.
