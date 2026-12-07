@@ -31,6 +31,11 @@ test('Persona client rejects malformed transaction data before network access', 
     referenceId: 'mts-reference-token-123456789',
     fields: { 'invalid-field': 'Ada' },
   }));
+  await assert.rejects(client.submit({
+    transactionTypeId: 'transaction_type_ng',
+    referenceId: 'A'.repeat(2049),
+    fields: { name_first: 'Ada' },
+  }));
 });
 
 test('Persona client fails closed when DNS resolves to a non-public address', async () => {
