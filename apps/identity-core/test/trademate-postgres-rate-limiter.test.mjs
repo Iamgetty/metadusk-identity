@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAccountSecurityRateLimiter, customerRateLimitSubjectDigest } from '../src/trademate-postgres-rate-limiter.mjs';
+import { createAccountSecurityRateLimiter, customerRateLimitSubjectDigest, TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS } from '../src/trademate-postgres-rate-limiter.mjs';
+
+test('TradeMate PostgreSQL adapter covers every HTTP account-security rate-limit action', async () => {
+  const source = await readFile(new URL('../src/http-server.mjs', import.meta.url), 'utf8');
+  const httpActions = [...source.matchAll(/limitAccountSecurity\\(\\s*'([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual([...new Set(httpActions)].sort(), [...TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS].sort());
+});
 
 test('customer limiter HMACs account subjects and uses IP only as fallback', () => {
   const key = Buffer.alloc(32, 7);
