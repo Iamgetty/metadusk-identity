@@ -43,7 +43,7 @@ function validateInput(input: PersonaTransactionInput): void {
       entries.some(([key, value]) =>
         !/^[a-z][a-z0-9_]{0,63}$/.test(key) ||
         typeof value !== 'string' || value.length < 1 || value.length > 2048 ||
-        /[\\u0000-\\u001f\\u007f]/.test(value))) {
+        /[\u0000-\u001f\u007f]/.test(value))) {
     throw new TypeError('Persona transaction input is invalid.');
   }
 }
@@ -56,7 +56,7 @@ async function consumeBoundedResponse(response: Response): Promise<void> {
     throw new Error('Persona transaction request failed.');
   }
   const length = response.headers.get('content-length');
-  if (length && /^\\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
+  if (length && /^\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
     try { await response.body.cancel(); } catch { /* best effort */ }
     throw new Error('Persona transaction request failed.');
   }
