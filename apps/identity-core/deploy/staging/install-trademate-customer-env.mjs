@@ -60,9 +60,12 @@ function validateCustomerSecret(secret, accessAudience) {
   if (!/^[0-9a-fA-F]{64}$/.test(totpKey)) throw new Error('TradeMate TOTP encryption key is malformed.');
   const rateLimitHmacKey = typeof secret.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY === 'string'
     ? secret.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY.trim() : '';
-  if (!/^[A-Za-z0-9_-]{43}$/.test(rateLimitHmacKey) ||
-      Buffer.from(rateLimitHmacKey, 'base64url').length !== 32 ||
-      Buffer.from(rateLimitHmacKey, 'base64url').toString('base64url') !== rateLimitHmacKey) {
+  const decodedRateLimitKey = Buffer.from(rateLimitHmacKey, 'base64url');
+  const validRateLimitKey = /^[A-Za-z0-9_-]{43}$/.test(rateLimitHmacKey) &&
+    decodedRateLimitKey.length === 32 &&
+    decodedRateLimitKey.toString('base64url') === rateLimitHmacKey;
+  decodedRateLimitKey.fill(0);
+  if (!validRateLimitKey) {
     throw new Error('TradeMate customer rate-limit HMAC key is missing or malformed.');
   }
   if (!/^[A-Za-z0-9_-]{20,256}$/.test(accessAudience)) throw new Error('Cloudflare Access audience is missing or malformed.');
