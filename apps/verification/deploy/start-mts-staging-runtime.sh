@@ -84,14 +84,17 @@ cleanup_failed_start() {
 trap cleanup_failed_start EXIT
 
 docker network inspect "$network" >/dev/null 2>&1 || docker network create --internal "$network" >/dev/null
-docker volume inspect "$ipc_volume" >/dev/null 2>&1 || docker volume create "$ipc_volume" >/dev/null
-
-# Prepare the transient IPC volume for the non-root parser/API identity.
-docker run --rm --network none --read-only --user 0:0 \
-  --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges:true \
-  --mount "type=volume,source=$ipc_volume,target=/run/metadusk-evidence-parser,volume-nocopy" \
-  --entrypoint /nodejs/bin/node "$METADUSK_VERIFICATION_IMAGE" \
-  -e 'require("node:fs").chownSync("/run/metadusk-evidence-parser",65532,65532);require("node:fs").chmodSync("/run/metadusk-evidence-parser",448)'
+if ! docker volume inspect "$ipc_volume" >/dev/null 2>&1; then
+  docker volume create --driver local \
+    --opt type=tmpfs --opt device=tmpfs \
+    --opt o=size=16m,uid=65532,gid=65532,mode=0700 \
+    "$ipc_volume" >/dev/null
+fi
+volume_config="$(docker volume inspect --format '{{.Driver}}|{{index .Options "type"}}|{{index .Options "device"}}|{{index .Options "o"}}' "$ipc_volume")"
+if [[ "$volume_config" != "local|tmpfs|tmpfs|size=16m,uid=65532,gid=65532,mode=0700" ]]; then
+  echo "MTS staging parser IPC volume must be a 16 MiB tmpfs owned by UID/GID 65532." >&2
+  exit 1
+fi
 
 # Replace only this staging profile. The production-qualification containers
 # and the existing MTS runtime are deliberately untouched.
