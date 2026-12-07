@@ -34,9 +34,13 @@ test('TradeMate limiter requires verified TLS and delegates atomic limits to the
   try {
     const hmacKey = Buffer.alloc(32, 7).toString('base64url');
     await assert.rejects(
-      createAccountSecurityRateLimiter({ env: { TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://customer/db', TRADEMATE_IDENTITY_PGSSLMODE: 'require' }, PoolClass: FakePool }),
+      createAccountSecurityRateLimiter({ env: { TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://customer/db', TRADEMATE_IDENTITY_PGSSLMODE: 'require', TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY: hmacKey }, PoolClass: FakePool }),
       /TLS verify-full/,
     );
+    await assert.rejects(createAccountSecurityRateLimiter({
+      env: { TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://customer/db', TRADEMATE_IDENTITY_PGSSLMODE: 'verify-full', TRADEMATE_IDENTITY_PGSSLROOTCERT: caPath },
+      PoolClass: FakePool,
+    }), /TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY/);
     const limiter = await createAccountSecurityRateLimiter({
       env: {
         TRADEMATE_IDENTITY_DATABASE_URL: 'postgres://customer/db',
