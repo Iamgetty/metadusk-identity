@@ -48,7 +48,7 @@ test('metadata conformance runner qualifies consent, replay, expiry, concurrency
   const report = await runCustomerMetadataStoreConformance({ provider, tenantId, testIdentityId: identityId, testClientId: clientId, allowTestWrites: true });
   assert.equal(report.passed, true, JSON.stringify(report.checks.filter(check => !check.passed)));
   assert.equal(report.contractVersion, '1.1.0');
-  assert.equal(report.oauthStateContractVersion, '1.1.0');
+  assert.equal(report.oauthStateContractVersion, '1.2.0');
   assert.ok(report.checks.some(check => check.id === 'pending-consent-concurrency' && check.passed));
   assert.ok(report.checks.some(check => check.id === 'authorization-code-concurrency' && check.passed));
   assert.ok(report.checks.some(check => check.id === 'revocation-recording-race' && check.passed));
