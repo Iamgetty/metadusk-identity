@@ -131,7 +131,7 @@ test('Persona webhook route relays a valid signed event through the injected tes
   let deliveredUrl = '';
   let deliveredBody = '';
   let deliveredSignature = '';
-  const relay = await callbackRuntime(async (input, init) => {
+  const relay = callbackRuntime(async (input, init) => {
     deliveredUrl = String(input);
     deliveredBody = String(init?.body);
     deliveredSignature = new Headers(init?.headers).get('x-metadusk-event-signature') ?? '';
