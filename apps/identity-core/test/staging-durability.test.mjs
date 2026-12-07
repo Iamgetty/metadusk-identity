@@ -48,10 +48,11 @@ test('durable staging fails closed when any durability dependency is absent', ()
   }
 });
 
-test('durable staging rejects Metadusk-owned DB, automatic migrations, and invalid MFA key material', () => {
+test('durable staging rejects Metadusk-owned DB, implicit or automatic migrations, and invalid MFA key material', () => {
   for (const patch of [
     { IDENTITY_DATABASE_OWNER: 'metadusk' },
     { IDENTITY_AUTO_MIGRATE: 'true' },
+    { IDENTITY_AUTO_MIGRATE: undefined },
     { IDENTITY_PERSISTENCE: 'memory' },
     { IDENTITY_MFA_ENCRYPTION_KEY: 'not-a-key' },
     { IDENTITY_CUSTOMER_TENANT_ID: 'unexpected-delegated-tenant' },
