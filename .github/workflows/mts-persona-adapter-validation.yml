@@ -1,5 +1,5 @@
 name: MTS Persona adapter validation
-# Focused branch gate for the sandbox adapter; intentionally excludes live provider and deployment jobs. Executes the full verification-service suite on adapter changes.
+# Focused branch gate for the sandbox adapter; intentionally excludes live provider and deployment jobs. Executes the full verification-service suite on adapter changes, including the Persona request-contract regression check.
 
 on:
   push:
