@@ -35,14 +35,24 @@ The five planned workspaces are structural placeholders. Their presence does not
 
 ## 4. Runtime and operating-context boundaries
 
-Keep the existing DII and MTS runtime source locations intact during this service-directory correction. Do not move runtime source trees, migrations, tests, Docker contexts, deployment definitions or CI paths as part of this change.
+DII and MTS have distinct data-ownership and persistence boundaries.
 
-Review implementation against two distinct operating contexts:
+### Digital Identity Infrastructure (DII)
 
-1. **Metadusk-operated authority:** first-party identity services may use approved durable infrastructure where required for account, session, recovery, revocation and protocol state.
-2. **Customer/client-installed mode:** installation must not impose a database, Redis or local persistence requirement. It must not silently retain customer identities, credentials, sessions, MFA secrets, evidence, screening results, transaction payloads or tokens. Capabilities requiring durable state must use an explicitly selected customer-controlled or remote authoritative service, or remain unavailable in stateless mode.
+DII must operate without requiring a database. A customer may optionally connect a database that the customer owns and controls; that integration is not a DII prerequisite and does not imply a Metadusk-owned database.
 
-These contexts must not be conflated in configuration, documentation, tests or release claims.
+- Database-free/delegated mode uses explicit customer identity, session and metadata authority contracts where those capabilities require authoritative state.
+- Optional customer-database mode is enabled only when a customer deliberately configures its own database integration.
+- Development/test persistence adapters are optional and explicitly selected.
+- A failed customer authority must not silently fall back to process-local state or Metadusk-owned persistence.
+- Every stateful capability must document its authority, consistency, expiry, revocation, replay and outage semantics.
+- Do not introduce Redis, KV, D1, DynamoDB, object storage, queues, local files or another hidden store as an unapproved substitute.
+
+### Metadusk Trust Services (MTS)
+
+MTS remains database-free and processes verification requests transiently. It must not retain customer identity records, credentials, sessions, MFA secrets, evidence, raw provider payloads, screening results or transaction payloads. Customers own durable attempts, correlation, retention, deletion, audit, appeals and final business decisions.
+
+The historical first-party-versus-customer-installed wording must not be interpreted as making a Metadusk-owned database mandatory for DII. The controlling detailed contract is [DII and MTS Database Ownership and Operating Modes](../docs/architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
 ## 5. Cross-service contracts
 

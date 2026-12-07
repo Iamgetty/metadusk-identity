@@ -30,7 +30,7 @@ npm run preflight
 npm run smoke
 ```
 
-The Metadusk-operated authority and customer-installed delegated mode retain their separate persistence and data-ownership rules. Do not configure customer-installed mode to persist customer credentials, identity records, MFA secrets or customer sessions in Metadusk storage.
+DII supports database-free operation. A customer-owned database integration is optional and must be explicitly configured by that customer; it is not a DII prerequisite and does not imply a Metadusk-owned database. In database-free/delegated mode, the configured customer authority/provider owns the state it is responsible for. Do not silently fall back to process-local or Metadusk-owned persistence. See the [DII/MTS database ownership contract](../../docs/architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
 ## Deployment
 

@@ -41,3 +41,13 @@ USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:8080/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["dist/server.js"]
+
+# Explicit staging image: execution remains disabled until the operator sets the
+# approval flag at runtime and supplies sandbox-only provider configuration.
+FROM runtime AS staging
+ENV NODE_ENV=staging METADUSK_VERIFICATION_STAGING_APPROVED=false
+CMD ["dist/staging-server.js"]
+
+# Keep the default Docker build target production-forced and fail-closed.
+FROM runtime AS production
+CMD ["dist/server.js"]
