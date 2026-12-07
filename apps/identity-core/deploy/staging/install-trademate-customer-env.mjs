@@ -36,7 +36,11 @@ function validateCustomerSecret(secret, accessAudience) {
   if (!secret || typeof secret !== 'object' || Array.isArray(secret)) {
     throw new Error('TradeMate DII customer secret is invalid.');
   }
-  const databaseUrl = required(secret.TRADEMATE_IDENTITY_DATABASE_URL, 'TradeMate identity database URL');
+  if (typeof secret.TRADEMATE_IDENTITY_DATABASE_URL !== 'string' || !secret.TRADEMATE_IDENTITY_DATABASE_URL.trim()) {
+    const fields = Object.keys(secret).filter(key => /^[A-Z][A-Z0-9_]{0,127}$/.test(key)).sort();
+    throw new Error('TradeMate identity database URL is missing; available secret field names: ' + fields.join(', ') + '.');
+  }
+  const databaseUrl = secret.TRADEMATE_IDENTITY_DATABASE_URL.trim();
   let parsed;
   try { parsed = new URL(databaseUrl); } catch { throw new Error('TradeMate identity database URL is malformed.'); }
   if (!['postgres:', 'postgresql:'].includes(parsed.protocol) ||
@@ -48,7 +52,11 @@ function validateCustomerSecret(secret, accessAudience) {
       decodeURIComponent(parsed.password).length < 32) {
     throw new Error('TradeMate identity database URL does not match the restricted staging connection contract.');
   }
-  const totpKey = required(secret.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY, 'TradeMate TOTP encryption key');
+  if (typeof secret.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY !== 'string' || !secret.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY.trim()) {
+    const fields = Object.keys(secret).filter(key => /^[A-Z][A-Z0-9_]{0,127}$/.test(key)).sort();
+    throw new Error('TradeMate TOTP encryption key is missing; available secret field names: ' + fields.join(', ') + '.');
+  }
+  const totpKey = secret.IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY.trim();
   if (!/^[0-9a-fA-F]{64}$/.test(totpKey)) throw new Error('TradeMate TOTP encryption key is malformed.');
   if (!/^[A-Za-z0-9_-]{20,256}$/.test(accessAudience)) throw new Error('Cloudflare Access audience is missing or malformed.');
   return { databaseUrl, totpKey, accessAudience };
