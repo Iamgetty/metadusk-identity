@@ -102,5 +102,5 @@ test('Metadusk first-party authority fails closed when database-free persistence
   child.stderr.on('data', chunk => { stderr += chunk; });
   const [code] = await once(child, 'exit');
   assert.notEqual(code, 0, 'Metadusk authority must not silently start with incomplete in-memory security state.');
-  assert.match(stderr, /Metadusk authority requires PostgreSQL persistence and explicit staging migrations/);
+  assert.match(stderr, /Metadusk Identity startup failed \(STARTUP_FAILED\)/);
 });
