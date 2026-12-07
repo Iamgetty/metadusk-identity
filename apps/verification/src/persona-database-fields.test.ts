@@ -7,6 +7,8 @@ import {
   type PersonaCountryFieldMapping,
 } from './persona-database-fields.js';
 
+const referenceId = 'A'.repeat(256);
+
 const profile: IdentityProfile = {
   givenName: 'Ada',
   familyName: 'Byron',
@@ -38,9 +40,9 @@ const mapping: PersonaCountryFieldMapping = {
 };
 
 test('maps validated identity attributes into a private upstream request', () => {
-  const result = buildPersonaDatabaseVerificationInput(profile, 'mts-ref-123', mapping);
+  const result = buildPersonaDatabaseVerificationInput(profile, referenceId, mapping);
   assert.equal(result.transactionTypeId, mapping.transactionTypeId);
-  assert.equal(result.referenceId, 'mts-ref-123');
+  assert.equal(result.referenceId, referenceId);
   assert.deepEqual({ ...result.fields }, {
     name_first: 'Ada',
     name_last: 'Byron',
@@ -68,7 +70,7 @@ test('omits absent optional attributes rather than sending empty values', () => 
     familyName: 'Byron',
     dateOfBirth: '1815-12-10',
   };
-  const result = buildPersonaDatabaseVerificationInput(minimal, 'mts-ref-124', {
+  const result = buildPersonaDatabaseVerificationInput(minimal, referenceId, {
     countryCode: 'NG',
     transactionTypeId: 'ng-database-check',
     fields: {
@@ -90,23 +92,23 @@ test('fails closed when a country-required value is absent', () => {
     givenName: 'Ada',
     familyName: 'Byron',
     dateOfBirth: '1815-12-10',
-  }, 'mts-ref-125', mapping), PersonaFieldMappingError);
+  }, referenceId, mapping), PersonaFieldMappingError);
 });
 
 test('rejects malformed mapping, duplicate provider fields and unsafe reference IDs', () => {
   assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'bad/ref', mapping), PersonaFieldMappingError);
-  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'mts-ref-126', {
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, referenceId, {
     ...mapping,
     fields: { givenName: 'same_field', familyName: 'same_field', dateOfBirth: 'birthdate' },
   }), PersonaFieldMappingError);
-  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'mts-ref-127', {
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, referenceId, {
     ...mapping,
     fields: { ...mapping.fields, givenName: 'name-first' },
   }), PersonaFieldMappingError);
 });
 
 test('rejects an address profile when country mapping is incomplete', () => {
-  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'mts-ref-128', {
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, referenceId, {
     ...mapping,
     fields: {
       givenName: 'name_first',
@@ -122,7 +124,7 @@ test('rejects an address whose country differs from the approved route', () => {
   assert.throws(() => buildPersonaDatabaseVerificationInput({
     ...profile,
     address: { ...profile.address!, countryCode: 'NG' },
-  }, 'mts-ref-129', mapping), PersonaFieldMappingError);
+  }, referenceId, mapping), PersonaFieldMappingError);
 });
 
 
@@ -134,22 +136,22 @@ test('maps only the exact approved identifier type and issuing country', () => {
       { type: 'NIN', value: 'AB123456C', issuingCountry: 'GB' },
     ],
   };
-  const result = buildPersonaDatabaseVerificationInput(withOtherIds, 'mts-ref-130', mapping);
+  const result = buildPersonaDatabaseVerificationInput(withOtherIds, referenceId, mapping);
   assert.equal(result.fields.tax_identification_number, 'AB123456C');
   assert.throws(() => buildPersonaDatabaseVerificationInput({
     ...profile,
     identifiers: [{ type: 'BVN', value: '99887766554', issuingCountry: 'NG' }],
-  }, 'mts-ref-131', mapping), PersonaFieldMappingError);
+  }, referenceId, mapping), PersonaFieldMappingError);
   assert.throws(() => buildPersonaDatabaseVerificationInput({
     ...profile,
     identifiers: [
       { type: 'NIN', value: 'AB123456C', issuingCountry: 'GB' },
       { type: 'NIN', value: 'XY987654Z', issuingCountry: 'GB' },
     ],
-  }, 'mts-ref-132', mapping), PersonaFieldMappingError);
+  }, referenceId, mapping), PersonaFieldMappingError);
 });
 
 test('requires an explicit identifier type whenever identifier value is mapped', () => {
   const { identifierType: _ignored, ...withoutType } = mapping;
-  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'mts-ref-133', withoutType), PersonaFieldMappingError);
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, referenceId, withoutType), PersonaFieldMappingError);
 });
