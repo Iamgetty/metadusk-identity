@@ -82,3 +82,30 @@ The unified PR must include evidence that:
 ## 7. Change control
 
 Any future proposal to make a database mandatory for DII, introduce a Metadusk-owned DII database, or add another persistence technology must be raised as a separate architecture decision and explicitly approved by the owner. It must not be smuggled into a feature PR, release gate, deployment template or CI requirement.
+
+## 8. First-party DII implementation gap — verified 2026-12-07
+
+The architecture above is the required target. The current first-party Metadusk authority implementation has not yet reached it. Do not interpret the database-free customer-provider tests as proof that first-party Metadusk account security is database-free.
+
+Verified source behaviour on the unified integration branch:
+
+- `apps/identity-core/src/index.mjs` rejects `IDENTITY_AUTHORITY=metadusk` unless `IDENTITY_PERSISTENCE=postgres` and `IDENTITY_AUTO_MIGRATE=true`.
+- That same startup path calls `createPostgresPool()`, runs the Metadusk migration set, and constructs `createPostgresPersistence(pool)`.
+- `apps/identity-core/src/first-party-account-security.mjs` requires a PostgreSQL pool. Its first-party password change/reset, email verification, TOTP enrollment and verification, recovery-code consumption, session revocation and MFA challenge operations execute SQL directly and rely on transactions, row locks, unique constraints and atomic updates.
+- The first-party security service currently exposes 16 methods; its persistence dependency is not yet expressed as a replaceable, customer-owned storage contract.
+- The database-free runtime test exercises the delegated/customer authority path. A separate regression test now confirms that first-party Metadusk authority fails closed rather than silently starting with incomplete in-memory security state.
+- `EphemeralAccountSecurityStore` is a bounded process-local primitive. It is not wired into the first-party account-security service and is not a replacement for durable, atomic, multi-instance security state.
+
+### Required implementation sequence
+
+1. Keep the current first-party PostgreSQL mode explicitly gated; do not describe it as compliant with the database-ownership contract.
+2. Define a versioned first-party authority/provider contract covering identity, session, account-security, OAuth/OIDC state, metadata, deletion and revocation operations. Specify atomicity, replay prevention, concurrency, expiry and recovery semantics for each operation.
+3. Adapt the first-party account-security service to that contract rather than translating SQL calls into an unreviewed generic key/value store.
+4. Permit a customer-owned PostgreSQL implementation only through an explicit opt-in adapter. The customer must own the database, schema, credentials, migrations, backups, retention and access policy. The runtime must not run Metadusk migrations against it.
+5. Keep database-free mode available where the selected authority can meet the feature's guarantees. If a capability requires durable shared state and no compliant authority is configured, return an explicit unavailable/not-configured result or fail closed.
+6. Add contract conformance tests for multi-instance single-use token consumption, TOTP replay protection, recovery-code one-time use, session revocation, password-reset invalidation, deletion lifecycle and OAuth token revocation before changing the staging profile.
+
+### Release boundary
+
+Until the adapter and conformance work above is complete, the live first-party staging PostgreSQL dependency remains a known architecture deviation. Do not remove its volume, stop its database, switch the runtime to memory, or claim first-party database-free readiness. Any staging migration to a compliant mode requires a separately reviewed cutover and verified rollback plan.
+
