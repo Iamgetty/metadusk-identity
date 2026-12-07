@@ -48,7 +48,7 @@ function readQualification(value: unknown, countryCode: MtsInitialLaunchCountryC
     state,
     ...(item.evidenceRef === undefined ? {} : { evidenceRef: item.evidenceRef as string }),
     ...(item.confirmedAt === undefined ? {} : { confirmedAt: item.confirmedAt as string }),
-    ...(item.confirmedBy === undefined ? {} : { confirmedBy: item.confirmedBy as PersonaCountryQualification['confirmedBy'] }),
+    ...(item.confirmedBy === undefined ? {} : { confirmedBy: item.confirmedBy as NonNullable<PersonaCountryQualification['confirmedBy']> }),
   };
 }
 
