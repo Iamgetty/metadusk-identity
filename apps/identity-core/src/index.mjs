@@ -220,7 +220,7 @@ async function main() {
       pool, identityRepository, sessions,
       encryptionKey: process.env.IDENTITY_MFA_ENCRYPTION_KEY,
       emailDelivery,
-    }), { requireProductionGuarantees: true })
+    }))
     : null;
   const accountDeletionService = customerServices?.accountDeletionService ??
     (authority === 'metadusk' ? persistence?.accountDeletion : undefined);
