@@ -14,6 +14,31 @@ A provider's sole role is an external verification data source: it checks the mi
 - Do not claim that a provider is never given personal data. Minimum data required for a check is transmitted under applicable consent, contract, privacy notice, and data-processing terms.
 - If a check requires customer interaction with a provider, it is incompatible and must not be enabled.
 
+## MTS initial African launch scope
+
+The initial MTS launch scope is eight African countries, recorded in
+`apps/verification/src/mts-launch-countries.ts`:
+
+| Country | ISO code | Region |
+|---|---|---|
+| Nigeria | NG | West Africa |
+| Kenya | KE | East Africa |
+| South Africa | ZA | Southern Africa |
+| Ghana | GH | West Africa |
+| Egypt | EG | North Africa |
+| Uganda | UG | East Africa |
+| Rwanda | RW | East Africa |
+| Senegal | SN | West Africa |
+
+This list is the product launch scope, not a claim that Persona currently supports
+every country or every identity check. It does not activate any provider route.
+Each country requires separate confirmation of account entitlement, supported
+identity sources and identifiers, required input fields, transaction type and
+field mapping, matching rules, webhook behavior, privacy/data-transfer terms,
+and sandbox qualification. A country remains unavailable until its complete
+route is approved. The eight-country scope must not be silently reduced to a
+three-country launch.
+
 ## Persona capability finding
 
 Persona documents a Transactions API integration specifically for **Database Verification via API**. Its documented solution silently orchestrates a database verification, accepts identity fields in a server-side POST /api/v1/transactions request, and reports transaction status through a webhook. This is the candidate integration model for MTS—not Persona Inquiries or Hosted Flow.
