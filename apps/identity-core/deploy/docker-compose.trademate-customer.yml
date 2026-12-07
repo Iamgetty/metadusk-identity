@@ -47,7 +47,7 @@ services:
     networks:
       identity-private:
         aliases:
-          - metadusk-dii-identity
+          - metadusk-dii-identity-customer-staging
       identity-db-private: {}
     depends_on:
       dii-db-egress:
