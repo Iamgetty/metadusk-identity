@@ -22,7 +22,10 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
-import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
+import { CustomerCallbackDeliveryError, relayPersonaTransactionUpdate, relayProviderCallback } from './provider-callback-relay.js';
+import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
+import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
+import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
@@ -53,6 +56,8 @@ export interface ProviderCallbackRelayRuntime {
   allowedMtsCallbackHosts?: readonly string[];
   /** Test-only transport injection; production uses DNS-pinned HTTPS. */
   fetcher?: typeof fetch;
+  /** Explicitly configured Persona webhook signing secrets; absent means no Persona ingress. */
+  personaWebhookSecrets?: readonly string[];
 }
 
 export interface VerificationServerRuntime {
