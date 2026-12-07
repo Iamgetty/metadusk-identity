@@ -74,6 +74,17 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
       }
     }
   }
+  const filesystemNamespacePattern = /(?:import\s+\*\s+as\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*['"]node:fs(?:\/promises)?['"]\s*\)|import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+['"]node:fs(?:\/promises)?['"]/g;
+  const filesystemNamespaces = new Set();
+  for (const match of source.matchAll(filesystemNamespacePattern)) {
+    filesystemNamespaces.add(match[1] || match[2]);
+  }
+  for (const namespace of filesystemNamespaces) {
+    const namespaceWritePattern = new RegExp('\\b' + namespace + '\\s*(?:\\.\\s*promises)?\\s*\\.\\s*(?:write|writeSync|writev|writevSync)\\s*\\(', 'g');
+    if (namespaceWritePattern.test(source)) {
+      violations.push(relativePath + ' uses a Node filesystem descriptor write API');
+    }
+  }
   const computedFilesystemWritePattern = /\b[A-Za-z_$][\w$]*(?:\s*\.\s*promises)?\s*\[\s*['"](?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|mkdtemp|mkdtempSync|rename|renameSync|unlink|unlinkSync|rm|rmSync|truncate|truncateSync|copyFile|copyFileSync|cp|cpSync|symlink|symlinkSync|link|linkSync|open|openSync)['"]\s*\]\s*\(/g;
   for (const _match of source.matchAll(computedFilesystemWritePattern)) {
     violations.push(relativePath + ' uses computed filesystem mutation API access');
