@@ -28,6 +28,8 @@ test('MTS parser remains isolated and API has no published host port', () => {
   assert.match(startScript, /docker network create --internal "\$network"/);
   assert.match(startScript, /--network "\$network"/);
   assert.match(startScript, /--mount "type=volume,source=\$ipc_volume/);
+  assert.match(startScript, /--opt type=tmpfs/);
+  assert.match(startScript, /size=16m,uid=65532,gid=65532,mode=0700/);
   assert.doesNotMatch(startScript, /--network host/);
   assert.doesNotMatch(startScript, /--publish|\s-p\s/);
   assert.doesNotMatch(startScript, /--mount type=bind/);
