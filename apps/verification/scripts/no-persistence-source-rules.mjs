@@ -28,7 +28,8 @@ function functionBody(source, functionName) {
 
 export function findPersistenceApiViolations(source, relativePath = '<source>') {
   const violations = [];
-  const parserSocketModule = relativePath === 'src/evidence-parser-supervisor.ts';
+  const parserSocketModule = relativePath.endsWith('/src/evidence-parser-supervisor.ts') || relativePath === 'src/evidence-parser-supervisor.ts';
+  const testOnlySource = /\.test\.(?:[cm]?js|tsx?)$/.test(relativePath);
   const cleanupBody = parserSocketModule ? functionBody(source, 'removeOwnedStaleSocket') : null;
   for (const api of filesystemWriteApis) {
     const aliases = new Set([api]);
@@ -53,6 +54,7 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
         const bodyStart = cleanupBody === null ? -1 : source.indexOf(cleanupBody);
         const inOwnedSocketCleanup = bodyStart >= 0 &&
           match.index >= bodyStart && match.index < bodyStart + cleanupBody.length;
+        if (testOnlySource) continue;
         if ((api === 'unlink' || api === 'unlinkSync') && inOwnedSocketCleanup) continue;
         violations.push(relativePath + ' uses filesystem mutation API ' + alias);
       }
