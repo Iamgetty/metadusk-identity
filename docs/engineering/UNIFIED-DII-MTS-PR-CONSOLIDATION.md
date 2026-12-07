@@ -739,3 +739,11 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Fix commits include `4770b4bcf130859d7d3060e1d33d73b5eeab8fa1`, `a8fb7741115d91ec2f4012eee460cac94a358494`, `8ba0de717b62df1aff4191acfcaf9323e28038df`, `0e6c70a1ce4c506cae5d083a15d5ec440ab9624f`, `42c4770813baac75b1af4c72c02e52b6156a8eca`, `d43714ba465f94daba4f3d2e049c24d8cb17cb63`, `94e93683424778d1b61934cf05dae8635511972f`, `53656283241b7c30f0e03161a0b292a129c720dd`, `b1d9c910fc2dc57cb415f557ba30e0d7a966ab24`, `ecb127927c4732bff84b017103b1dfb3a11b19c0`, `d69f99a9362ab757ee657d0b457a594f5274e5e7`.
 - Focused workflow run `47925549013` is validating exact head `d69f99a9362ab757ee657d0b457a594f5274e5e7`; at ledger update it is in progress. Typecheck/test results are not yet claimed.
 - All eight country adapters remain disabled. No Persona credentials, webhook secrets, provider calls, customer callback calls, database, IAM, Cloudflare, AWS runtime, PR merge or deployment changes occurred.
+
+
+### Reference-token regression diagnosis and correction — 2026-12-07
+- Focused workflow `47925549013` on `d69f99a9362ab757ee657d0b457a594f5274e5e7` completed with TypeScript typecheck success but test failure: **243 tests, 239 passed, 4 failed**.
+- All four failures shared one cause: after raising the opaque reference-token minimum to 40 characters, the adapter's validation-only synthetic reference (`validation-reference-id`) and older field-mapper test fixtures still used short human-readable IDs. This was a test/validation-fixture mismatch, not a reason to weaken the token bound.
+- Corrected the adapter's synthetic validation token to a valid 256-character base64url token and updated field-mapper fixtures to use a valid opaque token. The production reference bound remains 40–2,048 base64url characters.
+- Fix commits: `b808eeb1a391b67ec609abb51b01f7abf0277454`, `0cb853d3fecc372d4ea0f95790e64c660a67d85d`.
+- Focused workflow `47925881922` is validating exact source head `0cb853d3fecc372d4ea0f95790e64c660a67d85d`. Node 24 setup, dependency install and TypeScript typecheck have passed; the combined no-persistence/compile/test step remains in progress. Do not report this revision as green until the run concludes successfully.
