@@ -16,14 +16,20 @@ const validPublicJwk = (jwk, kid) => {
   return canonical;
 };
 
+async function cancelResponseBody(response) {
+  try { await response.body?.cancel(); } catch { /* The transport may already have closed. */ }
+}
+
 async function readBoundedJsonResponse(response, maximumBytes = 4096) {
   const contentType = response.headers?.get?.('content-type') ?? '';
   if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+    await cancelResponseBody(response);
     throw new Error('Remote signing service returned an invalid response.');
   }
   const declaredLength = response.headers?.get?.('content-length');
   if (declaredLength !== null && declaredLength !== undefined &&
       /^\d+$/.test(declaredLength) && Number(declaredLength) > maximumBytes) {
+    await cancelResponseBody(response);
     throw new Error('Remote signing service returned an oversized response.');
   }
   if (!response.body || typeof response.body.getReader !== 'function') {
@@ -120,7 +126,10 @@ export function createCloudflareRemoteSigningKeyProvider({
       } catch {
         throw new Error('Remote signing service is unavailable.');
       }
-      if (!response.ok) throw new Error('Remote signing service rejected the signing request.');
+      if (!response.ok) {
+        await cancelResponseBody(response);
+        throw new Error('Remote signing service rejected the signing request.');
+      }
       let result;
       try { result = await readBoundedJsonResponse(response); } catch { throw new Error('Remote signing service returned an invalid response.'); }
       if (result?.kid !== config.activeKid || typeof result.signature !== 'string' ||
@@ -145,7 +154,10 @@ export function createCloudflareRemoteSigningKeyProvider({
           method: 'GET', headers: headers(), redirect: 'error', signal: AbortSignal.timeout(5000),
         });
       } catch { return false; }
-      if (!response.ok) return false;
+      if (!response.ok) {
+        await cancelResponseBody(response);
+        return false;
+      }
       let result;
       try { result = await readBoundedJsonResponse(response); } catch { return false; }
       const expectedIds = config.keys.map(key => key.kid).sort();
