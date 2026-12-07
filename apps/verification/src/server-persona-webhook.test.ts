@@ -165,7 +165,7 @@ test('Persona webhook route relays a valid signed event through the injected tes
 });
 
 test('Persona webhook route returns retryable 503 when tenant delivery fails', async () => {
-  const relay = await callbackRuntime(async () => new Response(null, { status: 503 }));
+  const relay = callbackRuntime(async () => new Response(null, { status: 503 }));
   const now = Date.now();
   const stateToken = createMtsCallbackStateToken(encryptionKey, {
     callbackUrl: 'https://tenant-callback.example.test/events',
@@ -188,7 +188,7 @@ test('Persona webhook route returns retryable 503 when tenant delivery fails', a
 });
 
 test('Persona webhook route rejects bodies above the 64 KiB limit', async () => {
-  const relay = await callbackRuntime(async () => {
+  const relay = callbackRuntime(async () => {
     throw new Error('Oversized body must never reach tenant delivery.');
   });
   await withServer(relay, async baseUrl => {
@@ -204,7 +204,7 @@ test('Persona webhook route rejects bodies above the 64 KiB limit', async () => 
 
 test('signed malformed JSON is rejected after signature verification without relay', async () => {
   let relayCalls = 0;
-  const relay = await callbackRuntime(async () => {
+  const relay = callbackRuntime(async () => {
     relayCalls += 1;
     return new Response(null, { status: 204 });
   });
