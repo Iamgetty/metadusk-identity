@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 
 /**
  * Process-local, non-durable state for explicitly ephemeral identity runtimes.
- * Keys must be SHA-256 digests; raw credentials and bearer tokens are rejected.
+ * Keys must be SHA-256 digests. Callers must store only hashed tokens or
+ * authenticated-encryption ciphertext in values; plaintext secrets are forbidden.
  * This adapter is not suitable for multi-instance or production persistence.
  */
 export class EphemeralAccountSecurityStore {
