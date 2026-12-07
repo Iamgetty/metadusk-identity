@@ -158,6 +158,37 @@ test('accounts with enabled MFA receive a short-lived challenge and only obtain 
   assert.equal(sessions.size, 1);
 });
 
+test('customer MFA login accepts the HTTP route response field used by the shared server', async () => {
+  const { provider, password, sessions } = fixture();
+  const originalLookup = provider.findCredentialByEmail;
+  provider.findCredentialByEmail = async (...args) => ({ ...(await originalLookup(...args)), mfaEnabled: true });
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  const firstFactor = await services.authenticationService.login({ email: 'person@example.com', password });
+  const completed = await services.authenticationService.completeMfaLogin({
+    challengeToken: firstFactor.challengeToken,
+    method: 'totp',
+    response: '123456',
+  });
+  assert.equal(completed.identity.id, customerIdentityId('tenant-a', 'user-1'));
+  assert.equal(sessions.size, 1);
+});
+
+test('customer database MFA adapter rejects methods it does not implement', async () => {
+  const { provider, password } = fixture();
+  const originalLookup = provider.findCredentialByEmail;
+  provider.findCredentialByEmail = async (...args) => ({ ...(await originalLookup(...args)), mfaEnabled: true });
+  const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });
+  const firstFactor = await services.authenticationService.login({ email: 'person@example.com', password });
+  await assert.rejects(
+    services.authenticationService.completeMfaLogin({
+      challengeToken: firstFactor.challengeToken,
+      method: 'webauthn',
+      response: { id: 'not-a-totp-code' },
+    }),
+    { code: 'INVALID_MFA_CHALLENGE' },
+  );
+});
+
 test('database adapter must return explicit email-verification and MFA policy flags', async () => {
   const { provider, password } = fixture();
   provider.findCredentialByEmail = async () => ({
