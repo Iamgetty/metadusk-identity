@@ -30,6 +30,7 @@ import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
 import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
 import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
+import { createEphemeralAccountSecurityRateLimiter } from './ephemeral-account-security-rate-limiter.mjs';
 
 async function loadCustomerIdentityServices(metadataStore = null) {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
@@ -99,7 +100,11 @@ async function loadCustomerMetadataRegistries(customerServices) {
 async function loadFirstPartyEmailDelivery() {
   const modulePath = process.env.IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE;
   if (!modulePath) throw new Error('Metadusk authority requires IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE.');
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const loaded = modulePath === 'builtin:cloudflare-relay'
+    ? await import('./cloudflare-email-delivery-provider.mjs')
+    : modulePath === 'builtin:aws-ses'
+      ? await import('./production-email-delivery-provider.mjs')
+      : await import(pathToFileURL(resolve(modulePath)).href);
   const factory = loaded.createEmailDeliveryProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Email delivery provider must export createEmailDeliveryProvider().');
   const provider = await factory({ env: process.env });
@@ -109,18 +114,23 @@ async function loadFirstPartyEmailDelivery() {
   return provider;
 }
 
-async function loadAccountSecurityRateLimiter(pool) {
+async function loadAccountSecurityRateLimiter(pool, { ephemeralPreview = false } = {}) {
   const modulePath = process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE;
   if (!modulePath) {
+    if (ephemeralPreview) return createEphemeralAccountSecurityRateLimiter();
     if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a distributed account-security rate limiter.');
     return undefined;
   }
   const loaded = modulePath === 'builtin:redis'
     ? await import('./redis-account-security-rate-limiter.mjs')
-    : await import(pathToFileURL(resolve(modulePath)).href);
+    : modulePath === 'builtin:postgres'
+      ? await import('./postgres-account-security-rate-limiter.mjs')
+      : await import(pathToFileURL(resolve(modulePath)).href);
   const factory = modulePath === 'builtin:redis'
     ? loaded.createRedisAccountSecurityRateLimiter
-    : loaded.createAccountSecurityRateLimiter ?? loaded.default;
+    : modulePath === 'builtin:postgres'
+      ? loaded.createPostgresAccountSecurityRateLimiter
+      : loaded.createAccountSecurityRateLimiter ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Account-security rate limiter module must export createAccountSecurityRateLimiter().');
   const limiter = await factory({ env: process.env, pool });
   if (typeof limiter !== 'function') throw new Error('Account-security rate limiter factory must return a function.');
@@ -130,9 +140,10 @@ async function loadAccountSecurityRateLimiter(pool) {
   return limiter;
 }
 
-async function loadSigningKeyStore() {
+async function loadSigningKeyStore({ ephemeralPreview = false } = {}) {
   const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
   if (!modulePath) {
+    if (ephemeralPreview) return new Ed25519SigningKeyStore();
     if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a managed Ed25519 signing-key provider.');
     return new Ed25519SigningKeyStore();
   }
@@ -163,6 +174,32 @@ async function main() {
   if (!['customer', 'metadusk'].includes(authority)) throw new Error('IDENTITY_AUTHORITY must be customer or metadusk.');
   const mode = process.env.IDENTITY_PERSISTENCE ?? 'memory';
   if (!['memory', 'postgres'].includes(mode)) throw new Error('IDENTITY_PERSISTENCE must be memory or postgres.');
+  const ephemeralPreview = process.env.IDENTITY_STAGING_EPHEMERAL_PREVIEW === 'true';
+  const durableStaging = process.env.IDENTITY_STAGING_DURABLE === 'true';
+  if (ephemeralPreview && durableStaging) {
+    throw new Error('Choose exactly one DII staging profile: ephemeral preview or durable staging.');
+  }
+  if (durableStaging) {
+    const { validateDurableStagingEnvironment } = await import('./staging-durability.mjs');
+    const validation = validateDurableStagingEnvironment(process.env);
+    if (!validation.ok) throw Object.assign(
+      new Error('Durable DII staging configuration is incomplete: ' + validation.errors.join(' ')),
+      { code: 'DURABLE_STAGING_CONFIGURATION_INVALID' },
+    );
+  }
+  if (ephemeralPreview) {
+    const databaseVariables = ['DATABASE_URL','IDENTITY_DATABASE_URL','TRADEMATE_IDENTITY_DATABASE_URL','IDENTITY_CUSTOMER_DATABASE_URL'];
+    if (process.env.NODE_ENV !== 'staging' || authority !== 'metadusk' || mode !== 'memory' ||
+        process.env.IDENTITY_AUTO_MIGRATE === 'true' || process.env.IDENTITY_DATABASE_OWNER ||
+        databaseVariables.some(name => process.env[name])) {
+      throw new Error('Ephemeral Metadusk preview requires staging, memory-only persistence and no database configuration.');
+    }
+    if (process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE || process.env.IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE ||
+        process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE || process.env.IDENTITY_CUSTOMER_TENANT_ID ||
+        process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE) {
+      throw new Error('Ephemeral Metadusk preview cannot load external persistence, signing or rate-limit providers.');
+    }
+  }
 
   let customerServices = null;
   let customerMetadata = null;
@@ -172,10 +209,13 @@ async function main() {
         process.env.IDENTITY_CUSTOMER_TENANT_ID) {
       throw new Error('Metadusk authority cannot load customer-owned identity or metadata providers.');
     }
-    if (mode !== 'postgres') {
+    if (mode !== 'postgres' && !ephemeralPreview) {
       throw new Error('Metadusk authority requires PostgreSQL persistence.');
     }
     const databaseOwner = process.env.IDENTITY_DATABASE_OWNER ?? 'metadusk';
+    if (ephemeralPreview) {
+      customerAuthMode = 'ephemeral-staging-preview';
+    } else {
     if (!['metadusk', 'customer'].includes(databaseOwner)) {
       throw new Error('IDENTITY_DATABASE_OWNER must be metadusk or customer.');
     }
@@ -188,8 +228,9 @@ async function main() {
     if (databaseOwner === 'customer' && !process.env.IDENTITY_CUSTOMER_DATABASE_URL) {
       throw new Error('Customer-owned first-party persistence requires IDENTITY_CUSTOMER_DATABASE_URL.');
     }
-    if (!process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || !process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE) {
+    if (!ephemeralPreview && (!process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE || !process.env.IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE)) {
       throw new Error('Metadusk authority requires managed signing-key and distributed rate-limiter providers.');
+    }
     }
   } else {
     const oidcLoginMode = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE === 'builtin:oidc';
@@ -236,8 +277,8 @@ async function main() {
         await identityLifecycle.revokeIdentityTokens?.(identityId);
       },
     }));
-  const emailDelivery = authority === 'metadusk' ? await loadFirstPartyEmailDelivery() : null;
-  const firstPartyAccountSecurity = authority === 'metadusk'
+  const emailDelivery = authority === 'metadusk' && !ephemeralPreview ? await loadFirstPartyEmailDelivery() : null;
+  const firstPartyAccountSecurity = authority === 'metadusk' && !ephemeralPreview
     ? assertFirstPartyAccountSecurityProvider(createFirstPartyAccountSecurityService({
       pool, identityRepository, sessions,
       encryptionKey: process.env.IDENTITY_MFA_ENCRYPTION_KEY,
@@ -253,10 +294,10 @@ async function main() {
   const organisationService = new OrganisationService(organisationRegistry, identityService);
   const serviceIdentityRegistry = customerMetadata?.serviceIdentityRegistry ?? persistence?.serviceIdentityRegistry ?? new InMemoryServiceIdentityRegistry();
   const authorizationService = new AuthorizationService({ organisationRegistry, serviceIdentityRegistry });
-  const signingKeys = await loadSigningKeyStore();
+  const signingKeys = await loadSigningKeyStore({ ephemeralPreview });
   const awsWorkloadOidc = process.env.IDENTITY_AWS_WORKLOAD_ISSUER
     ? createAwsWorkloadOidc({ env: process.env }) : null;
-  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter(pool);
+  const accountSecurityRateLimiter = await loadAccountSecurityRateLimiter(pool, { ephemeralPreview });
   const readinessChecks = [];
   if (customerServices?.healthCheck) readinessChecks.push(customerServices.healthCheck);
   if (firstPartyAccountSecurity) readinessChecks.push(() => firstPartyAccountSecurity.healthCheck());
