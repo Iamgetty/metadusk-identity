@@ -2,6 +2,10 @@
 set -euo pipefail
 
 : "${METADUSK_VERIFICATION_IMAGE:?Set METADUSK_VERIFICATION_IMAGE to the exact reviewed MTS image}"
+if [[ ! "$METADUSK_VERIFICATION_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]; then
+  echo "MTS staging requires an immutable image digest." >&2
+  exit 1
+fi
 
 readonly config_dir="/etc/metadusk-mts-staging"
 readonly env_file="${METADUSK_MTS_STAGING_ENV_FILE:-$config_dir/runtime.env}"
@@ -40,7 +44,7 @@ if grep -Eq '^(SMILE_ID_PARTNER_ID|SMILE_ID_API_KEY|AWS_ACCESS_KEY_ID|AWS_SECRET
   echo "Do not place provider or AWS credentials in the MTS staging environment file." >&2
   exit 1
 fi
-if grep -Eq '^(SMILE_ID_BASIC_KYC_ADAPTER_ENABLED=true|METADUSK_ASYNC_PROVIDER_CONFIG_FILE=|METADUSK_SOURCE_RESOLVERS_JSON=|METADUSK_SOURCE_RESOLVER_SIGNING_KEY_FILE=)' "$env_file"; then
+if grep -Eq '^(SMILE_ID_BASIC_KYC_ADAPTER_ENABLED=true|SMILE_ID_CREDENTIALS_FILE=|METADUSK_ASYNC_PROVIDER_CONFIG_FILE=|METADUSK_SOURCE_RESOLVERS_JSON=|METADUSK_SOURCE_RESOLVER_SIGNING_KEY_FILE=|METADUSK_CALLBACK_STATE_KEY_FILE=|METADUSK_CALLBACK_BASE_URL=)' "$env_file"; then
   echo "Provider adapters are not permitted in the catalogue-only MTS staging profile." >&2
   exit 1
 fi
@@ -68,6 +72,16 @@ docker run --rm --network none --read-only --user 65532:65532 \
     callbackKey?.fill(0);
     process.stdout.write("MTS catalogue-only staging configuration passed validation.\\n");
   '
+
+cleanup_failed_start() {
+  local status=$?
+  if [[ "$status" -ne 0 ]]; then
+    docker rm --force "$api_container" "$parser_container" >/dev/null 2>&1 || true
+    docker volume rm "$ipc_volume" >/dev/null 2>&1 || true
+    docker network rm "$network" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup_failed_start EXIT
 
 docker network inspect "$network" >/dev/null 2>&1 || docker network create --internal "$network" >/dev/null
 docker volume inspect "$ipc_volume" >/dev/null 2>&1 || docker volume create "$ipc_volume" >/dev/null
