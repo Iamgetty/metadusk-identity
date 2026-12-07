@@ -106,7 +106,8 @@ export function buildPersonaDatabaseVerificationInput(
     if (value !== undefined) fields[providerField] = value;
   }
 
-  for (const required of mapping.required) {
+  const requiredAttributes: readonly PersonaIdentityAttribute[] = mapping.required;
+  for (const required of requiredAttributes) {
     const providerField = mapping.fields[required];
     if (!providerField || !fields[providerField]) throw new PersonaFieldMappingError();
   }
