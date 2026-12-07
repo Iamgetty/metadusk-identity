@@ -6,6 +6,8 @@ const startScript = await readFile(new URL('../deploy/start-mts-staging-runtime.
 const stopScript = await readFile(new URL('../deploy/stop-mts-staging-runtime.sh', import.meta.url), 'utf8');
 
 test('MTS staging deployment uses the explicit sandbox-only entrypoint and approval gate', () => {
+  assert.match(startScript, /METADUSK_VERIFICATION_IMAGE/);
+  assert.match(startScript, /@sha256:\[a-f0-9\]\{64\}/);
   assert.match(startScript, /NODE_ENV=staging/);
   assert.match(startScript, /METADUSK_VERIFICATION_STAGING_APPROVED=true/);
   assert.match(startScript, /SMILE_ID_ENVIRONMENT=sandbox/);
