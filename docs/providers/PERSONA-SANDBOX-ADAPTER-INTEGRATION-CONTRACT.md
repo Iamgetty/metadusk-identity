@@ -87,8 +87,11 @@ It evaluates the complete initial launch scope as one release unit:
 - The evaluator is a pure gate; it does not enable routes or make provider calls.
 
 The initial in-code state for all eight countries is unassessed. No Persona country
-is currently qualified, and no provider route is enabled. Tests have been added
-for the all-eight gate, but have not been executed or confirmed passing.
+is currently qualified, and no provider route is enabled. The focused Node 24
+verification workflow has executed the qualification-gate tests as part of the
+full verification-service suite; the latest validated source head reports 243
+passing tests and zero failures. Test success does not constitute country
+coverage evidence or qualify any provider route.
 
 ## Persona capability finding
 
@@ -478,3 +481,59 @@ authorized, controlled sandbox compatibility exercise, not activation.
 - The previous four failures were fixed by using valid opaque-format references in the adapter's validation-only synthetic input and field-mapper test fixtures. The 40–2,048 base64url reference bound remains enforced consistently across the MTS/Persona callback flow.
 - This is automated local-code validation only. Persona's accepted `reference_id` maximum, sandbox entitlement, country-specific transaction types, eight-country coverage, live matching behavior and actual webhook round trip remain unverified. The 2,048-character maximum is a Metadusk-side bound, not a claim about Persona's documented limit.
 - All eight country adapters remain hard-disabled. No credentials/secrets, provider calls, customer callbacks, database, infrastructure changes, merge or deployment were performed.
+
+
+## Post-validation compatibility review (7 December 2026)
+
+### Automated code validation
+
+The focused Persona adapter workflow passed on source head
+`0cb853d3fecc372d4ea0f95790e64c660a67d85d` (run `47925881922`). Node 24
+typechecking, no-persistence checks, compilation and the full verification
+service suite passed: **243 tests passed, 0 failed, 0 cancelled, 0 skipped**.
+This includes the country-readiness evaluator, protected configuration,
+country-specific adapter composition, identifier mapping, transaction client,
+webhook signature/parser/ingress and callback relay tests.
+
+### Reference ID boundary
+
+The MTS callback-state token is now passed without truncation as Persona
+`reference_id`. Its local encoding is base64url and the Metadusk-side accepted
+length is 40–2,048 characters across generation, validation, transaction
+submission, webhook parsing and callback routing. This is a local defensive
+bound only. Persona's public reference-ID guidance does not establish an
+accepted character set or maximum length. The actual encrypted token length and
+acceptance must be verified against the contracted sandbox before any route is
+enabled. No provider request has been made.
+
+### Webhook normalization and fallback handling
+
+The webhook parser accepts only the `transaction.status-updated` event with a
+transaction resource, an opaque reference token, a supported transaction
+status, and a valid event timestamp. It hashes the upstream event ID for the
+internal event key and returns no provider resource ID or identity fields.
+Unsupported states such as a fallback-inquiry state are rejected rather than
+mapped to approval. The callback relay decrypts and authenticates the state
+before sending a Metadusk-normalized event to the tenant callback. Delivery is
+best-effort/at-least-once; there is no persistence or durable deduplication
+because MTS must remain stateless and database-free.
+
+### Remaining qualification blockers
+
+- Obtain written account-specific Database Verification entitlement and
+  Transactions API access.
+- Obtain the account Coverage Map and confirm coverage for **all eight** launch
+  countries: NG, KE, ZA, GH, EG, UG, RW and SN.
+- Confirm each country's exact transaction type, field names, required
+  attributes, identifier types, matching rules and any country-specific
+  reference restrictions.
+- Verify sandbox acceptance of the encrypted `reference_id` and actual
+  webhook signature/event shape with controlled credentials and a test
+  transaction.
+- Confirm the no-Inquiry-fallback behavior in the configured workflows and
+  verify customer callback round-trip semantics.
+
+No country is qualified by the passing CI run. All eight runtime adapters remain
+hard-disabled. No Persona credentials or webhook secrets have been provisioned;
+no provider calls, customer callbacks, data stores, infrastructure changes,
+merges or deployments have occurred.
