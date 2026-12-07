@@ -154,7 +154,7 @@ if [[ "$api_ready" != true ]]; then
 fi
 
 # Verify parser readiness and confirm that verification remains unavailable.
-docker exec "$api_container" /nodejs/bin/node -e '
+docker exec "$api_container" /nodejs/bin/node --input-type=module -e '
   const checks = [["/health/live",200],["/health/ready",200],["/health/parser-ready",200],["/health/verification-ready",503]];
   for (const [path, expected] of checks) {
     const response = await fetch("http://127.0.0.1:8080"+path);
