@@ -132,3 +132,28 @@ test('Metadusk first-party customer-owned PostgreSQL mode requires its explicit 
   assert.match(stderr, /Metadusk Identity startup failed \(STARTUP_FAILED\)/);
 });
 
+test('Metadusk first-party customer-owned PostgreSQL mode forbids runtime schema writes', async () => {
+  const child = spawn(process.execPath, ['src/index.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      IDENTITY_AUTHORITY: 'metadusk',
+      IDENTITY_PERSISTENCE: 'postgres',
+      IDENTITY_DATABASE_OWNER: 'customer',
+      IDENTITY_AUTO_MIGRATE: 'true',
+      IDENTITY_CUSTOMER_DATABASE_URL: 'postgresql://synthetic.invalid/unused_test_db',
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: '',
+      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: '',
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const [code] = await once(child, 'exit');
+  assert.notEqual(code, 0);
+  assert.match(stderr, /Metadusk Identity startup failed \(STARTUP_FAILED\)/);
+});
+
