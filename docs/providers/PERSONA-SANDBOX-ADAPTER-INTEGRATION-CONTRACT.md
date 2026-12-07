@@ -470,3 +470,11 @@ Persona API key or webhook secret has been provisioned; no provider or customer
 callback network request has been made; no country has been qualified; and no
 PR has been merged or deployment performed. The next gate remains an explicitly
 authorized, controlled sandbox compatibility exercise, not activation.
+
+
+### Latest reference-token revision validation passed — 2026-12-07
+- Focused GitHub Actions run `47925881922` completed successfully on exact source head `0cb853d3fecc372d4ea0f95790e64c660a67d85d`.
+- Node 24 TypeScript typecheck passed. No-persistence checks, compilation and full verification-service test step passed. Job log confirms **243 tests passed, 0 failed, 0 cancelled, 0 skipped**.
+- The previous four failures were fixed by using valid opaque-format references in the adapter's validation-only synthetic input and field-mapper test fixtures. The 40–2,048 base64url reference bound remains enforced consistently across the MTS/Persona callback flow.
+- This is automated local-code validation only. Persona's accepted `reference_id` maximum, sandbox entitlement, country-specific transaction types, eight-country coverage, live matching behavior and actual webhook round trip remain unverified. The 2,048-character maximum is a Metadusk-side bound, not a claim about Persona's documented limit.
+- All eight country adapters remain hard-disabled. No credentials/secrets, provider calls, customer callbacks, database, infrastructure changes, merge or deployment were performed.
