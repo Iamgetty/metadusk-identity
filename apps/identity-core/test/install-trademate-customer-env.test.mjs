@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installTradeMateCustomerEnv } from '../deploy/staging/install-trademate-customer-env.mjs';
+import { defaultReadSecret, installTradeMateCustomerEnv } from '../deploy/staging/install-trademate-customer-env.mjs';
 
 const accessAudience = 'a'.repeat(64);
 const databaseUrl = 'postgresql://trademate_identity_login:' + 'p'.repeat(64) + '@dii-db-egress:5432/trademate';
@@ -21,6 +21,26 @@ function setup() {
   ].join('\n'));
   return { root, identityEnvFile, customerEnvFile };
 }
+
+test('TradeMate DII secret reader maps the STS Token field to AWS_SESSION_TOKEN', () => {
+  let observed;
+  const result = defaultReadSecret({
+    credentials: {
+      AccessKeyId: 'ASIAEXAMPLE',
+      SecretAccessKey: 'synthetic-secret',
+      Token: 'synthetic-session-token',
+    },
+    spawn: (command, args, options) => {
+      observed = { command, args, env: options.env };
+      return { status: 0, stdout: '{"synthetic":"secret"}', stderr: '' };
+    },
+  });
+  assert.equal(result, '{"synthetic":"secret"}');
+  assert.equal(observed.command, 'aws');
+  assert.equal(observed.env.AWS_SESSION_TOKEN, 'synthetic-session-token');
+  assert.equal(observed.env.AWS_ACCESS_KEY_ID, 'ASIAEXAMPLE');
+  assert.equal(observed.env.AWS_SECRET_ACCESS_KEY, 'synthetic-secret');
+});
 
 test('TradeMate DII secret sync writes only the three required customer environment fields with root-only permissions', async () => {
   const paths = setup();
