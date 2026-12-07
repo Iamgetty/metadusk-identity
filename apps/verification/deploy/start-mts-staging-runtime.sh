@@ -7,8 +7,9 @@ if [[ "$METADUSK_VERIFICATION_STAGING_APPROVED" != "true" ]]; then
   echo "MTS staging start requires METADUSK_VERIFICATION_STAGING_APPROVED=true." >&2
   exit 1
 fi
-if [[ ! "$METADUSK_VERIFICATION_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]; then
-  echo "MTS staging requires an immutable image digest." >&2
+if [[ ! "$METADUSK_VERIFICATION_IMAGE" =~ ^sha256:[a-f0-9]{64}$ &&
+      ! "$METADUSK_VERIFICATION_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]; then
+  echo "MTS staging requires an immutable local image ID or registry digest." >&2
   exit 1
 fi
 
