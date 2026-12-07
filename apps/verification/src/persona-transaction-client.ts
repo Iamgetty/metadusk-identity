@@ -14,6 +14,15 @@ export interface PersonaTransactionClientOptions {
   timeoutMs?: number;
 }
 
+interface PersonaTransactionTransport {
+  postWithHeaders(
+    url: URL,
+    body: Uint8Array,
+    signal: AbortSignal,
+    extraHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response>;
+}
+
 export interface PersonaTransactionInput {
   transactionTypeId: string;
   referenceId: string;
@@ -110,6 +119,18 @@ export function createPersonaTransactionClient(options: PersonaTransactionClient
     [PERSONA_TRANSACTIONS_ENDPOINT],
     options.lookup ? { lookup: options.lookup } : {},
   );
+  return createPersonaTransactionClientWithTransport(options, transport);
+}
+
+/**
+ * @internal Test composition seam. Not exported from the package entrypoint and
+ * never populated from environment, tenant, request, or customer configuration.
+ */
+export function createPersonaTransactionClientWithTransport(
+  options: PersonaTransactionClientOptions,
+  transport: PersonaTransactionTransport,
+) {
+  validateOptions(options);
   const timeoutMs = options.timeoutMs ?? 3500;
 
   return Object.freeze({
