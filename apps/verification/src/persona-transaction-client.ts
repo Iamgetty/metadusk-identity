@@ -3,7 +3,6 @@ import { clearSensitiveMemory } from './sensitive-memory.js';
 import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-https-resolver-transport.js';
 
 const PERSONA_TRANSACTIONS_ENDPOINT = 'https://api.withpersona.com/api/v1/transactions';
-const PERSONA_HOST = 'api.withpersona.com';
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
