@@ -4,68 +4,86 @@ Status: implementation specification. No Persona API request has been made; no a
 
 ## Non-negotiable product rule
 
-Persona and every other third-party verification provider are completely invisible to Metadusk customers. Metadusk is the only identity, brand, API, workflow, and customer relationship.
+Persona and every other third-party verification provider are completely invisible to Metadusk customers.
 
-A provider's sole role is as an external verification data source: it checks the minimum necessary identity attributes/evidence against its verification records and returns a result to MTS. It is not a customer-facing verification experience, identity platform, account, or workflow.
+A provider's sole role is an external verification data source: it checks the minimum necessary identity attributes against its verification databases and returns a result to MTS. It is not a customer-facing verification experience, identity platform, account, or workflow.
 
-Therefore:
-- Never redirect a customer to Persona or expose Persona-hosted inquiry/session URLs, SDKs, widgets, domains, branding, names, inquiry IDs, or provider-specific errors.
-- Do not return a provider URL or provider identifier in any customer-facing API response or callback.
+- Never redirect a customer to a provider or expose provider-hosted URLs, SDKs, widgets, domains, branding, names, inquiry IDs, or provider-specific errors.
 - Customer submits information through Metadusk-controlled interfaces and APIs only. MTS makes server-to-server provider requests.
 - MTS returns only Metadusk's normalized verification status and approved reason codes. Provider identity and raw response remain internal.
-- Do not claim that a provider is never given personal data. The minimum data required for a check is transmitted under the applicable consent, contract, privacy notice, and data-processing terms.
-- If Persona's product/API requires an end-user hosted flow or provider-branded interface for a given check, that capability is not compatible with this requirement and must not be used. Select a server-to-server data-check capability or another provider instead.
+- Do not claim that a provider is never given personal data. Minimum data required for a check is transmitted under applicable consent, contract, privacy notice, and data-processing terms.
+- If a check requires customer interaction with a provider, it is incompatible and must not be enabled.
 
-## Persona sandbox technical boundary
+## Persona capability finding
 
-Persona's API supports Inquiry creation at `POST https://api.withpersona.com/api/v1/inquiries`, using a sandbox bearer API key and operator-configured Inquiry Template ID. That API capability alone does not establish that Persona can perform every desired database-only/server-to-server check. Before coding a specific check, verify that the selected Persona template and API endpoint accept the required server-submitted attributes/evidence without requiring a customer-facing Persona flow.
+Persona documents a Transactions API integration specifically for **Database Verification via API**. Its documented solution silently orchestrates a database verification, accepts identity fields in a server-side POST /api/v1/transactions request, and reports transaction status through a webhook. This is the candidate integration model for MTS—not Persona Inquiries or Hosted Flow.
 
-Keep Persona separate from Smile ID credentials, adapters, callback normalizers, and result mappings.
+Official references:
+- API-only integration: https://docs.withpersona.com/api-introduction
+- Transactions overview: https://docs.withpersona.com/transactions
+- Database Verification via API: https://docs.withpersona.com/integration-guide-database-verification-via-api
+- Inquiry documentation (explicitly not our integration model): https://docs.withpersona.com/inquiries
+
+Persona's Database Verification guide states that the organization must be configured with the requisite transaction type and workflows and should coordinate country-specific matching requirements with its Persona team. The documented transaction fields include first/last name, birthdate, address, country code and tax identification number; exact required fields depend on country and configured workflow. It uses a transaction_type_id, reference_id, and fields in the transaction request. Statuses include created, approved, declined, needs_review, and errored.
+
+Persona's docs also state that API-only integration methods are Enterprise-plan-only. The sandbox account's actual entitlement, transaction type configuration, country coverage, webhook availability and sandbox behavior must be confirmed before implementation. Public documentation does not prove that this account has those capabilities.
+
+**Critical fallback rule:** Persona's documented database-verification solution can optionally fall back to a Persona Inquiry UI for checks such as Government ID and Selfie. MTS must disable that fallback entirely. If the workflow can enter a pending_fallback_inquiry state or populate a fallback_inquiry_id, MTS must not surface it to the customer; it must fail closed into a Metadusk-controlled unavailable/manual-review state and must not redirect.
 
 ## Required implementation
 
 1. **Configuration**
-   - Dedicated owner-protected sandbox configuration: sandbox API key, template/check configuration, webhook signing secret if webhooks are required, fixed API origin, explicit sandbox mode.
-   - Reject production credentials, unknown fields, unapproved templates and endpoints.
-   - Never accept credentials, template IDs, endpoint URLs, or provider choices from customer requests.
-   - Do not reuse Smile ID secrets.
+   - Dedicated owner-protected sandbox API key, transaction type ID, country/check configuration, webhook signing secret, fixed API origin and explicit sandbox mode.
+   - Reject production credentials, unknown fields, unapproved transaction types and endpoints.
+   - Never accept credentials, transaction type IDs, endpoint URLs, country overrides or provider choices from customer requests.
+   - Do not reuse Smile ID secrets or configuration.
 
-2. **Server-to-server verification**
-   - Customer submits identity data only to Metadusk.
-   - MTS validates consent, purpose, country policy, field schema, evidence bounds and tenant authorization before any provider call.
-   - Use fixed HTTPS destinations, pinned/allowlisted transport, no redirects, bounded request/response sizes, strict timeouts and cancellation.
-   - Send only the minimum fields required for the selected check. Never send an opaque reference containing PII; use a random correlation value.
-   - Validate provider response schema and map only explicit, documented outcomes. Inquiry creation, submission acceptance, unknown status, timeout, or missing result is never approval.
-   - Keep provider identifiers, names, URLs, payloads and errors out of customer responses, callbacks, logs and public capability metadata.
+2. **Metadusk-owned data collection**
+   - Customer submits identity attributes to Metadusk only.
+   - MTS validates tenant authorization, consent, purpose, country policy, field schema and strict field/body bounds before any provider call.
+   - Collect only the fields required by the approved country-specific database check. Do not collect documents, selfies, biometrics or unrelated attributes for a database-only check.
+   - Send only the minimum required attributes to the provider over server-to-server HTTPS.
+   - Use a random opaque correlation reference; never place PII in reference_id.
+   - Provider names, IDs, raw payloads, URLs and errors must not appear in customer-facing responses, callbacks, logs or public capability metadata.
 
-3. **Webhook (only if the server-to-server check is asynchronous)**
-   - Capture exact raw request bytes before parsing.
-   - Verify Persona's documented signature over the raw body and timestamp using constant-time comparison; enforce narrow timestamp tolerance and support controlled secret rotation.
-   - Correlate through a short-lived authenticated-encryption token carrying only opaque tenant/correlation and callback-routing state.
-   - Validate event type, provider object ID format, status and timestamps. Map only documented terminal states. Unknown, stale, nonterminal or out-of-order events must never become approval.
-   - Keep the flow stateless: no DB, Redis/KV, queue, file, retained event/result, evidence store, or durable replay table. Because durable replay protection is unavailable under this constraint, document the limitation and require customer-side idempotency. Never pretend the service provides durable exactly-once delivery.
+3. **Server-to-server transport and transaction handling**
+   - Fixed HTTPS destination, pinned/allowlisted transport, no redirects, bounded request/response sizes, strict timeouts and cancellation.
+   - Use the documented Transactions API; do not use Inquiry creation, hosted links, embedded flows or SDKs.
+   - Validate the transaction response schema and correlate only through the opaque reference.
+   - A created transaction, accepted request, unknown status, timeout, missing result or errored status is never approval.
+   - Normalize only explicitly documented terminal statuses. needs_review remains review, not approval.
+   - Treat any fallback-inquiry status/field as a prohibited customer handoff and fail closed.
 
-4. **Metadusk API contract**
-   - Keep the existing public request and response provider-neutral.
-   - Return only Metadusk verification ID, normalized state/outcome, approved reason codes, and timestamps.
-   - Do not add a hosted-flow handoff field. Do not expose Persona inquiry IDs or URLs.
-   - Provider selection is internal policy, not a customer-selectable field.
+4. **Webhook**
+   - Use the documented transaction status update webhook only if enabled for the sandbox account.
+   - Capture exact raw request bytes before parsing and verify the documented signature over the raw body/timestamp using constant-time comparison; enforce narrow timestamp tolerance and controlled secret rotation.
+   - Validate event type, transaction identifier, opaque correlation reference, status and timestamps.
+   - Reject malformed, stale, unknown, nonterminal and out-of-order events; none may become approval.
+   - Keep MTS stateless: no DB, Redis/KV, queue, file, retained event/result, evidence store or durable replay table. Document that durable replay protection and exactly-once delivery cannot be promised; receiving customers must process callbacks idempotently.
 
-5. **Qualification and release**
-   - Unit tests: config validation, request minimization, transport allowlist, response schema, timeout/cancellation, body limits, secret scrubbing, signature verification/rotation, timestamp skew, malformed/unknown events, terminal-state mapping, encrypted correlation tampering/expiry, tenant isolation and duplicate/out-of-order delivery.
-   - Sandbox qualification must exercise a genuine server-to-server check and signed result callback, with redacted test evidence only.
-   - If Persona cannot meet the server-to-server-only model, stop this adapter and evaluate another provider capability. Do not weaken the invisibility rule to make integration easier.
+5. **Metadusk API contract**
+   - Keep public request and response provider-neutral.
+   - Return only Metadusk verification ID, normalized state/outcome, approved reason codes and timestamps.
+   - Never return a provider handoff, provider name, transaction ID, inquiry ID or provider URL.
+   - Provider selection and transaction type are internal policy, never customer-selectable.
+
+6. **Qualification and release**
+   - Unit tests: config validation, country/field policy, request minimization, transport allowlist, response schema, timeout/cancellation, body limits, secret scrubbing, webhook signature/rotation, timestamp skew, malformed/unknown events, status mapping, tenant isolation and duplicate/out-of-order delivery.
+   - Sandbox qualification must exercise a genuine server-to-server database check and signed result callback. Keep redacted evidence only.
+   - Confirm the sandbox plan supports API-only Transactions, database verification, the required countries and no-fallback configuration with Persona support/account configuration.
+   - Never use Persona's sandbox debug: passed/failed field as evidence of a real database match. It is an explicit synthetic test override.
+   - If the sandbox account cannot run the API-only database check without customer-facing fallback, stop this adapter and select another provider capability. Do not weaken the invisibility rule.
    - Keep disabled until sandbox qualification and legal, privacy, data-transfer, provider-contract, security and operational approvals exist for the exact checks and countries.
 
 ## Architecture invariants
 
-- MTS remains stateless, zero-database and no-retention. No Redis/KV, queues, local files, database, event store, or hidden result store.
+- MTS remains stateless, zero-database and no-retention. No Redis/KV, queues, local files, database, event store or hidden result store.
 - Provider is never visible or selectable by the customer.
 - No country/check route is enabled from credentials alone.
 - No synthetic result is represented as a real identity verification.
-- No production credentials, production routes, deployment, infrastructure mutation, or secret provisioning in this change.
-- Existing Smile ID functionality remains separate; do not silently convert its hosted-flow behavior into the Persona contract.
+- No production credentials, production routes, deployment, infrastructure mutation or secret provisioning in this change.
+- Existing Smile ID functionality remains separate; do not silently convert its hosted-flow behavior into this contract.
 
 ## External inputs required
 
-The operator must provide sandbox credentials and the approved check/template configuration through the approved secret/configuration process, never source code or chat. Before implementation proceeds beyond the generic adapter boundary, confirm from Persona's current documentation and account configuration that the selected capability is truly server-to-server and does not require a Persona-hosted customer journey.
+The operator must provide sandbox credentials and approved transaction type/country configuration through the approved secret/configuration process, never source code or chat. Before enabling or implementing the concrete adapter, confirm the account's API-only entitlement, database verification configuration, country match requirements, webhook signature details and complete absence of UI fallback for the selected workflow.
