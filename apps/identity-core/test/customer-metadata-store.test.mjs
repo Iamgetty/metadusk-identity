@@ -136,7 +136,7 @@ test('customer metadata store rejects missing and unsupported contract versions'
 test('customer metadata store rejects missing and unsupported OAuth state contract versions', () => {
   const { provider } = fixture();
   delete provider.oauthState.contractVersion;
-  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.2.0/);
   provider.oauthState.contractVersion = '0.9.0';
   assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
 });
