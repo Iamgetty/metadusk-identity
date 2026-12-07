@@ -1,54 +1,71 @@
-# Persona Sandbox Adapter — Integration Contract
+# Persona Sandbox Adapter — Internal Verification Source Contract
 
-Status: implementation design; no Persona API call has been made and no provider route is enabled.
+Status: implementation specification. No Persona API request has been made; no adapter or provider route is enabled.
 
-## Decision
+## Non-negotiable product rule
 
-Persona is the first MTS sandbox adapter. Keep Persona separate from the existing Smile ID adapter and credential model. Do not reuse Smile ID credentials, job types, callback normalizers, or provider result mappings.
+Persona and every other third-party verification provider are completely invisible to Metadusk customers. Metadusk is the only identity, brand, API, workflow, and customer relationship.
 
-Persona's documented API creates an Inquiry with `POST https://api.withpersona.com/api/v1/inquiries`, authenticated by a sandbox bearer API key and an operator-configured Inquiry Template ID (`itmpl_...`). The API response includes an Inquiry ID and hosted-flow/session information. MTS must return only the minimum hosted-flow handoff fields needed by the client; it must never return the API key, webhook secret, raw provider payload, or PII.
+A provider's sole role is as an external verification data source: it checks the minimum necessary identity attributes/evidence against its verification records and returns a result to MTS. It is not a customer-facing verification experience, identity platform, account, or workflow.
 
-## Required implementation slices
+Therefore:
+- Never redirect a customer to Persona or expose Persona-hosted inquiry/session URLs, SDKs, widgets, domains, branding, names, inquiry IDs, or provider-specific errors.
+- Do not return a provider URL or provider identifier in any customer-facing API response or callback.
+- Customer submits information through Metadusk-controlled interfaces and APIs only. MTS makes server-to-server provider requests.
+- MTS returns only Metadusk's normalized verification status and approved reason codes. Provider identity and raw response remain internal.
+- Do not claim that a provider is never given personal data. The minimum data required for a check is transmitted under the applicable consent, contract, privacy notice, and data-processing terms.
+- If Persona's product/API requires an end-user hosted flow or provider-branded interface for a given check, that capability is not compatible with this requirement and must not be used. Select a server-to-server data-check capability or another provider instead.
 
-1. **Persona configuration**
-   - Dedicated owner-protected configuration: sandbox API key, Inquiry Template ID, webhook secret, fixed API origin, and explicit sandbox environment.
-   - Accept only `persona_sandbox_...` keys; reject production keys and unknown configuration fields.
-   - Validate template IDs as `itmpl_...`; never accept template IDs, endpoints, or credentials from an API request.
-   - No credential reuse with Smile ID.
+## Persona sandbox technical boundary
 
-2. **Inquiry creation**
-   - Use fixed HTTPS endpoint `https://api.withpersona.com/api/v1/inquiries`, bearer authentication, a pinned/allowlisted Persona host, no redirects, bounded request/response sizes, timeout and abort support.
-   - Set an opaque MTS correlation token as Persona's `reference-id`; do not send a government ID, email, phone number, or other user identifier as that reference.
-   - Validate the response schema and allowlisted URL host before returning a hosted-flow handoff.
-   - Do not infer approval from inquiry creation. A created/pending inquiry is not a completed verification.
+Persona's API supports Inquiry creation at `POST https://api.withpersona.com/api/v1/inquiries`, using a sandbox bearer API key and operator-configured Inquiry Template ID. That API capability alone does not establish that Persona can perform every desired database-only/server-to-server check. Before coding a specific check, verify that the selected Persona template and API endpoint accept the required server-submitted attributes/evidence without requiring a customer-facing Persona flow.
 
-3. **Stateless webhook correlation**
-   - Add a dedicated Persona webhook endpoint that captures the exact raw request bytes before JSON parsing.
-   - Verify every `Persona-Signature` HMAC candidate using constant-time comparison, validate the timestamp within a narrow configured tolerance, and reject malformed/unsigned events.
-   - Persona signs `timestamp + "." + raw request body` with HMAC-SHA256. Support multiple signatures during secret rotation.
-   - The opaque `reference-id` must be an authenticated-encryption token containing only the tenant-bound MTS correlation and short-lived customer callback routing state. It must be integrity protected, expire quickly, and be size bounded.
-   - Validate event type, inquiry ID format, reference token, status and event creation timestamp. Map only documented terminal inquiry states: approved, declined, and marked-for-review. Unknown, stale, out-of-order or nonterminal events must never become approval.
-   - Do not persist inquiry IDs, webhook events, replay records, results, or evidence. The stateless service cannot promise durable deduplication or cross-instance replay prevention; document this limitation and require the receiving customer to process notifications idempotently.
+Keep Persona separate from Smile ID credentials, adapters, callback normalizers, and result mappings.
 
-4. **Hosted-flow API contract**
-   - The current `ProviderAdapter.submitAsync()` returns `void`, and the current create-verification HTTP response has no hosted-flow handoff field. Persona cannot be usefully integrated by simply reusing the Smile ID adapter.
-   - Introduce a provider-neutral, bounded asynchronous handoff result in the adapter contract and expose only the approved hosted-flow URL and expiry to the authenticated caller.
-   - Keep provider-specific inquiry IDs private. Do not return arbitrary provider payloads or trust a URL supplied by the caller.
+## Required implementation
+
+1. **Configuration**
+   - Dedicated owner-protected sandbox configuration: sandbox API key, template/check configuration, webhook signing secret if webhooks are required, fixed API origin, explicit sandbox mode.
+   - Reject production credentials, unknown fields, unapproved templates and endpoints.
+   - Never accept credentials, template IDs, endpoint URLs, or provider choices from customer requests.
+   - Do not reuse Smile ID secrets.
+
+2. **Server-to-server verification**
+   - Customer submits identity data only to Metadusk.
+   - MTS validates consent, purpose, country policy, field schema, evidence bounds and tenant authorization before any provider call.
+   - Use fixed HTTPS destinations, pinned/allowlisted transport, no redirects, bounded request/response sizes, strict timeouts and cancellation.
+   - Send only the minimum fields required for the selected check. Never send an opaque reference containing PII; use a random correlation value.
+   - Validate provider response schema and map only explicit, documented outcomes. Inquiry creation, submission acceptance, unknown status, timeout, or missing result is never approval.
+   - Keep provider identifiers, names, URLs, payloads and errors out of customer responses, callbacks, logs and public capability metadata.
+
+3. **Webhook (only if the server-to-server check is asynchronous)**
+   - Capture exact raw request bytes before parsing.
+   - Verify Persona's documented signature over the raw body and timestamp using constant-time comparison; enforce narrow timestamp tolerance and support controlled secret rotation.
+   - Correlate through a short-lived authenticated-encryption token carrying only opaque tenant/correlation and callback-routing state.
+   - Validate event type, provider object ID format, status and timestamps. Map only documented terminal states. Unknown, stale, nonterminal or out-of-order events must never become approval.
+   - Keep the flow stateless: no DB, Redis/KV, queue, file, retained event/result, evidence store, or durable replay table. Because durable replay protection is unavailable under this constraint, document the limitation and require customer-side idempotency. Never pretend the service provides durable exactly-once delivery.
+
+4. **Metadusk API contract**
+   - Keep the existing public request and response provider-neutral.
+   - Return only Metadusk verification ID, normalized state/outcome, approved reason codes, and timestamps.
+   - Do not add a hosted-flow handoff field. Do not expose Persona inquiry IDs or URLs.
+   - Provider selection is internal policy, not a customer-selectable field.
 
 5. **Qualification and release**
-   - Unit tests: credential/template validation, request shape, response schema, URL allowlist, timeout, cancellation, size limits, secret scrubbing, webhook HMAC (valid/invalid/rotation), timestamp skew, malformed JSON, unknown events, terminal-state mapping, encrypted reference tampering/expiry, tenant isolation and duplicate/out-of-order delivery.
-   - Sandbox integration: create an inquiry, open and complete the hosted flow, receive a signed webhook, and observe a normalized customer callback. Record only redacted evidence.
-   - Keep the adapter disabled until sandbox end-to-end qualification and the separate legal, privacy, data-transfer, provider-contract, security and operational approvals are recorded for the exact template and countries.
+   - Unit tests: config validation, request minimization, transport allowlist, response schema, timeout/cancellation, body limits, secret scrubbing, signature verification/rotation, timestamp skew, malformed/unknown events, terminal-state mapping, encrypted correlation tampering/expiry, tenant isolation and duplicate/out-of-order delivery.
+   - Sandbox qualification must exercise a genuine server-to-server check and signed result callback, with redacted test evidence only.
+   - If Persona cannot meet the server-to-server-only model, stop this adapter and evaluate another provider capability. Do not weaken the invisibility rule to make integration easier.
+   - Keep disabled until sandbox qualification and legal, privacy, data-transfer, provider-contract, security and operational approvals exist for the exact checks and countries.
 
 ## Architecture invariants
 
-- MTS remains zero-database, transient and no-retention. No Redis/KV, queue, local file, database, event store, or hidden result store may be added.
-- Do not enable any country or provider route from credentials alone.
-- Do not fabricate Persona results or treat sandbox test vectors as live identity verification.
-- Do not activate production credentials or production routes in this integration.
-- Existing Smile ID functionality and its configuration remain unchanged.
-- No deployment, Cloudflare/AWS mutation, secret provisioning, or production activation is part of this source change.
+- MTS remains stateless, zero-database and no-retention. No Redis/KV, queues, local files, database, event store, or hidden result store.
+- Provider is never visible or selectable by the customer.
+- No country/check route is enabled from credentials alone.
+- No synthetic result is represented as a real identity verification.
+- No production credentials, production routes, deployment, infrastructure mutation, or secret provisioning in this change.
+- Existing Smile ID functionality remains separate; do not silently convert its hosted-flow behavior into the Persona contract.
 
-## External inputs required for end-to-end sandbox qualification
+## External inputs required
 
-The operator must supply through the approved secret/configuration process (never in source code or chat): a Persona sandbox API key, the sandbox Inquiry Template ID, and the webhook signing secret. The Persona dashboard must have the corresponding sandbox webhook configured for the MTS endpoint and the relevant inquiry terminal events.
+The operator must provide sandbox credentials and the approved check/template configuration through the approved secret/configuration process, never source code or chat. Before implementation proceeds beyond the generic adapter boundary, confirm from Persona's current documentation and account configuration that the selected capability is truly server-to-server and does not require a Persona-hosted customer journey.
