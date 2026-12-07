@@ -78,7 +78,7 @@ The provider must not log passwords, tokens, MFA proofs, recovery codes, session
 
 ## 3. Durable metadata and OAuth/OIDC state store
 
-Contract version: `1.1.0`; OAuth state contract version: `1.1.0`.
+Contract version: `1.1.0`; OAuth state contract version: `1.2.0`.
 
 The module must export `createCustomerMetadataStore({ tenantId, env })`. The returned object must implement every operation below and expose `healthCheck(context)`, returning exactly `true` when the durable store is healthy.
 
