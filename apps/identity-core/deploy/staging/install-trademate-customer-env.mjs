@@ -64,7 +64,13 @@ function defaultCredentialProvider({ env, fetchImpl }) {
   });
 }
 
-function defaultReadSecret({ credentials, secretId = SECRET_ID, spawn = spawnSync }) {
+export function defaultReadSecret({ credentials, secretId = SECRET_ID, spawn = spawnSync }) {
+  const sessionToken = credentials?.Token ?? credentials?.SessionToken;
+  if (typeof credentials?.AccessKeyId !== 'string' || !credentials.AccessKeyId ||
+      typeof credentials?.SecretAccessKey !== 'string' || !credentials.SecretAccessKey ||
+      typeof sessionToken !== 'string' || !sessionToken) {
+    throw new Error('Temporary AWS customer-secret reader credentials are incomplete.');
+  }
   const env = {
     ...process.env,
     AWS_REGION: REGION,
@@ -72,7 +78,7 @@ function defaultReadSecret({ credentials, secretId = SECRET_ID, spawn = spawnSyn
     AWS_EC2_METADATA_DISABLED: 'true',
     AWS_ACCESS_KEY_ID: credentials.AccessKeyId,
     AWS_SECRET_ACCESS_KEY: credentials.SecretAccessKey,
-    AWS_SESSION_TOKEN: credentials.SessionToken,
+    AWS_SESSION_TOKEN: sessionToken,
   };
   const result = spawn('aws', [
     'secretsmanager', 'get-secret-value',
