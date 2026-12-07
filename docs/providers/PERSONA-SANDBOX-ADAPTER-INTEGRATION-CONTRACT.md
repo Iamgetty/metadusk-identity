@@ -222,3 +222,32 @@ No Persona API request has been made, no sandbox credentials or account-specific
 - The client is not wired to runtime configuration, has no real Persona API key,
   and has not made an outbound request. The adapter remains disabled and
   unregistered. No country is qualified by this code.
+
+### Protected sandbox configuration checkpoint (7 December 2026)
+
+A dedicated loader now reads Persona configuration only from an operator-owned
+JSON file with the same restrictions used by the existing MTS asynchronous
+provider runtime: absolute path, no symlink following, regular file, maximum
+64 KiB, owner UID match, and mode 0400 or 0600. It rejects unknown keys,
+non-sandbox mode, malformed API-key material, duplicate/missing/out-of-scope
+country mappings, invalid provider field names, and identifier mappings that
+do not include an explicit country-approved identifier type.
+
+The configuration schema is intentionally separate from Smile ID and contains:
+- `environment: "sandbox"` and an explicit `enabled` boolean (false by default);
+- a server-only sandbox API key;
+- exactly one mapping and qualification record for each of NG, KE, ZA, GH, EG,
+  UG, RW and SN;
+- country-specific transaction type ID, allowlisted identity-attribute-to-field
+  mapping, required attributes and optional explicit identifier type;
+- internal qualification evidence metadata.
+
+Setting `enabled: true` is rejected unless all eight countries have
+`sandbox_qualified` or `production_approved` evidence accepted by the shared
+readiness evaluator. This is a configuration validation gate, not route
+activation. The loader is not yet called by the runtime, does not read AWS
+Secrets Manager or Cloudflare secrets, does not make Persona API calls, and
+does not register the adapter. No credentials have been provisioned. Continue
+to keep the adapter disabled and unregistered until the runtime integration,
+country evidence and identity-profile request contract are independently
+reviewed.
