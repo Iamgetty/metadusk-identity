@@ -59,7 +59,9 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
     }
   }
   for (const pattern of persistentStorePatterns) {
-    if (pattern.test(source)) violations.push(relativePath + ' uses a persistent storage or queue mutation API');
+    for (const _match of source.matchAll(pattern)) {
+      violations.push(relativePath + ' uses a persistent storage or queue mutation API');
+    }
     pattern.lastIndex = 0;
   }
   return violations;
