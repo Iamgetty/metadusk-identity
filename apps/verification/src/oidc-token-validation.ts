@@ -95,10 +95,10 @@ export class OidcTokenValidator {
     }
     this.fetcher = options.fetcher ?? fetch;
     this.now = options.now ?? Date.now;
-    this.jwksKeyMapTtlMs = options.jwksCacheTtlMs ?? 300_000;
+    this.cacheTtlMs = options.jwksCacheTtlMs ?? 300_000;
     this.skew = options.clockSkewSeconds ?? 60;
     this.maxTokenLifetimeSeconds = options.maxTokenLifetimeSeconds ?? 3_600;
-    if (!Number.isInteger(this.jwksKeyMapTtlMs) || this.jwksKeyMapTtlMs < 1_000 || this.jwksKeyMapTtlMs > MAX_JWKS_CACHE_TTL_MS ||
+    if (!Number.isInteger(this.cacheTtlMs) || this.cacheTtlMs < 1_000 || this.cacheTtlMs > MAX_JWKS_CACHE_TTL_MS ||
         !Number.isInteger(this.skew) || this.skew < 0 || this.skew > 300 ||
         !Number.isInteger(this.maxTokenLifetimeSeconds) || this.maxTokenLifetimeSeconds < 60 || this.maxTokenLifetimeSeconds > 86_400)
       throw new Error('OIDC validator cache, clock-skew or token-lifetime configuration is invalid.');
@@ -333,7 +333,7 @@ export class OidcTokenValidator {
       }
       if (keys.length === 0) throw new OidcTokenInfrastructureError();
       const refreshedAt = this.now();
-      const result = { expiresAt: refreshedAt + this.jwksKeyMapTtlMs, keys };
+      const result = { expiresAt: refreshedAt + this.cacheTtlMs, keys };
       // A response that began before an emergency invalidation must never restore
       // a compromised/stale key set after the invalidation has completed.
       if ((this.issuerGenerations.get(config.issuer) ?? 0) !== generation)
