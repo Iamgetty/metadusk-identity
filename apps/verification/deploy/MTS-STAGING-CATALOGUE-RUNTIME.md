@@ -8,6 +8,7 @@ This is a non-production deployment profile for validating the current MTS API i
 - Requires `SMILE_ID_ENVIRONMENT=sandbox`; provider credentials are not mounted or copied into the container.
 - Rejects provider-adapter configuration and any country/product coverage entry marked `live`.
 - Uses an internal Docker network with no published host port. It is not attached to the Cloudflare connector.
+- The parser IPC named volume is explicitly backed by a 16 MiB tmpfs with UID/GID 65532 and mode 0700; the launcher rejects a disk-backed or incorrectly configured volume.
 - The parser runs with `--network none`, a read-only root filesystem, no capabilities, no-new-privileges, bounded resources, and a transient named IPC volume.
 - Adds no database, Redis/Valkey, queue, KV, evidence store, or other persistence.
 - Does not modify or stop `mts-production-qualification` or `mts-parser-sidecar`.
