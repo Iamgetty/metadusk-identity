@@ -14,6 +14,13 @@ function request(kind: 'government_id' | 'individual_identity') {
   };
 }
 
+const identityProfile = {
+  givenName: 'Ada',
+  familyName: 'Byron',
+  dateOfBirth: '1815-12-10',
+  identifiers: [{ type: 'NIN', value: 'AB123456C', issuingCountry: 'GB' }],
+};
+
 test('government ID number checks may use the private customer source resolver without image evidence', async () => {
   const validated = await validateCreateVerificationRequest(request('government_id'), now, 'kyc');
   assert.equal(validated.kind, 'government_id');
@@ -24,6 +31,36 @@ test('government ID number checks may use the private customer source resolver w
 test('document identity checks still require government ID front evidence', async () => {
   await assert.rejects(
     validateCreateVerificationRequest(request('individual_identity'), now, 'kyc'),
+    VerificationRequestValidationError,
+  );
+});
+
+test('accepts a provider-neutral identity profile on an individual request', async () => {
+  const validated = await validateCreateVerificationRequest({
+    ...request('government_id'),
+    identityProfile,
+  }, now, 'kyc');
+  assert.deepEqual(validated.identityProfile, identityProfile);
+  assert.notEqual(validated.identityProfile, identityProfile);
+});
+
+test('rejects identity profiles for non-individual subjects', async () => {
+  await assert.rejects(
+    validateCreateVerificationRequest({
+      ...request('government_id'),
+      subject: { type: 'business', reference: 'business-opaque-1' },
+      identityProfile,
+    }, now, 'kyc'),
+    VerificationRequestValidationError,
+  );
+});
+
+test('rejects malformed identity profiles at the API boundary', async () => {
+  await assert.rejects(
+    validateCreateVerificationRequest({
+      ...request('government_id'),
+      identityProfile: { ...identityProfile, provider: 'persona' },
+    }, now, 'kyc'),
     VerificationRequestValidationError,
   );
 });
