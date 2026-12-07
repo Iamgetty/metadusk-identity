@@ -53,7 +53,7 @@ function readAttribute(profile: IdentityProfile, key: PersonaIdentityAttribute):
     case 'addressRegion': return profile.address?.region;
     case 'addressPostalCode': return profile.address?.postalCode;
     case 'addressCountryCode': return profile.address?.countryCode;
-    case 'identifierValue': return profile.identifiers?.length === 1 ? profile.identifiers[0].value : undefined;
+    case 'identifierValue': return profile.identifiers?.length === 1 ? profile.identifiers[0]?.value : undefined;
   }
 }
 
