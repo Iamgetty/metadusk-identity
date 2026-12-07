@@ -44,7 +44,8 @@ interface CatalogueProduct { id: string; name: string; description: string; vers
 interface ProductCatalogue { schemaVersion: number; products: CatalogueProduct[] }
 
 export interface ProviderCallbackRelayRuntime {
-  configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
+  /** Present only for the legacy Smile ID callback endpoint. */
+  configuration?: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
   encryptionKey: Uint8Array;
   /** MTS-owned public HTTPS origin used only when an async adapter submits a job. */
   mtsCallbackBaseUrl?: string;
@@ -400,7 +401,7 @@ async function route(
       sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for callback delivery.', requestId: id } });
       return;
     }
-    if (productionNoPersistence || !callbackRelay) {
+    if (productionNoPersistence || !callbackRelay || !callbackRelay.configuration) {
       closeRejectedRequest(request, response);
       sendError(response, 503, 'callback_relay_unavailable', 'Callback delivery is not enabled for this service instance.', id);
       return;
@@ -699,12 +700,12 @@ export function loadConfiguredVerificationRuntime(
   if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaDatabaseAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
-  const callbackRelay = smileIdConfiguration && callbackKey && asyncProviderRuntime
+  const callbackRelay = callbackKey && tenantCallbackRuntime
     ? {
-        configuration: smileIdConfiguration,
+        ...(smileIdConfiguration ? { configuration: smileIdConfiguration } : {}),
         encryptionKey: callbackKey,
-        mtsCallbackBaseUrl: asyncProviderRuntime.mtsCallbackBaseUrl,
-        allowedMtsCallbackHosts: asyncProviderRuntime.allowedMtsCallbackHosts,
+        mtsCallbackBaseUrl: tenantCallbackRuntime.mtsCallbackBaseUrl,
+        allowedMtsCallbackHosts: tenantCallbackRuntime.allowedMtsCallbackHosts,
       }
     : undefined;
   return {
