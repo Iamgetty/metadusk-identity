@@ -71,3 +71,23 @@ DATABASE_URL="$CUSTOMER_DII_MIGRATION_URL" npm run migrate
 ```
 
 The migration command is repeatable and checks migration checksums. The runtime receives a separate least-privilege customer-owned login through `IDENTITY_CUSTOMER_DATABASE_URL`; that login must not own the schema or have DDL privileges. Before starting durable staging, verify the migration ledger contains every version in `apps/identity-core/migrations`, then take and test a customer-controlled backup. Do not place database URLs in source control, shell history, CI logs or issue comments.
+
+
+### Existing-host durable staging overlay
+
+For the existing non-production DII host, use `deploy/docker-compose.durable-staging.yml` together with `deploy/docker-compose.metadusk.yml`. The overlay adds no containers, ports, volumes or paid services. It selects the durable profile, disables runtime migrations, reads the existing protected MFA key file, and retains the existing persistent local Ed25519 signer, PostgreSQL rate limiter and Cloudflare email relay.
+
+Before applying it, the database owner must:
+1. Back up the existing DII database and verify the backup.
+2. Create a non-superuser migration owner and a separate restricted runtime login; the runtime login must not own the database/schema and must not have DDL or `BYPASSRLS` privileges.
+3. Apply and verify all checked-in migrations using the migration-owner credential.
+4. Supply `IDENTITY_CUSTOMER_DATABASE_URL` in the protected `/etc/metadusk-identity/identity.env` file. Never put the URL in Git or a shell command.
+
+Then validate and apply the overlay from the deployment directory:
+
+```sh
+docker compose -f docker-compose.metadusk.yml -f docker-compose.durable-staging.yml config
+docker compose -f docker-compose.metadusk.yml -f docker-compose.durable-staging.yml up -d identity
+```
+
+Do not run the second command until the runtime URL uses the restricted role and the migration ledger is verified. The ephemeral preview remains a separate service and must not be pointed at this database.
