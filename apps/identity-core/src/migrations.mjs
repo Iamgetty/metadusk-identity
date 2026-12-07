@@ -74,3 +74,55 @@ export async function migrate(pool) {
     version: files.at(-1)?.slice(0, -4) ?? null,
   };
 }
+
+/**
+ * Verify a customer-owned schema without creating tables or applying SQL.
+ * Customer operators apply the versioned migration bundle through their own
+ * change-control process before this runtime is started.
+ */
+export async function verifyMigrations(pool) {
+  const files = (await readdir(directory))
+    .filter((name) => /^\\d+_[a-z0-9_-]+\\.sql$/.test(name))
+    .sort();
+  const localVersions = new Set(files.map((file) => file.slice(0, -4)));
+  const { rows } = await pool.query(
+    'SELECT version, checksum FROM identity_schema_migrations ORDER BY version',
+  );
+  const recorded = new Map(rows.map((row) => [row.version, row.checksum]));
+
+  for (const version of recorded.keys()) {
+    if (!localVersions.has(version)) {
+      throw new Error(
+        'Customer-owned database contains an unknown identity migration ' + version +
+        '; reconcile the schema with the migration bundle before startup.',
+      );
+    }
+  }
+
+  const missing = [];
+  for (const file of files) {
+    const version = file.slice(0, -4);
+    const sql = await readFile(join(directory, file), 'utf8');
+    const checksum = createHash('sha256').update(sql).digest('hex');
+    if (!recorded.has(version)) {
+      missing.push(version);
+      continue;
+    }
+    if (recorded.get(version) !== checksum) {
+      throw new Error('Customer-owned database migration checksum does not match ' + version + '.');
+    }
+  }
+
+  if (missing.length) {
+    throw new Error(
+      'Customer-owned database is missing required identity migrations: ' + missing.join(', ') + '.',
+    );
+  }
+
+  return {
+    verified: true,
+    version: files.at(-1)?.slice(0, -4) ?? null,
+    versionsVerified: files.map((file) => file.slice(0, -4)),
+  };
+}
+
