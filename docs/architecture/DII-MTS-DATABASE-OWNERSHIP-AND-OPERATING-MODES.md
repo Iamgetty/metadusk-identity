@@ -117,3 +117,7 @@ CI previously configured `IDENTITY_TEST_DATABASE_URL`, while the first-party acc
 
 The test remains restricted to a database name clearly marked as test/testing and uses the CI-only PostgreSQL service. It must never be pointed at staging or production data. The CI run for the corrected workflow must complete successfully before treating the concurrent checks as verified.
 
+### CI finding from the first enabled PostgreSQL run
+
+Enabling the account-security-specific database URL caused the account-security PostgreSQL suite to run against the same disposable CI database as the general identity PostgreSQL suite. The first run exposed a test-order assumption in `postgres-integration.test.mjs`: it required its first call to `migrate()` to apply at least one migration. Since the other integration suite may have already applied the complete migration set, this assumption was invalid. The migration implementation uses a transaction-scoped advisory lock and checksum verification; the test now accepts either initial migration outcome and still requires the next migration call to be a no-op. This is a test concurrency correction, not a production migration change.
+
