@@ -681,3 +681,11 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Obtain an exact-head Node.js 24 service test/build run without triggering unrelated infrastructure or broad matrix work; fix any compile/test failures and record exact run evidence.
 - Keep all eight country adapters disabled. After code tests pass, proceed only to a controlled, explicitly approved Persona sandbox compatibility check. Do not provision secrets, activate routes, merge, or deploy without the required authorization.
 - No infrastructure, IAM, Cloudflare, AWS, secret, database, production route, provider activation, merge, or deployment changes occurred.
+
+
+### Follow-up CI enablement — focused MTS service workflow
+- Added `.github/workflows/mts-persona-adapter-validation.yml` on this feature branch in commit `9544d428d86944296d19fbf3f4e197c84d43012f`.
+- The workflow is scoped to this feature branch and `apps/verification/**` changes; it runs one Ubuntu job with Node.js 24, locked dependency installation, the same ImageMagick/font fixture prerequisites as the existing service job, TypeScript typecheck, and `npm test` (no-persistence checks, build, and serial service tests).
+- It does not run database, container, ARM64, SDK, CLI, security matrix, cloud, provider, or deployment jobs.
+- A fresh lookup for the exact workflow commit returned no recorded push workflow run yet. This is not a test pass. Recheck the Actions run record before claiming validation.
+- No application source code, runtime configuration, secrets, IAM, Cloudflare, AWS, databases, country adapter status, PR, merge, or deployment was changed by this CI enablement.
