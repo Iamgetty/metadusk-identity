@@ -56,6 +56,7 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   const requestToken = 'A'.repeat(96);
   let capturedUrl: URL | undefined;
   let capturedBody: Uint8Array | undefined;
+  let capturedBodySnapshot: Uint8Array | undefined;
   let capturedHeaders: Readonly<Record<string, string>> | undefined;
   let capturedSignal: AbortSignal | undefined;
   const responseBytes = new TextEncoder().encode(JSON.stringify({
@@ -71,6 +72,7 @@ test('Persona client sends the fixed JSON:API request and clears request and res
     async postWithHeaders(url, body, signal, headers) {
       capturedUrl = url;
       capturedBody = body;
+      capturedBodySnapshot = body.slice();
       capturedHeaders = headers;
       capturedSignal = signal;
       return new Response(responseStream, {
@@ -90,7 +92,8 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   assert.equal(capturedHeaders?.authorization, 'Bearer persona_sandbox_key_for_tests_123456');
   assert.match(capturedHeaders?.['idempotency-key'] ?? '', /^[0-9a-f-]{36}$/i);
   assert.ok(capturedBody);
-  const parsed = JSON.parse(new TextDecoder().decode(capturedBody)) as {
+  assert.ok(capturedBodySnapshot);
+  const parsed = JSON.parse(new TextDecoder().decode(capturedBodySnapshot)) as {
     data: { attributes: { transaction_type_id: string; reference_id: string; fields: Record<string, string> } };
   };
   assert.equal(parsed.data.attributes.transaction_type_id, 'transaction_type_ng');
