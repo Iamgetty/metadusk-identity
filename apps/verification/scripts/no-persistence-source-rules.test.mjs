@@ -9,6 +9,13 @@ test('rejects direct and namespaced filesystem writes', () => {
   assert.ok(violations.some(value => value.includes('appendFile')));
 });
 
+test('rejects legacy fs and fs/promises namespace writes', () => {
+  const source = "import * as legacyFs from 'fs'; import * as legacyPromises from 'fs/promises'; legacyFs.promises.writeFile('/x', 'y'); legacyPromises.writeFile('/x', 'y'); const requiredFs = require('fs'); requiredFs.writeSync(fd, buffer);";
+  const violations = findPersistenceApiViolations(source, 'src/bad.ts');
+  assert.ok(violations.some(value => value.includes('descriptor write API')));
+  assert.ok(violations.some(value => value.includes('writeFile')));
+});
+
 test('rejects write-enabled open flags and stream writers', () => {
   const source = "openSync('/x', constants.O_CREAT | constants.O_WRONLY); createWriteStream('/x');";
   const violations = findPersistenceApiViolations(source, 'src/bad.ts');
@@ -42,10 +49,9 @@ test('does not flag ordinary network sends as persistent writes', () => {
 });
 
 test('limits parser socket exception to the owned cleanup function', () => {
-  const source = "function removeOwnedStaleSocket(path) { unlinkSync(path); }\nunlinkSync(untrustedPath);";
+  const source = "function removeOwnedStaleSocket(path) { unlinkSync(path); }\\nunlinkSync(untrustedPath);";
   assert.ok(findPersistenceApiViolations(source, 'src/evidence-parser-supervisor.ts').length > 0);
 });
-
 
 test('allows filesystem fixtures only in test-suffixed source files', () => {
   const fixtureWrites = "writeFileSync(path, contents); mkdtempSync('/tmp/mts-'); rmSync(path, { recursive: true });";
@@ -62,7 +68,6 @@ test('recognizes the parser cleanup exception using verifier-relative paths', ()
   assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { const socket = lstatSync(path); const uid = process.getuid(); if (socket.uid !== uid) throw new Error('unowned'); unlinkSync(path); }", 'apps/verification/src/evidence-parser-supervisor.ts').length > 0);
   assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { unlinkSync(path); }", 'apps/verification/src/other.ts').length > 0);
 });
-
 
 test('recognizes typed TypeScript parser cleanup function signatures', () => {
   const parser = "function removeOwnedStaleSocket(socketPath: string): void { const socket = lstatSync(socketPath); const uid = process.getuid(); if (!socket.isSocket() || socket.uid !== uid) throw new Error('unowned'); unlinkSync(socketPath); }";
