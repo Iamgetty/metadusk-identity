@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateDurableStagingEnvironment } from '../src/staging-durability.mjs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadMfaEncryptionKey, validateDurableStagingEnvironment } from '../src/staging-durability.mjs';
 
 const valid = () => ({
   NODE_ENV: 'staging',
@@ -69,4 +72,35 @@ test('durable staging validates a PostgreSQL URL rather than accepting arbitrary
     IDENTITY_CUSTOMER_DATABASE_URL: 'https://not-postgres.example.test',
   });
   assert.equal(result.ok, false);
+});
+
+
+test('durable staging loads MFA encryption material from a protected owner-only file', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-mfa-key-'));
+  const path = join(directory, 'mfa-encryption-key');
+  const encoded = Buffer.alloc(32, 11).toString('base64url');
+  try {
+    writeFileSync(path, encoded + '\\n', { mode: 0o400 });
+    chmodSync(path, 0o400);
+    const env = { ...valid(), IDENTITY_MFA_ENCRYPTION_KEY: undefined, IDENTITY_MFA_ENCRYPTION_KEY_FILE: path };
+    assert.deepEqual(validateDurableStagingEnvironment(env), { ok: true, errors: [] });
+    const key = loadMfaEncryptionKey(env);
+    assert.equal(key.length, 32);
+    key.fill(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('durable staging rejects permissive or symlinked MFA key files', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-mfa-key-'));
+  const path = join(directory, 'mfa-encryption-key');
+  try {
+    writeFileSync(path, Buffer.alloc(32, 12).toString('base64url'), { mode: 0o644 });
+    chmodSync(path, 0o644);
+    const env = { ...valid(), IDENTITY_MFA_ENCRYPTION_KEY: undefined, IDENTITY_MFA_ENCRYPTION_KEY_FILE: path };
+    assert.equal(validateDurableStagingEnvironment(env).ok, false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
