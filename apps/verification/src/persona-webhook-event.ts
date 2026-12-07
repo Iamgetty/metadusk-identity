@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-const STATE_TOKEN = /^[A-Za-z0-9_-]{40,8192}$/;
+const STATE_TOKEN = /^[A-Za-z0-9_-]{40,2048}$/;
 
 export type PersonaTransactionStatus = 'created' | 'approved' | 'declined' | 'needs_review' | 'errored';
 
