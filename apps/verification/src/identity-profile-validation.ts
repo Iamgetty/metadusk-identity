@@ -98,14 +98,15 @@ function readIdentifiers(value: unknown): IdentityProfileIdentifier[] {
  * mandatory-field rules intentionally belong to the approved verification
  * route configuration, not to this provider-neutral transport schema.
  */
-export function validateIdentityProfile(value: unknown): IdentityProfile {
+export function validateIdentityProfile(value: unknown, now: Date = new Date()): IdentityProfile {
   if (!record(value) ||
       !exactKeys(value, ['givenName', 'middleName', 'familyName', 'dateOfBirth', 'address', 'identifiers']) ||
       !name(value.givenName) || !name(value.familyName) || !name(value.middleName, true) ||
       typeof value.dateOfBirth !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}$/.test(value.dateOfBirth) ||
       !Number.isFinite(Date.parse(value.dateOfBirth + 'T00:00:00.000Z')) ||
-      new Date(value.dateOfBirth + 'T00:00:00.000Z').toISOString().slice(0, 10) !== value.dateOfBirth) {
+      new Date(value.dateOfBirth + 'T00:00:00.000Z').toISOString().slice(0, 10) !== value.dateOfBirth ||
+      !Number.isFinite(now.getTime()) || new Date(value.dateOfBirth + 'T00:00:00.000Z').getTime() > now.getTime()) {
     throw new IdentityProfileValidationError();
   }
   return {
