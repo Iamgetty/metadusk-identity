@@ -39,6 +39,7 @@ test('rejects unknown keys, short secrets, duplicates and invalid JSON schema', 
   for (const value of [
     { currentSecret: 'x'.repeat(48), extra: true },
     { currentSecret: 'short' },
+    { currentSecret: 'x'.repeat(257) },
     { currentSecret: 'x'.repeat(48), previousSecret: 'x'.repeat(48) },
     { previousSecret: 'x'.repeat(48) },
     ['x'.repeat(48)],
