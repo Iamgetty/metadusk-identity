@@ -109,3 +109,11 @@ Verified source behaviour on the unified integration branch:
 
 Until the adapter and conformance work above is complete, the live first-party staging PostgreSQL dependency remains a known architecture deviation. Do not remove its volume, stop its database, switch the runtime to memory, or claim first-party database-free readiness. Any staging migration to a compliant mode requires a separately reviewed cutover and verified rollback plan.
 
+## 9. First-party account-security verification coverage — 2026-12-07
+
+The PostgreSQL integration suite now exercises two independent first-party account-security service instances against the same disposable PostgreSQL database. It races both a fresh TOTP counter and a recovery code and requires exactly one successful consumer in each race. This supplements sequential replay checks, MFA secret encryption checks, recovery verifier storage checks, password-reset/session invalidation, email-verification single-use and global session revocation.
+
+CI previously configured `IDENTITY_TEST_DATABASE_URL`, while the first-party account-security PostgreSQL integration test only recognized `IDENTITY_ACCOUNT_SECURITY_TEST_DATABASE_URL` or `TEST_DATABASE_URL`. That mismatch could silently skip the first-party account-security integration test. The verification workflow now supplies both the existing identity-test variable and the account-security-specific variable, pointing to the same disposable CI PostgreSQL service.
+
+The test remains restricted to a database name clearly marked as test/testing and uses the CI-only PostgreSQL service. It must never be pointed at staging or production data. The CI run for the corrected workflow must complete successfully before treating the concurrent checks as verified.
+
