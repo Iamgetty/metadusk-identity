@@ -36,7 +36,7 @@ Keep the values on one line. Do not put provider credentials, AWS credentials, c
 
 ## Start and validate
 
-Build and review the image from the approved source commit, then use its immutable image digest:
+Build and review the image from the approved source commit, then use either its immutable local image ID (`sha256:<64-hex>`) or a registry digest:
 
 ```sh
 sudo METADUSK_VERIFICATION_STAGING_APPROVED=true \
