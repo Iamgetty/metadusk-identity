@@ -160,6 +160,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
           accept: 'application/json',
           'content-length': String(body.byteLength),
           connection: 'close',
+          ...extraHeaders,
         },
         agent: false,
         servername: url.hostname,
