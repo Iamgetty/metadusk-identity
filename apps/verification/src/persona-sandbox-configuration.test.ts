@@ -80,6 +80,15 @@ test('rejects invalid field mappings and identifier mapping without an explicit 
   });
 });
 
+test('requires a mapped identifier value to be explicitly required', () => {
+  const invalidMapping = countryConfig.map((item, index) => index === 0
+    ? { ...item, fields: { ...item.fields, identifierValue: 'national_id' }, identifierType: 'NIN' }
+    : item);
+  withConfig({ ...baseConfig, countries: invalidMapping }, path => {
+    assert.throws(() => loadPersonaSandboxConfiguration(path), /identifier mapping/);
+  });
+});
+
 test('rejects world-readable configuration files', () => {
   withConfig(baseConfig, path => {
     chmodSync(path, 0o644);
