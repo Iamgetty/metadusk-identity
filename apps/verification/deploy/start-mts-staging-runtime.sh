@@ -19,11 +19,11 @@ if [[ "$(id -u)" -ne 0 ]]; then
   echo "MTS staging runtime must be started as root." >&2
   exit 1
 fi
-if [[ ! -d "$config_dir" || "$(stat -c '%u:%g:%a' "$config_dir")" != "0:0:700" ]]; then
+if [[ -L "$config_dir" || ! -d "$config_dir" || "$(stat -c '%u:%g:%a' "$config_dir")" != "0:0:700" ]]; then
   echo "MTS staging configuration directory must be root:root mode 0700." >&2
   exit 1
 fi
-if [[ ! -f "$env_file" || "$(stat -c '%u:%g:%a' "$env_file")" != "0:0:600" ]]; then
+if [[ -L "$env_file" || ! -f "$env_file" || "$(stat -c '%u:%g:%a' "$env_file")" != "0:0:600" ]]; then
   echo "MTS staging runtime.env must be a root:root regular file with mode 0600." >&2
   exit 1
 fi
