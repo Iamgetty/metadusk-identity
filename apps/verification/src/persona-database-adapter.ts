@@ -4,6 +4,7 @@ import { buildPersonaDatabaseVerificationInput, type PersonaCountryFieldMapping 
 import { createMtsCallbackStateToken } from './provider-callback-relay.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
+import { isMtsInitialLaunchCountry } from './mts-launch-countries.js';
 
 export interface PersonaDatabaseTransactionSubmitter {
   (input: { transactionTypeId: string; referenceId: string; fields: Record<string, string> }, signal?: AbortSignal): Promise<void>;
@@ -40,7 +41,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
   readonly status: 'enabled' | 'disabled';
 } {
   const mapping = options?.countryMapping;
-  if (!mapping || !/^[A-Z]{2}$/.test(mapping.countryCode) ||
+  if (!mapping || !isMtsInitialLaunchCountry(mapping.countryCode) ||
       !Array.isArray(options.productIds) || options.productIds.length < 1 || options.productIds.length > 64 ||
       options.productIds.some(value => typeof value !== 'string' || !PRODUCT.test(value)) ||
       new Set(options.productIds).size !== options.productIds.length ||
