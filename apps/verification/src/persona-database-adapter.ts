@@ -70,7 +70,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
     }
     // Build once during validation to ensure all country-required fields exist.
     // The synthetic reference is never submitted or retained.
-    buildPersonaDatabaseVerificationInput(request.identityProfile, 'validation-reference-id', mapping);
+    buildPersonaDatabaseVerificationInput(request.identityProfile, 'A'.repeat(256), mapping);
   };
 
   const adapter: ProviderAdapter & {
