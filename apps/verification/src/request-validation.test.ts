@@ -64,3 +64,14 @@ test('rejects malformed identity profiles at the API boundary', async () => {
     VerificationRequestValidationError,
   );
 });
+
+test('rejects identity profiles outside government ID checks', async () => {
+  await assert.rejects(
+    validateCreateVerificationRequest({
+      ...request('government_id'),
+      kind: 'age_verification',
+      identityProfile,
+    }, now, 'kyc'),
+    VerificationRequestValidationError,
+  );
+});
