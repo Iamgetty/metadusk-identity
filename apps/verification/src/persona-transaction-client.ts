@@ -94,7 +94,18 @@ async function consumeBoundedResponse(response: Response): Promise<void> {
     try {
       const decoded = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
       if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) ||
-          !('data' in decoded) || !decoded.data || typeof decoded.data !== 'object') {
+          !('data' in decoded) || !decoded.data || typeof decoded.data !== 'object' ||
+          Array.isArray(decoded.data)) {
+        throw new Error('Persona transaction request failed.');
+      }
+      const resource = decoded.data as Record<string, unknown>;
+      const attributes = resource.attributes;
+      if (resource.type !== 'transaction' ||
+          typeof resource.id !== 'string' || resource.id.length < 1 || resource.id.length > 256 ||
+          !attributes || typeof attributes !== 'object' || Array.isArray(attributes) ||
+          !('status' in attributes) || typeof (attributes as Record<string, unknown>).status !== 'string' ||
+          ((attributes as Record<string, unknown>).status as string).length < 1 ||
+          ((attributes as Record<string, unknown>).status as string).length > 128) {
         throw new Error('Persona transaction request failed.');
       }
     } catch {
@@ -161,6 +172,8 @@ export function createPersonaTransactionClientWithTransport(
           {
             authorization: 'Bearer ' + options.apiKey,
             'idempotency-key': idempotencyKey,
+            'persona-version': '2026-09-29',
+            'key-inflection': 'kebab',
           },
         );
         if (response.status < 200 || response.status >= 300) {
