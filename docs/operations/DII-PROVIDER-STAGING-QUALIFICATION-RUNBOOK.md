@@ -60,6 +60,17 @@ Required environment:
 - `TRADEMATE_IDENTITY_DATABASE_URL`, `TRADEMATE_IDENTITY_PGSSLMODE=verify-full`, and `TRADEMATE_IDENTITY_PGSSLROOTCERT` supplied securely.
 - `IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY` supplied securely from TradeMate's existing key custody. This key is present in the DII process memory during local TOTP verification; use a customer-controlled remote verifier instead if TradeMate does not approve that trust boundary.
 
+The AWS Secrets Manager secret `trademate/staging/dii-identity` must contain these exact JSON field names (values are never written to source control or printed):
+
+```json
+{
+  "TRADEMATE_IDENTITY_DATABASE_URL": "postgresql://trademate_identity_login:<url-encoded-strong-password>@dii-db-egress:5432/trademate",
+  "IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY": "<64-hex-character-customer-key>"
+}
+```
+
+The database URL must use the dedicated `trademate_identity_login` principal, the fixed internal `dii-db-egress` hostname, and a password of at least 32 characters. Do not put an administrator, application, or migrator connection in this secret. The DII-only installer validates the URL and key format and writes a root-owned mode-0600 runtime file.
+
 Authentication conformance uses a dedicated synthetic account whose email ends in `.invalid`. Never use an existing TradeMate user:
 - `IDENTITY_TRADEMATE_AUTH_CONFORMANCE_APPROVED=true`
 - `IDENTITY_ALLOW_CONFORMANCE_WRITES=true`
