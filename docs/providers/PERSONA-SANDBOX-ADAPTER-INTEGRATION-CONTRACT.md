@@ -338,3 +338,34 @@ No webhook route is active, no secret has been provisioned, no provider request
 has been made, and no tests or CI run have been confirmed. The eight Persona
 country adapters remain hard-disabled. MTS remains stateless and no durable
 duplicate-event ledger is permitted.
+
+
+### Provider-neutral tenant callback runtime checkpoint (7 December 2026)
+
+Added tenant-callback-runtime.ts as a provider-neutral loader for the existing
+operator-owned tenant callback registry and MTS HTTPS callback origin. It uses
+the same owner-only 0400/0600 protected-file policy, validates each tenant
+destination through the trusted tenant callback configuration module, and
+performs no provider authentication, network request or persistent write.
+
+The MTS server now loads this callback runtime independently of Smile ID
+credentials and injects its tenant registry into the verification runtime.
+Persona adapter composition now fails closed unless the provider-neutral tenant
+callback registry, MTS callback origin and callback-state encryption key are
+all configured. This prevents an adapter from being composed without the
+minimum tenant callback prerequisites, while keeping all eight Persona
+adapters disabled.
+
+Tests were added to prove that tenant callback configuration loads without
+provider credentials, returns no runtime when absent, rejects incomplete
+configuration, non-HTTPS callback origins and world-readable files. Tests have
+not been executed. The Smile ID async adapter still uses its existing provider
+configuration path; deduplication of its legacy loader is deferred to avoid
+changing the established Smile ID flow during this Persona integration step.
+
+This change does not yet implement Persona webhook ingress or activate Persona
+submissions. The next step is a dedicated raw-body ingress that authenticates
+Persona-Signature, normalizes only supported transaction events, decrypts the
+self-contained state token, and relays the normalized customer event within the
+provider acknowledgement budget. Duplicate/out-of-order semantics remain
+explicitly at-least-once/best-effort because MTS has no persistent event ledger.
