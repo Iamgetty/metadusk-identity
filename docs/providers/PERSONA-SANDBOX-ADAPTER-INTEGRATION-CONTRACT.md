@@ -303,3 +303,38 @@ No Persona webhook endpoint is enabled and no provider credentials or secrets
 were provisioned. Duplicate/out-of-order event semantics remain stateless:
 the tenant must deduplicate by stable event ID and ignore older event times;
 MTS does not claim exactly-once processing or maintain an event ledger.
+
+
+### Protected Persona webhook secret configuration checkpoint (7 December 2026)
+
+A separate persona-webhook-configuration.ts loader now reads a dedicated
+operator-owned secret file. The file must be absolute-path addressed, opened
+without following symlinks, be a regular file owned by the service UID, have
+mode 0400 or 0600, and remain within 64 KiB. Its schema accepts only
+currentSecret and an optional distinct previousSecret, each 32–512 bytes
+with control characters rejected. This keeps webhook signing material separate
+from the Persona API key, Smile ID configuration and customer request data.
+
+Tests were added for current-secret loading, two-secret rotation, unknown keys,
+missing/short/duplicate secrets, non-absolute paths and world-readable files.
+They have **not been executed**.
+
+This loader is not yet called by runtime composition and no HTTP webhook route
+has been added. The existing /internal/callbacks/:stateToken route is the
+Smile ID callback ingress and must not be reused as a Persona webhook endpoint:
+Persona requires raw-body signature authentication before JSON parsing. A
+dedicated route must be implemented with its own streaming body limit,
+signature check, event normalization and bounded synchronous tenant relay.
+
+A runtime dependency also remains to be resolved before Persona can submit:
+the current tenant callback registry and callback origin are composed through
+the Smile ID asynchronous-provider configuration. Persona-only configuration
+does not yet independently load those tenant callback registrations. Do not
+add a Persona route or enable a Persona adapter until callback-state key,
+tenant registry, callback origin and webhook secrets can be composed without
+requiring Smile ID credentials.
+
+No webhook route is active, no secret has been provisioned, no provider request
+has been made, and no tests or CI run have been confirmed. The eight Persona
+country adapters remain hard-disabled. MTS remains stateless and no durable
+duplicate-event ledger is permitted.
