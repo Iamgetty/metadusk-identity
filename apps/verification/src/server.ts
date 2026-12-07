@@ -761,6 +761,13 @@ export function loadConfiguredVerificationRuntime(
   const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
   const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
+  const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
+  const personaWebhookConfiguration = personaWebhookConfigPath
+    ? loadPersonaWebhookConfiguration(personaWebhookConfigPath)
+    : undefined;
+  if (personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
+    throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
+  }
   if (personaDatabaseAdapters.length > 0 && (!tenantCallbackRuntime || !callbackKey)) {
     throw new Error('Persona adapter composition requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
   }
@@ -806,6 +813,7 @@ export function loadConfiguredVerificationRuntime(
         encryptionKey: callbackKey,
         mtsCallbackBaseUrl: tenantCallbackRuntime.mtsCallbackBaseUrl,
         allowedMtsCallbackHosts: tenantCallbackRuntime.allowedMtsCallbackHosts,
+        ...(personaWebhookConfiguration ? { personaWebhookSecrets: personaWebhookConfiguration.secrets } : {}),
       }
     : undefined;
   return {
