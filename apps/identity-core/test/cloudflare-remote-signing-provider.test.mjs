@@ -20,13 +20,13 @@ function fixture() {
     const path = new URL(url).pathname;
     assert.equal(options.headers['x-mdi-signer-authorization'], env.IDENTITY_SIGNER_SHARED_SECRET);
     if (path === '/internal/signing/v1/health') {
-      return new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), { status: 200 });
+      return new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(options.body);
     return new Response(JSON.stringify({
       kid,
       signature: sign(null, Buffer.from(body.signingInput), pair.privateKey).toString('base64url'),
-    }), { status: 200 });
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   return { env, kid, pair, fetchImpl };
 }
@@ -62,7 +62,7 @@ test('remote signer health check fails closed on key-set mismatch or network fai
   const { env, fetchImpl } = fixture();
   const mismatch = createCloudflareRemoteSigningKeyProvider({
     env,
-    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: 'other', keyIds: ['other'] }), { status: 200 }),
+    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: 'other', keyIds: ['other'] }), { status: 200, headers: { 'content-type': 'application/json' } }),
   });
   assert.equal(await mismatch.healthCheck(), false);
   const unavailable = createCloudflareRemoteSigningKeyProvider({
@@ -94,7 +94,7 @@ test('remote signer rejects a well-formed Ed25519 signature from the wrong priva
     fetchImpl: async (_url, options) => {
       const body = JSON.parse(options.body);
       const signature = sign(null, Buffer.from(body.signingInput), attacker.privateKey).toString('base64url');
-      return new Response(JSON.stringify({ kid, signature }), { status: 200 });
+      return new Response(JSON.stringify({ kid, signature }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
   });
   await assert.rejects(
