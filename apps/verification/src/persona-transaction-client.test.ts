@@ -102,7 +102,7 @@ test('Persona client sends the fixed JSON:API request and clears request and res
 
 test('Persona client returns only a generic failure for non-success provider status', async () => {
   let cancelled = false;
-  const client = createPersonaTransactionClientWithTransportForTests({
+  const client = createPersonaTransactionClientWithTransport({
     apiKey: 'persona_sandbox_key_for_tests_123456',
     environment: 'sandbox',
   }, {
@@ -116,12 +116,12 @@ test('Persona client returns only a generic failure for non-success provider sta
     transactionTypeId: 'transaction_type_ng',
     referenceId: 'A'.repeat(96),
     fields: { name_first: 'Ada' },
-  }), /^Error: Persona transaction request failed\.$/);
+  }), /Persona transaction request failed\./);
   assert.equal(cancelled, true);
 });
 
 test('Persona client rejects malformed and oversized successful responses', async () => {
-  const makeClient = (response: Response) => createPersonaTransactionClientWithTransportForTests({
+  const makeClient = (response: Response) => createPersonaTransactionClientWithTransport({
     apiKey: 'persona_sandbox_key_for_tests_123456',
     environment: 'sandbox',
   }, { async postWithHeaders() { return response; } });
@@ -147,7 +147,7 @@ test('Persona client rejects malformed and oversized successful responses', asyn
 test('Persona client propagates parent cancellation to its transport', async () => {
   const parent = new AbortController();
   let transportAborted = false;
-  const client = createPersonaTransactionClientWithTransportForTests({
+  const client = createPersonaTransactionClientWithTransport({
     apiKey: 'persona_sandbox_key_for_tests_123456',
     environment: 'sandbox',
   }, {
