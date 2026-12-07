@@ -279,3 +279,27 @@ submission until its callback lifecycle, state-token reference format,
 provider event authenticity and no-retention handling are independently
 reviewed. The config path is operator-managed; this change does not read from
 AWS Secrets Manager or Cloudflare and does not provision or modify secrets.
+
+### Raw Persona webhook authentication primitive checkpoint (7 December 2026)
+
+A standalone `persona-webhook-auth.ts` module now verifies the documented
+`Persona-Signature` header against the exact raw request bytes using
+HMAC-SHA256 over `<unix timestamp>.<raw body>`. It uses constant-time
+signature comparison, accepts one or two configured secrets for controlled
+rotation, rejects malformed or inconsistent signature sets, and enforces a
+64 KiB body bound at the verification boundary.
+
+The verifier applies a **Metadusk five-minute timestamp skew policy** to limit
+replay exposure. Persona documents the signed timestamp format but does not
+specify a freshness tolerance; the five-minute value is our explicit policy,
+not a Persona guarantee. The HTTP layer must still enforce a streaming body
+limit before buffering and pass the untouched bytes to this verifier.
+
+Tests were added for exact-byte authentication, active-secret rotation,
+timestamp boundaries, malformed headers, invalid signatures, and size limits.
+They have **not been executed**. This primitive is not yet wired to an HTTP
+route, protected webhook-secret loader, or the existing Persona callback relay.
+No Persona webhook endpoint is enabled and no provider credentials or secrets
+were provisioned. Duplicate/out-of-order event semantics remain stateless:
+the tenant must deduplicate by stable event ID and ignore older event times;
+MTS does not claim exactly-once processing or maintain an event ledger.
