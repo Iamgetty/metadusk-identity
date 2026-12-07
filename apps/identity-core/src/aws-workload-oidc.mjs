@@ -9,7 +9,8 @@ const SHARED_OIDC_PATH = '/aws-email-oidc';
 const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-function protectedFile(path, label) {
+function protectedFile(path, label, { uid = typeof process.getuid === 'function' ? process.getuid() : undefined,
+  allowRootReadServiceOwnedKey = false, serviceUid = 1000 } = {}) {
   if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
     throw new TypeError(label + ' path must be absolute.');
   }
@@ -17,10 +18,12 @@ function protectedFile(path, label) {
   try {
     descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
     const stat = fstatSync(descriptor);
-    const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+    const mode = stat.mode & 0o777;
+    const rootServiceKeyRead = uid === 0 && allowRootReadServiceOwnedKey &&
+      stat.uid === serviceUid && mode === 0o400;
     if (!stat.isFile() || stat.size < 1 || stat.size > 16 * 1024 ||
-        ![0o400, 0o600].includes(stat.mode & 0o777) ||
-        (uid !== undefined && stat.uid !== uid)) {
+        ![0o400, 0o600].includes(mode) ||
+        (uid !== undefined && stat.uid !== uid && !rootServiceKeyRead)) {
       throw new TypeError(label + ' must be a bounded, regular owner-only file.');
     }
     return readFileSync(descriptor);
@@ -30,14 +33,20 @@ function protectedFile(path, label) {
 }
 
 
-export function createAwsWorkloadOidc({ env = process.env, clock = () => Math.floor(Date.now() / 1000), fetchImpl = globalThis.fetch } = {}) {
+export function createAwsWorkloadOidc({
+  env = process.env, clock = () => Math.floor(Date.now() / 1000), fetchImpl = globalThis.fetch,
+  allowRootReadServiceOwnedKey = false, serviceUid = 1000,
+  uid = typeof process.getuid === 'function' ? process.getuid() : undefined,
+} = {}) {
   const issuerValue = env.IDENTITY_AWS_WORKLOAD_ISSUER;
   if (typeof issuerValue !== 'string') throw new TypeError('IDENTITY_AWS_WORKLOAD_ISSUER is required.');
   const issuerUrl = new URL(issuerValue);
   if (issuerUrl.protocol !== 'https:' || !issuerUrl.hostname || issuerUrl.username || issuerUrl.password || issuerUrl.search || issuerUrl.hash ||
       issuerUrl.pathname !== SHARED_OIDC_PATH || issuerUrl.href !== issuerUrl.origin + SHARED_OIDC_PATH) throw new TypeError('AWS workload OIDC issuer must be a canonical HTTPS URL with the approved path.');
   const issuer = issuerUrl.href;
-  const privateBytes = protectedFile(env.IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE, 'AWS workload signing key');
+  const privateBytes = protectedFile(env.IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE, 'AWS workload signing key', {
+    uid, allowRootReadServiceOwnedKey, serviceUid,
+  });
   let privateKey;
   try {
     privateKey = createPrivateKey(privateBytes);
