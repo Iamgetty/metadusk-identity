@@ -16,7 +16,7 @@ const countryConfig = countryCodes.map(countryCode => ({
 const baseConfig = {
   environment: 'sandbox',
   enabled: false,
-  apiKey: 'persona-sandbox-placeholder-key-0001',
+  apiKey: 'persona_sandbox_placeholder-key-0001',
   countries: countryConfig,
 };
 
