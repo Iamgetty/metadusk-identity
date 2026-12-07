@@ -58,6 +58,7 @@ test('rejects partial, duplicate, unknown and incomplete qualification records',
   invalid[0] = { ...invalid[0]!, evidenceRef: 'short' };
   assert.throws(() => evaluatePersonaLaunchReadiness(invalid));
   const noActor = qualifications('sandbox_qualified');
-  noActor[0] = { ...noActor[0]!, confirmedBy: undefined };
+  const { confirmedBy: _confirmedBy, ...qualificationWithoutActor } = noActor[0]!;
+  noActor[0] = qualificationWithoutActor;
   assert.throws(() => evaluatePersonaLaunchReadiness(noActor));
 });
