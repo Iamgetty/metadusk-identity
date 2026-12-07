@@ -10,7 +10,11 @@ const persistentStorePatterns = [
   /\b(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|removeItem|clear)\s*\(/g,
   /\bindexedDB\s*\.\s*(?:open|deleteDatabase)\s*\(/g,
   /\b(?:caches|cache)\s*\.\s*(?:open|put|add|addAll|delete)\s*\(/g,
-  /\b(?:bucket|kv|namespace|objectStore|queue|queueBinding|persistentStore|storage|env|bindings|r2|d1|database|redis)\s*\.\s*(?:put|send|sendBatch|publish|enqueue)\s*\(/g
+  /\b(?:bucket|kv|namespace|objectStore|queue|queueBinding|persistentStore|storage|env|bindings|r2|d1|database|redis)\s*\.\s*(?:put|send|sendBatch|publish|enqueue)\s*\(/g,
+  /\bnavigator\s*\.\s*storage\s*\.\s*getDirectory\s*\(/g,
+  /\b(?:createWritable|createSyncAccessHandle)\s*\(/g,
+  /\bDeno\s*\.\s*(?:writeFile|writeTextFile|remove|mkdir|rename|truncate|makeTempFile|makeTempDir)\s*\(/g,
+  /\bBun\s*\.\s*write\s*\(/g
 ];
 
 function functionBody(source, functionName) {
@@ -69,6 +73,10 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
         violations.push(relativePath + ' uses filesystem mutation API ' + alias);
       }
     }
+  }
+  const computedFilesystemWritePattern = /\b[A-Za-z_$][\w$]*(?:\s*\.\s*promises)?\s*\[\s*['"](?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|mkdtemp|mkdtempSync|rename|renameSync|unlink|unlinkSync|rm|rmSync|truncate|truncateSync|copyFile|copyFileSync|cp|cpSync|symlink|symlinkSync|link|linkSync|open|openSync)['"]\s*\]\s*\(/g;
+  for (const _match of source.matchAll(computedFilesystemWritePattern)) {
+    violations.push(relativePath + ' uses computed filesystem mutation API access');
   }
   for (const pattern of persistentStorePatterns) {
     for (const _match of source.matchAll(pattern)) {
