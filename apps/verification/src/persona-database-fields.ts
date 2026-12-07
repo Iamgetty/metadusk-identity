@@ -23,6 +23,8 @@ export interface PersonaCountryFieldMapping {
   transactionTypeId: string;
   fields: Readonly<Partial<Record<PersonaIdentityAttribute, string>>>;
   required: readonly PersonaIdentityAttribute[];
+  /** Exact country-approved identifier type; required when identifierValue is mapped. */
+  identifierType?: string;
 }
 
 export class PersonaFieldMappingError extends Error {
@@ -41,7 +43,7 @@ const ATTRIBUTES: readonly PersonaIdentityAttribute[] = [
   'addressPostalCode', 'addressCountryCode', 'identifierValue',
 ];
 
-function readAttribute(profile: IdentityProfile, key: PersonaIdentityAttribute): string | undefined {
+function readAttribute(profile: IdentityProfile, key: PersonaIdentityAttribute, identifierType?: string, countryCode?: string): string | undefined {
   switch (key) {
     case 'givenName': return profile.givenName;
     case 'middleName': return profile.middleName;
@@ -53,7 +55,12 @@ function readAttribute(profile: IdentityProfile, key: PersonaIdentityAttribute):
     case 'addressRegion': return profile.address?.region;
     case 'addressPostalCode': return profile.address?.postalCode;
     case 'addressCountryCode': return profile.address?.countryCode;
-    case 'identifierValue': return profile.identifiers?.length === 1 ? profile.identifiers[0]?.value : undefined;
+    case 'identifierValue': {
+      if (!identifierType || !countryCode || !profile.identifiers) return undefined;
+      const matches = profile.identifiers.filter(identifier =>
+        identifier.type === identifierType && identifier.issuingCountry === countryCode);
+      return matches.length === 1 ? matches[0]?.value : undefined;
+    }
   }
 }
 
@@ -78,8 +85,11 @@ export function buildPersonaDatabaseVerificationInput(
       !/^[A-Za-z0-9._:-]{1,128}$/.test(referenceId) ||
       !mapping.fields || typeof mapping.fields !== 'object' ||
       !Array.isArray(mapping.required) || mapping.required.length < 1 ||
+      (mapping.identifierType !== undefined && (typeof mapping.identifierType !== 'string' ||
+        !/^[A-Z][A-Z0-9_-]{1,31}$/.test(mapping.identifierType))) ||
       mapping.required.some(key => !ATTRIBUTES.includes(key)) ||
-      new Set(mapping.required).size !== mapping.required.length) {
+      new Set(mapping.required).size !== mapping.required.length ||
+      (Object.prototype.hasOwnProperty.call(mapping.fields, 'identifierValue') !== (mapping.identifierType !== undefined))) {
     throw new PersonaFieldMappingError();
   }
 
@@ -92,7 +102,7 @@ export function buildPersonaDatabaseVerificationInput(
 
   const fields: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const [attribute, providerField] of configured) {
-    const value = readAttribute(profile, attribute);
+    const value = readAttribute(profile, attribute, mapping.identifierType, mapping.countryCode);
     if (value !== undefined) fields[providerField] = value;
   }
 
