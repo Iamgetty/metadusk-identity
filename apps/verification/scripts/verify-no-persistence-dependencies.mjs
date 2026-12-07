@@ -5,10 +5,10 @@ import { findPersistenceApiViolations } from './no-persistence-source-rules.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(root, 'src');
-const forbidden = /^(?:pg|postgres|postgresql|@prisma\\/client|prisma|mysql|mysql2|mariadb|mongodb|mongoose|sqlite3|better-sqlite3|@libsql\\/client|libsql|redis|ioredis|knex|sequelize|typeorm|drizzle-orm|kysely)$/;
-const importPattern = /(?:\\bfrom\\s*|\\bimport\\s*(?:\\(\\s*)?|\\brequire\\s*\\()\\s*['"]([^'"]+)['"]/g;
-const dynamicLoaderPattern = /\\b(?:import|require)\\s*\\(\\s*(?!['"])([^)]{1,256})\\)/g;
-const createRequirePattern = /\\bcreateRequire\\s*\\(/g;
+const forbidden = /^(?:pg|postgres|postgresql|@prisma\/client|prisma|mysql|mysql2|mariadb|mongodb|mongoose|sqlite3|better-sqlite3|@libsql\/client|libsql|redis|ioredis|knex|sequelize|typeorm|drizzle-orm|kysely)$/;
+const importPattern = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\()\s*['"]([^'"]+)['"]/g;
+const dynamicLoaderPattern = /\b(?:import|require)\s*\(\s*(?!['"])([^)]{1,256})\)/g;
+const createRequirePattern = /\bcreateRequire\s*\(/g;
 
 function walk(directory) {
   const files = [];
@@ -17,7 +17,7 @@ function walk(directory) {
     const metadata = lstatSync(path);
     if (metadata.isSymbolicLink()) throw new Error('MTS source tree must not contain symbolic links.');
     if (entry.isDirectory()) files.push(...walk(path));
-    else if (metadata.isFile() && /\\.(?:[cm]?js|tsx?)$/.test(entry.name)) files.push(path);
+    else if (metadata.isFile() && /\.(?:[cm]?js|tsx?)$/.test(entry.name)) files.push(path);
   }
   return files;
 }
@@ -65,5 +65,5 @@ for (const file of walk(sourceRoot)) {
   if (createRequirePattern.test(source)) violations.push(relativePath + ' uses createRequire, which bypasses static dependency inspection');
   violations.push(...findPersistenceApiViolations(source, relativePath));
 }
-if (violations.length) throw new Error('MTS must remain stateless and database-driver-free:\\n' + violations.join('\\n'));
-process.stdout.write('MTS no-persistence boundary passed: no database clients or persistent write APIs detected; parser socket exception is narrowly scoped.\\n');
+if (violations.length) throw new Error('MTS must remain stateless and database-driver-free:\n' + violations.join('\n'));
+process.stdout.write('MTS no-persistence boundary passed: no database clients or persistent write APIs detected; parser socket exception is narrowly scoped.\n');
