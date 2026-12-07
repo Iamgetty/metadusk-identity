@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAwsWorkloadOidc } from '../src/aws-workload-oidc.mjs';
@@ -131,8 +131,10 @@ test('root-only staging installer can read the UID-1000 0400 workload key only w
       IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
       IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
     };
-    const serviceUid = process.getuid();
-    assert.throws(() => createAwsWorkloadOidc({ env, uid: 0, serviceUid }), /owner-only/);
+    const currentUid = process.getuid();
+    const serviceUid = currentUid === 0 ? 1000 : currentUid;
+    if (currentUid === 0) chownSync(keyPath, serviceUid, 1000);
+    assert.throws(() => createAwsWorkloadOidc({ env, uid: 0, serviceUid: serviceUid + 1 }), /owner-only/);
     const service = createAwsWorkloadOidc({
       env, uid: 0, serviceUid, allowRootReadServiceOwnedKey: true,
     });
