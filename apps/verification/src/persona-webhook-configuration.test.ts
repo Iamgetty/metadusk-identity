@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
 
-function withConfig(value: unknown, mode = 0o600, run: (path: string) => void): void {
+function withConfig(value: unknown, run: (path: string) => void, mode = 0o600): void {
   const directory = mkdtempSync(join(tmpdir(), 'persona-webhook-config-'));
   const path = join(directory, 'webhook.json');
   try {
@@ -19,7 +19,7 @@ function withConfig(value: unknown, mode = 0o600, run: (path: string) => void): 
 
 test('loads one protected current webhook secret', () => {
   const secret = 'current-secret-value-'.repeat(3);
-  withConfig({ currentSecret: secret }, 0o600, path => {
+  withConfig({ currentSecret: secret }, path => {
     const result = loadPersonaWebhookConfiguration(path);
     assert.deepEqual(result.secrets, [secret]);
     assert.equal(Object.isFrozen(result), true);
@@ -30,9 +30,9 @@ test('loads one protected current webhook secret', () => {
 test('supports a distinct previous secret during controlled rotation', () => {
   const currentSecret = 'current-secret-value-'.repeat(3);
   const previousSecret = 'previous-secret-value-'.repeat(3);
-  withConfig({ currentSecret, previousSecret }, 0o400, path => {
+  withConfig({ currentSecret, previousSecret }, path => {
     assert.deepEqual(loadPersonaWebhookConfiguration(path).secrets, [currentSecret, previousSecret]);
-  });
+  }, 0o400);
 });
 
 test('rejects unknown keys, short secrets, duplicates and invalid JSON schema', () => {
@@ -43,13 +43,13 @@ test('rejects unknown keys, short secrets, duplicates and invalid JSON schema', 
     { previousSecret: 'x'.repeat(48) },
     ['x'.repeat(48)],
   ]) {
-    withConfig(value, 0o600, path => assert.throws(() => loadPersonaWebhookConfiguration(path)));
+    withConfig(value, path => assert.throws(() => loadPersonaWebhookConfiguration(path)));
   }
 });
 
 test('rejects world-readable files and non-absolute paths', () => {
-  withConfig({ currentSecret: 'x'.repeat(48) }, 0o644, path => {
+  withConfig({ currentSecret: 'x'.repeat(48) }, path => {
     assert.throws(() => loadPersonaWebhookConfiguration(path));
-  });
+  }, 0o644);
   assert.throws(() => loadPersonaWebhookConfiguration('relative/webhook.json'));
 });
