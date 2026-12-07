@@ -84,7 +84,7 @@ export function createCustomerMetadataRegistries({ provider, tenantId }) {
       return provider.oauthState[method](...args, context);
     }])),
   });
-  const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
+  const healthCheck = async () => typeof provider.healthCheck === 'function' && (await provider.healthCheck(context)) === true;
   return Object.freeze({
     healthCheck,
     applicationRegistry,
