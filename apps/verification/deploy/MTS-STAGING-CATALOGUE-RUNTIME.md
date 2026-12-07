@@ -64,3 +64,16 @@ This removes only `mts-staging-api`, `mts-staging-parser-sidecar`, and their sta
 ## Release meaning
 
 A successful catalogue-only staging run proves that the reviewed MTS API image starts, its catalogue loads, and its parser socket is available. It does **not** qualify Smile ID, any other provider, any country/product route, customer callbacks, production no-persistence policy, or production launch. Those remain separate release gates.
+
+## Latest non-production deployment record — 2026-12-07
+
+The catalogue-only profile was started on the non-production DII/MTS AWS host from source commit `540e30a22b03117d52eb7607da11754b25066085`, using local immutable image ID `sha256:b452d852350b1f0ae7116d7dec60e8ef80607e66a0636b36a83b34093b666e94`.
+
+- Containers: `mts-staging-api` (healthy) and `mts-staging-parser-sidecar` (network disabled)
+- API network: `mts-staging-api-internal` (`internal=true`); no published host port
+- Parser IPC: `mts-staging-parser-ipc`, local tmpfs, 16 MiB, UID/GID 65532, mode 0700
+- Runtime configuration: root-owned directory mode 0700 and root-owned env file mode 0600; only the DII staging issuer/audience and empty catalogue-only coverage registry are configured
+- Verified endpoints: `/health/live` 200, `/health/ready` 200, `/health/parser-ready` 200, `/health/verification-ready` 503 (expected: zero approved live routes)
+- The runtime is not connected to Cloudflare or a public hostname. No provider credentials, live country routes, callbacks, customer data, or database connections are configured.
+
+This record is staging evidence only. It is not a production qualification or authorization to activate identity verification.
