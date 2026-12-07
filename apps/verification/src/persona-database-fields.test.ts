@@ -108,3 +108,10 @@ test('rejects an address profile when country mapping is incomplete', () => {
     required: ['givenName', 'familyName', 'dateOfBirth'],
   }), PersonaFieldMappingError);
 });
+
+test('rejects an address whose country differs from the approved route', () => {
+  assert.throws(() => buildPersonaDatabaseVerificationInput({
+    ...profile,
+    address: { ...profile.address!, countryCode: 'NG' },
+  }, 'mts-ref-129', mapping), PersonaFieldMappingError);
+});
