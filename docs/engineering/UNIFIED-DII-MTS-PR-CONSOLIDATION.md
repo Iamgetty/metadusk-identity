@@ -653,3 +653,21 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Commit 4af7a0324da2d5030cc01a585feabf17e0993510 passed Verification Platform CI run 47891277906 (all 12 jobs successful) and staging runtime smoke run 47891277918 (both jobs successful).
 - The additional scanner coverage was committed in fa5ce472091c96299976b63ed6d2224e51ca48e3 and fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127. At this ledger update, no workflow run or combined status had yet been returned for the latest source head fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127; its CI remains unverified.
 - No independent security approval, merge, production deployment, provider activation, Cloudflare/AWS mutation, secret or IAM change occurred. PR #141 remains open and unmerged.
+
+## 2026-12-07 — TradeMate customer rate-limiter contract correction
+
+### Implemented on an isolated follow-up branch
+
+- Corrected the DII PostgreSQL rate-limiter action allowlist to cover every account-security action invoked by the HTTP server, including MFA login, password change, organisation session operations, revoke-all-sessions and account-deletion request/cancel.
+- Added a regression test that extracts HTTP rate-limit action calls and fails if the TradeMate adapter does not support any of them.
+- Replaced the unkeyed subject SHA-256 with customer-owned HMAC-SHA-256 using a dedicated 32-byte base64url key, `TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY`. The adapter fails closed during startup if the key is absent or malformed and clears the in-memory key on close/pool-construction failure.
+- Extended the root-only TradeMate staging secret installer and example environment file to require and install the dedicated HMAC key. The key is separate from database credentials, TOTP encryption material, Redis HMAC material and signing keys; no secret value was generated or provisioned.
+- Preserved migration 064 and added additive migration 066 to extend the existing action constraint and SECURITY DEFINER policy for the seven previously unsupported actions. Registered migration 066 in TradeMate's explicit migration manifest.
+- Extended TradeMate's customer rate-limit integration script to exercise the new actions and clean up synthetic counters.
+
+### Validation boundary
+
+- Source changes are committed on `fix/trademate-rate-limit-contract` in DII and `fix/dii-rate-limit-contract` in TradeMate. They have not been merged into PR #141 or TradeMate main.
+- CI and actual isolated PostgreSQL integration results are pending. The existing fake-pool adapter test is not represented as real database evidence.
+- The new HMAC key has not been written to AWS Secrets Manager, and the staging environment installer has not been run. TradeMate migrations have not been applied to any database.
+- No production/staging deployment, service cutover, AWS/Cloudflare mutation, secret provisioning, recurring-cost change, or merge was performed.
