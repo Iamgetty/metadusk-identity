@@ -204,7 +204,7 @@ test('composes eight country-specific Persona adapters but keeps every route dis
     writeFileSync(path, JSON.stringify({
       environment: 'sandbox',
       enabled: false,
-      apiKey: 'persona-sandbox-placeholder-key-0001',
+      apiKey: 'persona_sandbox_placeholder-key-0001',
       countries,
     }), { mode: 0o600 });
     chmodSync(path, 0o600);
@@ -248,7 +248,7 @@ test('keeps Persona adapters disabled even when sandbox evidence qualifies all e
     writeFileSync(path, JSON.stringify({
       environment: 'sandbox',
       enabled: true,
-      apiKey: 'persona-sandbox-placeholder-key-0001',
+      apiKey: 'persona_sandbox_placeholder-key-0001',
       countries,
     }), { mode: 0o600 });
     chmodSync(path, 0o600);
