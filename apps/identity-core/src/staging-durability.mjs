@@ -17,7 +17,7 @@ export function validateDurableStagingEnvironment(env = process.env) {
   if (env.IDENTITY_AUTHORITY !== 'metadusk') errors.push('IDENTITY_AUTHORITY must be metadusk.');
   if (env.IDENTITY_PERSISTENCE !== 'postgres') errors.push('IDENTITY_PERSISTENCE must be postgres.');
   if (env.IDENTITY_DATABASE_OWNER !== 'customer') errors.push('IDENTITY_DATABASE_OWNER must explicitly be customer.');
-  if (env.IDENTITY_AUTO_MIGRATE === 'true') errors.push('Automatic migrations are forbidden; the database owner applies migrations.');
+  if (env.IDENTITY_AUTO_MIGRATE !== 'false') errors.push('IDENTITY_AUTO_MIGRATE must be explicitly false; the database owner applies migrations.');
   if (!required(env, 'IDENTITY_CUSTOMER_DATABASE_URL')) errors.push('IDENTITY_CUSTOMER_DATABASE_URL is required.');
   else {
     try {
