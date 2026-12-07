@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { normalizeSmileIdCallback } from './smile-id-callback.js';
+import type { PersonaTransactionUpdate } from './persona-webhook-event.js';
 
 const MAX_STATE_TOKEN_CHARS = 8192;
 const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
@@ -372,8 +373,6 @@ export async function relayProviderCallback(
   }
 }
 
-
-import type { PersonaTransactionUpdate } from './persona-webhook-event.js';
 
 /** Relay an authenticated Persona transaction update using its encrypted reference_id. */
 export async function relayPersonaTransactionUpdate(
