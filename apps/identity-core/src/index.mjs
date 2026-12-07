@@ -173,7 +173,7 @@ async function main() {
       throw new Error('Metadusk authority cannot load customer-owned identity or metadata providers.');
     }
     if (mode !== 'postgres') {
-      throw new Error('Metadusk authority requires PostgreSQL persistence or an explicitly configured first-party persistence provider.');
+      throw new Error('Metadusk authority requires PostgreSQL persistence.');
     }
     const databaseOwner = process.env.IDENTITY_DATABASE_OWNER ?? 'metadusk';
     if (!['metadusk', 'customer'].includes(databaseOwner)) {
