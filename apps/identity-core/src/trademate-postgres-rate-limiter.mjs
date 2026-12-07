@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 
@@ -16,16 +16,36 @@ const ACTIONS = new Set([
   'mfa_enrollment_confirm',
   'mfa_disable_challenge',
   'mfa_disable',
+  'mfa_login',
+  'password_change',
+  'organisation_session_list',
+  'organisation_session_revoke',
+  'session_revoke_all',
+  'account_deletion_request',
+  'account_deletion_cancel',
 ]);
 
-export function customerRateLimitSubjectDigest(subject, requestContext = {}) {
+function decodeHmacKey(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
+    throw new TypeError('TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY must be a 32-byte base64url key.');
+  }
+  const key = Buffer.from(value, 'base64url');
+  if (key.length !== 32 || key.toString('base64url') !== value) {
+    key.fill(0);
+    throw new TypeError('TradeMate Identity rate-limit HMAC key is invalid.');
+  }
+  return key;
+}
+
+export function customerRateLimitSubjectDigest(subject, requestContext = {}, key) {
+  if (!Buffer.isBuffer(key) || key.length !== 32) throw new TypeError('A 32-byte customer-owned rate-limit HMAC key is required.');
   const stableSubject = typeof subject === 'string' && subject.length > 0
     ? subject
     : typeof requestContext.ipAddress === 'string' && requestContext.ipAddress.length > 0
       ? 'ip:' + requestContext.ipAddress
       : null;
   if (!stableSubject || stableSubject.length > 1024) return null;
-  return createHash('sha256').update(stableSubject, 'utf8').digest('hex');
+  return createHmac('sha256', key).update(stableSubject, 'utf8').digest('hex');
 }
 
 /**
@@ -38,6 +58,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   const sslMode = env.TRADEMATE_IDENTITY_PGSSLMODE;
   const caPath = env.TRADEMATE_IDENTITY_PGSSLROOTCERT;
   const sslServername = env.TRADEMATE_IDENTITY_PGSSL_SERVERNAME;
+  const hmacKey = decodeHmacKey(env.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY);
   if (sslServername !== undefined && (typeof sslServername !== 'string' || !/^[A-Za-z0-9.-]{1,253}$/.test(sslServername))) {
     throw new TypeError('TRADEMATE_IDENTITY_PGSSL_SERVERNAME must be a DNS hostname.');
   }
@@ -65,7 +86,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
 
   const limiter = async ({ action, subject, requestContext } = {}) => {
     if (!ACTIONS.has(action)) return false;
-    const subjectHash = customerRateLimitSubjectDigest(subject, requestContext);
+    const subjectHash = customerRateLimitSubjectDigest(subject, requestContext, hmacKey);
     if (!subjectHash) return false;
     const result = await pool.query(
       'SELECT trademate_private.consume_customer_identity_rate_limit($1, $2) AS allowed',
@@ -80,7 +101,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
     );
     return result.rowCount === 1 && result.rows[0].available === true;
   };
-  limiter.close = () => pool.end();
+  limiter.close = async () => { hmacKey.fill(0); await pool.end(); };
   return limiter;
 }
 
