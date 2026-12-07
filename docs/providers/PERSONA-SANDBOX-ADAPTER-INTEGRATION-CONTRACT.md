@@ -76,6 +76,20 @@ Official sources checked:
 - https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
 - https://docs.withpersona.com/api-reference/verifications/database-verifications
 
+### Eight-country qualification gate
+
+The branch now includes `apps/verification/src/persona-country-readiness.ts`.
+It evaluates the complete initial launch scope as one release unit:
+- Coverage confirmation alone does not qualify a sandbox route.
+- Sandbox launch readiness requires sandbox qualification evidence for all eight countries.
+- Production readiness requires production approval evidence for all eight countries.
+- Partial, duplicate, unknown, stale-format or incomplete country evidence is rejected.
+- The evaluator is a pure gate; it does not enable routes or make provider calls.
+
+The initial in-code state for all eight countries is unassessed. No Persona country
+is currently qualified, and no provider route is enabled. Tests have been added
+for the all-eight gate, but have not been executed or confirmed passing.
+
 ## Persona capability finding
 
 Persona documents a Transactions API integration specifically for **Database Verification via API**. Its documented solution silently orchestrates a database verification, accepts identity fields in a server-side POST /api/v1/transactions request, and reports transaction status through a webhook. This is the candidate integration model for MTS—not Persona Inquiries or Hosted Flow.
