@@ -8,6 +8,7 @@ import { defaultReadSecret, installTradeMateCustomerEnv } from '../deploy/stagin
 const accessAudience = 'a'.repeat(64);
 const databaseUrl = 'postgresql://trademate_identity_login:' + 'p'.repeat(64) + '@dii-db-egress:5432/trademate';
 const totpKey = 'b'.repeat(64);
+const rateLimitHmacKey = Buffer.alloc(32, 9).toString('base64url');
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'dii-trademate-env-test-'));
   const identityEnvFile = join(root, 'identity.env');
@@ -42,7 +43,7 @@ test('TradeMate DII secret reader maps the STS Token field to AWS_SESSION_TOKEN'
   assert.equal(observed.env.AWS_SECRET_ACCESS_KEY, 'synthetic-secret');
 });
 
-test('TradeMate DII secret sync writes only the three required customer environment fields with root-only permissions', async () => {
+test('TradeMate DII secret sync writes the four required customer environment fields with root-only permissions', async () => {
   const paths = setup();
   try {
     let received;
@@ -60,16 +61,108 @@ test('TradeMate DII secret sync writes only the three required customer environm
         return JSON.stringify({
           TRADEMATE_IDENTITY_DATABASE_URL: databaseUrl,
           IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: totpKey,
+        TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY: rateLimitHmacKey,
+          TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY: rateLimitHmacKey,
         });
       },
     });
-    assert.deepEqual(result, { path: paths.customerEnvFile, fields: 3 });
+    assert.deepEqual(result, { path: paths.customerEnvFile, fields: 4 });
     assert.equal(received.secretId, 'trademate/staging/dii-identity');
     assert.equal(received.credentials.AccessKeyId, 'ASIAEXAMPLE');
     const contents = readFileSync(paths.customerEnvFile, 'utf8');
     assert.match(contents, new RegExp('^TRADEMATE_IDENTITY_DATABASE_URL=' + databaseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm'));
     assert.match(contents, new RegExp('^IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY=' + totpKey + '$', 'm'));
-    assert.match(contents, new RegExp('^IDENTITY_AWS_WORKLOAD_ACCESS_AUD=' + accessAudience + '$', 'm'));
+    assert.match(contents, new RegExp('^TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY=' + rateLimitHmacKey + '
+    assert.equal(statSync(paths.customerEnvFile).mode & 0o777, 0o600);
+    assert.equal(ownershipRequests.length, 2);
+    assert.ok(ownershipRequests.every(x => x.uid === 0 && x.gid === 0));
+  } finally {
+    rmSync(paths.root, { recursive: true, force: true });
+  }
+});
+
+test('TradeMate DII secret sync refuses a database URL outside the fixed proxy and a malformed TOTP key', async () => {
+  const paths = setup();
+  try {
+    await assert.rejects(installTradeMateCustomerEnv({
+      ...paths,
+      uid: 0,
+      credentialProviderFactory: () => async () => ({ AccessKeyId: 'ASIAEXAMPLE', SecretAccessKey: 'secret', SessionToken: 'session' }),
+      readSecret: () => JSON.stringify({
+        TRADEMATE_IDENTITY_DATABASE_URL: databaseUrl.replace('dii-db-egress', 'public-rds-host'),
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: totpKey,
+      }),
+    }), /restricted staging connection contract/);
+    assert.throws(() => readFileSync(paths.customerEnvFile), /ENOENT/);
+    await assert.rejects(installTradeMateCustomerEnv({
+      ...paths,
+      uid: 0,
+      credentialProviderFactory: () => async () => ({ AccessKeyId: 'ASIAEXAMPLE', SecretAccessKey: 'secret', SessionToken: 'session' }),
+      readSecret: () => JSON.stringify({
+        TRADEMATE_IDENTITY_DATABASE_URL: databaseUrl,
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'bad',
+        TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY: rateLimitHmacKey,
+      }),
+    }), /TOTP encryption key is malformed/);
+  } finally {
+    rmSync(paths.root, { recursive: true, force: true });
+  }
+});
+
+test('TradeMate DII secret sync requires root execution', async () => {
+  const paths = setup();
+  try {
+    await assert.rejects(installTradeMateCustomerEnv({ ...paths, uid: 1000 }), /as root/);
+  } finally {
+    rmSync(paths.root, { recursive: true, force: true });
+  }
+});
+, 'm'));
+    assert.match(contents, new RegExp('^IDENTITY_AWS_WORKLOAD_ACCESS_AUD=' + accessAudience + '
+    assert.equal(statSync(paths.customerEnvFile).mode & 0o777, 0o600);
+    assert.equal(ownershipRequests.length, 2);
+    assert.ok(ownershipRequests.every(x => x.uid === 0 && x.gid === 0));
+  } finally {
+    rmSync(paths.root, { recursive: true, force: true });
+  }
+});
+
+test('TradeMate DII secret sync refuses a database URL outside the fixed proxy and a malformed TOTP key', async () => {
+  const paths = setup();
+  try {
+    await assert.rejects(installTradeMateCustomerEnv({
+      ...paths,
+      uid: 0,
+      credentialProviderFactory: () => async () => ({ AccessKeyId: 'ASIAEXAMPLE', SecretAccessKey: 'secret', SessionToken: 'session' }),
+      readSecret: () => JSON.stringify({
+        TRADEMATE_IDENTITY_DATABASE_URL: databaseUrl.replace('dii-db-egress', 'public-rds-host'),
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: totpKey,
+      }),
+    }), /restricted staging connection contract/);
+    assert.throws(() => readFileSync(paths.customerEnvFile), /ENOENT/);
+    await assert.rejects(installTradeMateCustomerEnv({
+      ...paths,
+      uid: 0,
+      credentialProviderFactory: () => async () => ({ AccessKeyId: 'ASIAEXAMPLE', SecretAccessKey: 'secret', SessionToken: 'session' }),
+      readSecret: () => JSON.stringify({
+        TRADEMATE_IDENTITY_DATABASE_URL: databaseUrl,
+        IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY: 'bad',
+      }),
+    }), /TOTP encryption key is malformed/);
+  } finally {
+    rmSync(paths.root, { recursive: true, force: true });
+  }
+});
+
+test('TradeMate DII secret sync requires root execution', async () => {
+  const paths = setup();
+  try {
+    await assert.rejects(installTradeMateCustomerEnv({ ...paths, uid: 1000 }), /as root/);
+  } finally {
+    rmSync(paths.root, { recursive: true, force: true });
+  }
+});
+, 'm'));
     assert.equal(statSync(paths.customerEnvFile).mode & 0o777, 0o600);
     assert.equal(ownershipRequests.length, 2);
     assert.ok(ownershipRequests.every(x => x.uid === 0 && x.gid === 0));
