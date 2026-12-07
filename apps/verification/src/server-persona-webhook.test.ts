@@ -68,6 +68,14 @@ test('Persona webhook route fails closed when webhook callback runtime is absent
   });
 });
 
+test('Persona webhook route fails closed when signing secrets are not configured', async () => {
+  await withServer({ encryptionKey }, async baseUrl => {
+    const response = await fetch(`${baseUrl}/internal/persona/webhooks`, { method: 'POST' });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, 'webhook_unavailable');
+  });
+});
+
 test('Persona webhook route rejects non-POST methods', async () => {
   await withServer({ encryptionKey, personaWebhookSecrets: [webhookSecret] }, async baseUrl => {
     const response = await fetch(`${baseUrl}/internal/persona/webhooks`, { method: 'GET' });
