@@ -199,6 +199,26 @@ The operator must provide sandbox credentials and approved transaction type/coun
 
 ## Current implementation qualification note (2026-12-07)
 
-The branch contains provider-neutral identity-profile validation, private country field mapping, raw-body webhook authentication, strict transaction-status event normalization and a stateless customer callback relay. A disabled Persona database-adapter module now exists and accepts an injected internal transaction submitter. It is not registered in the runtime; the fixed-origin authenticated transaction transport, protected Persona credentials/configuration, and webhook HTTP route remain unwired. The Persona callback relay uses a 3-second timeout to stay below the documented five-second webhook acknowledgement deadline; this does not itself prove end-to-end delivery within five seconds under production load.
+The branch contains provider-neutral identity-profile validation, private country field mapping, raw-body webhook authentication, strict transaction-status event normalization and a stateless customer callback relay. A disabled Persona database-adapter module and a separate sandbox transaction client now exist. The adapter is not registered in the runtime. The transaction client is fixed to the documented Persona API origin and uses DNS/IP-pinned TLS; its secret must still come from protected runtime configuration. The webhook HTTP route and protected webhook configuration remain unwired. The Persona callback relay uses a 3-second timeout to stay below the documented five-second webhook acknowledgement deadline; this does not itself prove end-to-end delivery within five seconds under production load.
 
 No Persona API request has been made, no sandbox credentials or account-specific transaction configuration have been verified, and no tests or CI run have been confirmed for this branch. The new adapter defaults to disabled and is restricted to the eight launch-country codes. Keep the route disabled.
+
+
+### Pinned sandbox transaction client checkpoint (7 December 2026)
+
+- `persona-transaction-client.ts` is a server-only API client fixed to
+  `https://api.withpersona.com/api/v1/transactions`; no caller-supplied URL,
+  host, provider choice or environment is accepted.
+- It only accepts `environment: sandbox`, uses Bearer authentication and a
+  fresh idempotency key, performs one POST, rejects redirects/non-2xx responses,
+  and returns no provider response fields.
+- The client uses the shared HTTPS resolver transport with all DNS answers
+  checked for public routability and the selected address pinned for TLS while
+  preserving hostname certificate validation. Requests and responses are
+  bounded; timeout, cancellation, generic errors and best-effort buffer clearing
+  are applied.
+- Unit tests were added for configuration rejection, malformed input rejection
+  before DNS, and private-address DNS rejection. Tests have not been executed.
+- The client is not wired to runtime configuration, has no real Persona API key,
+  and has not made an outbound request. The adapter remains disabled and
+  unregistered. No country is qualified by this code.
