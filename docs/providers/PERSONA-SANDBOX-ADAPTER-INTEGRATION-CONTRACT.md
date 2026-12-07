@@ -39,6 +39,43 @@ and sandbox qualification. A country remains unavailable until its complete
 route is approved. The eight-country scope must not be silently reduced to a
 three-country launch.
 
+### Persona coverage research checkpoint (7 December 2026)
+
+The public Persona documentation does not provide a public, country-by-country
+Database Verification matrix. Persona directs customers to Dashboard >
+Documentation > Coverage Map; that map is available only to organizations with
+a current Persona plan or program. The public Database Verification guide
+describes country-specific input requirements and says the product requires at
+least two identity attributes, with country-specific suggested minimums.
+
+Current evidence for the eight-country MTS scope:
+
+| MTS launch country | Public Persona Database Verification evidence | MTS decision |
+|---|---|---|
+| Nigeria (NG) | Public country-specific guide exists. Default configuration lists name, birthdate, one supported national ID (including BVN, NIN, vNIN, driver's licence or voter ID) and address. | Candidate only; account entitlement and exact transaction configuration still unverified. |
+| Kenya (KE) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| South Africa (ZA) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| Ghana (GH) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| Egypt (EG) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| Uganda (UG) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| Rwanda (RW) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| Senegal (SN) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+
+Absence of a public country guide is not proof that Persona lacks coverage. It
+means we must obtain the actual account Coverage Map and written confirmation
+from Persona for each of the eight countries before configuring routes. Persona's
+general plan matrix lists Database Verification as unavailable on Startup,
+limited on Essential, and available on Growth and Enterprise; its Nigeria guide
+specifically lists Nigeria as unavailable on Startup and Essential, available
+on Growth and Enterprise. Do not assume our account has the required plan or
+API-only Transactions entitlement.
+
+Official sources checked:
+- https://help.withpersona.com/articles/2e5oF5LSDBKT0ZsYaj45in/
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
+- https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
+- https://docs.withpersona.com/api-reference/verifications/database-verifications
+
 ## Persona capability finding
 
 Persona documents a Transactions API integration specifically for **Database Verification via API**. Its documented solution silently orchestrates a database verification, accepts identity fields in a server-side POST /api/v1/transactions request, and reports transaction status through a webhook. This is the candidate integration model for MTS—not Persona Inquiries or Hosted Flow.
