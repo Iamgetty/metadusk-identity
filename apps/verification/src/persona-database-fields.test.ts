@@ -40,7 +40,7 @@ test('maps validated identity attributes into a private upstream request', () =>
   const result = buildPersonaDatabaseVerificationInput(profile, 'mts-ref-123', mapping);
   assert.equal(result.transactionTypeId, mapping.transactionTypeId);
   assert.equal(result.referenceId, 'mts-ref-123');
-  assert.deepEqual(result.fields, {
+  assert.deepEqual({ ...result.fields }, {
     name_first: 'Ada',
     name_last: 'Byron',
     birthdate: '1815-12-10',
