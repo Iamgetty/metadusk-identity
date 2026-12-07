@@ -249,3 +249,28 @@ test('authentication service revokes an MFA session when the identity is inactiv
   }), null);
   assert.equal(revoked, true);
 });
+
+test('first-party PostgreSQL account-security service declares the versioned provider contract', () => {
+  const service = createFirstPartyAccountSecurityService({
+    pool: { async query() { return { rows: [] }; } },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+  assert.equal(service.contractVersion, '1.0.0');
+  for (const guarantee of [
+    'durableState', 'crossInstanceConsistency', 'atomicSingleUse',
+    'totpReplayProtection', 'recoveryCodeVerifierOnly',
+    'encryptedMfaSecretStorage', 'sessionRevocation',
+    'passwordResetInvalidatesSessions',
+  ]) {
+    assert.equal(service.guarantees[guarantee], true, guarantee);
+  }
+  assert.equal(Object.isFrozen(service.guarantees), true);
+});
+
