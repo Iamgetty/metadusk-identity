@@ -6,6 +6,9 @@ import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
 import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
+import { loadPersonaSandboxConfiguration } from './persona-sandbox-configuration.js';
+import { createPersonaTransactionClient } from './persona-transaction-client.js';
+import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
@@ -163,4 +166,33 @@ export function loadAsyncProviderRuntimeFromEnv(
     mtsCallbackBaseUrl: callback.baseUrl,
     allowedMtsCallbackHosts: callback.allowedHosts,
   });
+}
+
+
+/**
+ * Constructs eight country-isolated Persona adapter instances from the
+ * operator-protected sandbox file. They are always registered disabled:
+ * qualification evidence is necessary but not sufficient for route activation.
+ * No provider request is made during configuration loading.
+ */
+export function loadPersonaDatabaseAdaptersFromEnv(
+  env: NodeJS.ProcessEnv,
+): readonly RuntimeProviderAdapter[] {
+  const path = env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE;
+  if (path === undefined) return Object.freeze([]);
+  const configuration = loadPersonaSandboxConfiguration(path);
+  const client = createPersonaTransactionClient({
+    environment: configuration.environment,
+    apiKey: configuration.apiKey,
+  });
+  return Object.freeze(configuration.countries.map(({ mapping }) =>
+    createPersonaDatabaseAdapter({
+      countryMapping: mapping,
+      productIds: ['kyc'],
+      assuranceLevels: ['standard'],
+      adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
+      status: 'disabled',
+      submitTransaction: (input, signal) => client.submit(input, signal),
+    }),
+  ));
 }
