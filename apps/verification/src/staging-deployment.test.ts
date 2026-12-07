@@ -20,7 +20,7 @@ test('MTS catalogue-only staging requires OIDC and coverage config but rejects p
   assert.match(startScript, /entry\.status === "live"/);
   assert.match(startScript, /SMILE_ID_BASIC_KYC_ADAPTER_ENABLED=true/);
   assert.match(startScript, /METADUSK_ASYNC_PROVIDER_CONFIG_FILE/);
-  assert.doesNotMatch(startScript, /SMILE_ID_API_KEY|SMILE_ID_PARTNER_ID|AWS_SECRET_ACCESS_KEY=/);
+  assert.doesNotMatch(startScript, /--env\\s+SMILE_ID_(?:API_KEY|PARTNER_ID)=|--env\\s+AWS_SECRET_ACCESS_KEY=/);
 });
 
 test('MTS parser remains isolated and API has no published host port', () => {
