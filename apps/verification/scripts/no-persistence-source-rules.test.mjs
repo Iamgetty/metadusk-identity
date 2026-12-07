@@ -45,3 +45,16 @@ test('limits parser socket exception to the owned cleanup function', () => {
   const source = "function removeOwnedStaleSocket(path) { unlinkSync(path); }\nunlinkSync(untrustedPath);";
   assert.ok(findPersistenceApiViolations(source, 'src/evidence-parser-supervisor.ts').length > 0);
 });
+
+
+test('allows filesystem fixtures only in test-suffixed source files', () => {
+  const fixtureWrites = "writeFileSync(path, contents); mkdtempSync('/tmp/mts-'); rmSync(path, { recursive: true });";
+  assert.deepEqual(findPersistenceApiViolations(fixtureWrites, 'src/provider.test.ts'), []);
+  assert.ok(findPersistenceApiViolations(fixtureWrites, 'src/provider.ts').length > 0);
+});
+
+test('recognizes the parser cleanup exception using verifier-relative paths', () => {
+  const parser = "function removeOwnedStaleSocket(path) { unlinkSync(path); }";
+  assert.deepEqual(findPersistenceApiViolations(parser, 'apps/verification/src/evidence-parser-supervisor.ts'), []);
+  assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { unlinkSync(path); }", 'apps/verification/src/other.ts').length > 0);
+});
