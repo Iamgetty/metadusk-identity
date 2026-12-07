@@ -130,7 +130,7 @@ export function loadPersonaSandboxConfiguration(path: string): PersonaSandboxCon
   const root = record(parsed, ['environment', 'enabled', 'apiKey', 'countries'], 'Persona sandbox configuration');
   if (root.environment !== 'sandbox' || typeof root.enabled !== 'boolean' ||
       typeof root.apiKey !== 'string' || root.apiKey.length < 24 || root.apiKey.length > 4096 ||
-      !/^[A-Za-z0-9._~-]+$/.test(root.apiKey) ||
+      !/^persona_sandbox_[A-Za-z0-9._~-]+$/.test(root.apiKey) ||
       !Array.isArray(root.countries) || root.countries.length !== MTS_INITIAL_LAUNCH_COUNTRIES.length) {
     throw new Error('Persona sandbox configuration is invalid.');
   }
