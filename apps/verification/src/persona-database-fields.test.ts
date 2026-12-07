@@ -54,6 +54,14 @@ test('maps validated identity attributes into a private upstream request', () =>
   assert.equal(Object.getPrototypeOf(result.fields), null);
 });
 
+test('accepts the encrypted callback-state reference format within the shared bound', () => {
+  const token = 'A'.repeat(256);
+  const result = buildPersonaDatabaseVerificationInput(profile, token, mapping);
+  assert.equal(result.referenceId, token);
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'A'.repeat(39), mapping), PersonaFieldMappingError);
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'A'.repeat(2049), mapping), PersonaFieldMappingError);
+});
+
 test('omits absent optional attributes rather than sending empty values', () => {
   const minimal: IdentityProfile = {
     givenName: 'Ada',
