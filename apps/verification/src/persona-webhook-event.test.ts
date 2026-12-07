@@ -63,7 +63,7 @@ test('rejects missing, malformed or oversized correlation references and timesta
   assert.throws(() => normalizePersonaTransactionWebhook(malformedReference), PersonaWebhookEventError);
 
   const oversizedReference = payload('approved') as { data: { attributes: { payload: { data: { attributes: Record<string, unknown> } } } } };
-  oversizedReference.data.attributes.payload.data.attributes['reference-id'] = 'A'.repeat(8193);
+  oversizedReference.data.attributes.payload.data.attributes['reference-id'] = 'A'.repeat(2049);
   assert.throws(() => normalizePersonaTransactionWebhook(oversizedReference), PersonaWebhookEventError);
 
   assert.throws(() => normalizePersonaTransactionWebhook(payload('approved', { 'created-at': 'not-a-date' })), PersonaWebhookEventError);
