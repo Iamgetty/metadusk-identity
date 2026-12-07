@@ -58,3 +58,10 @@ test('recognizes the parser cleanup exception using verifier-relative paths', ()
   assert.deepEqual(findPersistenceApiViolations(parser, 'apps/verification/src/evidence-parser-supervisor.ts'), []);
   assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(path) { unlinkSync(path); }", 'apps/verification/src/other.ts').length > 0);
 });
+
+
+test('recognizes typed TypeScript parser cleanup function signatures', () => {
+  const parser = "function removeOwnedStaleSocket(socketPath: string): void { unlinkSync(socketPath); }";
+  assert.deepEqual(findPersistenceApiViolations(parser, 'src/evidence-parser-supervisor.ts'), []);
+  assert.ok(findPersistenceApiViolations("function removeOwnedStaleSocket(socketPath: string): void { unlinkSync(socketPath); }", 'src/other.ts').length > 0);
+});
