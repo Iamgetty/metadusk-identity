@@ -369,3 +369,20 @@ Persona-Signature, normalizes only supported transaction events, decrypts the
 self-contained state token, and relays the normalized customer event within the
 provider acknowledgement budget. Duplicate/out-of-order semantics remain
 explicitly at-least-once/best-effort because MTS has no persistent event ledger.
+
+
+### Provider-neutral callback-state composition refinement (7 December 2026)
+
+The server callback-state context is now composed from the provider-neutral
+tenant callback runtime plus the protected callback-state encryption key.
+Persona's adapter submission path can therefore receive the same encrypted,
+short-lived tenant callback state without a Smile ID configuration. The legacy
+Smile ID ingress still explicitly requires its Smile ID credentials before it
+will accept callbacks; this change does not weaken or broaden that route.
+
+The Persona adapter startup guard requires tenant callback registrations,
+MTS callback origin and callback-state key whenever Persona adapters are
+composed. The common verification runtime receives the provider-neutral tenant
+registry. This prepares the existing async request path to generate tenant-bound
+callback state for any approved provider, while the Persona webhook ingress is
+still not implemented and all Persona adapters remain disabled.
