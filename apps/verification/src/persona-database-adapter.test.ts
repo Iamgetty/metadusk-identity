@@ -66,6 +66,7 @@ test('adapter rejects unsupported countries, missing profiles and document evide
     evidence: [],
   };
   await assert.rejects(adapter.validateEvidence({ ...base, countryCode: 'KE' }));
-  await assert.rejects(adapter.validateEvidence({ ...base, identityProfile: undefined }));
+  const { identityProfile: _identityProfile, ...requestWithoutProfile } = base;
+  await assert.rejects(adapter.validateEvidence(requestWithoutProfile));
   await assert.rejects(adapter.validateEvidence({ ...base, evidence: [{ type: 'government_id_front', mediaType: 'image/jpeg', data: 'aGVsbG8=' }] }));
 });
