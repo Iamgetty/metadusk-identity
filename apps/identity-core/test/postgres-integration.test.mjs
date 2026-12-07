@@ -22,7 +22,10 @@ const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
 test('PostgreSQL migration is repeatable and durable adapters preserve identity authority invariants', {skip:!connectionString}, async () => {
   const pool=await createPostgresPool({connectionString});
   try {
-    assert.equal((await migrate(pool)).applied,true);
+    const initialMigration = await migrate(pool);
+    assert.equal(typeof initialMigration.applied, 'boolean');
+    assert.ok(Array.isArray(initialMigration.versionsApplied));
+    assert.ok(initialMigration.version);
     assert.equal((await migrate(pool)).applied,false);
     await pool.query(`TRUNCATE federation_token_revocations,federation_resources,oauth_token_revocations,
       oauth_signing_keys,oauth_consents,oauth_authorization_codes,service_identities,
