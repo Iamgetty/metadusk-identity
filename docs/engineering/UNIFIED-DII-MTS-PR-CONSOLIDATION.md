@@ -689,3 +689,18 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - It does not run database, container, ARM64, SDK, CLI, security matrix, cloud, provider, or deployment jobs.
 - A fresh lookup for the exact workflow commit returned no recorded push workflow run yet. This is not a test pass. Recheck the Actions run record before claiming validation.
 - No application source code, runtime configuration, secrets, IAM, Cloudflare, AWS, databases, country adapter status, PR, merge, or deployment was changed by this CI enablement.
+
+
+### Node 24 validation attempt 1 — compiler findings and corrective changes
+- Focused workflow run `47923084613` checked out exact head `9544d428d86944296d19fbf3f4e197c84d43012f`, installed locked dependencies under Node `v24.22.3`, and completed its system dependency setup.
+- TypeScript typecheck failed before tests. The compiler reported six diagnostics across five files:
+  - exact-optional-property handling in `persona-country-readiness.test.ts`;
+  - exact-optional-property handling in `persona-database-adapter.test.ts`;
+  - a required-attribute indexing type in `persona-database-fields.ts`;
+  - exact-optional-property handling in `persona-sandbox-configuration.ts`;
+  - two Fetch `BodyInit` type mismatches in `server-persona-webhook.test.ts`.
+- Applied narrow source/test fixes: omit absent optional properties rather than assigning `undefined`; explicitly type the required attribute list; narrow the optional qualification actor to a non-null type; and pass a `Uint8Array` request body in Fetch test fixtures.
+- Fix commits: `cac9ef43359f82b7ab22ac0927cfc9159e453d5d`, `127fc96487e03596e0662ee1a2e3bb665050b5b4`, `a0fbc3642ef206f92f6fdba1b7d8ef6ab25612e5`, `0a4d1eeee49961ad7b6e9b795c62e4214035940a`, `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`.
+- Validation run `47923311790` was observed in progress for intermediate head `0a4d1eeee49961ad7b6e9b795c62e4214035940a`; its job details/logs were not yet available from the GitHub API at this checkpoint.
+- A final-head run `47923323522` was recorded as pending for `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`. No post-fix compiler or test pass is claimed. The next gate is the final-head workflow result, then fix any remaining diagnostics and rerun.
+- Country adapters remain disabled; no Persona credentials, provider calls, customer callback calls outside local fake fixtures, database, IAM, Cloudflare, AWS runtime, PR, merge, or deployment changes occurred.
