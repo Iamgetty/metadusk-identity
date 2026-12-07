@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersonaTransactionClient } from './persona-transaction-client.js';
+import { createPersonaTransactionClient, createPersonaTransactionClientWithTransport } from './persona-transaction-client.js';
 
 test('Persona client requires sandbox-only configuration and bounded credentials', () => {
   assert.throws(() => createPersonaTransactionClient({
@@ -49,4 +49,122 @@ test('Persona client fails closed when DNS resolves to a non-public address', as
     referenceId: 'mts-reference-token-123456789',
     fields: { name_first: 'Ada' },
   }));
+});
+
+
+test('Persona client sends the fixed JSON:API request and clears request and response buffers', async () => {
+  const requestToken = 'A'.repeat(96);
+  let capturedUrl: URL | undefined;
+  let capturedBody: Uint8Array | undefined;
+  let capturedHeaders: Readonly<Record<string, string>> | undefined;
+  let capturedSignal: AbortSignal | undefined;
+  const responseBytes = new TextEncoder().encode(JSON.stringify({
+    data: { id: 'txn_sandbox_123', type: 'transaction' },
+  }));
+  const responseStream = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(responseBytes); controller.close(); },
+  });
+  const client = createPersonaTransactionClientWithTransport({
+    apiKey: 'persona_sandbox_key_for_tests_123456',
+    environment: 'sandbox',
+  }, {
+    async postWithHeaders(url, body, signal, headers) {
+      capturedUrl = url;
+      capturedBody = body;
+      capturedHeaders = headers;
+      capturedSignal = signal;
+      return new Response(responseStream, {
+        status: 201,
+        headers: { 'content-type': 'application/vnd.api+json' },
+      });
+    },
+  });
+  await client.submit({
+    transactionTypeId: 'transaction_type_ng',
+    referenceId: requestToken,
+    fields: { name_first: 'Ada', name_last: 'Lovelace' },
+  });
+
+  assert.equal(capturedUrl?.toString(), 'https://api.withpersona.com/api/v1/transactions');
+  assert.equal(capturedSignal?.aborted, false);
+  assert.equal(capturedHeaders?.authorization, 'Bearer persona_sandbox_key_for_tests_123456');
+  assert.match(capturedHeaders?.['idempotency-key'] ?? '', /^[0-9a-f-]{36}$/i);
+  assert.ok(capturedBody);
+  const parsed = JSON.parse(new TextDecoder().decode(capturedBody)) as {
+    data: { attributes: { transaction_type_id: string; reference_id: string; fields: Record<string, string> } };
+  };
+  assert.equal(parsed.data.attributes.transaction_type_id, 'transaction_type_ng');
+  assert.equal(parsed.data.attributes.reference_id, requestToken);
+  assert.deepEqual(parsed.data.attributes.fields, { name_first: 'Ada', name_last: 'Lovelace' });
+  assert.ok(capturedBody.every(byte => byte === 0), 'request body buffer is cleared');
+  assert.ok(responseBytes.every(byte => byte === 0), 'consumed response chunk is cleared');
+});
+
+test('Persona client returns only a generic failure for non-success provider status', async () => {
+  let cancelled = false;
+  const client = createPersonaTransactionClientWithTransportForTests({
+    apiKey: 'persona_sandbox_key_for_tests_123456',
+    environment: 'sandbox',
+  }, {
+    async postWithHeaders() {
+      return new Response(new ReadableStream<Uint8Array>({
+        cancel() { cancelled = true; },
+      }), { status: 422, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  await assert.rejects(client.submit({
+    transactionTypeId: 'transaction_type_ng',
+    referenceId: 'A'.repeat(96),
+    fields: { name_first: 'Ada' },
+  }), /^Error: Persona transaction request failed\.$/);
+  assert.equal(cancelled, true);
+});
+
+test('Persona client rejects malformed and oversized successful responses', async () => {
+  const makeClient = (response: Response) => createPersonaTransactionClientWithTransportForTests({
+    apiKey: 'persona_sandbox_key_for_tests_123456',
+    environment: 'sandbox',
+  }, { async postWithHeaders() { return response; } });
+  const input = {
+    transactionTypeId: 'transaction_type_ng',
+    referenceId: 'A'.repeat(96),
+    fields: { name_first: 'Ada' },
+  };
+  await assert.rejects(makeClient(new Response('{"errors":[]}', {
+    status: 200, headers: { 'content-type': 'application/json' },
+  })).submit(input));
+  let cancelled = false;
+  const oversized = new Response(new ReadableStream<Uint8Array>({
+    cancel() { cancelled = true; },
+  }), {
+    status: 200,
+    headers: { 'content-type': 'application/json', 'content-length': String(256 * 1024 + 1) },
+  });
+  await assert.rejects(makeClient(oversized).submit(input));
+  assert.equal(cancelled, true);
+});
+
+test('Persona client propagates parent cancellation to its transport', async () => {
+  const parent = new AbortController();
+  let transportAborted = false;
+  const client = createPersonaTransactionClientWithTransportForTests({
+    apiKey: 'persona_sandbox_key_for_tests_123456',
+    environment: 'sandbox',
+  }, {
+    async postWithHeaders(_url, _body, signal) {
+      return await new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          transportAborted = true;
+          reject(new Error('aborted'));
+        }, { once: true });
+        parent.abort();
+      });
+    },
+  });
+  await assert.rejects(client.submit({
+    transactionTypeId: 'transaction_type_ng',
+    referenceId: 'A'.repeat(96),
+    fields: { name_first: 'Ada' },
+  }));
+  assert.equal(transportAborted, true);
 });
