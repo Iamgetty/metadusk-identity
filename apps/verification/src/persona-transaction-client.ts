@@ -1,0 +1,161 @@
+import { randomUUID } from 'node:crypto';
+import { clearSensitiveMemory } from './sensitive-memory.js';
+import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-https-resolver-transport.js';
+
+const PERSONA_TRANSACTIONS_ENDPOINT = 'https://api.withpersona.com/api/v1/transactions';
+const PERSONA_HOST = 'api.withpersona.com';
+const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_RESPONSE_BYTES = 256 * 1024;
+
+export interface PersonaTransactionClientOptions {
+  /** Secret material is loaded by the protected runtime configuration only. */
+  apiKey: string;
+  environment: 'sandbox';
+  lookup?: ResolverDnsLookup;
+  timeoutMs?: number;
+}
+
+export interface PersonaTransactionInput {
+  transactionTypeId: string;
+  referenceId: string;
+  fields: Record<string, string>;
+}
+
+function validateOptions(options: PersonaTransactionClientOptions): void {
+  if (!options || options.environment !== 'sandbox' ||
+      typeof options.apiKey !== 'string' || options.apiKey.length < 24 ||
+      options.apiKey.length > 4096 || !/^[A-Za-z0-9._~-]+$/.test(options.apiKey) ||
+      (options.timeoutMs !== undefined &&
+        (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 500 || options.timeoutMs > 4000))) {
+    throw new TypeError('Persona sandbox client configuration is invalid.');
+  }
+}
+
+function validateInput(input: PersonaTransactionInput): void {
+  if (!input || typeof input.transactionTypeId !== 'string' ||
+      !/^[A-Za-z0-9_-]{3,128}$/.test(input.transactionTypeId) ||
+      typeof input.referenceId !== 'string' || input.referenceId.length < 16 ||
+      input.referenceId.length > 2048 || !/^[A-Za-z0-9._~-]+$/.test(input.referenceId) ||
+      !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields)) {
+    throw new TypeError('Persona transaction input is invalid.');
+  }
+  const entries = Object.entries(input.fields);
+  if (entries.length < 1 || entries.length > 32 ||
+      entries.some(([key, value]) =>
+        !/^[a-z][a-z0-9_]{0,63}$/.test(key) ||
+        typeof value !== 'string' || value.length < 1 || value.length > 2048 ||
+        /[\\u0000-\\u001f\\u007f]/.test(value))) {
+    throw new TypeError('Persona transaction input is invalid.');
+  }
+}
+
+async function consumeBoundedResponse(response: Response): Promise<void> {
+  const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (!contentType || (contentType !== 'application/json' && !contentType.endsWith('+json')) ||
+      !response.body) {
+    try { await response.body?.cancel(); } catch { /* best effort */ }
+    throw new Error('Persona transaction request failed.');
+  }
+  const length = response.headers.get('content-length');
+  if (length && /^\\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
+    try { await response.body.cancel(); } catch { /* best effort */ }
+    throw new Error('Persona transaction request failed.');
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        value.fill(0);
+        try { await reader.cancel(); } catch { /* best effort */ }
+        throw new Error('Persona transaction request failed.');
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+      chunk.fill(0);
+    }
+    try {
+      const decoded = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+      if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) ||
+          !('data' in decoded) || !decoded.data || typeof decoded.data !== 'object') {
+        throw new Error('Persona transaction request failed.');
+      }
+    } catch {
+      throw new Error('Persona transaction request failed.');
+    } finally {
+      bytes.fill(0);
+    }
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+    try { reader.releaseLock(); } catch { /* best effort */ }
+  }
+}
+
+/**
+ * Server-only API client for Persona Database Verification Transactions.
+ * Fixed sandbox origin, DNS/IP-pinned TLS, one POST, no redirects/retries,
+ * bounded bodies, generic errors and no provider response data returned.
+ */
+export function createPersonaTransactionClient(options: PersonaTransactionClientOptions) {
+  validateOptions(options);
+  const transport = new PinnedHttpsResolverTransport(
+    [PERSONA_TRANSACTIONS_ENDPOINT],
+    options.lookup ? { lookup: options.lookup } : {},
+  );
+  const timeoutMs = options.timeoutMs ?? 3500;
+
+  return Object.freeze({
+    async submit(input: PersonaTransactionInput, parentSignal?: AbortSignal): Promise<void> {
+      validateInput(input);
+      if (parentSignal?.aborted) throw new Error('Persona transaction request failed.');
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      parentSignal?.addEventListener('abort', abort, { once: true });
+      const timeout = setTimeout(abort, timeoutMs);
+      const idempotencyKey = randomUUID();
+      const payload = {
+        data: {
+          attributes: {
+            transaction_type_id: input.transactionTypeId,
+            reference_id: input.referenceId,
+            fields: { ...input.fields },
+          },
+        },
+      };
+      const body = new TextEncoder().encode(JSON.stringify(payload));
+      try {
+        if (body.byteLength > MAX_REQUEST_BYTES) throw new Error('Persona transaction request failed.');
+        const response = await transport.postWithHeaders(
+          new URL(PERSONA_TRANSACTIONS_ENDPOINT),
+          body,
+          controller.signal,
+          {
+            authorization: 'Bearer ' + options.apiKey,
+            'idempotency-key': idempotencyKey,
+          },
+        );
+        if (response.status < 200 || response.status >= 300) {
+          try { await response.body?.cancel(); } catch { /* best effort */ }
+          throw new Error('Persona transaction request failed.');
+        }
+        await consumeBoundedResponse(response);
+      } catch {
+        throw new Error('Persona transaction request failed.');
+      } finally {
+        clearTimeout(timeout);
+        parentSignal?.removeEventListener('abort', abort);
+        body.fill(0);
+        clearSensitiveMemory(payload);
+      }
+    },
+  });
+}
