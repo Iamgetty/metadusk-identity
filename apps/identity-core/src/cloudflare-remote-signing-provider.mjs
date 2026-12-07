@@ -22,39 +22,47 @@ async function cancelResponseBody(response) {
 
 async function readBoundedJsonResponse(response, maximumBytes = 4096) {
   const contentType = response.headers?.get?.('content-type') ?? '';
-  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
-    await cancelResponseBody(response);
-    throw new Error('Remote signing service returned an invalid response.');
-  }
   const declaredLength = response.headers?.get?.('content-length');
-  if (declaredLength !== null && declaredLength !== undefined &&
-      /^\d+$/.test(declaredLength) && Number(declaredLength) > maximumBytes) {
+  if (!/^application\\/json(?:\\s*;|$)/i.test(contentType) ||
+      (declaredLength !== null && declaredLength !== undefined &&
+        (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes)) ||
+      !response.body || typeof response.body.getReader !== 'function') {
     await cancelResponseBody(response);
-    throw new Error('Remote signing service returned an oversized response.');
-  }
-  if (!response.body || typeof response.body.getReader !== 'function') {
     throw new Error('Remote signing service returned an invalid response.');
   }
+
   const reader = response.body.getReader();
   const chunks = [];
+  let bytes;
+  let completed = false;
   let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maximumBytes) {
-      await reader.cancel();
-      throw new Error('Remote signing service returned an oversized response.');
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new Error('Remote signing service returned an invalid response.');
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) { completed = true; break; }
+      size += value.byteLength;
+      if (size > maximumBytes) {
+        value.fill(0);
+        throw new Error('Remote signing service returned an oversized response.');
+      }
+      chunks.push(value);
+    }
+    if (size === 0) throw new Error('Remote signing service returned an invalid response.');
+    bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error('Remote signing service returned an invalid response.');
+    }
+  } finally {
+    if (!completed) {
+      try { await reader.cancel(); } catch { /* The transport may already have closed. */ }
+    }
+    bytes?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
+    try { reader.releaseLock(); } catch { /* A failed stream may already be unlocked. */ }
   }
 }
 
