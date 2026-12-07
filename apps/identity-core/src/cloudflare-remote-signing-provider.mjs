@@ -18,12 +18,12 @@ const validPublicJwk = (jwk, kid) => {
 
 async function readBoundedJsonResponse(response, maximumBytes = 4096) {
   const contentType = response.headers?.get?.('content-type') ?? '';
-  if (!/^application\\/json(?:\\s*;|$)/i.test(contentType)) {
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
     throw new Error('Remote signing service returned an invalid response.');
   }
   const declaredLength = response.headers?.get?.('content-length');
   if (declaredLength !== null && declaredLength !== undefined &&
-      /^\\d+$/.test(declaredLength) && Number(declaredLength) > maximumBytes) {
+      /^\d+$/.test(declaredLength) && Number(declaredLength) > maximumBytes) {
     throw new Error('Remote signing service returned an oversized response.');
   }
   if (!response.body || typeof response.body.getReader !== 'function') {
