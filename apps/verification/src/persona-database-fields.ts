@@ -103,6 +103,7 @@ export function buildPersonaDatabaseVerificationInput(
   const fields: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const [attribute, providerField] of configured) {
     const value = readAttribute(profile, attribute, mapping.identifierType, mapping.countryCode);
+    if (attribute === 'identifierValue' && value === undefined) throw new PersonaFieldMappingError();
     if (value !== undefined) fields[providerField] = value;
   }
 
