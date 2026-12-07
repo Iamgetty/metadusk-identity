@@ -139,7 +139,7 @@ export class OidcTokenValidator {
     try {
     // Critical JOSE extensions and detached/unencoded payloads are unsupported;
     // rejecting them avoids accepting a token under semantics we do not implement.
-    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid || header.kid.length > JWKS_MAX_KID_LENGTH || /[\u0000-\u001f\u007f]/.test(header.kid) ||
+    if (!['RS256', 'EdDSA'].includes(header.alg) || typeof header.kid !== 'string' || !header.kid || header.kid.length > JWKS_MAX_KID_LENGTH || /[\u0000-\u001f\u007f]/.test(header.kid) ||
         (header.typ !== undefined && header.typ !== 'JWT') ||
         Object.hasOwn(header, 'crit') || Object.hasOwn(header, 'b64') ||
         typeof claims.iss !== 'string') throw new OidcTokenValidationError();
