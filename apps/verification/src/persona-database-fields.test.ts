@@ -23,6 +23,7 @@ const profile: IdentityProfile = {
 const mapping: PersonaCountryFieldMapping = {
   countryCode: 'GB',
   transactionTypeId: 'transaction-type-configured-by-operator',
+  identifierType: 'NIN',
   fields: {
     givenName: 'name_first',
     familyName: 'name_last',
@@ -114,4 +115,33 @@ test('rejects an address whose country differs from the approved route', () => {
     ...profile,
     address: { ...profile.address!, countryCode: 'NG' },
   }, 'mts-ref-129', mapping), PersonaFieldMappingError);
+});
+
+
+test('maps only the exact approved identifier type and issuing country', () => {
+  const withOtherIds: IdentityProfile = {
+    ...profile,
+    identifiers: [
+      { type: 'BVN', value: '99887766554', issuingCountry: 'NG' },
+      { type: 'NIN', value: 'AB123456C', issuingCountry: 'GB' },
+    ],
+  };
+  const result = buildPersonaDatabaseVerificationInput(withOtherIds, 'mts-ref-130', mapping);
+  assert.equal(result.fields.tax_identification_number, 'AB123456C');
+  assert.throws(() => buildPersonaDatabaseVerificationInput({
+    ...profile,
+    identifiers: [{ type: 'BVN', value: '99887766554', issuingCountry: 'NG' }],
+  }, 'mts-ref-131', mapping), PersonaFieldMappingError);
+  assert.throws(() => buildPersonaDatabaseVerificationInput({
+    ...profile,
+    identifiers: [
+      { type: 'NIN', value: 'AB123456C', issuingCountry: 'GB' },
+      { type: 'NIN', value: 'XY987654Z', issuingCountry: 'GB' },
+    ],
+  }, 'mts-ref-132', mapping), PersonaFieldMappingError);
+});
+
+test('requires an explicit identifier type whenever identifier value is mapped', () => {
+  const { identifierType: _ignored, ...withoutType } = mapping;
+  assert.throws(() => buildPersonaDatabaseVerificationInput(profile, 'mts-ref-133', withoutType), PersonaFieldMappingError);
 });
