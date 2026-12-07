@@ -10,7 +10,7 @@ const persistentStorePatterns = [
   /\b(?:localStorage|sessionStorage)\s*\.\s*(?:setItem|removeItem|clear)\s*\(/g,
   /\bindexedDB\s*\.\s*(?:open|deleteDatabase)\s*\(/g,
   /\b(?:caches|cache)\s*\.\s*(?:open|put|add|addAll|delete)\s*\(/g,
-  /\b(?:bucket|kv|namespace|objectStore|queue|queueBinding|persistentStore|storage)\s*\.\s*(?:put|send|sendBatch|publish|enqueue)\s*\(/g
+  /\b(?:bucket|kv|namespace|objectStore|queue|queueBinding|persistentStore|storage|env|bindings|r2|d1|database|redis)\s*\.\s*(?:put|send|sendBatch|publish|enqueue)\s*\(/g
 ];
 
 function functionBody(source, functionName) {
@@ -32,8 +32,13 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
   const cleanupBody = parserSocketModule ? functionBody(source, 'removeOwnedStaleSocket') : null;
   for (const api of filesystemWriteApis) {
     const aliases = new Set([api]);
-    const aliasPattern = new RegExp('\\b' + api + '\\s+as\\s+([A-Za-z_$][\\w$]*)', 'g');
-    for (const match of source.matchAll(aliasPattern)) aliases.add(match[1]);
+    const aliasPatterns = [
+      new RegExp('\\b' + api + '\\s+as\\s+([A-Za-z_$][\\w$]*)', 'g'),
+      new RegExp('\\b' + api + '\\s*:\\s*([A-Za-z_$][\\w$]*)', 'g')
+    ];
+    for (const pattern of aliasPatterns) {
+      for (const match of source.matchAll(pattern)) aliases.add(match[1]);
+    }
     for (const alias of aliases) {
       const callPattern = new RegExp('\\b' + alias + '\\s*\\(', 'g');
       for (const match of source.matchAll(callPattern)) {
