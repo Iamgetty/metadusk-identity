@@ -1,4 +1,5 @@
 name: MTS Persona adapter validation
+# Focused branch gate for the sandbox adapter; intentionally excludes live provider and deployment jobs.
 
 on:
   push:
