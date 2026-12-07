@@ -281,7 +281,9 @@ async function main() {
   const firstPartyAccountSecurity = authority === 'metadusk' && !ephemeralPreview
     ? assertFirstPartyAccountSecurityProvider(createFirstPartyAccountSecurityService({
       pool, identityRepository, sessions,
-      encryptionKey: process.env.IDENTITY_MFA_ENCRYPTION_KEY,
+      encryptionKey: durableStaging
+        ? (await import('./staging-durability.mjs')).loadMfaEncryptionKey(process.env)
+        : process.env.IDENTITY_MFA_ENCRYPTION_KEY,
       emailDelivery,
     }))
     : null;
