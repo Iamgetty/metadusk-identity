@@ -173,7 +173,7 @@ export function createCustomerIdentityServices({ provider, tenantId, accountSecu
     },
   };
 
-  const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
+  const healthCheck = async () => typeof provider.healthCheck === 'function' && (await provider.healthCheck(context)) === true;
 
   const authenticationService = {
     async login(credentials, requestContext = {}) {
