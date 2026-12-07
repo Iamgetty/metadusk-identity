@@ -49,11 +49,11 @@ The runtime receives only the restricted login URL as `IDENTITY_CUSTOMER_DATABAS
 4. Configure the active key and the bounded verification key set. Pre-provision the next key before any rotation.
 5. Test JWT signing and verification across two independently started DII processes before accepting the deployment.
 
-The private key never leaves KMS. The local DII signer remains the fallback only in the separate ephemeral preview; durable staging refuses to start without its configured managed signer.
+The private key never leaves KMS when KMS signing is configured. Until a DII-owned KMS signing round-trip and JWKS verification are proven, non-production durable staging may use the existing owner-only Ed25519 signing-key file on the persistent DII volume. This is durable local signing, not remote KMS signing; do not retire the local signer until the remote path is independently qualified.
 
 ## MFA and recovery
 
-- Supply a canonical 32-byte base64url `IDENTITY_MFA_ENCRYPTION_KEY` through the approved secret manager. Never print it, put it in CI output or commit it.
+- Supply a canonical 32-byte base64url MFA key through the approved secret manager, either as `IDENTITY_MFA_ENCRYPTION_KEY` or via `IDENTITY_MFA_ENCRYPTION_KEY_FILE` pointing to a regular owner-only file. Never print it, put it in CI output or commit it.
 - The service encrypts TOTP secrets with AES-256-GCM. Recovery codes are generated once and only one-way verifiers are stored.
 - Password-reset and email-verification tokens are opaque, short-lived, single-use values. Only their SHA-256 digests are stored.
 - The email provider must pass readiness before DII reports ready. A failed provider must not silently disable recovery or verification.
