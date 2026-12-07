@@ -94,10 +94,10 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   assert.ok(capturedBody);
   assert.ok(capturedBodySnapshot);
   const parsed = JSON.parse(new TextDecoder().decode(capturedBodySnapshot)) as {
-    data: { attributes: { transaction_type_id: string; reference_id: string; fields: Record<string, string> } };
+    data: { attributes: { 'transaction-type-id': string; 'reference-id': string; fields: Record<string, string> } };
   };
-  assert.equal(parsed.data.attributes.transaction_type_id, 'transaction_type_ng');
-  assert.equal(parsed.data.attributes.reference_id, requestToken);
+  assert.equal(parsed.data.attributes['transaction-type-id'], 'transaction_type_ng');
+  assert.equal(parsed.data.attributes['reference-id'], requestToken);
   assert.deepEqual(parsed.data.attributes.fields, { name_first: 'Ada', name_last: 'Lovelace' });
   assert.ok(capturedBody.every(byte => byte === 0), 'request body buffer is cleared');
   assert.ok(responseBytes.every(byte => byte === 0), 'consumed response chunk is cleared');
