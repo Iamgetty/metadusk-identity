@@ -25,6 +25,7 @@ import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-
 import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
 import { PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
@@ -656,8 +657,12 @@ export function loadConfiguredVerificationRuntime(
     throw new Error('The dedicated MTS runtime is restricted to sandbox provider credentials.');
   }
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
+  const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
   const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
+  if (personaDatabaseAdapters.length > 0 && (!tenantCallbackRuntime || !callbackKey)) {
+    throw new Error('Persona adapter composition requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
+  }
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
   }
@@ -689,7 +694,7 @@ export function loadConfiguredVerificationRuntime(
   ];
   const runtime = loadVerificationRuntimeFromEnv(env, {
     providerAdapters,
-    ...(asyncProviderRuntime ? { tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry } : {}),
+    ...(tenantCallbackRuntime ? { tenantCallbackRegistry: tenantCallbackRuntime.tenantCallbackRegistry } : {}),
   });
   if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaDatabaseAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
