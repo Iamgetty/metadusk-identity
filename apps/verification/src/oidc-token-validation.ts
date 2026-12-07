@@ -9,7 +9,10 @@ export interface ValidatedOidcIdentity {
 }
 interface JwtHeader { alg: string; kid: string; typ?: string; crit?: unknown; b64?: unknown }
 interface JwtClaims { iss: string; sub: string; aud: string | string[]; exp: number; iat: number; nbf?: number; azp?: string; nonce?: string; auth_time?: number; tenant_id?: string; products?: string[]; scopes?: string[] }
-interface JwkSet { keys: Array<JsonWebKey & { kid?: string; use?: string; alg?: string }> }
+interface RsaPublicJwk { kty: 'RSA'; kid?: string; use?: string; alg?: string; n?: string; e?: string }
+interface Ed25519PublicJwk { kty: 'OKP'; crv?: string; kid?: string; use?: string; alg?: string; x?: string }
+type PublicJwk = RsaPublicJwk | Ed25519PublicJwk;
+interface JwkSet { keys: PublicJwk[] }
 export interface OidcTokenValidationOptions { nonce?: string; maxAuthenticationAgeSeconds?: number }
 export interface OidcTokenValidatorOptions {
   issuers: readonly OidcIssuerConfiguration[]; fetcher?: typeof fetch; now?: () => number;
@@ -303,30 +306,31 @@ export class OidcTokenValidator {
         throw new OidcTokenInfrastructureError();
       // Copy only the public RSA and Ed25519 fields we consume. Never retain
       // arbitrary JWKS extensions, certificate chains or private parameters.
-      const keys = document.keys.flatMap((key) => {
+      const keys: JwkSet['keys'] = [];
+      for (const key of document.keys) {
         if (!key || typeof key.kid !== 'string' || key.kid.length === 0 ||
             key.kid.length > JWKS_MAX_KID_LENGTH ||
-            (key.use !== undefined && key.use !== 'sig')) return [];
+            (key.use !== undefined && key.use !== 'sig')) continue;
         if (key.kty === 'RSA' && (key.alg === undefined || key.alg === 'RS256') &&
             typeof key.n === 'string' && key.n.length > 0 && key.n.length <= JWKS_MAX_MODULUS_LENGTH &&
             typeof key.e === 'string' && key.e.length > 0 && key.e.length <= JWKS_MAX_EXPONENT_LENGTH) {
-          return [{
+          keys.push({
             kty: 'RSA', kid: key.kid, n: key.n, e: key.e,
             ...(key.use === undefined ? {} : { use: key.use }),
             ...(key.alg === undefined ? {} : { alg: key.alg }),
-          }];
+          });
+          continue;
         }
         if (key.kty === 'OKP' && key.crv === 'Ed25519' &&
             (key.alg === undefined || key.alg === 'EdDSA') &&
             typeof key.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key.x)) {
-          return [{
+          keys.push({
             kty: 'OKP', crv: 'Ed25519', kid: key.kid, x: key.x,
             ...(key.use === undefined ? {} : { use: key.use }),
             ...(key.alg === undefined ? {} : { alg: key.alg }),
-          }];
+          });
         }
-        return [];
-      });
+      }
       if (keys.length === 0) throw new OidcTokenInfrastructureError();
       const refreshedAt = this.now();
       const result = { expiresAt: refreshedAt + this.cacheTtlMs, keys };
