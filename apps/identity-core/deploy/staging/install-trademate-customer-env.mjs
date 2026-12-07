@@ -55,7 +55,7 @@ function validateCustomerSecret(secret, accessAudience) {
 }
 
 function defaultCredentialProvider({ env, fetchImpl }) {
-  const oidc = createAwsWorkloadOidc({ env, fetchImpl });
+  const oidc = createAwsWorkloadOidc({ env, fetchImpl, allowRootReadServiceOwnedKey: true });
   return createAwsWebIdentityCredentialProvider({
     region: REGION,
     roleArn: SECRET_READER_ROLE_ARN,
