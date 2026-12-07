@@ -82,7 +82,7 @@ export function buildPersonaDatabaseVerificationInput(
 ): PersonaTransactionInput {
   if (!COUNTRY.test(mapping.countryCode) ||
       !TRANSACTION_TYPE_ID.test(mapping.transactionTypeId) ||
-      !/^[A-Za-z0-9._:-]{1,128}$/.test(referenceId) ||
+      !/^[A-Za-z0-9_-]{40,2048}$/.test(referenceId) ||
       !mapping.fields || typeof mapping.fields !== 'object' ||
       !Array.isArray(mapping.required) || mapping.required.length < 1 ||
       (mapping.identifierType !== undefined && (typeof mapping.identifierType !== 'string' ||
