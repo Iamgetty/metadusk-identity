@@ -22,7 +22,6 @@ export function createFirstPartyAccountSecurityService({pool,identityRepository,
  async function issue(identity,purpose,send){const token=randomBytes(32).toString('base64url'),until=expiry(purpose==='password_reset'?30:1440);await pool.query('DELETE FROM identity_account_tokens WHERE identity_id=$1 AND purpose=$2 AND (consumed_at IS NOT NULL OR expires_at<=now())',[identity.id,purpose]);await pool.query('INSERT INTO identity_account_tokens(token_hash,identity_id,purpose,expires_at) VALUES($1,$2,$3,$4)',[digest(token),identity.id,purpose,until]);try{await send({email:identity.email,displayName:identity.displayName,token,expiresAt:until.toISOString()})}catch(e){await pool.query('DELETE FROM identity_account_tokens WHERE token_hash=$1',[digest(token)]);throw fail('Account security email delivery is unavailable.','ACCOUNT_SECURITY_UNAVAILABLE',503)}}
  return Object.freeze({
   contractVersion:FIRST_PARTY_ACCOUNT_SECURITY_CONTRACT_VERSION,
-  guarantees:Object.freeze({durableState:true,crossInstanceConsistency:true,atomicSingleUse:true,totpReplayProtection:true,recoveryCodeVerifierOnly:true,encryptedMfaSecretStorage:true,sessionRevocation:true,passwordResetInvalidatesSessions:true}),
   async healthCheck(){await pool.query('SELECT 1');return await emailDelivery.healthCheck()===true},
   async changePassword(id,currentPassword,newPassword){
    if(!validatePassword(newPassword))throw fail('Password must contain 12 to 128 permitted characters.','INVALID_PASSWORD');
