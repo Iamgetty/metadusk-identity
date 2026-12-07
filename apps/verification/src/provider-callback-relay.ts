@@ -50,7 +50,7 @@ export function createMtsProviderCallbackUrl(
   allowedMtsCallbackHosts: readonly string[],
 ): string {
   const base = validCallbackUrl(mtsBaseUrl, allowedMtsCallbackHosts);
-  if (!/^([A-Za-z0-9_-]){40,8192}$/.test(stateToken)) throw new ProviderCallbackRelayError();
+  if (!/^([A-Za-z0-9_-]){40,2048}$/.test(stateToken)) throw new ProviderCallbackRelayError();
   base.pathname = `/internal/callbacks/${stateToken}`;
   return base.toString();
 }
