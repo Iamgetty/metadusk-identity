@@ -75,7 +75,7 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
 
   const adapter: ProviderAdapter & {
     readonly adapterKey: string;
-    readonly countryCodes: readonly string[];
+    readonly countryCodes: readonly MtsInitialLaunchCountryCode[];
     readonly productIds: readonly string[];
     readonly assuranceLevels: readonly string[];
     readonly status: 'enabled' | 'disabled';
