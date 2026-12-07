@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
+import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
 const sandbox = { partnerId: 'partner-test', apiKey: 'sandbox-test-secret', environment: 'sandbox' as const };
 const adapterConfig = {
@@ -215,6 +216,9 @@ test('composes eight country-specific Persona adapters but keeps every route dis
     assert.deepEqual(adapters.map(adapter => adapter.status), Array(8).fill('disabled'));
     assert.equal(new Set(adapters.map(adapter => adapter.adapterKey)).size, 8);
     assert.equal(adapters.every(adapter => adapter.productIds.includes('kyc')), true);
+    const normalized = normalizeProviderAdapterRegistry(adapters);
+    assert.equal(normalized.length, 8);
+    assert.equal(normalized.every(adapter => adapter.status === 'disabled'), true);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -253,6 +257,7 @@ test('keeps Persona adapters disabled even when sandbox evidence qualifies all e
     });
     assert.equal(adapters.length, 8);
     assert.equal(adapters.every(adapter => adapter.status === 'disabled'), true);
+    assert.equal(normalizeProviderAdapterRegistry(adapters).length, 8);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
