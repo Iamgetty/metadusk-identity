@@ -30,6 +30,21 @@ Persona's docs also state that API-only integration methods are Enterprise-plan-
 
 **Critical fallback rule:** Persona's documented database-verification solution can optionally fall back to a Persona Inquiry UI for checks such as Government ID and Selfie. MTS must disable that fallback entirely. If the workflow can enter a pending_fallback_inquiry state or populate a fallback_inquiry_id, MTS must not surface it to the customer; it must fail closed into a Metadusk-controlled unavailable/manual-review state and must not redirect.
 
+## Existing MTS input-contract dependency
+
+The current MTS request contract does **not** yet carry the identity attributes required by Persona's database-verification transaction. `CreateVerificationRequest` currently carries a subject reference, consent metadata and evidence; the existing signed customer-source resolver is specifically limited to Basic KYC fields (`countryCode`, `idType`, `idNumber`). It does not currently resolve first/last name, date of birth, address fields or a tax identification number.
+
+Therefore, a Persona transaction adapter must not be implemented by guessing these fields, reusing the Basic KYC resolver, scraping identity data from evidence, or sending an incomplete payload. Before the adapter can be wired, MTS needs a narrowly scoped, tenant-authenticated, consent-bound identity-attribute input contract that:
+
+- Supports only the fields required by the approved country-specific database verification workflow.
+- Uses strict schemas, length/format checks, country-specific required-field policy and request-size limits.
+- Does not accept provider transaction IDs, provider selection, endpoints or provider-specific field names from the caller.
+- Keeps values transient in memory and clears mutable buffers/references after provider submission.
+- Excludes documents, selfies and biometrics from a database-only verification request.
+- Is covered by request-validation, consent, tenant-isolation, memory-clearing and no-persistence tests.
+
+This is a real implementation dependency, not a Persona credential issue. Do not enable or advertise Persona database verification until this input contract exists and is tested.
+
 ## Required implementation
 
 1. **Configuration**
