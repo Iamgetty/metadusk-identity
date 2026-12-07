@@ -33,8 +33,8 @@ function validateOptions(options: PersonaTransactionClientOptions): void {
 function validateInput(input: PersonaTransactionInput): void {
   if (!input || typeof input.transactionTypeId !== 'string' ||
       !/^[A-Za-z0-9_-]{3,128}$/.test(input.transactionTypeId) ||
-      typeof input.referenceId !== 'string' || input.referenceId.length < 16 ||
-      input.referenceId.length > 2048 || !/^[A-Za-z0-9._~-]+$/.test(input.referenceId) ||
+      typeof input.referenceId !== 'string' || input.referenceId.length < 40 ||
+      input.referenceId.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(input.referenceId) ||
       !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields)) {
     throw new TypeError('Persona transaction input is invalid.');
   }
