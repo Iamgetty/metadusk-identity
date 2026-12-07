@@ -9,6 +9,9 @@ import type { PersonaTransactionUpdate } from './persona-webhook-event.js';
 const MAX_STATE_TOKEN_CHARS = 8192;
 const MAX_CALLBACK_BODY_BYTES = 64 * 1024;
 const MAX_CALLBACK_TIMEOUT_MS = 8_000;
+// Persona's webhook acknowledgement budget is five seconds. Keep its synchronous
+// customer relay below that ceiling so ingress can authenticate, parse and respond.
+const PERSONA_CALLBACK_TIMEOUT_MS = 3_000;
 const SAFE_HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 export interface MtsCallbackStateInput {
@@ -426,8 +429,8 @@ export async function relayPersonaTransactionUpdate(
       'x-metadusk-event-signature': signature,
     };
     const signal = options.signal
-      ? AbortSignal.any([options.signal, AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS)])
-      : AbortSignal.timeout(MAX_CALLBACK_TIMEOUT_MS);
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(PERSONA_CALLBACK_TIMEOUT_MS)])
+      : AbortSignal.timeout(PERSONA_CALLBACK_TIMEOUT_MS);
     try {
       if (options.fetcher) {
         const response = await options.fetcher(url, {
