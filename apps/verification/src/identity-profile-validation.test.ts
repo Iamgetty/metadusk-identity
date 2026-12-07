@@ -86,3 +86,10 @@ test('rejects empty, excessive and malformed identifier collections', () => {
     })),
   }), IdentityProfileValidationError);
 });
+
+test('rejects a date of birth later than the request clock', () => {
+  assert.throws(
+    () => validateIdentityProfile({ ...valid, dateOfBirth: '2027-01-01' }, new Date('2026-12-07T00:00:00.000Z')),
+    IdentityProfileValidationError,
+  );
+});
