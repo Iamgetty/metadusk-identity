@@ -31,3 +31,17 @@ test('allows read-only access and parser socket cleanup in its designated module
 test('does not grant parser socket exception to other files', () => {
   assert.ok(findPersistenceApiViolations('unlinkSync(path);', 'src/other.ts').length > 0);
 });
+
+test('rejects string-mode filesystem writes and destructured require aliases', () => {
+  assert.ok(findPersistenceApiViolations("open('/tmp/x', 'w');", 'src/bad.ts').length > 0);
+  assert.ok(findPersistenceApiViolations("const { writeFile: persist } = require('node:fs'); persist('/x', 'y');", 'src/bad.ts').length > 0);
+});
+
+test('does not flag ordinary network sends as persistent writes', () => {
+  assert.deepEqual(findPersistenceApiViolations("socket.send(frame); response.send(payload);", 'src/network.ts'), []);
+});
+
+test('limits parser socket exception to the owned cleanup function', () => {
+  const source = "function removeOwnedStaleSocket(path) { unlinkSync(path); }\nunlinkSync(untrustedPath);";
+  assert.ok(findPersistenceApiViolations(source, 'src/evidence-parser-supervisor.ts').length > 0);
+});
