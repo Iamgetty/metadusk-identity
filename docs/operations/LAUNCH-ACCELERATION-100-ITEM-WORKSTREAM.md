@@ -2,7 +2,7 @@
 
 **Purpose:** close the standalone Metadusk Identity / Metadusk Trust Services launch path without pulling future MIVC products or TradeMate integration into the critical path.
 
-**Current baseline (2026-12-06):** PR #141 is the active unified DII/MTS consolidation candidate; it remains open, draft and unmerged. Candidate head is being updated with the project owner's confirmation that MTS/Smile ID approval has been granted. This confirmation does not by itself prove partner-side country/product enablement, production credentials, DII backend readiness, independent security sign-off, or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
+**Current baseline (2026-12-07):** PR #141 is the active unified DII/MTS consolidation candidate; it is open, non-draft and unmerged at `f7c3a3d5a0cd626aa0096f7c76e7c748a7ff24b2` (base `3ad564d4e7ce71e34fd4963863606c2dca9fbd8a`). Exact-head Verification platform CI run `47771260041` and Identity GitHub-hosted staging smoke run `47771260024` both completed successfully. The PR still has no current independent approval; the only recorded review is dismissed. Passing CI does not prove live provider qualification, deployed production readiness, independent security sign-off, privacy/legal acceptance or final release authorization. Production startup remains deliberately blocked; no country or provider route is activated.
 
 **Tracking rule:** each numbered line is a distinct acceptance or implementation item. An item is complete only when its evidence is attached to the release record. Unverified items are not represented as complete.
 
@@ -201,3 +201,14 @@ The following repository implementation blocks now have code and synthetic valid
 - **139–141:** independent security/penetration assessment, finding remediation and explicit risk-owner acceptance.
 
 No numbered acceptance item is marked complete solely because synthetic code tests pass. No provider route/country is activated, no production deployment or merge is authorized, and no customer identity data is submitted by this workstream.
+
+
+## Implementation and infrastructure recheck — 2026-12-07
+
+- **Source candidate:** PR #141 remains open and unmerged at exact head `f7c3a3d5a0cd626aa0096f7c76e7c748a7ff24b2`. Exact-head Verification platform CI run `47771260041` passed all 12 jobs; exact-head staging smoke run `47771260024` passed both jobs. This is repository CI/synthetic staging evidence, not evidence that this source head is deployed to the live non-production host.
+- **Review:** no current independent approval is recorded. The only listed review is dismissed. The 433-commit/132-file consolidation still requires independent file-by-file and ancestry review before merge.
+- **AWS production boundary:** read-only inspection found the production VPC and private subnets but no EC2 compute in that VPC, no verified production service origin, no VPC endpoints and no default IPv4 egress/NAT route. The running MTS EC2 host is in the non-production VPC. No production deployment has been made.
+- **Cloudflare edge:** the `metadusk-identity` Worker exists and has DII/MTS service bindings; its worker route list is empty. No Metadusk DNS zone/custom domain was found in the account. The `workers.dev` endpoint's live behavior has not been verified, so it is not represented as a working demo URL. No Cloudflare configuration was changed.
+- **MTS release posture:** the production Docker target remains production-forced/fail-closed. The dedicated staging target requires explicit staging approval and sandbox-only credentials. MTS remains database-free/transient; DII remains database-free capable with optional customer-owned database adapters. No provider route or country is enabled by this evidence.
+- **Still requiring implementation/evidence:** independently review and accept the exact candidate; verify a controlled non-production origin and its Cloudflare path; qualify actual customer/provider adapters and partner country/product scope; complete parser/document/biometric qualification; implement native Android/iOS NFC in their respective client repositories; complete privacy/legal and operational ownership/recovery evidence; perform independent penetration testing and resolve Critical/High findings; then obtain explicit production release authorization.
+- **Change boundary:** this update records evidence only. No PR merge, production deployment, provider activation, AWS mutation, Cloudflare/DNS/tunnel mutation, secret change or database migration was performed.
