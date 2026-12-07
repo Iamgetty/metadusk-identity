@@ -55,11 +55,11 @@ Persona's docs also state that API-only integration methods are Enterprise-plan-
    - Treat any fallback-inquiry status/field as a prohibited customer handoff and fail closed.
 
 4. **Webhook**
-   - Use the documented transaction status update webhook only if enabled for the sandbox account.
-   - Capture exact raw request bytes before parsing and verify the documented signature over the raw body/timestamp using constant-time comparison; enforce narrow timestamp tolerance and controlled secret rotation.
-   - Validate event type, transaction identifier, opaque correlation reference, status and timestamps.
-   - Reject malformed, stale, unknown, nonterminal and out-of-order events; none may become approval.
-   - Keep MTS stateless: no DB, Redis/KV, queue, file, retained event/result, evidence store or durable replay table. Document that durable replay protection and exactly-once delivery cannot be promised; receiving customers must process callbacks idempotently.
+   - Use the documented transaction.status-updated webhook only if enabled for the sandbox account.
+   - Verify Persona-Signature over the exact raw request bytes using HMAC-SHA256 of timestamp + dot + raw body, constant-time comparison, a bounded timestamp tolerance, and support for every v1 signature during secret rotation. Never parse/re-serialize JSON before signature verification.
+   - Validate the event envelope, event name, transaction type, opaque reference-id, transaction status and event timestamp. Reject any fallback_inquiry_id or pending_fallback_inquiry state without a customer handoff.
+   - MTS has no database, queue or durable event store. Therefore, after signature and schema validation, process the event synchronously and relay a provider-neutral callback to the tenant within Persona's delivery deadline; acknowledge only after successful relay. Bound the tenant callback timeout below the provider's five-second webhook deadline.
+   - Persona documents that webhook events can be duplicated and arrive out of order. MTS cannot promise durable replay suppression or exactly-once delivery without violating its zero-persistence rule. Include a stable Metadusk event ID and event timestamp in the tenant callback; tenant consumers must be idempotent and ignore older events. On relay failure, return a retryable non-2xx response so the provider may redeliver.
 
 5. **Metadusk API contract**
    - Keep public request and response provider-neutral.
