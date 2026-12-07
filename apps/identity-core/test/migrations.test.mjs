@@ -18,7 +18,7 @@ function fakePool(initialRows = []) {
     rows,
     events,
     async query(sql) {
-      events.push(sql.trim().toUpperCase().split(/\\s+/).slice(0, 3).join(' '));
+      events.push(sql.trim().toUpperCase().split(/\s+/).slice(0, 3).join(' '));
       if (sql.trim().toUpperCase().startsWith('SELECT VERSION, CHECKSUM')) {
         return { rows: rows.map((row) => ({ ...row })) };
       }
