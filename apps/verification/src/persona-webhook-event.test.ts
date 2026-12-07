@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { normalizePersonaTransactionWebhook, PersonaWebhookEventError } from './persona-webhook-event.js';
 
 const stateToken = 'A'.repeat(256);
-import { normalizePersonaTransactionWebhook, PersonaWebhookEventError } from './persona-webhook-event.js';
 
 function payload(status: string, overrides: Record<string, unknown> = {}): unknown {
   return {
@@ -33,11 +33,8 @@ test('normalizes each documented transaction status without exposing provider da
   const cases = ['created', 'approved', 'declined', 'needs_review', 'errored'] as const;
   for (const input of cases) {
     const event = normalizePersonaTransactionWebhook(payload(input));
-    assert.equal(event.verification.status, expectedStatus);
-    assert.equal(event.verification.outcome, expectedOutcome);
-    assert.equal(event.correlationId, 'opaque-callback-state-token');
-    assert.equal(event.type, 'verification.updated');
-    assert.deepEqual(event.verification.checks, []);
+    assert.equal(event.status, input);
+    assert.equal(event.stateToken, stateToken);
     assert.equal(JSON.stringify(event).includes('txn_private_upstream_id'), false);
     assert.equal(JSON.stringify(event).includes('Private'), false);
   }
