@@ -123,3 +123,5 @@ export function createCloudflareRemoteSigningKeyProvider({
 }
 
 export default createCloudflareRemoteSigningKeyProvider;
+
+export const createSigningKeyProvider = createCloudflareRemoteSigningKeyProvider;
