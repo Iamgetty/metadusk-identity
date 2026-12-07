@@ -251,3 +251,31 @@ does not register the adapter. No credentials have been provisioned. Continue
 to keep the adapter disabled and unregistered until the runtime integration,
 country evidence and identity-profile request contract are independently
 reviewed.
+
+### Disabled runtime composition checkpoint (7 December 2026)
+
+The protected configuration now has a runtime composition entry point:
+`METADUSK_PERSONA_SANDBOX_CONFIG_FILE`. When absent, no Persona adapter is
+constructed. When present, the service validates the owner-only sandbox file,
+constructs one country-isolated adapter for each of the eight launch countries,
+and shares a single fixed-origin, DNS-pinned Persona transaction client across
+those adapters.
+
+Each adapter has a unique internal key
+(`persona-database-ng`, `persona-database-ke`, `persona-database-za`,
+`persona-database-gh`, `persona-database-eg`, `persona-database-ug`,
+`persona-database-rw`, `persona-database-sn`) and is hard-coded
+`disabled` in runtime composition. Configuration `enabled: true` is not a
+runtime activation switch. The common registry can therefore validate and
+hold the adapters without any country route becoming selectable. No API call
+is made at startup; the transaction client only submits when an adapter's
+asynchronous method is invoked, and that method rejects while disabled.
+
+The server includes these disabled adapters in the provider registry only
+when the protected configuration path is explicitly supplied. Existing Smile
+ID composition, callback relay and the local DII signer are unchanged. Persona
+callback ingress/relay is not yet implemented; do not enable or invoke a
+submission until its callback lifecycle, state-token reference format,
+provider event authenticity and no-retention handling are independently
+reviewed. The config path is operator-managed; this change does not read from
+AWS Secrets Manager or Cloudflare and does not provision or modify secrets.
