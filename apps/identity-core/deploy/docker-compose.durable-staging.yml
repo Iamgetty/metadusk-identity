@@ -10,6 +10,11 @@ services:
       IDENTITY_DATABASE_OWNER: customer
       IDENTITY_AUTO_MIGRATE: "false"
       IDENTITY_MFA_ENCRYPTION_KEY_FILE: /var/lib/metadusk-identity/mfa-encryption-key
-      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-staging/signing-key-provider.mjs
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: builtin:aws-kms
+      AWS_REGION: eu-north-1
+      IDENTITY_KMS_TENANT_ID: metadusk-inc
+      IDENTITY_KMS_KEY_NAMESPACE: dii/staging/identity-signing
+      IDENTITY_KMS_ACTIVE_KEY_ID: c0463516-2144-42f3-a55b-4fd4e794eb3a
+      IDENTITY_KMS_VERIFY_KEY_IDS: c0463516-2144-42f3-a55b-4fd4e794eb3a
       IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-staging/account-security-rate-limiter.mjs
       IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: builtin:cloudflare-relay
