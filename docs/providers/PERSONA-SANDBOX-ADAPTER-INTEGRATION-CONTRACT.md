@@ -419,3 +419,23 @@ retry and reorder events; MTS maintains no durable event ledger. Tenant systems
 must deduplicate using the stable event ID and reject stale event times. The
 route does not enable any Persona country adapter. All eight country adapters
 remain disabled pending independent country and provider qualification.
+
+
+### Persona webhook HTTP integration-test checkpoint (7 December 2026)
+
+Added server-persona-webhook.test.ts to exercise the actual HTTP route through
+createVerificationServer in Node's test environment. The tests cover the closed
+configuration path (503), method restriction (405), invalid signature rejection
+before JSON parsing or tenant delivery, successful signed event normalization
+and relay through an injected fake fetcher, retryable 503 plus Retry-After when
+tenant delivery fails, signed malformed JSON rejection, and the 64 KiB body cap.
+The valid-relay test creates a short-lived encrypted callback-state token for a
+reserved example.test hostname; its injected fetcher intercepts the callback, so
+no external network or customer endpoint is contacted.
+
+These are source additions only. They have not been compiled or executed, and
+no CI run is confirmed. Production no-persistence gating remains unchanged;
+these tests use NODE_ENV=test only. No secrets, provider calls, webhook delivery,
+activation, deployment or merge occurred. All eight Persona country adapters
+remain disabled. Stateless delivery remains at-least-once/best-effort; customer
+systems must deduplicate by stable event ID and reject stale event timestamps.
