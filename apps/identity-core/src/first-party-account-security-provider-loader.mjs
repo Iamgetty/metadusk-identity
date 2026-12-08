@@ -1,6 +1,34 @@
 import { pathToFileURL } from 'node:url';
-import { isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
 import { assertFirstPartyAccountSecurityProvider } from './first-party-account-security-provider-contract.mjs';
+
+function assertTrustedProviderModule(modulePath) {
+  const resolved = resolve(modulePath);
+  const canonical = realpathSync(resolved);
+  if (canonical !== resolved) {
+    throw new TypeError('First-party account-security provider path must not traverse symbolic links.');
+  }
+
+  const file = lstatSync(resolved);
+  const directory = lstatSync(dirname(resolved));
+  const trustedUid = process.getuid?.() ?? 0;
+  if (file.isSymbolicLink() || !file.isFile()) {
+    throw new TypeError('First-party account-security provider must be a regular file, not a symbolic link.');
+  }
+  if (directory.isSymbolicLink() || !directory.isDirectory()) {
+    throw new TypeError('First-party account-security provider directory must be a real directory.');
+  }
+  for (const [label, stat] of [['file', file], ['directory', directory]]) {
+    if (stat.uid !== 0 && stat.uid !== trustedUid) {
+      throw new TypeError('First-party account-security provider ' + label + ' must be owned by root or the trusted runtime account.');
+    }
+    if ((stat.mode & 0o022) !== 0) {
+      throw new TypeError('First-party account-security provider ' + label + ' must not be group-writable or world-writable.');
+    }
+  }
+  return resolved;
+}
 
 /**
  * Load the first-party account-security authority through an explicit,
@@ -29,7 +57,8 @@ export async function loadFirstPartyAccountSecurityProvider({
     throw new TypeError('IDENTITY_FIRST_PARTY_ACCOUNT_SECURITY_PROVIDER_MODULE must be an absolute trusted module path or builtin:postgres.');
   }
 
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const trustedModulePath = assertTrustedProviderModule(modulePath);
+  const loaded = await import(pathToFileURL(trustedModulePath).href);
   const factory = loaded.createFirstPartyAccountSecurityProvider ?? loaded.default;
   if (typeof factory !== 'function') {
     throw new TypeError('First-party account-security provider module must export createFirstPartyAccountSecurityProvider().');
