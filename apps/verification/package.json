@@ -27,5 +27,6 @@
     "asn1js": "4.1.0",
     "pkijs": "4.0.1",
     "@jsquash/jpeg": "1.6.0"
-  }
+  },
+  "license": "UNLICENSED"
 }
