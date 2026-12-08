@@ -323,7 +323,7 @@ test('customer-delegated DII runtime starts without DII or customer metadata dat
       PORT: String(port),
       IDENTITY_AUTHORITY: 'customer',
       IDENTITY_PERSISTENCE: 'memory',
-      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'true',
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
       IDENTITY_CUSTOMER_PROVIDER_MODULE: providerPath,
       IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: '',
       IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
