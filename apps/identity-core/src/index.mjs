@@ -1,6 +1,5 @@
-import { resolve } from 'node:path';
+import { loadTrustedOperatorModule } from './trusted-operator-module.mjs';
 import { isIP } from 'node:net';
-import { pathToFileURL } from 'node:url';
 import { InMemoryIdentityRepository } from './identity-repository.mjs';
 import { IdentityService } from './identity-service.mjs';
 import { InMemorySessionService } from './session-service.mjs';
@@ -40,7 +39,7 @@ async function loadCustomerIdentityServices(metadataStore = null) {
   if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required when a customer provider module is configured.');
   const loaded = modulePath === 'builtin:oidc'
     ? await import('./oidc-authorization-code-provider.mjs')
-    : await import(pathToFileURL(resolve(modulePath)).href);
+    : await loadTrustedOperatorModule(modulePath, 'IDENTITY_CUSTOMER_PROVIDER_MODULE');
   const factory = modulePath === 'builtin:oidc'
     ? loaded.createOidcAuthorizationCodeProvider
     : loaded.createCustomerIdentityProvider ?? loaded.default;
@@ -64,7 +63,7 @@ async function loadCustomerDatabaseAuthenticationServices() {
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
   if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required when a customer database authentication module is configured.');
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+  const loaded = await loadTrustedOperatorModule(modulePath, 'IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE');
   const factory = loaded.createCustomerDatabaseAuthenticationProvider ?? loaded.default;
   if (typeof factory !== 'function') {
     throw new Error('Customer database authentication module must export createCustomerDatabaseAuthenticationProvider().');
@@ -88,7 +87,7 @@ async function loadCustomerMetadataRegistries(customerServices) {
   if (!tenantId) throw new Error('IDENTITY_CUSTOMER_TENANT_ID is required for the customer metadata store.');
   const loaded = modulePath === 'builtin:postgres'
     ? await import('./postgres-customer-metadata-store.mjs')
-    : await import(pathToFileURL(resolve(modulePath)).href);
+    : await loadTrustedOperatorModule(modulePath, 'IDENTITY_CUSTOMER_METADATA_STORE_MODULE');
   const factory = modulePath === 'builtin:postgres'
     ? loaded.createPostgresCustomerMetadataStore
     : loaded.createCustomerMetadataStore ?? loaded.default;
@@ -107,7 +106,7 @@ async function loadFirstPartyEmailDelivery() {
     ? await import('./cloudflare-email-delivery-provider.mjs')
     : modulePath === 'builtin:aws-ses'
       ? await import('./production-email-delivery-provider.mjs')
-      : await import(pathToFileURL(resolve(modulePath)).href);
+      : await loadTrustedOperatorModule(modulePath, 'IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE');
   const factory = loaded.createEmailDeliveryProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Email delivery provider must export createEmailDeliveryProvider().');
   const provider = await factory({ env: process.env });
@@ -128,7 +127,7 @@ async function loadAccountSecurityRateLimiter(pool, { ephemeralPreview = false }
     ? await import('./redis-account-security-rate-limiter.mjs')
     : modulePath === 'builtin:postgres'
       ? await import('./postgres-account-security-rate-limiter.mjs')
-      : await import(pathToFileURL(resolve(modulePath)).href);
+      : await loadTrustedOperatorModule(modulePath, 'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE');
   const factory = modulePath === 'builtin:redis'
     ? loaded.createRedisAccountSecurityRateLimiter
     : modulePath === 'builtin:postgres'
@@ -157,7 +156,7 @@ async function loadSigningKeyStore({ ephemeralPreview = false } = {}) {
       : null;
   const loaded = builtinProvider
     ? await import(builtinProvider.path)
-    : await import(pathToFileURL(resolve(modulePath)).href);
+    : await loadTrustedOperatorModule(modulePath, 'IDENTITY_SIGNING_KEY_PROVIDER_MODULE');
   const factory = builtinProvider
     ? loaded[builtinProvider.factoryName]
     : loaded.createSigningKeyProvider ?? loaded.default;
