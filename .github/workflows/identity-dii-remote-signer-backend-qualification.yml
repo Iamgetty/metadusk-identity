@@ -1,0 +1,159 @@
+name: DII zero-cost backend remote-signer qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dii-zero-cost-backend-remote-signer-qualification
+  cancel-in-progress: false
+
+jobs:
+  qualify-dii-backend:
+    name: Qualify DII backend against dedicated remote signer
+    runs-on: ubuntu-latest
+    environment:
+      name: dii-staging-remote-signer
+    timeout-minutes: 12
+    env:
+      NODE_ENV: staging
+      PORT: "8788"
+      HOST: 127.0.0.1
+      IDENTITY_PERSISTENCE: memory
+      IDENTITY_AUTO_MIGRATE: "false"
+      IDENTITY_SELF_HOSTED_NETWORK_MODE: systemd
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
+      IDENTITY_ISSUER: https://localhost:9443
+      IDENTITY_TOKEN_AUDIENCES: https://synthetic-api.staging.invalid
+      IDENTITY_CUSTOMER_TENANT_ID: github-actions-synthetic-tenant
+      IDENTITY_CUSTOMER_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+      IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/remote-signing-provider.mjs
+      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+      IDENTITY_SIGNER_URL: https://metadusk-dii-signer.metadusk.workers.dev
+      IDENTITY_SIGNER_SHARED_SECRET: ${{ secrets.MDI_SIGNER_SHARED_SECRET }}
+      IDENTITY_SIGNING_PUBLIC_KEYS_JSON: ${{ secrets.IDENTITY_SIGNING_PUBLIC_KEYS_JSON }}
+      IDENTITY_REMOTE_SIGNING_QUALIFICATION: "true"
+      IDENTITY_ALLOW_CONFORMANCE_SIGNING: "true"
+      IDENTITY_CONFORMANCE_TENANT_ID: mdi-conformance-github-actions
+      IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE: mdi-conformance-github-actions
+
+    steps:
+      - name: Check out reviewed DII source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/identity-core/package-lock.json
+
+      - name: Install locked DII dependencies
+        working-directory: apps/identity-core
+        run: npm ci --no-audit --no-fund
+
+      - name: Install isolated synthetic adapters and trusted remote-signer loader
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          sudo install -d -o root -g root -m 0755 /etc/metadusk-identity-github-staging
+          sudo install -o root -g root -m 0644 \
+            apps/identity-core/test/fixtures/github-staging-providers.mjs \
+            /etc/metadusk-identity-github-staging/providers.mjs
+          printf "export { createCloudflareRemoteSigningKeyProvider as createSigningKeyProvider } from '%s/apps/identity-core/src/cloudflare-remote-signing-provider.mjs';\n" "$WORKSPACE" \
+            | sudo tee /etc/metadusk-identity-github-staging/remote-signing-provider.mjs >/dev/null
+          sudo chown root:root /etc/metadusk-identity-github-staging/remote-signing-provider.mjs
+          sudo chmod 0644 /etc/metadusk-identity-github-staging/remote-signing-provider.mjs
+
+      - name: Create short-lived local TLS trust for the isolated issuer
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dii-tls"
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "$RUNNER_TEMP/dii-tls/issuer-key.pem" \
+            -out "$RUNNER_TEMP/dii-tls/issuer-cert.pem" \
+            -days 1 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost"
+          chmod 0600 "$RUNNER_TEMP/dii-tls/issuer-key.pem"
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/dii-tls/issuer-cert.pem" >> "$GITHUB_ENV"
+
+      - name: Run preflight and start isolated DII backend with remote signer
+        working-directory: apps/identity-core
+        run: |
+          set -euo pipefail
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/dii-tls/issuer-cert.pem"
+          node scripts/self-hosted-preflight.mjs
+
+          node src/index.mjs > "$RUNNER_TEMP/dii-backend.log" 2>&1 &
+          backend_pid=$!
+
+          node --input-type=module <<'NODE' &
+          import https from 'node:https';
+          import http from 'node:http';
+          import { readFileSync } from 'node:fs';
+          const server = https.createServer({
+            key: readFileSync(process.env.RUNNER_TEMP + '/dii-tls/issuer-key.pem'),
+            cert: readFileSync(process.env.RUNNER_TEMP + '/dii-tls/issuer-cert.pem'),
+          }, (request, response) => {
+            const upstream = http.request({
+              hostname: '127.0.0.1',
+              port: 8788,
+              path: request.url,
+              method: request.method,
+              headers: { ...request.headers, host: '127.0.0.1:8788' },
+            }, incoming => {
+              response.writeHead(incoming.statusCode ?? 502, incoming.headers);
+              incoming.pipe(response);
+            });
+            upstream.on('error', () => {
+              if (!response.headersSent) response.writeHead(502);
+              response.end();
+            });
+            request.pipe(upstream);
+          });
+          server.listen(9443, '127.0.0.1');
+          NODE
+          proxy_pid=$!
+
+          cleanup() {
+            kill -TERM "$proxy_pid" "$backend_pid" 2>/dev/null || true
+            for pid in "$proxy_pid" "$backend_pid"; do
+              for _ in $(seq 1 20); do
+                if ! kill -0 "$pid" 2>/dev/null; then break; fi
+                sleep 1
+              done
+              kill -KILL "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            done
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for attempt in $(seq 1 40); do
+            if curl --silent --show-error --fail --cacert "$RUNNER_TEMP/dii-tls/issuer-cert.pem" \
+              https://localhost:9443/health/live >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            echo "DII backend did not become live."
+            exit 1
+          fi
+
+          curl --silent --show-error --fail --cacert "$RUNNER_TEMP/dii-tls/issuer-cert.pem" \
+            https://localhost:9443/health/ready >/dev/null
+
+          node scripts/run-cloudflare-remote-signing-qualification.mjs
+
+      - name: Show sanitized backend diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/dii-backend.log" ]; then
+            sed -E 's/(token|secret|password|authorization)[^ ]*/[REDACTED]/Ig' "$RUNNER_TEMP/dii-backend.log"
+          fi
