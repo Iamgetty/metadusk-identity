@@ -9,15 +9,23 @@ const b64url = bytes => {
   return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
 };
 const validKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+const validEd25519Coordinate = value => {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+  try {
+    const decoded = atob(value.replaceAll('-', '+').replaceAll('_', '/') + '=');
+    return decoded.length === 32 && b64url(Uint8Array.from(decoded, character => character.charCodeAt(0))) === value;
+  } catch { return false; }
+};
 const validJwk = (value, privateKey = false) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      value.kty !== 'OKP' || value.crv !== 'Ed25519' ||
-      typeof value.x !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.x)) return false;
+      value.kty !== 'OKP' || value.crv !== 'Ed25519' || !validEd25519Coordinate(value.x)) return false;
   const allowed = privateKey
     ? new Set(['kty', 'crv', 'x', 'd', 'use', 'alg', 'kid'])
     : new Set(['kty', 'crv', 'x', 'use', 'alg', 'kid']);
   if (Object.keys(value).some(key => !allowed.has(key))) return false;
-  if (privateKey && (typeof value.d !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.d))) return false;
+  if ((value.use !== undefined && value.use !== 'sig') ||
+      (value.alg !== undefined && value.alg !== 'EdDSA') ||
+      (privateKey && !validEd25519Coordinate(value.d))) return false;
   return true;
 };
 
@@ -25,13 +33,19 @@ function keyConfiguration(env) {
   if (typeof env?.MDI_SIGNING_KEYS_JSON !== 'string' || env.MDI_SIGNING_KEYS_JSON.length > 5000) return null;
   try {
     const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
-    if (!validKid(config.activeKid) || !Array.isArray(config.keys) || config.keys.length < 1 || config.keys.length > 12) return null;
+    if (!config || typeof config !== 'object' || Array.isArray(config) ||
+        Object.keys(config).some(key => !['activeKid', 'keys'].includes(key)) ||
+        !validKid(config.activeKid) || !Array.isArray(config.keys) || config.keys.length < 1 || config.keys.length > 12) return null;
     const ids = new Set();
     for (const item of config.keys) {
-      if (!validKid(item?.kid) || ids.has(item.kid) || !validJwk(item.publicJwk) ||
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          Object.keys(item).some(key => !['kid', 'publicJwk', 'privateJwk'].includes(key)) ||
+          !validKid(item.kid) || ids.has(item.kid) || !validJwk(item.publicJwk) ||
           item.publicJwk.kid !== undefined && item.publicJwk.kid !== item.kid) return null;
       ids.add(item.kid);
-      if (item.kid === config.activeKid && (!validJwk(item.privateJwk, true) || (item.privateJwk.kid !== undefined && item.privateJwk.kid !== item.kid))) return null;
+      if (item.kid === config.activeKid) {
+        if (!validJwk(item.privateJwk, true) || (item.privateJwk.kid !== undefined && item.privateJwk.kid !== item.kid)) return null;
+      } else if (item.privateJwk !== undefined) return null;
     }
     const active = config.keys.find(item => item.kid === config.activeKid);
     if (!active || active.privateJwk.x !== active.publicJwk.x) return null;

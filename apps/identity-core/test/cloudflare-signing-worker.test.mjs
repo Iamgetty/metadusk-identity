@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { handleSigningRequest } from '../src/cloudflare-signing-worker.mjs';
+import { handleSigningRequest, keyConfiguration } from '../src/cloudflare-signing-worker.mjs';
 import worker from '../src/cloudflare-worker.mjs';
 
 function fixture() {
@@ -116,4 +116,70 @@ test('Cloudflare signer retains previous public keys during rotation but signs o
     method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid: previousKid, signingInput },
   }), rotatedEnv, '/internal/signing/v1/sign');
   assert.equal(previousKeyAttempt.status, 400);
+});
+
+test('Cloudflare signer rejects non-canonical Ed25519 JWK coordinates before use', () => {
+  const { env } = fixture();
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  config.keys[0].publicJwk.x = 'A'.repeat(42) + 'B';
+  const invalidPublic = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) };
+  assert.equal(keyConfiguration(invalidPublic), null);
+
+  const privateConfig = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  privateConfig.keys[0].privateJwk.d = 'A'.repeat(42) + 'B';
+  const invalidPrivate = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(privateConfig) };
+  assert.equal(keyConfiguration(invalidPrivate), null);
+});
+
+test('dedicated DII signer Worker exposes only signer endpoints and needs no shared MTS binding', async () => {
+  const { env, kid } = fixture();
+  const dedicated = (await import('../cloudflare/dii-signing-worker.mjs')).default;
+  const health = await dedicated.fetch(
+    request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }),
+    env,
+  );
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).activeKid, kid);
+
+  const otherPath = await dedicated.fetch(new Request('https://dii-signer.example/mts/health/ready'), env);
+  assert.equal(otherPath.status, 404);
+});
+
+test('Cloudflare signer rejects private keys for inactive rotation keys', () => {
+  const { env } = fixture();
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  const previous = generateKeyPairSync('ed25519');
+  config.keys.unshift({
+    kid: 'mdi-previous-ed25519',
+    publicJwk: { ...previous.publicKey.export({ format: 'jwk' }), kid: 'mdi-previous-ed25519' },
+    privateJwk: { ...previous.privateKey.export({ format: 'jwk' }), kid: 'mdi-previous-ed25519' },
+  });
+  assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) }), null);
+});
+
+test('Cloudflare signer rejects unknown configuration and JWK metadata fields', () => {
+  const { env } = fixture();
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  config.unexpected = true;
+  assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) }), null);
+
+  const jwkConfig = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  jwkConfig.keys[0].privateJwk.alg = 'HS256';
+  assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(jwkConfig) }), null);
+});
+
+test('dedicated DII signer rejects encoded path separators and unsupported methods', async () => {
+  const { env } = fixture();
+  const dedicated = (await import('../cloudflare/dii-signing-worker.mjs')).default;
+  const encodedPath = await dedicated.fetch(
+    new Request('https://dii-signer.example/internal%2fsigning/v1/health'),
+    env,
+  );
+  assert.equal(encodedPath.status, 400);
+
+  const wrongMethod = await dedicated.fetch(
+    request('/internal/signing/v1/health', { method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET }),
+    env,
+  );
+  assert.equal(wrongMethod.status, 405);
 });
