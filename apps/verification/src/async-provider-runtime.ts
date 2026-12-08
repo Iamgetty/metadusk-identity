@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { constants as fsConstants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
@@ -9,6 +10,37 @@ import type { AfricanCountryCode } from './country-coverage.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
+
+export interface SmileIdPartnerApprovalConfiguration {
+  adapterKey: string;
+  countryCodes: readonly string[];
+  productIds: readonly string[];
+  assuranceLevels: readonly string[];
+  verificationKinds: readonly string[];
+  jobType: 2 | 4;
+  imageTypeIds: Readonly<Record<string, 0 | 2>>;
+}
+
+/**
+ * Stable digest of the exact provider mapping submitted for partner approval.
+ * Evidence metadata is deliberately excluded; all operational routing fields
+ * are included so an approval cannot be reused after changing countries,
+ * products, assurance, verification kinds, job type or image mappings.
+ */
+export function computeSmileIdPartnerApprovalConfigDigest(
+  configuration: SmileIdPartnerApprovalConfiguration,
+): string {
+  const canonical = {
+    adapterKey: configuration.adapterKey,
+    countryCodes: [...configuration.countryCodes].sort(),
+    productIds: [...configuration.productIds].sort(),
+    assuranceLevels: [...configuration.assuranceLevels].sort(),
+    verificationKinds: [...configuration.verificationKinds].sort(),
+    jobType: configuration.jobType,
+    imageTypeIds: Object.fromEntries(Object.entries(configuration.imageTypeIds).sort(([a], [b]) => a.localeCompare(b))),
+  };
+  return createHash('sha256').update(JSON.stringify(canonical), 'utf8').digest('hex');
+}
 
 function readProtectedJsonFile(path: string, label: string): unknown {
   if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
@@ -44,7 +76,7 @@ function exactRecord(value: unknown, keys: readonly string[], label: string): Re
 
 function readAdapterOptions(value: unknown) {
   const record = exactRecord(value,
-    ['adapterKey','countryCodes','productIds','assuranceLevels','verificationKinds','jobType','imageTypeIds','partnerActivationConfirmed','partnerEvidenceRef','partnerConfirmedAt','partnerConfirmedBy'],
+    ['adapterKey','countryCodes','productIds','assuranceLevels','verificationKinds','jobType','imageTypeIds','partnerActivationConfirmed','partnerEvidenceRef','partnerConfirmedAt','partnerConfirmedBy','partnerEvidenceConfigSha256'],
     'Async adapter configuration');
   if (typeof record.adapterKey !== 'string' ||
       (record.partnerActivationConfirmed !== undefined && record.partnerActivationConfirmed !== true) ||
@@ -54,6 +86,8 @@ function readAdapterOptions(value: unknown) {
         !Number.isFinite(Date.parse(record.partnerConfirmedAt)) ||
         new Date(record.partnerConfirmedAt).toISOString() !== record.partnerConfirmedAt)) ||
       (record.partnerConfirmedBy !== undefined && record.partnerConfirmedBy !== 'partner_admin') ||
+      (record.partnerEvidenceConfigSha256 !== undefined &&
+        (typeof record.partnerEvidenceConfigSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.partnerEvidenceConfigSha256))) ||
       !Array.isArray(record.countryCodes) || !record.countryCodes.every(v => typeof v === 'string' && COUNTRY_CODES.has(v)) ||
       !Array.isArray(record.productIds) || !record.productIds.every(v => typeof v === 'string') ||
       !Array.isArray(record.assuranceLevels) || !record.assuranceLevels.every(v => typeof v === 'string') ||
@@ -79,6 +113,7 @@ function readAdapterOptions(value: unknown) {
     partnerEvidenceRef: record.partnerEvidenceRef,
     partnerConfirmedAt: record.partnerConfirmedAt,
     partnerConfirmedBy: record.partnerConfirmedBy,
+    partnerEvidenceConfigSha256: record.partnerEvidenceConfigSha256,
   };
 }
 
@@ -119,8 +154,8 @@ export interface AsyncProviderRuntimeDependencies {
 
 /**
  * Loads only operator-protected metadata and callback registrations. The
- * provider adapter is deliberately constructed disabled; enabling a country
- * or provider route requires a separate reviewed code/release decision.
+ * provider adapter is deliberately constructed disabled; enabling it requires
+ * current partner approval bound cryptographically to the exact adapter config.
  */
 export function loadAsyncProviderRuntimeFromEnv(
   env: NodeJS.ProcessEnv,
@@ -132,25 +167,23 @@ export function loadAsyncProviderRuntimeFromEnv(
   const supplied = [adapterPath, tenantPath, callbackOrigin].filter(value => value !== undefined).length;
   if (supplied === 0) return undefined;
   if (supplied !== 3) throw new Error('Async provider runtime requires adapter config, tenant callbacks and MTS callback origin together.');
-  if (!configuration || configuration.environment !== 'sandbox') {
-    throw new Error('Async provider runtime requires sandbox credentials.');
-  }
+  if (!configuration || configuration.environment !== 'sandbox') throw new Error('Async provider runtime requires sandbox credentials.');
   const adapterOptions = readAdapterOptions(readProtectedJsonFile(adapterPath!, 'Async adapter configuration'));
   const tenantCallbackRegistry = readTenantRegistry(readProtectedJsonFile(tenantPath!, 'Tenant callback registry'));
   const callback = readMtsCallbackOrigin(callbackOrigin);
   const enabledValue = env.METADUSK_ASYNC_ADAPTER_ENABLED ?? 'false';
-  if (enabledValue !== 'true' && enabledValue !== 'false') {
-    throw new Error('METADUSK_ASYNC_ADAPTER_ENABLED must be true or false.');
-  }
+  if (enabledValue !== 'true' && enabledValue !== 'false') throw new Error('METADUSK_ASYNC_ADAPTER_ENABLED must be true or false.');
+  const configDigest = computeSmileIdPartnerApprovalConfigDigest(adapterOptions);
   const activationEvidenceIsCurrent =
     adapterOptions.partnerActivationConfirmed === true &&
     typeof adapterOptions.partnerEvidenceRef === 'string' &&
     typeof adapterOptions.partnerConfirmedAt === 'string' &&
     adapterOptions.partnerConfirmedBy === 'partner_admin' &&
+    adapterOptions.partnerEvidenceConfigSha256 === configDigest &&
     Date.parse(adapterOptions.partnerConfirmedAt) <= Date.now() &&
     Date.now() - Date.parse(adapterOptions.partnerConfirmedAt) <= 365 * 24 * 60 * 60 * 1000;
   if (enabledValue === 'true' && !activationEvidenceIsCurrent) {
-    throw new Error('Enabling the Smile ID async adapter requires current partner-admin evidence for the exact job and image mapping.');
+    throw new Error('Enabling the Smile ID async adapter requires current partner-admin evidence bound to the exact adapter configuration digest.');
   }
   const adapter = createSmileIdWebApiAdapter({
     ...adapterOptions,
