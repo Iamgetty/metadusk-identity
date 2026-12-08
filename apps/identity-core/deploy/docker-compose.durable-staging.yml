@@ -10,6 +10,7 @@ services:
       IDENTITY_DATABASE_OWNER: customer
       IDENTITY_AUTO_MIGRATE: "false"
       IDENTITY_MFA_ENCRYPTION_KEY_FILE: /var/lib/metadusk-identity/mfa-encryption-key
-      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-staging/signing-key-provider.mjs
-      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-staging/account-security-rate-limiter.mjs
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /app/deploy/staging/signing-key-provider.mjs
+      IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE: /var/lib/metadusk-identity/signing-key.pem
+      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: builtin:postgres
       IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: builtin:cloudflare-relay
