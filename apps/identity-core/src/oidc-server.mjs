@@ -104,6 +104,7 @@ export class OpenIdConnectServer {
       this.#codes.delete(key);
     }
     if(!record||record.expiresAt<=this.now()||record.clientId!==clientId||record.redirectUri!==redirectUri)throw fail('Authorization code is invalid, expired or already used.','INVALID_GRANT');
+    if((record.clientVersion??1)!==(app.tokenVersion??1))throw fail('Authorization code was invalidated by a client permission or credential change.','INVALID_GRANT');
     const identity=await this.identities.getById(record.identityId);
     if(!identity||identity.status!=='active')throw fail('Identity is unavailable.','INVALID_IDENTITY');
     const now=this.now(),jti=randomBytes(24).toString('base64url'),access={iss:this.issuer,sub:record.identityId,aud:clientId,iat:now,exp:now+this.accessTtl,jti,client_id:clientId,client_version:app.tokenVersion??1,scope:record.scopes.join(' '),token_use:'oidc_access'};
