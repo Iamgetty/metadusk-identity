@@ -146,13 +146,13 @@ export async function runCloudflareRemoteSigningQualification({ env = process.en
 
 async function main() {
   const report = await runCloudflareRemoteSigningQualification();
-  process.stdout.write(JSON.stringify(report, null, 2) + '\\n');
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   if (!report.passed) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main().catch(() => {
-    process.stderr.write('DII remote signing staging qualification failed. Sensitive values and provider errors were suppressed.\\n');
+    process.stderr.write('DII remote signing staging qualification failed. Sensitive values and provider errors were suppressed.\n');
     process.exitCode = 1;
   });
 }
