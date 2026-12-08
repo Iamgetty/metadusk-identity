@@ -260,9 +260,14 @@ export function createCustomerDatabaseAuthenticationServices({ provider, tenantI
 
   const healthCheck = async () => (await provider.healthCheck(context)) === true;
   const accountSecurityProvider = Object.create(provider);
-  accountSecurityProvider.revokeSession = typeof provider.revokeSessionById === 'function'
-    ? async (subject, sessionId, providerContext) => provider.revokeSessionById(subject, sessionId, providerContext)
-    : undefined;
+  Object.defineProperty(accountSecurityProvider, 'revokeSession', {
+    value: typeof provider.revokeSessionById === 'function'
+      ? async (subject, sessionId, providerContext) => provider.revokeSessionById(subject, sessionId, providerContext)
+      : undefined,
+    enumerable: true,
+    configurable: false,
+    writable: false,
+  });
   const accountSecurityService = createCustomerAccountSecurityServices({ provider: accountSecurityProvider, tenantId });
   return Object.freeze({ identityService, authenticationService, accountSecurityService, healthCheck, ...(typeof provider.close === 'function' ? { close: () => provider.close() } : {}) });
 }
