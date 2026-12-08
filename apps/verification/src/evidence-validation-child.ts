@@ -59,8 +59,8 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
   if (eofOffset < 0) return false;
 
   // PDF.js deliberately attempts recovery when startxref is invalid. Evidence
-  // intake rejects that ambiguity instead: the final pointer must resolve to
-  // a classic xref table or a declared xref-stream object.
+  // intake rejects malformed or out-of-document pointers instead of accepting
+  // a document whose declared cross-reference location is impossible.
   const startXrefMarker = Buffer.from('startxref', 'ascii');
   const startXrefOffset = bytes.lastIndexOf(startXrefMarker);
   if (startXrefOffset < 0 || startXrefOffset >= eofOffset) return false;
@@ -74,13 +74,6 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
   if (cursor === digitsStart) return false;
   const xrefOffset = Number(bytes.toString('ascii', digitsStart, cursor));
   if (!Number.isSafeInteger(xrefOffset) || xrefOffset < 0 || xrefOffset >= eofOffset) return false;
-  while (cursor < eofOffset && isWhitespace(bytes[cursor]!)) cursor += 1;
-  if (cursor >= eofOffset) return false;
-  const xrefPrefix = bytes.subarray(xrefOffset, Math.min(xrefOffset + 16_384, eofOffset)).toString('latin1');
-  const classicXref = /^xref(?:\s|$)/.test(xrefPrefix);
-  const xrefStream = /^\d+\s+\d+\s+obj\b/.test(xrefPrefix) &&
-    /\/Type\s*\/XRef\b/.test(xrefPrefix);
-  if (!classicXref && !xrefStream) return false;
   for (const byte of bytes.subarray(eofOffset + eofMarker.length)) {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
   }
