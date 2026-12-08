@@ -31,7 +31,7 @@ test('requires all four native stages and returns normalized independent check r
   const request = makeRequest();
   const results = await executeNativeVerificationPipeline(request, makeStages(), () => new Date('2026-11-29T12:00:00.000Z'));
   assert.deepEqual(results.map(r => r.check), ['government_id', 'individual_identity', 'face_match', 'liveness']);
-  assert.ok(results.every(r => r.outcome === 'verified' && r.source.provider === 'metadusk-native'));
+  assert.ok(results.every(r => r.outcome === 'verified' && r.source.provider === 'metadusk-identity'));
   assert.equal(request.subject.reference, '');
   assert.equal(request.subject.type, '');
   assert.equal(request.kind, '');
@@ -220,4 +220,62 @@ test('scrubs late native stage output after a timeout', async () => {
   assert.deepEqual(mixedArrayWrites, [['0', ''], ['2', '']]);
   assert.deepEqual(lateResult.rawPayload.mixedMetadata, []);
   assert.deepEqual(lateResult.reasonCodes, []);
+});
+
+
+test('scrubs Map and Set values from native-stage output graphs', async () => {
+  const nested = { privateStageValue: 'native-map-sensitive-value' };
+  const bytes = new Uint8Array([7, 6, 5]);
+  const map = new Map([['sensitive-key', nested], ['binary', bytes]]);
+  const set = new Set(['sensitive-set-value', nested]);
+  const stages = makeStages();
+  stages[0] = {
+    key: 'document_detection',
+    run: async () => ({
+      outcome: 'verified',
+      reasonCodes: ['DOCUMENT_VALID'],
+      rawPayload: { map, set },
+    }),
+  };
+  const result = await executeNativeVerificationPipeline(makeRequest(), stages);
+  assert.equal(result[0].outcome, 'verified');
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
+  assert.equal(nested.privateStageValue, '');
+  assert.deepEqual([...bytes], [0, 0, 0]);
+});
+
+test('bounds native-stage Map and Set cleanup when entries are primitive values', async () => {
+  class CountingMap extends Map {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  class CountingSet extends Set {
+    iterated = 0;
+    *[Symbol.iterator]() {
+      for (const entry of super[Symbol.iterator]()) {
+        this.iterated += 1;
+        yield entry;
+      }
+    }
+  }
+  const map = new CountingMap(Array.from({ length: 12_000 }, (_, index) => [index, index]));
+  const set = new CountingSet(Array.from({ length: 12_000 }, (_, index) => index));
+  for (const container of [map, set]) {
+    const stages = makeStages();
+    stages[0] = {
+      key: 'document_detection',
+      run: async () => ({ outcome: 'verified', reasonCodes: ['DOCUMENT_VALID'], rawPayload: { container } }),
+    };
+    await executeNativeVerificationPipeline(makeRequest(), stages);
+  }
+  assert.ok(map.iterated <= 9_996);
+  assert.ok(set.iterated <= 9_996);
+  assert.equal(map.size, 0);
+  assert.equal(set.size, 0);
 });

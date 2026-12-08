@@ -13,9 +13,9 @@ The successful CI workflow validates selected code and the disabled-release boun
 - [x] Require the existing `Verify production release remains gated` status check; it aggregates service, Identity Core, SDK, CLI, container/Compose and security/SBOM jobs and fails if any dependency does not succeed.
 - [ ] Require code-owner review where appropriate; CODEOWNERS routes review but the active ruleset does not require code-owner approval.
 - [ ] Confirm repository administration and reviewer access are limited to authorized maintainers.
-- [ ] Obtain a fresh independent review of the complete current PR head, including source, documentation, licensing and security boundary.
+- [x] Obtain fresh independent approval of the complete PR #1 head, including source, documentation, licensing and security boundary. PR #1 was squash-merged into `main` on 2026-12-01 as `cd2011a1babd439f3e0b7e62f9473045a46cf4aa`.
 
-The active ruleset has one required approval and stale-review dismissal. A previous approval becomes stale after new commits; PR #1 still requires a fresh approval on its current head. A CODEOWNERS file does not itself enforce branch protection or make an owner review independent.
+The active ruleset has one required approval and stale-review dismissal. The extraction PR's final approval was submitted by an independent collaborator on the exact merged head. A CODEOWNERS file does not itself enforce branch protection or make an owner review independent.
 
 ## Gate 2 — source and supply-chain security
 
@@ -64,8 +64,3 @@ The incident-response and production-operations templates are available at [Secu
 ## Current release decision
 
 **Not approved for production.** Passing CI does not waive any gate above. No provider activation, production deployment, issuer-key provisioning or production verification enablement is authorized by this repository.
-
-
-### Fail-closed verification runtime mode
-
-The verification runtime is disabled unless it is explicitly running in `development` or `test`, or in `staging` with `METADUSK_VERIFICATION_STAGING_APPROVED=true`. An unset, unknown or production `NODE_ENV` is fail-closed and returns the no-persistence release block. The standalone production entry point also calls `enforceProductionLaunchPolicy()` before loading runtime configuration. The staging approval variable is only for a dedicated isolated non-production host and does not authorize production or live customer-provider activation.

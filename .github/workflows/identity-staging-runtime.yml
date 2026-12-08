@@ -1,0 +1,203 @@
+name: Identity GitHub-hosted staging runtime smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/identity-core/**"
+      - ".github/workflows/identity-staging-runtime.yml"
+  push:
+    branches: ["staging/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-staging-runtime-\${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-staging-runtime:
+    name: Synthetic provider runtime and HTTP smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out reviewed candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/identity-core/package-lock.json
+      - name: Install locked dependencies
+        working-directory: apps/identity-core
+        run: npm ci --no-audit --no-fund
+      - name: Install isolated synthetic adapters with trusted file ownership
+        run: |
+          set -euo pipefail
+          sudo install -d -o root -g root -m 0755 /etc/metadusk-identity-github-staging
+          sudo install -o root -g root -m 0644 \
+            apps/identity-core/test/fixtures/github-staging-providers.mjs \
+            /etc/metadusk-identity-github-staging/providers.mjs
+      - name: Validate delegated staging preflight
+        working-directory: apps/identity-core
+        env:
+          NODE_ENV: staging
+          PORT: "8788"
+          HOST: 127.0.0.1
+          IDENTITY_SELF_HOSTED_NETWORK_MODE: systemd
+          IDENTITY_ISSUER: https://identity.staging.invalid
+          IDENTITY_TOKEN_AUDIENCES: https://synthetic-api.staging.invalid
+          IDENTITY_PERSISTENCE: memory
+          IDENTITY_AUTO_MIGRATE: "false"
+          IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
+          IDENTITY_CUSTOMER_TENANT_ID: github-actions-synthetic-tenant
+          IDENTITY_CUSTOMER_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+        run: node scripts/self-hosted-preflight.mjs
+      - name: Start isolated Identity Core staging runtime and exercise HTTP endpoints
+        working-directory: apps/identity-core
+        env:
+          NODE_ENV: staging
+          PORT: "8788"
+          HOST: 127.0.0.1
+          IDENTITY_SELF_HOSTED_NETWORK_MODE: systemd
+          IDENTITY_ISSUER: https://identity.staging.invalid
+          IDENTITY_TOKEN_AUDIENCES: https://synthetic-api.staging.invalid
+          IDENTITY_PERSISTENCE: memory
+          IDENTITY_AUTO_MIGRATE: "false"
+          IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
+          IDENTITY_CUSTOMER_TENANT_ID: github-actions-synthetic-tenant
+          IDENTITY_CUSTOMER_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+          IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /etc/metadusk-identity-github-staging/providers.mjs
+        run: |
+          set -euo pipefail
+          node src/index.mjs > /tmp/metadusk-identity-staging.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill -TERM "$server_pid" 2>/dev/null || true
+            for _ in $(seq 1 30); do
+              if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            kill -KILL "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const origin = 'http://127.0.0.1:8788';
+          let started = false;
+          for (let attempt = 0; attempt < 40; attempt++) {
+            try {
+              const response = await fetch(origin + '/health/live', { signal: AbortSignal.timeout(1000) });
+              if (response.ok) { started = true; break; }
+            } catch {}
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
+          assert.equal(started, true, 'Identity Core did not become live');
+          const get = async path => {
+            const response = await fetch(origin + path);
+            const body = await response.json();
+            assert.equal(response.status, 200, path + ' should return HTTP 200');
+            return body;
+          };
+          assert.equal((await get('/health/live')).status, 'ok');
+          assert.equal((await get('/health/ready')).status, 'ready');
+
+          const discovery = await get('/.well-known/openid-configuration');
+          assert.equal(discovery.issuer, 'https://identity.staging.invalid');
+          assert.equal(discovery.authorization_endpoint, 'https://identity.staging.invalid/oauth2/authorize');
+          assert.ok(discovery.jwks_uri.endsWith('/oauth2/jwks'));
+          assert.ok(discovery.code_challenge_methods_supported.includes('S256'));
+
+          const jwks = await get('/oauth2/jwks');
+          assert.equal(jwks.keys.length, 1);
+          assert.equal(jwks.keys[0].kty, 'OKP');
+          assert.equal(jwks.keys[0].crv, 'Ed25519');
+          assert.equal(jwks.keys[0].kid, 'github-synthetic-ed25519');
+          assert.equal('d' in jwks.keys[0], false, 'JWKS must not expose private key material');
+
+          const login = await fetch(origin + '/v1/sessions', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              email: 'synthetic-user@example.test',
+              password: 'synthetic-only-password-not-for-real-accounts'
+            })
+          });
+          assert.equal(login.status, 201, 'synthetic customer-provider login should succeed');
+          const session = await login.json();
+          assert.equal(session.identity.email, 'synthetic-user@example.test');
+          assert.ok(session.session.token.length >= 40);
+
+          const me = await fetch(origin + '/v1/identities/me', {
+            headers: { authorization: 'Bearer ' + session.session.token }
+          });
+          assert.equal(me.status, 200, 'authenticated identity endpoint should succeed');
+          assert.equal((await me.json()).identity.displayName, 'GitHub Synthetic User');
+
+          const unauthenticated = await fetch(origin + '/v1/identities/me');
+          assert.equal(unauthenticated.status, 401, 'identity endpoint must reject unauthenticated requests');
+
+          const logout = await fetch(origin + '/v1/sessions/current', {
+            method: 'DELETE',
+            headers: { authorization: 'Bearer ' + session.session.token }
+          });
+          assert.equal(logout.status, 204, 'synthetic session revocation should succeed');
+
+          const afterLogout = await fetch(origin + '/v1/identities/me', {
+            headers: { authorization: 'Bearer ' + session.session.token }
+          });
+          assert.equal(afterLogout.status, 401, 'revoked session must no longer authenticate');
+          process.stdout.write('PASS: liveness, readiness, OIDC discovery, public-only JWKS, synthetic customer login, authenticated identity, unauthenticated denial, logout and revocation.\\n');
+          NODE
+      - name: Show sanitized startup diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f /tmp/metadusk-identity-staging.log ]; then
+            sed -E 's/(token|secret|password|authorization)[^ ]*/[REDACTED]/Ig' /tmp/metadusk-identity-staging.log
+          fi
+
+  first-party-postgres-integration:
+    name: First-party PostgreSQL account security integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: metadusk_identity_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d metadusk_identity_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      IDENTITY_ACCOUNT_SECURITY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/metadusk_identity_test
+    steps:
+      - name: Check out reviewed candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/identity-core/package-lock.json
+      - name: Install locked identity core dependencies
+        working-directory: apps/identity-core
+        run: npm ci --no-audit --no-fund
+      - name: Run unit and real PostgreSQL integration tests
+        working-directory: apps/identity-core
+        run: npm test

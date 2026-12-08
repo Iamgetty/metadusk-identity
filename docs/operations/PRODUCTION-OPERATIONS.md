@@ -7,7 +7,7 @@
 Before production, name the accountable owner and deputy for:
 
 - Metadusk Identity control plane and release approval.
-- MCS Security verification runtime and route activation.
+- Metadusk Trust Services (MTS) verification runtime and route activation.
 - Customer identity provider and credential/session authority.
 - Customer metadata/OAuth state store and revocation authority.
 - Customer KMS/HSM and signing-key lifecycle.
@@ -15,7 +15,7 @@ Before production, name the accountable owner and deputy for:
 - Evidence parser and verification engines.
 - Network/host/container operations, monitoring, incident response and privacy/legal escalation.
 
-Metadusk Identity does not operate or back up customer identity/metadata systems. MCS Security owns its verification API contract, policy and execution boundary, but no external provider or production route is approved by this document.
+Metadusk Identity does not operate or back up customer identity/metadata systems. Metadusk Trust Services (MTS) owns its verification API contract, policy and execution boundary, but no external provider or production route is approved by this document.
 
 ## Health semantics
 

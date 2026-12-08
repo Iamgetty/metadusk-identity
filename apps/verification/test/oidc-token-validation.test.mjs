@@ -8,6 +8,8 @@ const audience = 'metadusk-identity-api';
 const now = 1_800_000_000_000;
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'key-1', use: 'sig', alg: 'RS256' };
+const { publicKey: edPublicKey, privateKey: edPrivateKey } = generateKeyPairSync('ed25519');
+const edPublicJwk = { ...edPublicKey.export({ format: 'jwk' }), kid: 'dii-ed25519-1', use: 'sig', alg: 'EdDSA' };
 
 function encode(value) { return Buffer.from(JSON.stringify(value)).toString('base64url'); }
 function token(overrides = {}, headerOverrides = {}) {
@@ -59,6 +61,55 @@ test('rejects wrong issuer, audience, expired and not-yet-valid tokens', async (
   await assert.rejects(() => instance.validate(token({ aud: 'another-api' })), OidcTokenValidationError);
   await assert.rejects(() => instance.validate(token({ exp: Math.floor(now / 1000) - 600 })), OidcTokenValidationError);
   await assert.rejects(() => instance.validate(token({ nbf: Math.floor(now / 1000) + 600 })), OidcTokenValidationError);
+});
+
+test('validates OIDC nonce when the relying party supplies the expected value', async () => {
+  const instance = validator();
+  const expectedNonce = 'nonce-value-with-sufficient-entropy-123';
+  await assert.rejects(
+    () => instance.validate(token({ nonce: 'different-nonce-value-123456789' }), { nonce: expectedNonce }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token(), { nonce: expectedNonce }),
+    OidcTokenValidationError,
+  );
+  const identity = await instance.validate(token({ nonce: expectedNonce }), { nonce: expectedNonce });
+  assert.equal(identity.subject, 'opaque-user-subject');
+});
+
+test('enforces max_age using a valid original auth_time claim', async () => {
+  const instance = validator();
+  const currentSeconds = Math.floor(now / 1000);
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: currentSeconds - 600 }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: currentSeconds + 600 }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token({ auth_time: 'recently' }), { maxAuthenticationAgeSeconds: 300 }),
+    OidcTokenValidationError,
+  );
+  const identity = await instance.validate(
+    token({ auth_time: currentSeconds - 120 }),
+    { maxAuthenticationAgeSeconds: 300 },
+  );
+  assert.equal(identity.subject, 'opaque-user-subject');
+});
+
+test('rejects malformed relying-party nonce and max_age policy', async () => {
+  const instance = validator();
+  await assert.rejects(
+    () => instance.validate(token(), { nonce: 'short' }),
+    OidcTokenValidationError,
+  );
+  await assert.rejects(
+    () => instance.validate(token(), { maxAuthenticationAgeSeconds: 0 }),
+    OidcTokenValidationError,
+  );
 });
 
 test('rejects authorization tokens whose lifetime exceeds the configured maximum', async () => {
@@ -124,6 +175,60 @@ test('rejects RSA signing keys below the 2048-bit minimum', async () => {
   await assert.rejects(() => instance.validate(weakToken), OidcTokenValidationError);
 });
 
+test('validates DII Ed25519/EdDSA tokens from an explicitly allowlisted JWKS', async () => {
+  const header = encode({ alg: 'EdDSA', typ: 'JWT', kid: 'dii-ed25519-1' });
+  const claims = encode({
+    iss: 'https://metadusk-identity.metadusk.workers.dev',
+    sub: 'opaque-dii-subject',
+    aud: 'metadusk-platform',
+    iat: Math.floor(now / 1000) - 5,
+    exp: Math.floor(now / 1000) + 300,
+    tenant_id: 'trademate-staging',
+    products: ['kyc'],
+    scopes: ['verification:create'],
+  });
+  const input = header + '.' + claims;
+  const jwt = input + '.' + sign(null, Buffer.from(input), edPrivateKey).toString('base64url');
+  const instance = new OidcTokenValidator({
+    issuers: [{
+      issuer: 'https://metadusk-identity.metadusk.workers.dev',
+      audience: 'metadusk-platform',
+      jwksUri: 'https://metadusk-identity.metadusk.workers.dev/oauth2/jwks',
+    }],
+    now: () => now,
+    fetcher: async () => new Response(JSON.stringify({ keys: [edPublicJwk] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }),
+  });
+  const identity = await instance.validate(jwt);
+  assert.equal(identity.issuer, 'https://metadusk-identity.metadusk.workers.dev');
+  assert.equal(identity.subject, 'opaque-dii-subject');
+  assert.equal(identity.audience, 'metadusk-platform');
+  assert.equal(identity.tenantId, 'trademate-staging');
+  assert.deepEqual(identity.productIds, ['kyc']);
+  assert.deepEqual(identity.scopes, ['verification:create']);
+  const parts = jwt.split('.');
+  parts[1] = encode({
+    iss: 'https://metadusk-identity.metadusk.workers.dev',
+    sub: 'attacker-subject',
+    aud: 'metadusk-platform',
+    iat: Math.floor(now / 1000) - 5,
+    exp: Math.floor(now / 1000) + 300,
+  });
+  await assert.rejects(() => instance.validate(parts.join('.')), OidcTokenValidationError);
+});
+
+test('does not allow EdDSA headers to use RSA keys or mismatched JWK algorithms', async () => {
+  const header = encode({ alg: 'EdDSA', typ: 'JWT', kid: 'key-1' });
+  const claims = encode({
+    iss: issuer, sub: 'opaque-user-subject', aud: audience,
+    iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 300,
+  });
+  const input = header + '.' + claims;
+  const jwt = input + '.' + sign(null, Buffer.from(input), edPrivateKey).toString('base64url');
+  await assert.rejects(() => validator().validate(jwt), OidcTokenValidationError);
+});
+
 test('requires explicit HTTPS issuer and JWKS configuration', () => {
   assert.throws(() => new OidcTokenValidator({
     issuers: [{ issuer: 'http://login.example.test/', audience, jwksUri: 'https://login.example.test/jwks' }],
@@ -165,6 +270,36 @@ test('JWKS fetch and provider HTTP failures are classified as infrastructure err
   await assert.rejects(() => httpFailure.validate(token()), OidcTokenInfrastructureError);
 });
 
+
+test('cancels unused JWKS error response bodies', async () => {
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start() {},
+    cancel() { cancelled = true; },
+  }), { status: 503 });
+  const instance = new OidcTokenValidator({
+    issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
+    now: () => now,
+    fetcher: async () => response,
+  });
+  await assert.rejects(() => instance.validate(token()), OidcTokenInfrastructureError);
+  assert.equal(cancelled, true, 'unused provider error body must be cancelled');
+});
+
+test('cancels JWKS response bodies rejected by declared size', async () => {
+  let cancelled = false;
+  const response = new Response(new ReadableStream({
+    start() {},
+    cancel() { cancelled = true; },
+  }), { status: 200, headers: { 'content-length': String(256 * 1024 + 1) } });
+  const instance = new OidcTokenValidator({
+    issuers: [{ issuer, audience, jwksUri: 'https://login.example.test/jwks' }],
+    now: () => now,
+    fetcher: async () => response,
+  });
+  await assert.rejects(() => instance.validate(token()), OidcTokenInfrastructureError);
+  assert.equal(cancelled, true, 'oversized provider response must be cancelled');
+});
 
 test('classifies unusable JWKS signing-key data as provider infrastructure failure', async () => {
   const instance = new OidcTokenValidator({

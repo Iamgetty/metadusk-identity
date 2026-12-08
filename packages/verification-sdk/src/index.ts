@@ -1,6 +1,6 @@
 
-/** Public contract for customer-owned identity provider adapters (contract v1.0.0). */
-export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '1.0.0' as const;
+/** Public contract for customer-owned identity provider adapters (contract v2.0.0). */
+export const CUSTOMER_IDENTITY_PROVIDER_CONTRACT_VERSION = '2.0.0' as const;
 export interface CustomerIdentityProviderTenantContext {
   tenantId: string;
 }
@@ -11,7 +11,7 @@ export interface CustomerIdentityProviderSession {
   subject: string;
   sessionToken: string;
   expiresAt: string;
-  authTime?: string;
+  authTime: string;
 }
 export interface CustomerIdentityProviderVerifiedSession {
   subject: string;
@@ -34,7 +34,59 @@ export interface CustomerIdentityProvider {
   healthCheck?(context: CustomerIdentityProviderTenantContext): Promise<boolean>;
 }
 
-import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verifySignature } from 'node:crypto';
+
+export interface MetaduskIdentityWebhookEvent {
+  apiVersion: 'v1';
+  eventId: string;
+  type: 'verification.updated';
+  occurredAt: string;
+  correlationId: string;
+  verification: {
+    status: 'processing' | 'completed';
+    outcome: 'pending' | 'approved' | 'rejected' | 'review_required' | 'inconclusive';
+    checks: ReadonlyArray<{
+      type: 'document' | 'liveness' | 'face_match' | 'manual_review';
+      status: 'passed' | 'failed' | 'pending' | 'inconclusive';
+    }>;
+  };
+}
+
+/**
+ * Verify a Metadusk Identity callback using the exact raw HTTP request body.
+ * Call this before JSON parsing; the customer owns durable idempotency and replay handling.
+ */
+export function verifyMetaduskWebhookSignature(input: {
+  secret: string;
+  timestamp: string;
+  signature: string;
+  rawBody: Uint8Array;
+  nowMs?: number;
+  toleranceMs?: number;
+}): boolean {
+  try {
+    if (typeof input.secret !== 'string' || Buffer.byteLength(input.secret) < 32 ||
+        Buffer.byteLength(input.secret) > 256 ||
+        typeof input.timestamp !== 'string' || input.timestamp.length > 64 ||
+        !Number.isFinite(Date.parse(input.timestamp)) ||
+        typeof input.signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(input.signature) ||
+        !(input.rawBody instanceof Uint8Array) || input.rawBody.byteLength < 1 ||
+        input.rawBody.byteLength > 64 * 1024) return false;
+    const nowMs = input.nowMs ?? Date.now();
+    const toleranceMs = input.toleranceMs ?? 5 * 60 * 1000;
+    const timestampMs = Date.parse(input.timestamp);
+    if (!Number.isSafeInteger(nowMs) || !Number.isSafeInteger(toleranceMs) ||
+        toleranceMs < 1_000 || toleranceMs > 15 * 60 * 1000 ||
+        Math.abs(nowMs - timestampMs) > toleranceMs) return false;
+    const received = Buffer.from(input.signature, 'base64');
+    if (received.length !== 32 || received.toString('base64') !== input.signature) return false;
+    const expected = createHmac('sha256', input.secret)
+      .update(input.timestamp).update('.').update(input.rawBody).digest();
+    return timingSafeEqual(expected, received);
+  } catch {
+    return false;
+  }
+}
 
 export interface OidcAuthorizationStart { consent_required:boolean; consent_request_id?:string; redirect_url?:string; client?:{client_id:string;name:string}; scopes?:string[]; state:string; nonce:string; codeVerifier:string; }
 export interface OidcTokenResponse { access_token:string; token_type:'Bearer'; expires_in:number; scope:string; id_token:string; }
@@ -58,12 +110,23 @@ export interface Organisation {
 export interface PermissionDecision {
   allowed: boolean; reason: string; permission: string; organisationId: string; policyVersion: string;
 }
+export interface OrganisationSessionSummary {
+  id: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  current: boolean;
+}
 
 export type VerificationKind =
   | 'individual_identity' | 'government_id' | 'face_match' | 'liveness'
-  | 'business_registry' | 'business_ownership';
+  | 'business_registry' | 'business_ownership'
+  | 'age_verification' | 'address_verification' | 'phone_verification' | 'email_verification'
+  | 'aml_screening' | 'sanctions_screening' | 'pep_screening' | 'fraud_risk_assessment'
+  | 'transaction_monitoring' | 'travel_rule';
 export type VerificationOutcome = 'verified' | 'not_verified' | 'inconclusive' | 'manual_review' | 'not_supported';
 export type VerificationEvidenceType = 'government_id_front' | 'government_id_back' | 'selfie' | 'business_registration';
+export type VerificationProductId = 'kyc' | 'kyb' | 'aml' | 'sanctions' | 'pep' | 'age-verification' | 'address-verification' | 'biometric' | 'fraud' | 'transaction-monitoring' | 'travel-rule' | 'phone-verification' | 'email-verification';
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface VerificationEvidence {
@@ -83,26 +146,56 @@ export interface PassportChipBundle {
   sodBase64: string;
   dataGroups: readonly PassportChipDataGroup[];
 }
+export interface TransactionVerificationContext {
+  assetCode: string;
+  assetType: 'fiat' | 'virtual_asset';
+  amount: string;
+  originCountry: string;
+  destinationCountry: string;
+  originatorReference: string;
+  beneficiaryReference: string;
+  network?: string;
+  transactionHash?: string;
+}
 export interface CreateVerificationRequest {
   kind: VerificationKind;
+  /** Customer-generated opaque attempt reference used for asynchronous callback correlation. */
+  correlationId?: string;
   countryCode: string;
-  subject: { reference: string; type: 'individual' | 'business' };
+  subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: true; capturedAt: string; noticeVersion: string };
   evidence: readonly VerificationEvidence[];
+  transaction?: TransactionVerificationContext;
   /** Optional NFC chip capture; access-control secrets must never be included. */
   passportChip?: PassportChipBundle;
 }
+export type VerificationReasonCode =
+  | 'DOCUMENT_VALID' | 'DOCUMENT_INVALID' | 'DOCUMENT_EXPIRED' | 'DOCUMENT_UNREADABLE'
+  | 'IDENTITY_MATCH' | 'IDENTITY_MISMATCH' | 'FACE_MATCH' | 'FACE_MISMATCH'
+  | 'LIVENESS_CONFIRMED' | 'LIVENESS_FAILED' | 'RECORD_FOUND' | 'RECORD_NOT_FOUND'
+  | 'OWNERSHIP_CONFIRMED' | 'OWNERSHIP_MISMATCH' | 'INSUFFICIENT_EVIDENCE'
+  | 'DATA_MISMATCH' | 'MANUAL_REVIEW_REQUIRED' | 'SOURCE_UNAVAILABLE' | 'CONSENT_REQUIRED'
+  | 'AGE_THRESHOLD_MET' | 'AGE_THRESHOLD_NOT_MET' | 'AGE_THRESHOLD_UNDETERMINED'
+  | 'ADDRESS_CONFIRMED' | 'ADDRESS_NOT_CONFIRMED'
+  | 'PHONE_OWNERSHIP_CONFIRMED' | 'PHONE_OWNERSHIP_NOT_CONFIRMED'
+  | 'EMAIL_OWNERSHIP_CONFIRMED' | 'EMAIL_OWNERSHIP_NOT_CONFIRMED'
+  | 'SANCTIONS_MATCH_FOUND' | 'SANCTIONS_NO_MATCH' | 'PEP_MATCH_FOUND' | 'PEP_NO_MATCH'
+  | 'AML_ALERT_FOUND' | 'AML_NO_ALERT' | 'FRAUD_SIGNAL_FOUND' | 'FRAUD_SIGNAL_NOT_FOUND'
+  | 'SOURCE_DATA_MISMATCH' | 'SOURCE_DATA_STALE'
+  | 'TRANSACTION_RISK_LOW' | 'TRANSACTION_RISK_ELEVATED' | 'TRANSACTION_RISK_HIGH'
+  | 'TRAVEL_RULE_DATA_COMPLETE' | 'TRAVEL_RULE_DATA_INCOMPLETE'
+  | 'BENEFICIARY_VASP_IDENTIFIED' | 'BENEFICIARY_VASP_UNAVAILABLE';
 export interface VerificationCheck {
   check: VerificationKind;
   outcome: VerificationOutcome;
-  reasonCodes: string[];
+  reasonCodes: VerificationReasonCode[];
   checkedAt: string;
-  source: { provider: string };
+  source: { provider: 'metadusk-identity' };
 }
 export interface Verification {
   id: string;
-  status: 'completed';
-  outcome: VerificationOutcome;
+  status: 'accepted' | 'processing' | 'completed' | 'failed';
+  outcome?: VerificationOutcome;
   countryCode: string;
   policyVersion: string;
   createdAt: string;
@@ -114,6 +207,22 @@ export interface Product {
   name: string;
   description: string;
   versions: Array<{ version: string; status: string }>;
+}
+
+export interface ProductCapability {
+  id: string;
+  implementationStatus: 'partial' | 'contract_only';
+  providerIntegrationStatus: 'not_configured';
+  operationalStatus: 'disabled';
+  supportedOperations: string[];
+  supportedVerificationKinds: VerificationKind[];
+  notes: string;
+}
+export interface VerificationProductScope {
+  productId: VerificationProductId;
+  requiredScope: string;
+  verificationKinds: readonly VerificationKind[];
+  evidenceRequired: boolean;
 }
 export interface MetaduskIdentityErrorBody {
   error?: { code?: string; message?: string; requestId?: string };
@@ -430,9 +539,42 @@ export class MetaduskIdentityClient {
     return result.decision;
   }
 
+  async listOrganisationMemberSessions(organisationId: string, identityId: string): Promise<OrganisationSessionSummary[]> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId) ||
+        typeof identityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(identityId)) {
+      throw new TypeError('Valid organisation and identity IDs are required.');
+    }
+    const result = await this.request<{ sessions: OrganisationSessionSummary[] }>(
+      '/v1/organisations/' + encodeURIComponent(organisationId) + '/security/members/' + encodeURIComponent(identityId) + '/sessions',
+    );
+    return result.sessions;
+  }
+
+  async revokeOrganisationMemberSession(organisationId: string, identityId: string, sessionId: string): Promise<boolean> {
+    if (!/^mdi_org_[a-f0-9]{32}$/.test(organisationId) ||
+        typeof identityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(identityId) ||
+        typeof sessionId !== 'string' || !/^[a-f0-9]{64}$/.test(sessionId)) {
+      throw new TypeError('Valid organisation, identity and session IDs are required.');
+    }
+    const result = await this.request<{ revoked: boolean }>(
+      '/v1/organisations/' + encodeURIComponent(organisationId) + '/security/members/' +
+        encodeURIComponent(identityId) + '/sessions/' + encodeURIComponent(sessionId),
+      { method: 'DELETE' },
+    );
+    return result.revoked;
+  }
+
   async listProducts(): Promise<Product[]> {
     const result = await this.request<{ products: Product[] }>('/v1/products');
     return result.products;
+  }
+
+  async getProductCapabilities(productId: string): Promise<ProductCapability> {
+    if (!/^[a-z][a-z0-9-]{1,63}$/.test(productId)) throw new TypeError('Invalid product ID.');
+    const result = await this.request<{ capability: ProductCapability }>(
+      `/v1/products/${encodeURIComponent(productId)}/capabilities`,
+    );
+    return result.capability;
   }
 
   async getProductVersions(productId: string): Promise<Array<{ version: string; status: string }>> {

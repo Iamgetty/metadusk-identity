@@ -30,7 +30,6 @@ ProcSubset=pid
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true
-ProtectKernelLogs=true
 ProtectHostname=true
 ProtectControlGroups=true
 ProtectClock=true

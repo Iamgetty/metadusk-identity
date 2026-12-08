@@ -24,10 +24,10 @@ test('readiness fails closed on false, non-boolean, and thrown dependency checks
 
 test('readiness verifies optional PostgreSQL connectivity', async () => {
   const calls = [];
-  const pool = { async query(sql) { calls.push(sql); return { rows: [{ '?column?': 1 }] }; } };
+  const pool = { async query(sql) { calls.push(sql); return { rows: [{ readiness_probe: 1 }] }; } };
   const check = createRuntimeReadinessCheck({ databasePool: pool });
   assert.equal(await check(), true);
-  assert.deepEqual(calls, ['SELECT 1']);
+  assert.deepEqual(calls, ['SELECT 1 AS readiness_probe']);
   const unavailable = createRuntimeReadinessCheck({ databasePool: { async query() { throw new Error('db unavailable'); } } });
   assert.equal(await unavailable(), false);
 });
@@ -78,4 +78,20 @@ test('timed-out readiness dependencies do not accumulate concurrent probes', asy
 test('readiness rejects invalid timeout configuration', () => {
   assert.throws(() => createRuntimeReadinessCheck({ timeoutMs: 99 }), /between 100 and 30000/);
   assert.throws(() => createRuntimeReadinessCheck({ timeoutMs: 30_001 }), /between 100 and 30000/);
+});
+
+test('readiness rejects malformed or unexpected PostgreSQL probe results', async () => {
+  for (const result of [
+    null,
+    {},
+    { rows: [] },
+    { rows: [{ readiness_probe: 0 }] },
+    { rows: [{ readiness_probe: '1' }] },
+    { rows: [{ readiness_probe: 1 }, { readiness_probe: 1 }] },
+  ]) {
+    const check = createRuntimeReadinessCheck({
+      databasePool: { async query() { return result; } },
+    });
+    assert.equal(await check(), false);
+  }
 });

@@ -50,7 +50,7 @@ test('self-hosted environment example selects delegated staging and loopback', (
 
 test('PostgreSQL remains optional for delegated self-hosted runtime installs', () => {
   assert.equal(packageJson.dependencies, undefined);
-  assert.equal(packageJson.optionalDependencies.pg, '8.16.3');
+  assert.equal(typeof packageJson.optionalDependencies.pg, 'string', 'PostgreSQL driver must remain an optional dependency');
   assert.equal(packageJson.scripts.preflight, 'node scripts/self-hosted-preflight.mjs');
 });
 
@@ -82,7 +82,9 @@ test('container image runs non-root with preflight and health verification', () 
     'scripts/self-hosted-preflight.mjs',
     'exec node src/index.mjs',
   ]) assert.ok(dockerfile.includes(line), 'missing Dockerfile control: ' + line);
-  assert.ok(dockerfile.includes('npm ci --omit=optional --omit=dev'));
+  assert.ok(dockerfile.includes('npm ci --omit=dev'));
+  assert.equal(dockerfile.includes('--omit=optional'), false, 'customer database adapter driver must be present in the self-hosted image');
+  assert.ok(dockerfile.includes('COPY adapters ./adapters'));
 });
 
 test('container profile is read-only, capability-free and published only on loopback', () => {
@@ -100,4 +102,15 @@ test('container profile is read-only, capability-free and published only on loop
     '/etc/metadusk-identity:/etc/metadusk-identity:ro',
     'max-size: "10m"',
   ]) assert.ok(compose.includes(line), 'missing Compose control: ' + line);
+});
+
+
+test('systemd unit contains no duplicate directives', () => {
+  const directives = serviceUnit.split('\n').map(line => line.trim()).filter(line => /^[A-Za-z][A-Za-z0-9]*=/.test(line));
+  const seen = new Set();
+  for (const directive of directives) {
+    const key = directive.slice(0, directive.indexOf('='));
+    assert.equal(seen.has(key), false, 'duplicate systemd directive: ' + key);
+    seen.add(key);
+  }
 });

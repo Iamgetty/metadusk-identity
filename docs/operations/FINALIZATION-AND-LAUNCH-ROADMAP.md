@@ -1,0 +1,323 @@
+# Finalization and launch roadmap
+
+**Status: active close-out plan — production is not yet approved.**  
+**Scope:** finish and launch the existing Metadusk Identity product. This roadmap replaces feature expansion as the immediate development priority; it does not authorize a merge, deployment, provider activation or production route activation.
+
+## Product and architecture baseline
+
+Metadusk Identity is the DII service within MIVC. DII supports database-free operation and optional customer-owned database integration. A DII-owned database is not a universal prerequisite or launch blocker.
+
+- Database-free/delegated mode uses explicit customer-owned identity, session and metadata authorities for capabilities that require authoritative state.
+- Optional customer-database mode is selected only when a customer deliberately connects its own database. The customer owns its database, schema, credentials, data, access policy, backups, retention and availability.
+- Development/test persistence adapters are optional and must not become production prerequisites.
+- Do not silently fall back to process-local state or a Metadusk-owned database when a configured customer authority is unavailable.
+- Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
+- A shared/distributed rate limiter or approved edge control is required for production where the applicable security profile requires it.
+- MTS is a stateless, database-free service capability within the shared DII/MTS non-production backend environment. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
+- DII and MTS currently use the same non-production backend environment. Their internal routes and service responsibilities must remain isolated; do not introduce separate-host or separate-subdomain assumptions into the launch plan.
+- DII and MTS capabilities retain separate authorization and activation gates. Shared backend deployment does not automatically authorize verification or external evidence processing.
+
+The binding rules are in [DII and MTS Database Ownership and Operating Modes](../architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
+
+## What is already present in the release candidate
+
+The repository already contains the Identity Core and protocol implementation, TypeScript SDK, CLI, provider contracts and validators, provider-conformance runners, self-hosted systemd/container deployment references, health/readiness checks, CI/security/SBOM workflows, and controlled-release, operations, privacy and smoke-test procedures.
+
+These are implementation assets, not proof that real customer integrations, deployed infrastructure, independent assessment or legal approvals have passed.
+
+## Remaining launch gates
+
+Only the following work should receive roadmap priority until launch.
+
+### Gate 1 — Freeze and accept the release candidate
+
+- [ ] Reconcile the release PR stack and confirm every required change is represented in one reviewed candidate.
+- [ ] Confirm the candidate is based on the intended main history and has no conflicting first-party database/authentication changes.
+- [ ] Review the complete diff, licensing, security boundaries and documentation.
+- [ ] Obtain a fresh independent approval against the exact current head; resolve all review threads.
+- [ ] Run all required CI, security, dependency, secret-scanning, container and SBOM/provenance checks against that exact head.
+- [ ] Record the final main SHA, immutable artifact digest, SBOM and workflow evidence.
+
+**Exit evidence:** reviewed, integrated candidate; current independent approval; all required exact-head checks green; no unresolved merge conflicts or release-blocking findings.
+
+### Gate 2 — Qualify the four real production integrations
+
+Use one isolated, synthetic first-customer tenant. Do not use production customer data or credentials for qualification.
+
+- [ ] Customer identity provider: authentication, session verification/expiry/revocation, account-security delegation, tenant isolation, failure behavior and provider-side health.
+- [ ] Customer metadata store: application/organisation/service-identity/federation registries, OAuth/OIDC state, atomic single-use operations, consent cascade, token revocation, restart durability and cross-instance concurrency.
+- [ ] Signing provider: Ed25519 signing and verification, non-exportable key custody, key rotation/overlap, emergency revocation, least privilege, outage behavior and recovery.
+- [ ] Distributed rate limiter: atomic limits across instances, abuse/recovery coverage, outage behavior and fail-closed semantics.
+- [ ] Run the repository's real-provider conformance commands against the supplied non-production implementations; retain redacted reports and independent review.
+- [ ] Verify all four integrations use the same tenant boundary where required and no credential, token, recovery secret or private key is persisted by Metadusk Identity.
+
+**Exit evidence:** named providers and owners; versioned configurations; successful isolated conformance reports; restart/multi-instance tests; failure-mode evidence; approved key custody and rate-limit design.
+
+### Gate 3 — Qualify the actual deployment
+
+- [ ] Select and document the launch topology and accountable infrastructure owner. TradeMate is now the selected first DII customer, and its existing private staging RDS instance is the customer-owned PostgreSQL integration target. This does not authorize use of TradeMate production data or make that database a Metadusk-owned dependency.
+- [ ] Prepare a dedicated isolated backend with approved host/container, IAM, secrets, network ingress/egress, TLS, origin restrictions and patching controls.
+- [ ] Verify the shared non-production backend deployment and its Cloudflare connection. Confirm DII and MTS route isolation, authenticated forwarding, readiness and origin restrictions; do not split the services into separate infrastructure merely to satisfy an obsolete hostname assumption.
+- [ ] Verify Cloudflare WAF/DDoS/rate controls and origin protection for the actual zone and plan.
+- [ ] Verify liveness and readiness separately; readiness must fail if any required provider is unhealthy.
+- [ ] Inspect actual logs, traces, metrics, crash handling, swap, backups and support tooling for prohibited credentials, tokens, identity claims or customer evidence.
+- [ ] Complete load, restart, graceful shutdown, dependency outage and rollback tests in isolated staging.
+
+**Exit evidence:** deployed non-production topology, exact configuration revision, restricted origin, successful dependency readiness, no-persistence inspection and operational test report.
+
+### Gate 4 — Independent security and privacy/legal acceptance
+
+- [ ] Engage an independent assessor and sign scope, independence/conflict declaration, rules of engagement and exact candidate SHA/artifact scope.
+- [ ] Complete independent application, protocol, tenant-isolation, cryptography, supply-chain, infrastructure and deployment security testing.
+- [ ] Complete authorized dynamic testing/penetration testing in isolated staging with synthetic identities.
+- [ ] Close all Critical and High findings; formally record authorized acceptance, mitigation and expiry for any residual Moderate findings.
+- [ ] Complete the data-flow/retention register and jurisdiction-by-jurisdiction controller/processor, lawful-basis, DPIA/TIA and international-transfer review as applicable.
+- [ ] Execute required customer/provider agreements, DPAs and subprocessor approvals; confirm retention, deletion, breach notification and support-access terms.
+- [ ] Obtain written security and privacy/legal acceptance for the exact service scope, customer, provider and jurisdiction.
+
+**Exit evidence:** signed independent report and retests; no unresolved Critical/High findings; completed legal/privacy records and executed required agreements. Templates or internal tests do not satisfy this gate.
+
+### Gate 5 — Operational acceptance
+
+- [ ] Name service owner, deputy, infrastructure owner, security contact, privacy/legal contact and customer/provider escalation owners.
+- [ ] Approve service SLOs, alert thresholds, paging, escalation and support coverage.
+- [ ] Approve customer-specific RTO/RPO and complete backup/restore and revocation-recovery exercises.
+- [ ] Exercise incident response for provider compromise/outage, signing-key compromise, token/revocation failure, tenant-isolation failure and sensitive-data leakage.
+- [ ] Approve release/change, canary, stop conditions, rollback and customer communications.
+- [ ] Confirm monitoring is useful while remaining within the approved privacy/no-persistence policy.
+
+**Exit evidence:** named accountable owners, tested alerts and runbooks, accepted recovery evidence and signed operational readiness.
+
+### Gate 6 — Controlled launch
+
+- [ ] Complete isolated pre-production smoke tests against the exact immutable release artifact and configuration.
+- [ ] Obtain explicit written authorization to deploy the Identity Core service to the named production environment.
+- [ ] Deploy without weakening the production startup guard or no-persistence controls.
+- [ ] Verify health, dependency readiness, origin protection, monitoring and disabled-route behavior.
+- [ ] Obtain separate explicit authorization before enabling any customer/provider, country, product or verification route.
+- [ ] Start with the specifically approved customer/cohort and rollout limits; monitor agreed SLOs and stop conditions.
+- [ ] Record deployed SHA, artifact digest, configuration revision, approvals, operator, timestamps and results.
+
+**Exit evidence:** approved production deployment record and, only where separately authorized, an activation record for each customer/provider/route. A successful deployment is not by itself permission to process live identity evidence.
+
+## Work order and stop rules
+
+1. Close Gate 1 and establish the exact candidate.
+2. Complete Gate 2 using the first real non-production customer integrations.
+3. Complete Gate 3 against the actual isolated deployment.
+4. Complete Gates 4 and 5 with independent and accountable owners.
+5. Execute Gate 6 only after the previous gates are evidenced and the required written authorizations exist.
+
+Do not add unrelated product features, broaden the architecture, build a Metadusk credential database, add paid infrastructure, or activate a provider merely to make progress appear faster. Add code only when a demonstrated launch blocker requires it. Keep every gate marked **blocked** until its evidence exists; never infer completion from a template, synthetic fixture, green CI run or documentation update.
+
+## Current verified blockers — read-only recheck 2026-12-06
+
+- At the initial 2026-12-06 inspection, PR #141 was open, not draft and unmerged at head `54c71e37781f0d22409844eda3fb443540eccd6a`; those initial exact-head CI results are historical. The later exact-head checks are recorded below. GitHub showed no submitted reviews and no inline review threads. Complete file-by-file review, historical #64/#65 ancestry reconciliation, independent approval and main/base reconciliation remain open.
+- Independent production assessment remains **NOT STARTED**. No signed independent report or production approval exists.
+- TradeMate's customer-database authentication, metadata/OAuth state and PostgreSQL distributed rate-limiter adapters are implemented in the candidate; the new staging-only authentication conformance runner is included. None is qualified until the actual isolated TradeMate RDS migrations/roles/network path are verified and the redacted conformance reports pass. The PostgreSQL limiter is an accepted first-customer alternative to Redis/Valkey; Redis is not an additional prerequisite. The AWS account currently has no identified Ed25519 KMS signing key.
+- DII and MTS intentionally share the current non-production subdomain and backend environment. The current Worker routes the MTS path under `/mts`; this is an implementation detail to verify against the agreed shared-backend contract, not a requirement to create separate subdomains. A Metadusk-owned custom domain can be attached later when acquired; it is not a source-consolidation or non-production testing blocker.
+- The healthy `metadusk-identity-vpc` tunnel has historical OIDC ingress hostnames under `trademate.cfd`. Treat these as temporary cross-project configuration debt to resolve before exposing external OIDC flows; they are not a reason to split the shared DII/MTS backend or block non-production implementation. Do not mutate tunnel/DNS configuration without explicit approval. No Cloudflare resource was changed during the audit.
+- AWS eu-north-1 read-only inventory confirms the customer-owned `trademate-db` PostgreSQL 18.1 staging instance is available, private, encrypted and deletion-protected; the TradeMate staging backend EC2 is running in its VPC. The MTS non-production EC2 is also running and its SSM agent is online. The DII-to-RDS network path and live database schema/role state remain unverified. No TradeMate resource has been changed. All five discovered KMS keys are symmetric encryption keys; none is an Ed25519 SIGN_VERIFY key. No ElastiCache Redis/Valkey cluster was returned. Use the existing TradeMate PostgreSQL rate-limiter adapter instead of adding Redis.
+- DII production startup remains deliberately blocked by the production guard until approved customer providers and release controls are configured. MTS production verification POST remains deliberately disabled with HTTP 503 under the no-persistence release policy. MTS non-production host qualification does not equal MTS production readiness.
+- Privacy/legal acceptance, provider agreements/DPAs, named operational ownership, recovery exercises, independent security assessment, and explicit production deployment/route activation authorizations remain outstanding.
+
+This roadmap is a launch control, not permission to merge, deploy, activate a provider, alter DNS/tunnels/Worker bindings, provision paid resources or process live identity evidence. DII and MTS remain separate release and activation decisions.
+
+
+## Non-production integration implementation update — 2026-12-06
+
+Code changes now add an explicit MTS staging entrypoint (`npm run start:staging`) guarded by `NODE_ENV=staging`, `METADUSK_VERIFICATION_STAGING_APPROVED=true`, and sandbox-only Smile ID configuration. The default `npm start` remains production-forced. The shared Cloudflare Worker also rejects encoded slash, backslash and NUL paths before DII/MTS routing, and strips DII browser cookies from MTS requests while preserving bearer authorization. Regression tests cover these shared-host boundaries.
+
+These changes are not yet deployed to the non-production host. Exact-head CI must pass before a staging rollout is considered; deployment still requires separate authorization.
+
+
+## Verification update — shared non-production integration code
+
+On code head `4e6b8574a0ac7e49e6cc13ab8b653fe0b184914c`, Verification platform CI run `47636098088` and GitHub-hosted staging smoke run `47636098061` both passed. CI includes the MTS production-image isolation checks and the new fail-closed staging image build/inspection, plus service tests, Identity Core tests, SDK/CLI, parser seccomp, SBOM and aggregate release gate.
+
+The new MTS staging entrypoint and shared-host Worker isolation changes are source-only and have not been rolled out to the existing non-production host. The next deployment action requires a separately approved non-production rollout using sandbox-only configuration. Production remains blocked by the independent provider, security, privacy/legal, operational and authorization gates.
+
+
+## Latest shared-host regression verification
+
+Code head `64743b0321d4efbf6f9594003f8c6243e21371ca` passed Verification platform CI run `47636349927` and GitHub-hosted staging smoke run `47636349702`. This revision includes the final MTS response-cookie and redirect-prefix isolation regressions in addition to the staging entrypoint and encoded-path protections. No live non-production host or Cloudflare configuration was changed.
+
+
+## Gate 2 implementation update — distributed rate limiter
+
+Added an explicit staging/test conformance command for the customer-owned account-security rate limiter. It verifies atomic concurrent subject/IP thresholds, provider health and fail-closed handling of unknown policy actions using synthetic subjects and TEST-NET addresses. Reports are redacted and the CLI refuses production execution or writes without explicit authorization.
+
+Verification platform CI run `47637639661` and GitHub-hosted staging smoke run `47637639517` passed on code head `b216a01f1c4e35fd00132bdf930140d30dc51ee5`. The conformance harness is implemented, but Gate 2 remains open until it is run against the actual selected customer-owned distributed limiter from separate processes/instances and outage/recovery evidence is reviewed. No backend deployment or provider activation occurred.
+
+
+## Gate 2 implementation update — identity and account security provider qualification
+
+Added staging/test-only commands `npm run conformance:identity-provider` and `npm run conformance:account-security`. The identity command loads a trusted customer provider and owner-only synthetic credential file only after production/write/tenant gates pass. The account-security command loads a trusted synthetic fixture module, requires tenant matching and session-revocation observation callbacks, and clears fixture tokens after execution. Both commands emit redacted reports and support optional provider/fixture cleanup.
+
+Exact code head `72c1848e41f9c512736dbb6905888507dba24617` passed Verification platform CI run `47638193870` and staging smoke run `47638198453`. These are conformance tooling implementations, not provider qualification results. Gate 2 remains blocked until the actual isolated customer identity and account-security providers are exercised, with multi-instance, restart, revocation and outage evidence reviewed.
+
+
+## Gate 2 implementation update — metadata/OAuth and signing provider CLI hardening
+
+The metadata/OAuth and signing-key provider conformance entrypoints now enforce their safety gates before importing customer-supplied modules. Metadata requires a reserved tenant, tenant-bound synthetic identity, dedicated conformance client and explicit write authorization. Signing requires a reserved tenant, an exactly matching synthetic key namespace, and explicit signing plus rotation authorization. Both close providers when supported and redact CLI errors.
+
+CLI isolation tests cover production refusal, missing authorization and invalid tenant/namespace values. This remains conformance tooling only: no customer metadata store or KMS/HSM provider has been selected or qualified. Exact-head workflow evidence is pending for the implementation revision; no deployment or provider activation occurred.
+
+## Gate 2 and Gate 3 implementation update — Access assertion and parser readiness
+
+The DII AWS workload OIDC boundary now rejects non-canonical or malformed Access JWTs, unexpected headers, missing subject/issued-at, invalid time claims and invalid RS256 signatures. The protected workload signing-key file is opened without following symlinks and must be owner-controlled, mode 0400/0600 and no larger than 16 KiB. MTS readiness now uses the same AF_UNIX socket ownership, mode and parent-directory trust validation as the actual parser request path.
+
+Exact code head 51429388625d205dd2567b4f9b047b2e02e58293 passed Verification platform CI run 47640816197 and staging smoke run 47640816193. The code was validated with synthetic fixtures and isolated CI, not against live Cloudflare Access or an actual MTS host. No deployment, provider activation or infrastructure mutation occurred. Production remains blocked by the real-provider, independent security, privacy/legal, operational and written-authorization gates.
+
+## Gate 2 and Gate 3 implementation update — independent limiter clients and MTS loader guard
+
+Rate-limiter qualification now requires two independent clients created by the customer provider factory, with concurrent operations sharing the same authority and passing atomic subject/IP thresholds. Separate in-memory stores fail. The CLI validates synthetic tenant/subject and absolute module path before provider import and closes both clients. The MTS no-persistence guard additionally rejects non-literal dynamic import/require and createRequire usage.
+
+Exact branch head 21dc7154290790b44ebc0c12fd51f12bea57f552 passed Verification platform CI run 47641353738 and staging smoke run 47641357575. True separate-process durability/restart/failover and real provider qualification remain open. No provider activation, backend deployment, infrastructure or secret mutation occurred.
+
+
+## Gate 2 implementation update — WebAuthn and process-restart qualification
+
+The delegated customer login flow now supports a customer-issued MFA challenge and TOTP/WebAuthn proof completion. The HTTP layer does not issue a session cookie before successful second-factor validation. Customer WebAuthn conformance tooling covers challenge expiry, tenant/subject binding, negative registration/assertion vectors, single-use concurrency, replay and session revocation. First-party recovery-code tests verify hashed one-time consumption.
+
+Rate-limiter conformance now runs separate OS processes against the same provider authority, then terminates and replaces a worker to test counter survival across process restart.
+
+Exact branch head 1a89cdda497c485011920a5af48151d125cb77be passed Verification platform CI 47643667783 and staging smoke 47643667775. These checks use synthetic fixtures and do not qualify real customer providers, host/region failover or backup/restore. Production remains blocked by real provider evidence, independent security assessment, privacy/legal acceptance, operational ownership and release authorization.
+
+
+## Gate 2 implementation update — recovery, account lifecycle and WebAuthn
+
+Delegated customer authentication now supports a provider-issued MFA challenge and TOTP, WebAuthn or recovery-code completion. Recovery codes are returned once after enrollment; the customer provider must store only one-way verifiers and consume codes atomically. The conformance runner tests verifier storage, tenant binding, concurrent consumption and replay.
+
+Delegated account lifecycle now has a customer-owned adapter for 30-day deletion scheduling, current-MFA confirmation, password+MFA cancellation and fresh-session issuance. The adapter validates tenant-bound identities, schedule interval, session timestamps and active identity, and revokes invalid sessions. Customer-provider ownership blockers, retention/finalization, revocation of old sessions/refresh tokens/grants and atomic cancellation still require actual provider evidence.
+
+Exact code head 8e7ba40251d89bbf9f2999052f3eb7605eef19ab passed Verification platform CI 47644892740 and staging smoke 47644892741. These are synthetic checks, not customer-provider qualification. Independent security review, privacy/legal acceptance, operational ownership, recovery exercises and written production authorization remain release blockers.
+
+
+## 2026-12-06 — TradeMate first-customer implementation checkpoint
+
+The user selected TradeMate as DII's first customer. This supersedes older instructions in this roadmap and provider runbooks that prohibited use of TradeMate infrastructure. The selected resource is the existing customer-owned **staging** database only; it is not a DII-owned database and is never available to MTS.
+
+Verified read-only AWS findings in eu-north-1:
+- RDS `trademate-db`: PostgreSQL 18.1, status `available`, private endpoint, encrypted storage, 20 GiB allocated, one-day backup retention and deletion protection enabled. The resource is tagged TradeMate/Staging.
+- TradeMate staging backend EC2 and MTS non-production EC2 are running; both SSM agents report online. No host command was executed.
+- Five KMS keys were listed and described. They are symmetric encryption keys; no `ECC_NIST_EDWARDS25519` / `SIGN_VERIFY` key was identified.
+- No ElastiCache cache cluster was returned. The customer-owned PostgreSQL limiter adapter is available, so Redis/Valkey is not a launch prerequisite for the TradeMate profile.
+
+Verified GitHub findings:
+- PR #141 is open, not draft and unmerged at this checkpoint; the then-current head was `54c71e37781f0d22409844eda3fb443540eccd6a`.
+- Exact-head Verification platform CI `47692617695` and Identity GitHub-hosted staging runtime smoke `47692617693` both passed.
+- No submitted PR reviews or inline review threads are recorded.
+
+Implementation completed in this candidate:
+- Added `npm run conformance:trademate-auth`, a staging/test-only conformance runner for the existing TradeMate customer authentication adapter. It requires a reserved `mdi-conformance-*` tenant, a synthetic `.invalid` email, explicit write authorization and protected credentials. It verifies TradeMate scrypt authentication, active/verified policy, session issuance, persistence, revocation and the MFA path when enabled. It revokes the synthetic session and emits a redacted report.
+- Added CLI safety tests proving production refusal and explicit-write-authorization requirements.
+- Updated the DII provider runbook and provider/authentication documentation to use TradeMate's existing customer-owned RDS, migration set 063/064/065 and dedicated `trademate_identity_login` / `trademate_identity` role model.
+- Documented PostgreSQL as the first-customer metadata and distributed rate-limit provider; no Redis service is to be provisioned for this integration.
+
+Still blocked (not inferred complete):
+- TradeMate database owner must confirm migrations 063/064/065 and role grants are applied on the isolated staging RDS. Repository presence of migrations is not proof of application.
+- DII staging workload-to-RDS private network reachability, TLS CA configuration and secret injection must be verified without exposing credentials.
+- Run the new authentication, metadata and rate-limiter conformance commands against the actual isolated staging database and retain redacted reports.
+- Provision/identify an approved Ed25519 KMS signing key and least-privilege workload role; existing symmetric encryption keys cannot be used for Ed25519 signing.
+- External OIDC issuer qualification, independent security/privacy/legal review, operational ownership, backup/restore and recovery exercises, and explicit production authorization remain separate launch gates.
+
+No database migration was applied, no AWS/Cloudflare resource or secret was changed, no host command was run, no deployment occurred, and no production environment was touched.
+
+
+### Additional network qualification finding — 2026-12-06
+
+Cloudflare's live tunnel configuration routes the DII identity service to `metadusk-dii-identity:8788`; the active `metadusk-identity-vpc` tunnel connectors originate from the MTS non-production EC2 host. AWS places that host in VPC `10.80.0.0/16`. TradeMate RDS resides in VPC `172.31.0.0/16`. The two VPCs have no peering connection or Transit Gateway attachment. The RDS security group accepts TCP 5432 only from the TradeMate backend security group. No DII/MTS-to-RDS route is currently established.
+
+This is a hard blocker for live TradeMate PostgreSQL conformance. The required change is a customer-approved private network path and a narrowly scoped security-group rule for the DII workload. No public RDS exposure, broad CIDR ingress, route-table change, peering connection or security-group change is authorized by this record.
+
+
+### Cloudflare and exact-head CI recheck — 2026-12-06
+
+- The live `metadusk-identity` Worker settings contain the distinct `DII_BACKEND` and `MTS_BACKEND` VPC service bindings.
+- Cloudflare reports both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels healthy, with four active connections each. The identity tunnel routes its DII email OIDC service to `metadusk-dii-identity:8788`; the TradeMate tunnel routes its API/feed origins to localhost ports 4000/3000.
+- The identity tunnel's active connector origin matches the MTS non-production EC2 host. This confirms the DII/MTS origin is in the MTS VPC; it does not establish a route to the separate TradeMate RDS VPC.
+- On exact PR head `dd61f056a7760731c49c8dee66a0e5ddd458ce28`, Verification platform CI run `47695851132` passed, including Identity Core tests, PostgreSQL integration tests, service tests/typecheck, SDK/CLI, container/parser isolation, both parser architectures, secret/dependency/SBOM checks and production-release-gate verification.
+- Identity GitHub-hosted staging runtime smoke run `47695851145` passed, including delegated runtime preflight, OIDC discovery/JWKS and synthetic login/session/revocation HTTP checks.
+- The new `conformance:trademate-auth` runner is covered by unit/CLI safety tests in CI; it has not been run against the actual TradeMate staging RDS because the private network path and live schema/role state remain blocked.
+
+These are non-production source and synthetic-CI results only. They do not qualify the live TradeMate database, external customer provider, AWS signing key or production release.
+
+
+### DII container egress isolation — 2026-12-06
+
+The current first-party DII Compose profile attaches the Identity service only to the internal Docker network `metadusk-dii-private`. The restricted `dii-email-egress` proxy is the only service attached to the separate external-egress network. This is intentional isolation, but it means the DII PostgreSQL client cannot directly reach TradeMate RDS even after an AWS VPC route and security-group rule are added.
+
+The remaining network implementation must preserve that boundary: provide a DII-only, destination-restricted database path to TradeMate staging RDS without attaching MTS to the database path and without granting DII unrestricted outbound internet access. This requires an explicit customer/owner-approved network design before changing the Compose topology or AWS networking. Do not weaken the existing internal-only DII/MTS service boundaries to make the database test pass.
+
+
+### TradeMate adapter defect correction and latest code verification — 2026-12-06
+
+- Fixed the TradeMate PostgreSQL metadata-store readiness query: its tenant-scoped query helper now has a matching $1 placeholder. The PostgreSQL test double now rejects non-placeholder parameter binding, and the regression test asserts the tenant binding.
+- Added the staging/test-only conformance:trademate-auth runner and CLI safety tests for the existing TradeMate authentication adapter. It requires explicit write authorization and reserved synthetic .invalid account data, exercises session issuance/verification/revocation and the MFA path when enabled, and redacts output.
+- Code head f14bda6f34b07b51db8dffaad59b84b5ddb49c70 passed Verification platform CI run 47696275294 and Identity staging runtime run 47696275370. Identity Core tests, PostgreSQL integration tests, the new CLI safety tests, OIDC discovery/JWKS smoke and synthetic login/session/revocation all passed.
+- The latest branch head e9f460b1d69c8bfcd38b79779afd1d295c2dd925 contains documentation-only network findings after that code head; Verification platform CI rerun 47696561318 was queued at the time of this record.
+- No live TradeMate RDS conformance has been run because the DII-to-RDS network path and DII-only database egress boundary remain unresolved.
+
+
+### Customer-mode deployment and KMS role boundary — 2026-12-06
+
+The repository has two distinct DII deployment profiles:
+- The generic delegated/customer profile uses `IDENTITY_AUTHORITY=customer`, `IDENTITY_PERSISTENCE=memory`, no automatic migrations, and customer-owned authentication/metadata adapters.
+- `docker-compose.metadusk.yml` is the separate first-party Metadusk-authority profile. It sets `IDENTITY_AUTHORITY=metadusk`, requires local PostgreSQL and automatic staging migrations, and runtime code rejects customer-owned authentication/metadata adapters in that mode.
+
+TradeMate's selected customer integration must use customer mode, not the first-party profile. Cloudflare's DII tunnel origin is named `metadusk-dii-identity:8788`, which matches the first-party Compose container name. This suggests a profile mismatch worth verifying, but does not prove which Compose file is active on the live host. No host command was run. Preserve the same hostname/route; do not start a conflicting container or switch profiles until the current service is inspected through an approved read-only operator path.
+
+The MTS non-production EC2 instance profile is attached to `MetaduskMTSNonProdSSMRole`. Its inspected permissions are limited to SSM core, the Smile ID sandbox secret, and the Cloudflare tunnel token parameter/decryption key. It has no KMS `Sign` permission. No Ed25519 KMS signing key was found. Do not add `kms:Sign` to the shared MTS role. The DII KMS signer needs a pre-provisioned, correctly tagged Ed25519 key and a DII-only temporary credential source; the KMS adapter supports container credential URIs and should have EC2 metadata fallback disabled until that source is available.
+
+These are non-production configuration/identity boundaries. No Compose profile was switched, no IAM policy/key was created or changed, and no host command or deployment was performed.
+
+
+### TradeMate lifecycle-state correction and final code-head validation — 2026-12-06
+
+TradeMate's existing users table permits `pending`, `active`, `suspended` and `closed` account states. The DII customer identity contract intentionally exposes active, suspended and closed identities; a pending account is now returned as not resolvable rather than causing an invalid-provider-record error. Regression coverage verifies all four states.
+
+Latest implementation code head: `9000dd4882355a3dfd3b947b1c216bb026d40572`.
+- Verification platform CI run `47697448211`: passed. Identity Core tests, PostgreSQL integration, customer-auth CLI safety tests, pending/active/suspended/closed lifecycle tests, MTS isolated runtime, Compose, SDK/CLI, both parser architectures, secret/dependency/SBOM and production release-gate checks all passed.
+- Identity GitHub-hosted staging runtime smoke run `47697448187`: passed, including first-party PostgreSQL account-security integration and synthetic provider/OIDC/JWKS/authentication/session/revocation checks.
+- No live TradeMate RDS conformance has been run. The separate-VPC route, DII-only database egress, live migrations/roles, KMS Ed25519 key and DII-only KMS credential source remain outstanding.
+
+
+### TradeMate staging network and KMS provisioning — 2026-12-06
+
+Approved non-production AWS changes completed:
+- Created and accepted VPC peering `pcx-09061511f52e66112` between the DII/MTS host VPC (`10.80.0.0/16`) and TradeMate staging RDS VPC (`172.31.0.0/16`); enabled DNS resolution in both directions.
+- Added the DII host subnet route to the TradeMate VPC and the return route only to the DII host subnet `10.80.1.0/24`.
+- Added TCP 5432 egress from the DII/MTS host security group to the TradeMate VPC and RDS ingress from the DII host private IP `10.80.1.64/32`. No public RDS ingress or production network changes.
+- Provisioned two enabled `ECC_NIST_EDWARDS25519` `SIGN_VERIFY` KMS keys for tenant/namespace `trademate-staging`, tagged for `identity-signing`.
+- Created `MetaduskDIITradeMateKmsSignerRole` with OIDC trust restricted to the existing non-production DII issuer, audience `sts.amazonaws.com`, and subject `metadusk-dii-identity`. Its inline policy allows only DescribeKey, GetPublicKey, ListResourceTags and Sign on those two keys; Sign is restricted to `ED25519_SHA_512`. The MTS EC2 role was not changed.
+
+The DII-only egress implementation is being added to the existing PR #141 branch: DII remains on internal networks; only the fixed-destination database/STS proxy is attached to a separate egress bridge. The proxy does not accept arbitrary destinations and MTS/email relay are not attached to the database network. The customer Compose profile has not yet been deployed.
+
+Remaining customer-side tasks: verify/apply TradeMate migrations 063–065 using the TradeMate migration process; verify/create the restricted `trademate_identity_login` credential and role grants; create a secret containing only that DII login URL and the TradeMate TOTP key; install the RDS CA bundle; deploy the customer Compose profile in non-production; run actual authentication, metadata and rate-limiter conformance against the live staging RDS. No DB migrations, role/password changes, secret values or service deployments have been made.
+
+
+### TradeMate DII customer secret provisioning — 2026-12-06
+
+- Created the customer-owned placeholder secret `trademate/staging/dii-identity` (currently `{}`, no credentials yet).
+- Created DII-only role `MetaduskDIITradeMateCustomerSecretReaderRole`, trusted to the existing DII OIDC issuer/audience/subject and granted only `secretsmanager:GetSecretValue` on that exact secret.
+- Added `secretsmanager:PutSecretValue` on the exact secret to the existing TradeMate staging publish role; no broader secret access added.
+- TradeMate PR #391 is merged to main at `9a780cace72897368612cb5505377ec885634324`. Its protected staging credential workflow now sets/verifies the dedicated `trademate_identity_login` password and writes only the DII database URL plus TOTP encryption key into the dedicated secret. It has not been manually dispatched.
+- Added `install-trademate-customer-env.mjs`: on the DII host it uses the DII OIDC key to assume the read-only secret role, fetches the one secret, validates the fixed proxy/database/user/TOTP constraints, and atomically writes a root-only env file. It does not print or persist temporary AWS credentials.
+- No database password was set, no secret value was written, and no customer Compose deployment occurred.
+
+
+### Final staging checkpoint — 2026-12-06
+
+TradeMate PR #391 is merged to main at `9a780cace72897368612cb5505377ec885634324`. The workflow code now sets and verifies the DII customer login credential and populates the dedicated secret. The lockfile also patches `cross-spawn` 7.1.0 to 7.1.2 and `minimatch` 11.0.9 to 11.0.10; the PR-head security scan and required CI passed. The ten required checks on the post-merge main SHA are currently running. Protected workflow sequence remains: role bootstrap, migrator/DII credential setup, then database migrations.
+
+The empty placeholder secret ARN is `arn:aws:secretsmanager:eu-north-1:661406600284:secret:trademate/staging/dii-identity-uggRYP`; DII-only reader role ARN is `arn:aws:iam::661406600284:role/MetaduskDIITradeMateCustomerSecretReaderRole`. The secret is not yet populated.
+
+Latest Cloudflare read-only status: the `metadusk-identity` Worker retains separate `DII_BACKEND` and `MTS_BACKEND` bindings; both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels are healthy with one current connection each. DII OIDC metadata/JWKS and token routes continue to resolve to `metadusk-dii-identity:8788`.
+
+No DB roles/passwords, migrations, secret values, or service deployment/cutover have been applied.
+
+
+### DII host secret-sync runtime — 2026-12-06
+
+Installed official Node v24.22.1 Linux x64 on the non-production DII host after verifying the vendor SHA-256. It is available at `/opt/node24/bin/node` and `/usr/local/bin/node-24`; AWS CLI v2.38.0 is already installed. No default system `node` symlink was created. The root-only secret sync script can be invoked after the updated source is present in the V2 checkout. The script has not been run because the DII customer secret is still empty.

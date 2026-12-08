@@ -86,6 +86,10 @@ function decodeCustomerIdentityId(identityId, expectedTenantId) {
   return { tenantId, subject };
 }
 
+export function customerIdentitySubject(identityId, tenantId) {
+  return decodeCustomerIdentityId(identityId, tenantId)?.subject ?? null;
+}
+
 function publicIdentity(record, tenantId) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) {
     throw fail('Customer identity provider returned an invalid identity.', 'INVALID_CUSTOMER_IDENTITY');
@@ -129,7 +133,7 @@ function validVerifiedSession(result) {
  * Password verification, account records and session persistence stay with the integrator.
  * Metadusk Identity only receives a customer-issued session token and approved public claims.
  */
-export function createCustomerIdentityServices({ provider, tenantId }) {
+export function createCustomerIdentityServices({ provider, tenantId, accountSecurityService = null, accountDeletionService = null }) {
   if (typeof tenantId !== 'string' || !TENANT_PATTERN.test(tenantId)) {
     throw new TypeError('A valid customer tenant identifier is required.');
   }
@@ -169,12 +173,21 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
     },
   };
 
-  const healthCheck = async () => typeof provider.healthCheck !== 'function' || (await provider.healthCheck(context)) === true;
+  const healthCheck = async () => typeof provider.healthCheck === 'function' && (await provider.healthCheck(context)) === true;
 
   const authenticationService = {
     async login(credentials, requestContext = {}) {
       const rawResult = await providerCall(() => provider.authenticate(credentials, { ...context, request: requestContext }));
       if (rawResult === null) throw fail('Customer identity could not be authenticated.', 'INVALID_CREDENTIALS');
+      if (rawResult?.mfaRequired === true) {
+        if (!accountSecurityService || typeof accountSecurityService.completeMfaLogin !== 'function' ||
+            accountSecurityService.capabilities?.completeMfaLogin !== true ||
+            typeof rawResult.challengeToken !== 'string' || !SESSION_TOKEN_PATTERN.test(rawResult.challengeToken) ||
+            !Number.isInteger(rawResult.expiresIn) || rawResult.expiresIn < 30 || rawResult.expiresIn > 600) {
+          throw fail('Customer identity provider returned an invalid MFA challenge.', 'INVALID_CUSTOMER_MFA_CHALLENGE');
+        }
+        return { mfaRequired: true, challengeToken: rawResult.challengeToken, expiresIn: rawResult.expiresIn };
+      }
       let result;
       try {
         result = validSession(rawResult);
@@ -209,7 +222,7 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
         try { await provider.revokeSession(token, context); } catch {}
         return null;
       }
-      const identityRecord = await providerCall(() => provider.getIdentity(result.subject, context));
+      const identityRecord = result.identity ?? await providerCall(() => provider.getIdentity(result.subject, context));
       if (!identityRecord || identityRecord.subject !== result.subject || identityRecord.status !== 'active') {
         try { await provider.revokeSession(token, context); } catch {}
         return null;
@@ -219,6 +232,28 @@ export function createCustomerIdentityServices({ provider, tenantId }) {
         authTime: result.authTime,
         expiresAt: result.expiresAt,
       };
+    },
+    async cancelPendingDeletion(input) {
+      if (!accountDeletionService || typeof accountDeletionService.cancelPendingDeletion !== 'function') {
+        throw Object.assign(fail('Customer account-deletion recovery is not configured.', 'CAPABILITY_NOT_CONFIGURED'), { status: 501 });
+      }
+      return accountDeletionService.cancelPendingDeletion(input);
+    },
+    async completeMfaLogin(input, requestContext = {}) {
+      const challengeToken = input?.challengeToken;
+      const method = input?.method ?? 'totp';
+      const proof = input?.response ?? input?.code;
+      if (!accountSecurityService || typeof accountSecurityService.completeMfaLogin !== 'function') {
+        throw Object.assign(fail('Customer MFA login is not configured.', 'CAPABILITY_NOT_CONFIGURED'), { status: 501 });
+      }
+      const result = await accountSecurityService.completeMfaLogin(challengeToken, proof, method, requestContext);
+      if (!result) return null;
+      const identity = await identityService.getById(result.identity.id);
+      if (!identity || identity.status !== 'active') {
+        try { await provider.revokeSession(result.token, context); } catch {}
+        return null;
+      }
+      return { ...result, identity };
     },
     async logout(token, requestContext = {}) {
       if (typeof token !== 'string' || !SESSION_TOKEN_PATTERN.test(token)) return false;

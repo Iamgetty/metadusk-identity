@@ -3,6 +3,7 @@ import type {
   VerificationCheckResult,
   VerificationKind,
 } from './contracts.js';
+import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 
 export interface ProviderCapabilities {
   countryCodes: readonly string[];
@@ -16,6 +17,18 @@ export interface ProviderVerificationContext {
   requestedAt: string;
 }
 
+/** Request-scoped callback material passed only to an internal async adapter. */
+export interface ProviderAsyncSubmissionContext extends ProviderVerificationContext {
+  callback: {
+    correlationId: string;
+    stateEncryptionKey: Uint8Array;
+    mtsCallbackBaseUrl: string;
+    allowedMtsCallbackHosts: readonly string[];
+    tenantCallbackRegistry: TenantCallbackRegistry;
+    expiresAt: number;
+  };
+}
+
 /** Safe signal that submitted evidence is malformed or unsupported. */
 export class ProviderEvidenceValidationError extends Error {
   constructor() {
@@ -23,6 +36,10 @@ export class ProviderEvidenceValidationError extends Error {
     this.name = 'ProviderEvidenceValidationError';
   }
 }
+
+export type ProviderAdapterCheckResult = Omit<VerificationCheckResult, 'source'> & {
+  source: { provider: string };
+};
 
 export interface ProviderAdapter {
   readonly key: string;
@@ -40,7 +57,14 @@ export interface ProviderAdapter {
     request: CreateVerificationRequest,
     context: ProviderVerificationContext,
     signal?: AbortSignal,
-  ): Promise<VerificationCheckResult>;
+  ): Promise<ProviderAdapterCheckResult>;
+
+  /** Optional asynchronous submission path; it returns no provider identifiers or payloads. */
+  submitAsync?(
+    request: CreateVerificationRequest,
+    context: ProviderAsyncSubmissionContext,
+    signal?: AbortSignal,
+  ): Promise<void>;
 }
 
 /**
@@ -50,7 +74,7 @@ export interface ProviderAdapter {
  * log, trace, cache or retain raw identity documents, biometrics, national
  * identifiers, credentials or provider payloads. Do not retain request or
  * response object references after verify() settles. Implementations must honor
- * the supplied AbortSignal for both validation and verification; a timeout is
+ * the supplied AbortSignal for validation, synchronous verification and asynchronous job submission; a timeout is
  * enforced by the service, but an adapter that ignores cancellation may continue
  * its own underlying work. The service clears
  * writable references as defense-in-depth; that is not a substitute for this

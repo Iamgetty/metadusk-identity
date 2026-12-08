@@ -1,0 +1,218 @@
+services:
+  staging-bootstrap:
+    image: node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+    container_name: metadusk-dii-staging-bootstrap
+    user: "1000:1000"
+    environment:
+      NODE_ENV: staging
+    command:
+      - node
+      - /bootstrap/bootstrap-staging-secrets.mjs
+    network_mode: none
+    volumes:
+      - ./staging/bootstrap-staging-secrets.mjs:/bootstrap/bootstrap-staging-secrets.mjs:ro
+      - /var/lib/metadusk-identity:/secrets:rw
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
+
+  identity-db:
+    image: postgres:17-alpine
+    container_name: metadusk-dii-postgres
+    environment:
+      POSTGRES_USER: dii_staging
+      POSTGRES_DB: metadusk_identity
+      POSTGRES_PASSWORD_FILE: /run/metadusk-secrets/db-password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - work_mem=2MB
+      - -c
+      - log_statement=none
+    volumes:
+      - metadusk_identity_pgdata:/var/lib/postgresql/data
+      - /var/lib/metadusk-identity:/run/metadusk-secrets:ro
+    depends_on:
+      staging-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - identity-private
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    container_name: metadusk-dii-mailpit
+    environment:
+      MP_MAX_MESSAGES: "200"
+      MP_DATABASE: /tmp/mailpit.db
+    networks:
+      - identity-private
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  dii-email-egress:
+    image: node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+    container_name: metadusk-dii-email-egress
+    user: "1000:1000"
+    command:
+      - node
+      - /proxy/email-egress-proxy.mjs
+    volumes:
+      - ./staging/email-egress-proxy.mjs:/proxy/email-egress-proxy.mjs:ro
+    networks:
+      identity-private: {}
+      identity-egress:
+        gw_priority: 1
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+  identity:
+    build:
+      context: ..
+      dockerfile: Dockerfile.metadusk
+    image: metadusk-identity-first-party:staging
+    container_name: metadusk-dii-identity
+    env_file:
+      - /etc/metadusk-identity/identity.env
+    environment:
+      NODE_ENV: staging
+      IDENTITY_AUTHORITY: metadusk
+      IDENTITY_PERSISTENCE: postgres
+      IDENTITY_AUTO_MIGRATE: "true"
+      IDENTITY_POSTGRES_SSL: "false"
+      IDENTITY_SELF_HOSTED_NETWORK_MODE: container
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: "true"
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /opt/metadusk-identity-staging/signing-key-provider.mjs
+      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /opt/metadusk-identity-staging/account-security-rate-limiter.mjs
+      IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: /app/src/cloudflare-email-delivery-provider.mjs
+      IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE: /var/lib/metadusk-identity/signing-key.pem
+      IDENTITY_STAGING_SMTP_HOST: mailpit
+      IDENTITY_STAGING_SMTP_PORT: "1025"
+      HOST: 0.0.0.0
+      PORT: 8788
+      NODE_OPTIONS: --max-old-space-size=384
+    depends_on:
+      staging-bootstrap:
+        condition: service_completed_successfully
+      identity-db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      dii-email-egress:
+        condition: service_healthy
+    networks:
+      - identity-private
+    volumes:
+      - ./staging:/opt/metadusk-identity-staging:ro
+      - /var/lib/metadusk-identity:/var/lib/metadusk-identity:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
+      core: 0
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  identity-private:
+    name: metadusk-dii-private
+    internal: true
+  identity-egress:
+    name: metadusk-dii-egress
+    driver: bridge
+
+volumes:
+  metadusk_identity_pgdata:
+    name: metadusk-dii-postgres-data

@@ -3,6 +3,7 @@ import { createSyntheticPdf } from './synthetic-pdf.mjs';
 import assert from 'node:assert/strict';
 import { executeStatelessVerification } from '../dist/stateless-verification.js';
 import { CoverageUnavailableError } from '../dist/country-coverage.js';
+import { AsyncCallbackUnavailableError } from '../dist/provider-execution.js';
 import { VerificationRequestValidationError } from '../dist/request-validation.js';
 import { createSyntheticMrzPng } from './synthetic-mrz-png.mjs';
 import { createSyntheticJpeg } from './synthetic-jpeg.mjs';
@@ -49,6 +50,65 @@ function setup(verify = async () => ({
   return { adapter, calls: () => calls };
 }
 
+test('submits async-capable adapters using trusted tenant callback configuration and returns accepted only', async () => {
+  const { adapter, calls } = setup();
+  let submittedContext;
+  adapter.submitAsync = async (_request, context) => { submittedContext = context; };
+  request.correlationId = 'opaque-customer-attempt-789';
+  const tenantCallbackRegistry = {
+    'tenant-1': {
+      callbackUrl: 'https://hooks.customer.example/events',
+      callbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
+      allowedHosts: ['hooks.customer.example'],
+    },
+  };
+  const result = await executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'kyc', request,
+    registry: coverage, adapters: [adapter], now: () => new Date(fixed),
+    asyncCallback: {
+      stateEncryptionKey: Buffer.alloc(32, 4),
+      mtsCallbackBaseUrl: 'https://mts.example.com',
+      allowedMtsCallbackHosts: ['mts.example.com'],
+      tenantCallbackRegistry,
+      expiresAt: fixed.getTime() + 60_000,
+    },
+  });
+  assert.equal(result.status, 'accepted');
+  assert.equal(result.outcome, undefined);
+  assert.deepEqual(result.checks, []);
+  assert.equal(calls(), 0, 'the synchronous adapter method must not run');
+  assert.equal(submittedContext.tenantId, 'tenant-1');
+  assert.equal(submittedContext.callback.correlationId, 'opaque-customer-attempt-789');
+  assert.equal(submittedContext.callback.tenantCallbackRegistry, tenantCallbackRegistry);
+  assert.equal(JSON.stringify(result).includes('approved-ng-kyc'), false);
+  assert.equal(JSON.stringify(result).includes('customer-webhook-secret'), false);
+});
+
+test('async adapters fail closed when callback configuration or customer correlation is missing', async () => {
+  const { adapter, calls } = setup();
+  adapter.submitAsync = async () => { throw new Error('must not submit'); };
+  request.correlationId = 'opaque-customer-attempt-789';
+  await assert.rejects(() => executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'kyc', request,
+    registry: coverage, adapters: [adapter], now: () => new Date(fixed),
+  }), AsyncCallbackUnavailableError);
+  assert.equal(calls(), 0);
+
+  request.correlationId = undefined;
+  await assert.rejects(() => executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'kyc', request,
+    registry: coverage, adapters: [adapter], now: () => new Date(fixed),
+    asyncCallback: {
+      stateEncryptionKey: Buffer.alloc(32, 4),
+      mtsCallbackBaseUrl: 'https://mts.example.com',
+      allowedMtsCallbackHosts: ['mts.example.com'],
+      tenantCallbackRegistry: {},
+      expiresAt: fixed.getTime() + 60_000,
+    },
+  }), VerificationRequestValidationError);
+  assert.equal(calls(), 0);
+});
+
 test('selects a later approved adapter when the first lacks the requested kind', async () => {
   const first = setup().adapter;
   first.adapterKey = 'first';
@@ -68,7 +128,7 @@ test('selects a later approved adapter when the first lacks the requested kind',
     tenantId: 'tenant-1', productId: 'kyc', request,
     registry, adapters: [first, second], now: () => new Date(fixed),
   });
-  assert.equal(result.checks[0].source.provider, 'second');
+  assert.equal(result.checks[0].source.provider, 'metadusk-identity');
 });
 
 test('executes one approved verification in memory and returns a normalized result without subject evidence', async () => {
@@ -88,7 +148,8 @@ test('executes one approved verification in memory and returns a normalized resu
   assert.equal(result.outcome, 'verified');
   assert.equal(result.countryCode, 'NG');
   assert.equal(result.policyVersion, 'ng-kyc-v1');
-  assert.equal(result.checks[0].source.provider, 'approved-ng-kyc');
+  assert.equal(result.checks[0].source.provider, 'metadusk-identity');
+  assert.equal(JSON.stringify(result).includes('approved-ng-kyc'), false);
   assert.equal('reference' in result.checks[0].source, false);
   assert.equal(JSON.stringify(result).includes('integrator-customer-reference'), false);
   assert.equal(JSON.stringify(result).includes('must-not-escape'), false);
@@ -226,4 +287,81 @@ test('clears provider-retained request objects when provider execution fails', a
   assert.ok(retainedRequest);
   assert.equal(retainedRequest.subject.reference, '');
   assert.equal(retainedRequest.evidence[0].data, '');
+});
+
+
+test('cross-border Travel Rule requires live origin and destination routes on the same adapter', async () => {
+  const transactionRequest = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+      originCountry: 'NG', destinationCountry: 'GH',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  const entries = ['NG', 'GH'].map(countryCode => ({
+    countryCode, productId: 'travel-rule', status: 'live',
+    supportedSubjectTypes: ['transaction'], assuranceLevels: ['standard'],
+    approvedAdapterKeys: ['approved-cross-border-travel'], policyVersion: countryCode.toLowerCase() + '-travel-v1',
+    effectiveFrom: '2026-01-01T00:00:00.000Z', reviewedAt: '2026-11-01T00:00:00.000Z', approvals,
+  }));
+  const adapter = {
+    adapterKey: 'approved-cross-border-travel', countryCodes: ['NG', 'GH'],
+    productIds: ['travel-rule'], assuranceLevels: ['standard'], status: 'enabled',
+    key: 'approved-cross-border-travel',
+    capabilities: { countryCodes: ['NG', 'GH'], verificationKinds: ['travel_rule'] },
+    validateEvidence: async () => {},
+    async verify() {
+      return { check: 'travel_rule', outcome: 'verified', reasonCodes: ['TRAVEL_RULE_DATA_COMPLETE'],
+        checkedAt: '2026-11-29T10:00:01.000Z', source: { provider: 'approved-cross-border-travel' } };
+    },
+  };
+  const result = await executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'travel-rule', request: transactionRequest,
+    registry: { version: 'cross-border-v1', entries }, adapters: [adapter], now: () => new Date(fixed),
+  });
+  assert.equal(result.policyVersion, 'ng-travel-v1+gh-travel-v1');
+  assert.equal(result.outcome, 'verified');
+});
+
+test('cross-border Travel Rule fails closed when destination approval is absent or adapter differs', async () => {
+  const transactionRequest = {
+    kind: 'travel_rule', countryCode: 'NG',
+    subject: { reference: 'transaction-ref-01', type: 'transaction' },
+    consent: { captured: true, capturedAt: '2026-11-29T09:59:00.000Z', noticeVersion: 'notice-v1' },
+    evidence: [],
+    transaction: {
+      assetCode: 'USDC', assetType: 'virtual_asset', amount: '1250.50',
+      originCountry: 'NG', destinationCountry: 'GH',
+      originatorReference: 'originator-ref-01', beneficiaryReference: 'beneficiary-ref-01',
+    },
+  };
+  const origin = {
+    countryCode: 'NG', productId: 'travel-rule', status: 'live',
+    supportedSubjectTypes: ['transaction'], assuranceLevels: ['standard'],
+    approvedAdapterKeys: ['origin-adapter'], policyVersion: 'ng-v1',
+    effectiveFrom: '2026-01-01T00:00:00.000Z', reviewedAt: '2026-11-01T00:00:00.000Z', approvals,
+  };
+  const adapter = {
+    adapterKey: 'origin-adapter', countryCodes: ['NG'], productIds: ['travel-rule'],
+    assuranceLevels: ['standard'], status: 'enabled', key: 'origin-adapter',
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['travel_rule'] },
+    validateEvidence: async () => {},
+    async verify() { throw new Error('must not run'); },
+  };
+  await assert.rejects(() => executeStatelessVerification({
+    tenantId: 'tenant-1', productId: 'travel-rule', request: transactionRequest,
+    registry: { version: 'origin-only', entries: [origin] }, adapters: [adapter], now: () => new Date(fixed),
+  }), CoverageUnavailableError);
+});
+
+
+test('provider execution fails closed when the runtime adapter key differs from the approved route key',async()=>{
+ const configured=setup(),registry=structuredClone(coverage);
+ configured.adapter.key='unapproved-provider-alias';
+ await assert.rejects(executeStatelessVerification({tenantId:'tenant-a',request,productId:'kyc',registry,adapters:[configured.adapter],now:()=>fixed}),CoverageUnavailableError);
+ assert.equal(configured.calls(),0);
 });

@@ -1,6 +1,6 @@
 # Passport NFC capture contract
 
-MCS Security accepts an optional first-party ICAO 9303 passport-chip bundle on an individual KYC request. The mobile application is responsible for NFC transport (including BAC/PACE access control and chip-file reading); MCS Security owns validation, passive-authenticity verification, policy and normalized outcomes.
+Metadusk Trust Services (MTS) accepts an optional first-party ICAO 9303 passport-chip bundle on an individual KYC request. The mobile application is responsible for NFC transport (including BAC/PACE access control and chip-file reading); Metadusk Trust Services (MTS) owns validation, passive-authenticity verification, policy and normalized outcomes.
 
 ## Request shape
 
@@ -40,11 +40,11 @@ Add `passportChip` to the existing `POST /v1/products/kyc/verifications` JSON re
 1. Obtain explicit user consent before NFC access and show the purpose of the read.
 2. Read the passport MRZ and use the required access-control protocol locally (BAC or PACE as supported by the document and reader library).
 3. Read EF.SOD and the selected EF.DG files without changing their bytes.
-4. Send the raw file bytes in the envelope above over authenticated TLS to MCS Security.
+4. Send the raw file bytes in the envelope above over authenticated TLS to Metadusk Trust Services (MTS).
 5. Do not persist chip files, MRZ access keys, CAN/PIN material, parsed identity fields or chip-read diagnostics in app storage, analytics or crash reports.
 6. Clear temporary buffers and abandon the operation when the user cancels or the request is aborted.
 
-The mobile app must never send BAC/PACE secrets, MRZ-derived access keys, CAN, PIN, or cryptographic session keys to MCS Security. Those are used only by the local NFC reader to access the chip.
+The mobile app must never send BAC/PACE secrets, MRZ-derived access keys, CAN, PIN, or cryptographic session keys to Metadusk Trust Services (MTS). Those are used only by the local NFC reader to access the chip.
 
 ## Current implementation boundary
 

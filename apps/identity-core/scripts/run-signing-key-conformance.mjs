@@ -1,6 +1,8 @@
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { resolve, isAbsolute } from 'node:path';
 import { runSigningKeyProviderConformance } from '../src/signing-key-provider-conformance.mjs';
+
+const TENANT_PATTERN = /^mdi-conformance-[a-z0-9][a-z0-9-]{0,80}$/;
 
 async function main() {
   if (!['staging', 'test'].includes(process.env.NODE_ENV)) {
@@ -11,23 +13,31 @@ async function main() {
     throw new Error('Explicit isolated test-key signing and rotation authorization is required.');
   }
   const modulePath = process.env.IDENTITY_SIGNING_KEY_PROVIDER_MODULE;
-  if (!modulePath) throw new Error('A trusted signing-key provider module is required.');
-  const loaded = await import(pathToFileURL(resolve(modulePath)).href);
-  const factory = loaded.createSigningKeyProvider ?? loaded.default;
-  if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider() or a default factory.');
-  const provider = await factory({ env: process.env });
-  const report = await runSigningKeyProviderConformance({
-    provider,
-    allowTestSigning: true,
-    allowTestRotation: true,
-    requireHealthCheck: true,
-    requireRotation: true,
-  });
-  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
-  if (!report.passed) process.exitCode = 1;
+  const tenantId = process.env.IDENTITY_CONFORMANCE_TENANT_ID;
+  const keyNamespace = process.env.IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE;
+  if (!modulePath || !isAbsolute(modulePath) || !tenantId || !keyNamespace ||
+      !TENANT_PATTERN.test(tenantId) || keyNamespace !== tenantId) {
+    throw new Error('A trusted absolute provider module path and matching reserved synthetic tenant/key namespace are required.');
+  }
+  let provider;
+  try {
+    const loaded = await import(pathToFileURL(resolve(modulePath)).href);
+    const factory = loaded.createSigningKeyProvider ?? loaded.default;
+    if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider() or a default factory.');
+    provider = await factory({ tenantId, keyNamespace, env: process.env });
+    const report = await runSigningKeyProviderConformance({
+      provider, allowTestSigning: true, allowTestRotation: true, requireHealthCheck: true, requireRotation: true,
+    });
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    if (!report.passed) process.exitCode = 1;
+  } finally {
+    if (typeof provider?.close === 'function') {
+      try { await provider.close(); } catch { process.exitCode = 1; }
+    }
+  }
 }
 
 main().catch(() => {
-  process.stderr.write('Signing-key provider conformance failed. Verify isolated test-key configuration and inspect the redacted report.\n');
+  process.stderr.write('Signing-key provider conformance failed. Verify isolated synthetic key configuration and inspect the redacted report.\n');
   process.exitCode = 1;
 });

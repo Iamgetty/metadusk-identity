@@ -23,7 +23,7 @@ function appendAndWipe(current: Buffer, chunk: Buffer): Buffer {
 }
 
 /** Verify the configured parser socket is a private, owner-controlled AF_UNIX endpoint. */
-function isTrustedParserSocket(socketPath: string): boolean {
+export function isTrustedParserSocket(socketPath: string): boolean {
   try {
     const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
     if (uid < 0) return false;
@@ -120,11 +120,11 @@ function validateEvidenceViaSocket(
 /**
  * Run structural evidence checks in a disposable OS process. Only media type
  * and base64 evidence bytes cross IPC; subject, consent and tenant context do not.
- * Production must use METADUSK_PARSER_SOCKET, backed by the systemd Accept=yes
- * socket/template units: each connection receives its own parser process,
- * no-network namespace and cgroup. The native launcher applies CPU, descriptor,
- * file-growth and core-dump limits plus seccomp. Inline child mode is test/dev
- * only; production fails closed if the isolated socket is not configured.
+ * Production must use METADUSK_PARSER_SOCKET, backed by the bounded tmpfs
+ * volume shared with the isolated parser sidecar. The parser container has no
+ * network namespace access; the native launcher applies per-request CPU,
+ * descriptor, file-growth and core-dump limits plus seccomp. Inline child mode
+ * is test/dev only; production fails closed if the isolated socket is not configured.
  */
 export function validateEvidenceInIsolatedProcess(
   evidence: readonly VerificationEvidence[],
@@ -155,9 +155,8 @@ export function validateEvidenceInIsolatedProcess(
     }
     return validateEvidenceViaSocket(payload, parserSocket, signal, timeoutMs);
   }
-  // Production must use the systemd socket-activated parser service, which
-  // places each request in its own no-network namespace and cgroup. Inline
-  // child mode is reserved for CI smoke tests and local development.
+  // Production must use the isolated parser sidecar. Inline child mode is
+  // reserved for CI smoke tests and local development.
   if (process.env.NODE_ENV === 'production') {
     payload.fill(0);
     activeParserProcesses -= 1;

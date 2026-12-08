@@ -30,7 +30,16 @@ export async function verifyPassword(password, encoded) {
   let saltPart;
   let hashPart;
   let options;
-  if (parts.length === 3 && parts[0] === 'scrypt') {
+  let encoding = 'base64url';
+  if (parts.length === 6 && parts[0] === 'scrypt' &&
+      parts[1] === String(OPTIONS.N) && parts[2] === String(OPTIONS.r) &&
+      parts[3] === String(OPTIONS.p) && /^[0-9a-f]{32}$/i.test(parts[4]) &&
+      /^[0-9a-f]{128}$/i.test(parts[5])) {
+    // Compatibility with customer-owned scrypt hashes using hex salt/key encoding.
+    [, , , , saltPart, hashPart] = parts;
+    options = OPTIONS;
+    encoding = 'hex';
+  } else if (parts.length === 3 && parts[0] === 'scrypt') {
     // Backward compatibility for hashes written before parameters were versioned.
     [, saltPart, hashPart] = parts;
     options = LEGACY_OPTIONS;
@@ -47,10 +56,12 @@ export async function verifyPassword(password, encoded) {
   let expected;
   let actual;
   try {
-    salt = Buffer.from(saltPart, 'base64url');
-    expected = Buffer.from(hashPart, 'base64url');
+    salt = Buffer.from(saltPart, encoding);
+    expected = Buffer.from(hashPart, encoding);
     if (salt.length !== 16 || expected.length !== KEY_LENGTH ||
-        salt.toString('base64url') !== saltPart || expected.toString('base64url') !== hashPart) return false;
+        (encoding === 'hex'
+          ? salt.toString('hex') !== saltPart.toLowerCase() || expected.toString('hex') !== hashPart.toLowerCase()
+          : salt.toString('base64url') !== saltPart || expected.toString('base64url') !== hashPart)) return false;
     actual = Buffer.from(await scrypt(password, salt, KEY_LENGTH, options));
     return timingSafeEqual(actual, expected);
   } catch {

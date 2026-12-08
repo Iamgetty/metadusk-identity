@@ -28,6 +28,14 @@ test('shutdown still releases the pool if HTTP close reports an error', async ()
   assert.equal(poolEnded, true);
 });
 
+test('graceful shutdown closes customer-owned adapter pools after the HTTP listener', async () => {
+  const calls = [];
+  const server = { listening: true, close(callback) { calls.push('server'); this.listening = false; callback(); } };
+  const customerAdapter = async () => { calls.push('customer-adapter'); };
+  await createGracefulShutdown({ server, closeDependencies: [customerAdapter] })();
+  assert.deepEqual(calls, ['server', 'customer-adapter']);
+});
+
 test('shutdown accepts a runtime without a database pool', async () => {
   const server = { listening: false, close() { throw new Error('must not close an inactive listener'); } };
   await createGracefulShutdown({ server })();
@@ -36,6 +44,7 @@ test('shutdown accepts a runtime without a database pool', async () => {
 test('shutdown rejects invalid runtime dependencies', () => {
   assert.throws(() => createGracefulShutdown({ server: {} }), /HTTP server/);
   assert.throws(() => createGracefulShutdown({ server: { close() {} }, pool: {} }), /pool/);
+  assert.throws(() => createGracefulShutdown({ server: { close() {} }, closeDependencies: [true] }), /close functions/);
 });
 
 
@@ -44,4 +53,27 @@ test('startup error classification never returns provider messages or unsafe cod
   assert.equal(safeStartupErrorCode(new Error('database password=secret')), 'STARTUP_FAILED');
   assert.equal(safeStartupErrorCode(Object.assign(new Error('hidden details'), { code: 'ERR_MODULE_NOT_FOUND' })), 'ERR_MODULE_NOT_FOUND');
   assert.equal(safeStartupErrorCode({ code: 'password=secret' }), 'STARTUP_FAILED');
+});
+
+
+test('shutdown forces remaining HTTP connections closed after the bounded drain', async () => {
+  let forced = 0;
+  let poolEnded = false;
+  const server = {
+    listening: true,
+    close(callback) { this.callback = callback; this.listening = false; },
+    closeIdleConnections() { this.idleClosed = true; },
+    closeAllConnections() { forced++; this.callback(); },
+  };
+  const pool = { async end() { poolEnded = true; } };
+  await createGracefulShutdown({ server, pool, drainTimeoutMs: 100 })();
+  assert.equal(server.idleClosed, true);
+  assert.equal(forced, 1);
+  assert.equal(poolEnded, true);
+});
+
+test('shutdown validates its bounded drain timeout', () => {
+  const server = { listening: false, close() {} };
+  assert.throws(() => createGracefulShutdown({ server, drainTimeoutMs: 99 }), /between 100 and 30000/);
+  assert.throws(() => createGracefulShutdown({ server, drainTimeoutMs: 30_001 }), /between 100 and 30000/);
 });

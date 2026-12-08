@@ -45,7 +45,7 @@ test('PostgreSQL session lookup rejects malformed tokens and maps active session
   const calls=[];
   const pool={query:async(sql,values)=>{calls.push({sql,values});return{rows:[{
     identity_id:'mdi_identity',created_at:new Date('2026-01-01T00:00:00Z'),
-    expires_at:new Date('2026-01-01T01:00:00Z'),
+    last_seen_at:new Date('2026-01-01T00:05:00Z'),expires_at:new Date('2026-01-01T01:00:00Z'),
   }]};}};
   const sessions=new PostgresSessionService(pool);
   assert.equal(await sessions.get('short'),null);
@@ -53,6 +53,7 @@ test('PostgreSQL session lookup rejects malformed tokens and maps active session
   const session=await sessions.get('A'.repeat(43));
   assert.equal(session.identityId,'mdi_identity');
   assert.equal(session.authTime,'2026-01-01T00:00:00.000Z');
+  assert.equal(session.lastSeenAt,'2026-01-01T00:05:00.000Z');
   assert.match(calls[0].sql,/s\.revoked_at IS NULL AND s\.expires_at>now\(\)/);
 });
 
@@ -84,13 +85,15 @@ test('PostgreSQL expired-state maintenance uses bounded batches and one transact
     pendingConsents: 2,
     authorizationCodes: 2,
     issuedTokens: 2,
+    refreshTokens: 2,
     oauthRevocations: 2,
     federationRevocations: 2,
+    accountSecurityRateLimits: 2,
   });
   assert.equal(calls[0].sql, 'BEGIN');
   assert.equal(calls[1].sql, 'SELECT pg_advisory_xact_lock($1)');
   const deletes = calls.filter(call => call.sql.startsWith('WITH doomed'));
-  assert.equal(deletes.length, 6);
+  assert.equal(deletes.length, 8);
   for (const call of deletes) {
     assert.match(call.sql, /FOR UPDATE SKIP LOCKED/);
     assert.match(call.sql, /LIMIT \$2/);
@@ -104,4 +107,27 @@ test('PostgreSQL expired-state maintenance validates its batch and clock', async
   await assert.rejects(maintenance.pruneExpiredState({ batchSize: 0 }), /between 1 and 5000/);
   const invalidClock = new PostgresMaintenanceService({ connect: async () => { throw new Error('must not connect'); } }, { now: () => new Date('invalid') });
   await assert.rejects(invalidClock.pruneExpiredState(), /invalid date/);
+});
+
+import { postgresTlsConfiguration } from '../src/postgres-persistence.mjs';
+
+test('PostgreSQL TLS may be disabled only for the explicit isolated DII staging service', () => {
+  const internal = 'postgresql://dii_staging:secret@identity-db:5432/metadusk_identity';
+  assert.equal(postgresTlsConfiguration(internal, { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), false);
+  assert.deepEqual(postgresTlsConfiguration(internal, { NODE_ENV: 'production', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
+  const customerDatabase = 'postgresql://customer:secret@db.example.com:5432/identity';
+  assert.deepEqual(postgresTlsConfiguration(customerDatabase, { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
+  assert.equal(postgresTlsConfiguration('postgresql://user:pass@127.0.0.1:5432/db', { NODE_ENV: 'production' }), false);
+});
+
+test('customer PostgreSQL TLS supports an explicit PEM CA and rejects malformed CA configuration', () => {
+  const connection = 'postgresql://customer:secret@db.customer.example:5432/identity';
+  const ca = '-----BEGIN CERTIFICATE-----\\nZmFrZS1jZXJ0\\n-----END CERTIFICATE-----';
+  assert.deepEqual(postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA: ca }), {
+    rejectUnauthorized: true, ca,
+  });
+  assert.throws(
+    () => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA: 'not-a-certificate' }),
+    /must contain a PEM-encoded CA certificate/,
+  );
 });

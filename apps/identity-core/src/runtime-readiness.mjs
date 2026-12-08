@@ -42,7 +42,7 @@ export function createRuntimeReadinessCheck({ checks = [], databasePool = null, 
   }
   const boundedChecks = checks.map(check => createBoundedCheck(check, timeoutMs));
   const boundedDatabaseCheck = databasePool
-    ? createBoundedCheck(() => databasePool.query('SELECT 1'), timeoutMs)
+    ? createBoundedCheck(() => databasePool.query('SELECT 1 AS readiness_probe'), timeoutMs)
     : null;
   return async function readinessCheck() {
     try {
@@ -51,7 +51,8 @@ export function createRuntimeReadinessCheck({ checks = [], databasePool = null, 
       }
       if (boundedDatabaseCheck) {
         const result = await boundedDatabaseCheck();
-        if (!result || !Array.isArray(result.rows) || result.rows.length !== 1) return false;
+        if (!result || !Array.isArray(result.rows) || result.rows.length !== 1 ||
+            result.rows[0]?.readiness_probe !== 1) return false;
       }
       return true;
     } catch {

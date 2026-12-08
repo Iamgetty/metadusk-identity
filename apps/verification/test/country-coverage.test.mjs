@@ -115,3 +115,78 @@ test('routes only to an approved adapter that supports the exact requested verif
 test('registry rejects duplicate country/product records', () => {
   assert.throws(() => validateCoverageRegistry({ version: '1', entries: [live, live] }));
 });
+
+
+test('transaction routes require explicit transaction subject approval', () => {
+  const transactionCoverage = { ...live, productId: 'travel-rule', supportedSubjectTypes: ['transaction'], approvedAdapterKeys: ['provider-travel-rule'] };
+  const transactionAdapter = {
+    ...adapter, adapterKey: 'provider-travel-rule', productIds: ['travel-rule'],
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['travel_rule'] },
+  };
+  const result = resolveCountryCoverage({ version: '1', entries: [transactionCoverage] }, [transactionAdapter], {
+    countryCode: 'NG', productId: 'travel-rule', subjectType: 'transaction',
+    assuranceLevel: 'standard', verificationKind: 'travel_rule', now,
+  });
+  assert.equal(result.adapter.adapterKey, 'provider-travel-rule');
+});
+
+
+test('provider priority follows the country policy, not adapter registration order', () => {
+  const preferred = {
+    ...adapter,
+    adapterKey: 'provider-preferred',
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id'] },
+  };
+  const secondary = {
+    ...adapter,
+    adapterKey: 'provider-secondary',
+    capabilities: { countryCodes: ['NG'], verificationKinds: ['government_id'] },
+  };
+  const policy = { ...live, approvedAdapterKeys: ['provider-preferred', 'provider-secondary'] };
+  const result = resolveCountryCoverage({ version: '1', entries: [policy] }, [secondary, preferred], {
+    countryCode: 'NG', productId: 'kyc', subjectType: 'person',
+    assuranceLevel: 'standard', verificationKind: 'government_id', now,
+  });
+  assert.equal(result.adapter.adapterKey, 'provider-preferred');
+});
+
+
+test('malformed runtime requests fail closed with the coverage error', () => {
+  const registry = { version: '1', entries: [live] };
+  assert.throws(() => resolveCountryCoverage(registry, [adapter], {
+    countryCode: 'NG', productId: 'kyc', subjectType: 'person',
+    assuranceLevel: 'standard', now: '2026-11-28T12:00:00.000Z',
+  }), CoverageUnavailableError);
+  assert.throws(() => resolveCountryCoverage(registry, [adapter], {
+    countryCode: 'NG', productId: 'kyc', subjectType: 'person',
+    assuranceLevel: 'standard', verificationKind: 'not-a-real-kind', now,
+  }), CoverageUnavailableError);
+  assert.throws(() => resolveCountryCoverage(registry, [adapter], {
+    countryCode: 'NG', productId: 'kyc', subjectType: 'person',
+    assuranceLevel: 'INVALID VALUE', now,
+  }), CoverageUnavailableError);
+});
+
+test('verification-kind routing requires the adapter capability country allowlist', () => {
+  const adapterWithoutCountryCapability = {
+    ...adapter,
+    capabilities: { countryCodes: ['GH'], verificationKinds: ['government_id'] },
+  };
+  assert.throws(() => resolveCountryCoverage({ version: '1', entries: [live] }, [adapterWithoutCountryCapability], {
+    countryCode: 'NG', productId: 'kyc', subjectType: 'person',
+    assuranceLevel: 'standard', verificationKind: 'government_id', now,
+  }), CoverageUnavailableError);
+});
+
+test('coverage registry bounds assurance-level metadata', () => {
+  assert.throws(() => validateCoverageRegistry({
+    version: '1', entries: [{ ...live, assuranceLevels: Array.from({ length: 33 }, (_, i) => 'level-' + i) }],
+  }));
+});
+
+
+test('malformed adapter registry entries fail closed without crashing provider selection',()=>{
+ const registry={version:'1',entries:[live]};
+ assert.equal(resolveCountryCoverage(registry,[null,undefined,adapter],{countryCode:'NG',productId:'kyc',subjectType:'person',assuranceLevel:'standard',now}).adapter.adapterKey,adapter.adapterKey);
+ assert.throws(()=>resolveCountryCoverage(registry,[null,undefined],{countryCode:'NG',productId:'kyc',subjectType:'person',assuranceLevel:'standard',now}),CoverageUnavailableError);
+});
