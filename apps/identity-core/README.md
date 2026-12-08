@@ -91,3 +91,14 @@ docker compose -f docker-compose.metadusk.yml -f docker-compose.durable-staging.
 ```
 
 Do not run the second command until the runtime URL uses the restricted role and the migration ledger is verified. The ephemeral preview remains a separate service and must not be pointed at this database.
+
+### First-party account-security provider boundary
+
+The first-party account-security implementation is selected through the versioned provider contract in `src/first-party-account-security-provider-contract.mjs`.
+
+- Omit `IDENTITY_FIRST_PARTY_ACCOUNT_SECURITY_PROVIDER_MODULE` or set it to `builtin:postgres` to retain the current PostgreSQL implementation.
+- A reviewed operator-owned module may be selected with `IDENTITY_FIRST_PARTY_ACCOUNT_SECURITY_PROVIDER_MODULE=/absolute/path/to/provider.mjs`. It must export `createFirstPartyAccountSecurityProvider({ pool, identityRepository, sessions, encryptionKey, emailDelivery })` (or a default factory) and implement every operation in contract version 1.0.0.
+- The loader rejects relative paths, validates the complete operation contract and freezes the dependency object. The module is trusted executable deployment code; never accept its path from a tenant or API request.
+- Provider contract declarations are not conformance evidence. Do not enable a custom provider in production until atomic single-use, TOTP replay, recovery-code consumption, session revocation, password-reset invalidation and token-revocation guarantees have independent tests and approval.
+
+This provider seam does not replace the identity repository, sessions, OAuth state, signing provider or customer-owned persistence boundary. It is an incremental decoupling step, not a claim of database-free first-party authority or production readiness.
