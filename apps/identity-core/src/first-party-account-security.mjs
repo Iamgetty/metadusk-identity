@@ -11,7 +11,7 @@ const encrypt=(s,k)=>{const nonce=randomBytes(12),c=createCipheriv('aes-256-gcm'
 const decrypt=(r,k)=>{const d=createDecipheriv('aes-256-gcm',k,r.nonce);d.setAuthTag(r.tag);return Buffer.concat([d.update(r.data),d.final()]).toString()};
 const totpAtCounter=(secret,value)=>{const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(value));const h=createHmac('sha1',b32d(secret)).update(counter).digest(),o=h[h.length-1]&15,n=((h[o]&127)<<24)|((h[o+1]&255)<<16)|((h[o+2]&255)<<8)|(h[o+3]&255);return String(n%1e6).padStart(6,'0')};
 const matchingTotpCounter=(secret,code,at)=>{if(typeof code!=='string'||!/^\d{6}$/.test(code))return null;const current=Math.floor(at/30000);let matched=null;for(const drift of [-1,0,1]){const counter=current+drift;if(counter<0)continue;const a=Buffer.from(totpAtCounter(secret,counter)),b=Buffer.from(code);if(timingSafeEqual(a,b))matched=matched===null?counter:Math.max(matched,counter)}return matched};
-const validTotp=(secret,code,at)=>matchingTotpCounter(secret,code,at)!==null;
+
 const normalizeCode=s=>typeof s==='string'?s.toUpperCase().replace(/[^A-Z0-9]/g,''):'';
 export function createFirstPartyAccountSecurityService({pool,identityRepository,sessions,encryptionKey,emailDelivery,now=Date.now}){
  if(!pool||!identityRepository||!sessions)throw TypeError('First-party account security persistence is required.');
