@@ -103,3 +103,22 @@ The first-party account-security implementation is selected through the versione
 - Provider contract declarations are not conformance evidence. Do not enable a custom provider in production until atomic single-use, TOTP replay, recovery-code consumption, session revocation, password-reset invalidation and token-revocation guarantees have independent tests and approval.
 
 This provider seam does not replace the identity repository, sessions, OAuth state, signing provider or customer-owned persistence boundary. It is an incremental decoupling step, not a claim of database-free first-party authority or production readiness.
+
+
+## Database-free delegated runtime
+
+DII can run without a DII database when identity and session authority are delegated to a customer-owned provider. This is a supported operating mode, not a first-party PostgreSQL deployment with the database removed.
+
+Configure the customer provider explicitly:
+
+- `IDENTITY_AUTHORITY=customer`
+- `IDENTITY_PERSISTENCE=memory`
+- `IDENTITY_CUSTOMER_PROVIDER_MODULE=/absolute/path/to/customer-provider.mjs`
+- `IDENTITY_CUSTOMER_TENANT_ID=<customer-tenant-id>`
+- Leave `DATABASE_URL`, `IDENTITY_DATABASE_URL`, `IDENTITY_CUSTOMER_DATABASE_URL` and `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` unset when no database is wanted.
+
+The customer provider remains authoritative for credential verification, identity records, profile changes, session issuance, session validation and session revocation. DII delegates these operations and does not create a second local identity or session authority. If the provider is unavailable, the operation fails closed; DII does not fall back to a local identity/session store or a Metadusk database.
+
+When no customer metadata provider is configured, application, organisation, service-identity and federation registries use the explicitly selected in-memory development adapters. Those metadata records are process-local, are not durable across restarts or replicas, and must not be treated as production-grade OAuth client registration, organisation governance or federation state. Configure a customer-owned metadata provider for those durable capabilities. The database-free profile does not claim that volatile metadata is durable.
+
+This mode supports delegated authentication and customer-owned identity/session lifecycle without a database. It is distinct from the optional customer-PostgreSQL first-party staging profile above. A customer may choose a database-backed provider, but DII does not require or provision that database.
