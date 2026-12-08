@@ -384,7 +384,7 @@ test('rejects PDF embedded-file attachments', async () => {
 test('rejects PDF files with an out-of-range cross-reference offset', async () => {
   const valid = createSyntheticPdf();
   const malformed = Buffer.from(
-    valid.toString('binary').replace(/startxref\\n\\d+\\n/, 'startxref\\n9999999999\\n'),
+    valid.toString('binary').replace(/startxref\n\d+\n/, 'startxref\n9999999999\n'),
     'binary',
   );
   valid.fill(0);
