@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createTradeMatePostgresTlsOptions } from './trademate-postgres-tls.mjs';
 import { Pool } from 'pg';
 
 const ACTIONS = new Set([
@@ -54,7 +55,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   }
   const pool = new PoolClass({
     connectionString,
-    ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) },
+    ssl: createTradeMatePostgresTlsOptions({ ca, servername: sslServername }),
     max: 4,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
