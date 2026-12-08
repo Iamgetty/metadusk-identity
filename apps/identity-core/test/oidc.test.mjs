@@ -250,3 +250,26 @@ test('durable refresh-token rotation rejects and revokes a family after the clie
  assert.equal(expectedVersion,2);
  assert.equal(revoked,true);
 });
+
+test('durable authorization-code redemption rejects a code from an older client token version',async()=>{
+ const f=await fixture();
+ let authorizationCode=null;
+ const stateStore={
+  async getConsent(){return ['openid']},
+  async saveConsent(){},
+  async createAuthorizationCode(hash,record){authorizationCode=record},
+  async getAuthorizationCodeChallenge(){return authorizationCode?.codeChallenge??null},
+  async redeemAuthorizationCode(){const value=authorizationCode;authorizationCode=null;return value},
+  async createRefreshToken(){throw new Error('refresh token creation is not expected')},
+  async rotateRefreshToken(){throw new Error('refresh token rotation is not expected')},
+  async revokeRefreshToken(){return true},
+  async recordIssuedToken(){},
+  async isTokenRevoked(){return false},
+  async revokeToken(){},
+ };
+ const oidc=new OpenIdConnectServer({applicationRegistry:f.apps,identityService:f.identityService,signingKeys:f.keys,issuer:'https://identity.example.test',stateStore});
+ const request=await oidc.beginAuthorization({identityId:f.identity.id,authTime:new Date().toISOString(),clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],scope:'openid',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:f.challenge,codeChallengeMethod:'S256'});
+ const code=new URL(request.redirect_url).searchParams.get('code');
+ await f.apps.updateScopes(f.app.application.clientId,'mdi_owner',['openid','profile']);
+ await assert.rejects(oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier}),{code:'INVALID_GRANT'});
+});
