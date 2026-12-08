@@ -4,7 +4,7 @@
 
 OPEN — source-level hardening is present on `main`; PR #178 adds the missing direct regression evidence and wires the evidence-parser suites into CI. Independent parser assurance and deployed-host qualification remain outstanding. This report is not a completed independent fuzzing campaign, independent parser assessment, dedicated-host runtime qualification or production approval.
 
-**Candidate implementation:** [PR #178](https://github.com/Iamgetty/metadusk-identity/pull/178) is open and unmerged. Its current tested head is `cf1cc63deeddb09959443dee6dce7c1daded238e`. It adds direct PNG palette-boundary tests, PDF malformed-xref and EOF tests, an explicit XFA-disablement assertion, a reproducible seeded PDF mutation test, operator/text extraction budget tests, progressive multi-scan JPEG coverage, and includes the two evidence-parser `.mjs` suites in the normal verification test command. These changes are not yet part of `main`.
+**Candidate implementation:** [PR #178](https://github.com/Iamgetty/metadusk-identity/pull/178) is open and unmerged. Its current tested head is `43aa452a25b862e4959807dd00d9f0d5838e6148`. It adds direct PNG palette-boundary tests, PDF malformed-xref and EOF tests, an explicit XFA-disablement assertion, a reproducible seeded PDF mutation test, operator/text extraction budget tests, progressive multi-scan JPEG coverage, and includes the two evidence-parser `.mjs` suites in the normal verification test command. These changes are not yet part of `main`.
 
 The historical candidate PR #45 is superseded by parser hardening already integrated into current `main`. Do not merge PR #45 or its stale branch as a unit. Current main includes hardened parser IPC socket-path and ownership checks, fail-closed behavior when the parser is unavailable, sensitive-buffer cleanup, and native launcher/seccomp qualification coverage. These repository observations do not prove effective controls on a deployed host.
 
@@ -53,7 +53,7 @@ These are repository and CI observations only. They do not establish effective s
 
 1. Merge PR #178 only after the normal repository approval process; then verify the PNG palette and XFA regressions on the integrated `main` head.
 2. Extend the in-repository deterministic mutation smoke test into an independently designed malformed-image/PDF fuzzing campaign with a retained corpus, coverage measurement and reproducible findings. PR #178 currently adds a fixed-seed 16-case synthetic PDF mutation test; the existing image suite performs deterministic PNG/JPEG mutations. These are preliminary regression/fuzz-smoke checks, not the required independent campaign.
-3. Complete remaining adversarial cases: pathological PDF object graphs, broader malformed xref tables, additional JPEG marker-sequencing edge cases, PNG ancillary-chunk ordering interactions and decompression-bomb variations. PR #178 now directly tests operator-count and text-item ceilings, parser deadlines/overload and malformed xref offsets; existing image tests cover PNG decompression limits, JPEG structural mutations and PNG chunk ordering.
+3. Complete remaining adversarial cases: additional pathological PDF object-graph variants (the recursive Form XObject case is now covered), broader malformed xref tables, additional JPEG marker-sequencing edge cases, PNG ancillary-chunk ordering interactions and decompression-bomb variations. PR #178 now directly tests operator-count and text-item ceilings, parser deadlines/overload and malformed xref offsets; existing image tests cover PNG decompression limits, JPEG structural mutations and PNG chunk ordering.
 4. Review PDF.js and image-parser dependency advisories, licensing and update policy independently. CI dependency audits and SBOM generation are useful evidence, not a substitute for that review.
 5. Qualify the exact native launcher binary and systemd units on a dedicated non-production Metadusk host.
 6. Verify socket ownership, permissions, accepted-socket handoff, peer identity, process lifecycle, namespace isolation, inherited descriptors and seccomp behavior on every supported architecture.
@@ -68,16 +68,18 @@ Point-in-time public-source check performed 2026-12-08; this is preliminary engi
 - `tesseract.js@7.0.0`: Snyk's package page reports no known direct vulnerabilities for this version and lists Apache-2.0. Its direct-package view excludes dependency vulnerabilities: https://security.snyk.io/package/npm/tesseract.js
 - `@jsquash/jpeg@1.6.0`: npm package metadata lists Apache-2.0; the package bundles a WebAssembly JPEG codec, so upstream codec notices and transitive/bundled component attribution still require review: https://www.npmjs.com/package/@jsquash/jpeg
 
-The latest candidate CI run also passed its dependency-audit and SBOM-generation job. This does not establish that every transitive dependency, bundled codec, licence notice, patent grant or update-policy obligation has been independently reviewed. Retain this item as OPEN until the complete lockfile/SBOM and bundled codec notices receive a documented review.
+The latest SPDX 2.3 SBOM was generated by Syft 1.57.2 from candidate run 48143033182 and retained as artifact `metadusk-identity-sbom-review` (artifact ID `16208470923`, SHA-256 `7d6d4ff9ee7d44139c2706e82ae54f4f8434e9f50856e9571ecc9a1914c623e2)). It enumerates 66 package/workflow records. Declared package licences are 34 MIT, 6 Apache-2.0, 3 BSD-3-Clause, 2 ISC, 1 BSD-2-Clause and 4 internal `UNLICENSED` packages. The two private application packages that were previously missing SPDX declarations now explicitly declare `UNLICENSED` in both `package.json` and the root npm lockfile metadata. The remaining 16 `NOASSERTION` records consist of 14 GitHub Actions references and two non-package/workflow metadata records; exact pinned action tags (`actions/checkout@v7.0.1`, `actions/setup-node@v7.1.0/v7.2.0`, `actions/upload-artifact@v7.0.2`) were checked against their upstream MIT licence files.
+
+The verification CI dependency-audit/SBOM job passed. This inventory does not establish that every transitive advisory, bundled codec notice, patent grant or update-policy obligation has been independently reviewed. Keep the independent dependency/security/legal review item OPEN until the lockfile, codec notices and update policy receive documented review.
 
 ## Verification status
 
 PR #178 candidate verification (not yet merged to `main`):
 
 - Commit: `3f5b35f7343d3d2feeee02bbd8b46c017757d809`
-- GitHub Actions run: [48141595561](https://github.com/Iamgetty/metadusk-identity/actions/runs/48141595561)
-- Result: all 12 jobs passed, including service typecheck/tests, 164 compiled service tests, 40 evidence-parser `.mjs` tests, identity-core tests, SDK and CLI checks, x86_64/aarch64 parser seccomp qualification, MTS isolated runtime qualification, container/Compose validation, secret/dependency/SBOM checks and the production-release-gate check.
-- The 40 parser tests include direct operator and text-item budget regressions, progressive multi-scan JPEG validation, the seeded 16-case PDF mutation corpus and the existing deterministic PNG/JPEG mutation cases.
+- GitHub Actions run: [48143033182](https://github.com/Iamgetty/metadusk-identity/actions/runs/48143033182)
+- Result: all 12 jobs passed, including service typecheck/tests, 164 compiled service tests, 41 evidence-parser `.mjs` tests, identity-core tests, SDK and CLI checks, x86_64/aarch64 parser seccomp qualification, MTS isolated runtime qualification, container/Compose validation, secret/dependency/SBOM checks and the production-release-gate check.
+- The 41 parser tests include direct operator and text-item budget regressions, recursive Form XObject rejection, progressive multi-scan JPEG validation, the seeded 16-case PDF mutation corpus and the existing deterministic PNG/JPEG mutation cases.
 - The production-release-gate job passed by confirming that production remains gated. This is not a production deployment or approval.
 
 These are automated CI observations. They do not substitute for independent fuzzing, independent parser review or dedicated-host qualification. No local test execution is claimed by this report.
