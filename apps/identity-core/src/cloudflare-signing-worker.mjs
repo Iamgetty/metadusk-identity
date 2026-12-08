@@ -23,7 +23,9 @@ const validJwk = (value, privateKey = false) => {
     ? new Set(['kty', 'crv', 'x', 'd', 'use', 'alg', 'kid'])
     : new Set(['kty', 'crv', 'x', 'use', 'alg', 'kid']);
   if (Object.keys(value).some(key => !allowed.has(key))) return false;
-  if (privateKey && !validEd25519Coordinate(value.d)) return false;
+  if ((value.use !== undefined && value.use !== 'sig') ||
+      (value.alg !== undefined && value.alg !== 'EdDSA') ||
+      (privateKey && !validEd25519Coordinate(value.d))) return false;
   return true;
 };
 
@@ -31,13 +33,19 @@ function keyConfiguration(env) {
   if (typeof env?.MDI_SIGNING_KEYS_JSON !== 'string' || env.MDI_SIGNING_KEYS_JSON.length > 5000) return null;
   try {
     const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
-    if (!validKid(config.activeKid) || !Array.isArray(config.keys) || config.keys.length < 1 || config.keys.length > 12) return null;
+    if (!config || typeof config !== 'object' || Array.isArray(config) ||
+        Object.keys(config).some(key => !['activeKid', 'keys'].includes(key)) ||
+        !validKid(config.activeKid) || !Array.isArray(config.keys) || config.keys.length < 1 || config.keys.length > 12) return null;
     const ids = new Set();
     for (const item of config.keys) {
-      if (!validKid(item?.kid) || ids.has(item.kid) || !validJwk(item.publicJwk) ||
+      if (!item || typeof item !== 'object' || Array.isArray(item) ||
+          Object.keys(item).some(key => !['kid', 'publicJwk', 'privateJwk'].includes(key)) ||
+          !validKid(item.kid) || ids.has(item.kid) || !validJwk(item.publicJwk) ||
           item.publicJwk.kid !== undefined && item.publicJwk.kid !== item.kid) return null;
       ids.add(item.kid);
-      if (item.kid === config.activeKid && (!validJwk(item.privateJwk, true) || (item.privateJwk.kid !== undefined && item.privateJwk.kid !== item.kid))) return null;
+      if (item.kid === config.activeKid) {
+        if (!validJwk(item.privateJwk, true) || (item.privateJwk.kid !== undefined && item.privateJwk.kid !== item.kid)) return null;
+      } else if (item.privateJwk !== undefined) return null;
     }
     const active = config.keys.find(item => item.kid === config.activeKid);
     if (!active || active.privateJwk.x !== active.publicJwk.x) return null;
