@@ -1,4 +1,6 @@
 import { createHash, createPublicKey, randomBytes } from 'node:crypto';
+import { constants as fsConstants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { createIdentityId } from './identity-id.mjs';
 import { PostgresAccountDeletionService } from './account-deletion-service.mjs';
 const digest=value=>createHash('sha256').update(value,'utf8').digest();
@@ -20,6 +22,30 @@ export class PostgresSessionService {
  async revoke(token){if(typeof token!=='string')return false;const{rowCount}=await this.pool.query('UPDATE identity_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL',[digest(token)]);return rowCount>0}
  async revokeAllForIdentity(identityId){const{rowCount}=await this.pool.query('UPDATE identity_sessions SET revoked_at=now() WHERE identity_id=$1 AND revoked_at IS NULL',[identityId]);return rowCount??0}
 }
+function readPostgresCaFile(path) {
+  if (typeof path !== 'string' || !isAbsolute(path)) {
+    throw new Error('IDENTITY_POSTGRES_SSL_CA_FILE must be an absolute path.');
+  }
+  let descriptor;
+  try {
+    descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    const stat = fstatSync(descriptor);
+    if (!stat.isFile() || (stat.mode & 0o222) !== 0 || stat.size < 1 || stat.size > 1024 * 1024) {
+      throw new Error('IDENTITY_POSTGRES_SSL_CA_FILE must be a non-writable regular file no larger than 1 MiB.');
+    }
+    const ca = readFileSync(descriptor, 'utf8');
+    if (!ca.includes('-----BEGIN CERTIFICATE-----') || !ca.includes('-----END CERTIFICATE-----')) {
+      throw new Error('IDENTITY_POSTGRES_SSL_CA_FILE must contain a PEM-encoded CA certificate.');
+    }
+    return ca;
+  } catch (error) {
+    if (error?.message?.startsWith('IDENTITY_POSTGRES_SSL_CA_FILE')) throw error;
+    throw new Error('Unable to safely read IDENTITY_POSTGRES_SSL_CA_FILE.');
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
 export function postgresTlsConfiguration(connectionString, env = process.env) {
   const parsed = new URL(connectionString);
   const local = ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
@@ -28,11 +54,16 @@ export function postgresTlsConfiguration(connectionString, env = process.env) {
     parsed.hostname === 'identity-db';
   if (local || isolatedStaging) return false;
 
-  const ca = env.IDENTITY_POSTGRES_SSL_CA;
-  if (ca !== undefined && (typeof ca !== 'string' || !ca.includes('-----BEGIN CERTIFICATE-----') ||
-      !ca.includes('-----END CERTIFICATE-----'))) {
+  const inlineCa = env.IDENTITY_POSTGRES_SSL_CA;
+  const caFile = env.IDENTITY_POSTGRES_SSL_CA_FILE;
+  if (inlineCa !== undefined && caFile !== undefined) {
+    throw new Error('Configure only one of IDENTITY_POSTGRES_SSL_CA or IDENTITY_POSTGRES_SSL_CA_FILE.');
+  }
+  if (inlineCa !== undefined && (typeof inlineCa !== 'string' || !inlineCa.includes('-----BEGIN CERTIFICATE-----') ||
+      !inlineCa.includes('-----END CERTIFICATE-----'))) {
     throw new Error('IDENTITY_POSTGRES_SSL_CA must contain a PEM-encoded CA certificate.');
   }
+  const ca = caFile !== undefined ? readPostgresCaFile(caFile) : inlineCa;
   return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
 }
 
