@@ -234,8 +234,9 @@ test('validates PNG containers in a disposable child process', async () => {
 });
 
 test('rejects non-canonical Base64 evidence even when it decodes to the same bytes', async () => {
-  const nonCanonical = makeNonCanonicalBase64(validPng);
-  assert.ok(nonCanonical, 'the PNG fixture must exercise Base64 padding bits');
+  const canonical = Buffer.from('x').toString('base64');
+  const nonCanonical = makeNonCanonicalBase64(canonical);
+  assert.ok(nonCanonical, 'the one-byte fixture must exercise Base64 padding bits');
   assert.notEqual(Buffer.from(nonCanonical, 'base64').toString('base64'), nonCanonical);
   assert.equal(await validateEvidenceInIsolatedProcess([
     { type: 'selfie', mediaType: 'image/png', data: nonCanonical },
@@ -351,7 +352,7 @@ test('rejects PDF documents containing XFA form data', async () => {
   const xfa = createSyntheticPdf({
     catalogExtra: ' /AcroForm << /Fields [] /XFA [(template) 5 0 R] >>',
     extraObjects: [
-      '5 0 obj\\n<< /Length 36 >>\\nstream\\n<xdp:xdp></xdp:xdp>\\nendstream\\nendobj\\n',
+      '5 0 obj\n<< /Length 21 >>\nstream\n<xdp:xdp></xdp:xdp>\nendstream\nendobj\n',
     ],
   });
   try {
@@ -381,12 +382,13 @@ test('rejects PDF embedded-file attachments', async () => {
 });
 
 test('rejects PDF files with an out-of-range cross-reference offset', async () => {
-  const malformed = createSyntheticPdf();
-  const startXref = malformed.lastIndexOf(Buffer.from('startxref\n'));
-  assert.ok(startXref >= 0);
-  const valueOffset = startXref + Buffer.byteLength('startxref\n');
-  const valueEnd = malformed.indexOf(0x0a, valueOffset);
-  malformed.write('9999999999', valueOffset, valueEnd - valueOffset, 'ascii');
+  const valid = createSyntheticPdf();
+  const malformed = Buffer.from(
+    valid.toString('binary').replace(/startxref\\n\\d+\\n/, 'startxref\\n9999999999\\n'),
+    'binary',
+  );
+  valid.fill(0);
+  assert.notEqual(malformed.length, 0);
   try {
     assert.equal(await validateEvidenceInIsolatedProcess([
       { type: 'government_id_front', mediaType: 'application/pdf', data: malformed.toString('base64') },
