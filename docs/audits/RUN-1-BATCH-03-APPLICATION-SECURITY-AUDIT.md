@@ -292,3 +292,22 @@ PR #44 remains draft and unmerged. Independent review remains outstanding. The a
 ### Verification limits
 
 No local test execution is claimed. No live customer provider, database, infrastructure, secret or production environment was accessed. Batch 03 remains in progress; this finding does not complete the remaining session, tenant-isolation, HTTP hardening, federation and provider qualification scope.
+
+
+## 2026-12-08 — B03-011 merged and B03-012 identified
+
+### B03-011 disposition
+PR #172, `security(dii): reject control characters in delegated identity subjects`, merged to `main` at `183d3e0a2f315a821e87051f7504f7514e8e2ea7`. The exact PR head completed its three required GitHub Actions workflows successfully and had an approval before merge. Both delegated identity decoders now reject NUL, C0 controls and DEL before invoking customer provider methods. This supersedes the earlier text in this audit describing the finding as awaiting CI/merge.
+
+### Finding B03-012 — OIDC ID-token audience/authorized-party claim validation was incomplete
+
+**Severity:** Low (OIDC protocol validation consistency; requires a signed token from the configured identity provider)
+
+The built-in OIDC authorization-code provider previously checked that the configured client ID appeared in `aud`, and checked `azp` only when there were multiple audiences. It did not require every audience value to be a non-empty string, reject duplicate audience values, or reject an incorrect `azp` when a single audience was present. This accepted malformed or contradictory audience metadata from a signed ID token rather than enforcing the OIDC audience/authorized-party contract.
+
+**Candidate remediation in PR (pending):**
+- Require `aud` to be a non-empty string or a non-empty array of unique non-empty strings.
+- If `azp` is present, require it to equal the configured client ID; continue requiring it for multiple audiences.
+- Add synthetic RSA/JWKS regression tests for a valid single audience, non-string array members, incorrect single-audience `azp`, and missing multi-audience `azp`.
+
+No provider credentials, customer accounts, databases, infrastructure, production routes or deployment were used. The tests are synthetic and do not qualify a real customer identity provider. Exact-head CI and review are pending.

@@ -663,3 +663,12 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Batch 03 source review found B03-011: the delegated identity-ID decoders did not reject encoded control characters consistently with the identity-ID constructor. Fix and regression tests were opened in PR #172 (`security/dii-reject-control-character-subjects`). Initial source commits: `7f8d1a9a1aa2947fc27afb28a9fd7928f81aeb36`, `7032a3465727fc10188a21027948fa4f667b11cb`, `cee8534f6bf3bd00d41d34337ba8d33261dd349a`, `e6986fbd445977d93ea7e3220a515628d0d37cd0`; decoder follow-up `a49f75edaa9bc30374212d500a36fa39557479df`.
 - PR #172 awaits exact-head CI and review. No tests are claimed locally. No database, infrastructure, secret, IAM, Cloudflare, MTS runtime, TradeMate resource, provider activation or deployment was accessed or changed.
 - Remaining Batch 03 work includes systematic authentication/session edge cases, tenant and organisation authorization negative tests, OAuth/OIDC and federation race/revocation coverage, HTTP request and logging hardening, and customer-provider security semantics. Batch 03 is not accepted or complete.
+
+
+### 2026-12-08 — Batch 03 OIDC claim-validation continuation
+
+- PR #172 merged at `183d3e0a2f315a821e87051f7504f7514e8e2ea7`; B03-011 is remediated on main. The earlier entries saying PR #172 awaited CI/review are historical and superseded by this disposition.
+- Continued review of the built-in OIDC authorization-code provider and its customer metadata state adapter. Confirmed the PostgreSQL adapter converts session expiry seconds to milliseconds; the suspected session-expiry unit mismatch was not a defect and was not changed.
+- Identified B03-012: the built-in OIDC ID-token verifier did not fully validate the shape of the `aud` claim or reject a mismatched `azp` when a single audience was present.
+- Opened implementation branch `security/dii-validate-oidc-audience-claims` from main `183d3e0a2f315a821e87051f7504f7514e8e2ea7`. Added strict audience/authorized-party validation and synthetic RSA/JWKS regression tests. Changes are not merged; exact-head CI/review remain pending.
+- No local test execution is claimed. No AWS/Cloudflare/production resources, secrets, TradeMate resources, MTS runtime, provider credentials or paid services were accessed or changed. Database-optional/customer-owned persistence architecture remains unchanged.
