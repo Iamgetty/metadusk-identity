@@ -60,6 +60,16 @@ These are repository and CI observations only. They do not establish effective s
 7. Run runtime crash, timeout, abort, overload, socket-rotation and service-restart tests with synthetic evidence only.
 8. Obtain independent parser/security review and retain signed qualification evidence.
 
+## Preliminary dependency advisory and licence snapshot
+
+Point-in-time public-source check performed 2026-12-08; this is preliminary engineering due diligence, not an independent security or legal opinion.
+
+- `pdfjs-dist@6.5.438`: Snyk's package page reports no known direct vulnerabilities for this version and lists Apache-2.0. Its direct-package view explicitly excludes vulnerabilities in dependencies: https://security.snyk.io/package/npm/pdfjs-dist
+- `tesseract.js@7.0.0`: Snyk's package page reports no known direct vulnerabilities for this version and lists Apache-2.0. Its direct-package view excludes dependency vulnerabilities: https://security.snyk.io/package/npm/tesseract.js
+- `@jsquash/jpeg@1.6.0`: npm package metadata lists Apache-2.0; the package bundles a WebAssembly JPEG codec, so upstream codec notices and transitive/bundled component attribution still require review: https://www.npmjs.com/package/@jsquash/jpeg
+
+The latest candidate CI run also passed its dependency-audit and SBOM-generation job. This does not establish that every transitive dependency, bundled codec, licence notice, patent grant or update-policy obligation has been independently reviewed. Retain this item as OPEN until the complete lockfile/SBOM and bundled codec notices receive a documented review.
+
 ## Verification status
 
 PR #178 candidate verification (not yet merged to `main`):
