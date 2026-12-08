@@ -22,7 +22,7 @@ Construct a separate backend JSON containing **only** `activeKid`, `kid`, and ea
 
 ## 2. Install the two Cloudflare Worker secrets
 
-From the repository root, deploy only the dedicated Worker:
+From the repository root, use the repository's pinned Wrangler CLI version (`4.171.1`) and deploy only the dedicated Worker:
 
 ```sh
 npx wrangler deploy --config apps/identity-core/wrangler.dii-signer.toml
