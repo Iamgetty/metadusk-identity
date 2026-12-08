@@ -15,7 +15,7 @@ const adapterConfig = {
   verificationKinds: ['government_id'],
   jobType: 4,
   imageTypeIds: { government_id_front: 0 },
-};
+} as const;
 const tenantConfig = {
   'tenant-123': {
     callbackUrl: 'https://hooks.customer.example/events',
