@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { createOidcAuthorizationCodeProvider } from '../src/oidc-authorization-code-provider.mjs';
 
 const issuer = 'https://issuer.example.test';
@@ -40,7 +40,6 @@ function fixture(audience, azp) {
     }
     if (String(url) === issuer + '/jwks') return { ok: true, json: async () => ({ keys: [jwk] }) };
     if (String(url) === issuer + '/token') {
-      const params = new URLSearchParams(options.body);
       const stateRecord = [...state.values()][0];
       claims.nonce = stateRecord.nonce;
       const header = b64({ alg: 'RS256', kid: 'test-key', typ: 'JWT' });
