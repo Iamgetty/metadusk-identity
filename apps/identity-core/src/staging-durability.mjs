@@ -35,6 +35,7 @@ export function loadMfaEncryptionKey(env = process.env) {
  */
 export function validateDurableStagingEnvironment(env = process.env) {
   const errors = [];
+  if (env.IDENTITY_STAGING_DURABLE !== 'true') errors.push('IDENTITY_STAGING_DURABLE must be explicitly true.');
   if (env.NODE_ENV !== 'staging') errors.push('NODE_ENV must be staging.');
   if (env.IDENTITY_AUTHORITY !== 'metadusk') errors.push('IDENTITY_AUTHORITY must be metadusk.');
   if (env.IDENTITY_PERSISTENCE !== 'postgres') errors.push('IDENTITY_PERSISTENCE must be postgres.');
