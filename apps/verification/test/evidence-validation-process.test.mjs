@@ -464,7 +464,7 @@ test('rejects PDF documents that exceed the extracted text-item budget', async (
     pageResources: '/Font << /F1 5 0 R >>',
     contentStream: 'BT /F1 12 Tf (x) Tj ET '.repeat(10_001),
     extraObjects: [
-      '5 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\\nendobj\\n',
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
     ],
   });
   try {
