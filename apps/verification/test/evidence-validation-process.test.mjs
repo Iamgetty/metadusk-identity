@@ -448,6 +448,34 @@ test('fully parses bounded PDF documents in the disposable child process', async
   assert.equal(rejected, false);
 });
 
+test('keeps the isolated PDF parser total under a seeded synthetic mutation corpus', async () => {
+  const seed = 0x4d545334;
+  const mutationCount = 16;
+  let state = seed;
+  const next = (limit) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state % limit;
+  };
+  const baseline = createSyntheticPdf();
+  try {
+    for (let index = 0; index < mutationCount; index += 1) {
+      const mutated = Buffer.from(baseline);
+      const offset = 5 + next(mutated.length - 5);
+      mutated[offset] ^= 1 << next(8);
+      try {
+        const accepted = await validateEvidenceInIsolatedProcess([
+          { type: 'government_id_front', mediaType: 'application/pdf', data: mutated.toString('base64') },
+        ]);
+        assert.equal(typeof accepted, 'boolean', `seed 0x${seed.toString(16)}, mutation ${index}`);
+      } finally {
+        mutated.fill(0);
+      }
+    }
+  } finally {
+    baseline.fill(0);
+  }
+});
+
 test('rejects parser sockets with unsafe permissions or symlink paths', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-socket-trust-'));
   const socketPath = join(directory, 'parser.sock');
