@@ -249,6 +249,9 @@ async function main() {
       throw new Error('Configure exactly one customer authentication mode: delegated customer provider or customer database authentication.');
     }
     customerServices = delegatedCustomerServices ?? databaseCustomerServices;
+    if (process.env.NODE_ENV === 'staging' && !customerServices) {
+      throw new Error('Staging customer authority requires an explicit customer identity or database authentication provider; process-local identity and session state are development-only.');
+    }
     customerAuthMode = oidcLoginMode ? 'oidc-authorization-code' : delegatedCustomerServices ? 'delegated-provider' : databaseCustomerServices ? 'customer-database' : 'development-local';
     if (!oidcLoginMode) customerMetadata = await loadCustomerMetadataRegistries(customerServices);
     if (customerServices && mode === 'postgres') {
