@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createKmsRestClient } from '../src/aws-kms-signing-provider.mjs';
+import { createAwsKmsSigningKeyProvider, createKmsRestClient, createSigningKeyProvider } from '../src/aws-kms-signing-provider.mjs';
 
 function staticTestEnv(overrides = {}) {
   return {
@@ -12,7 +12,7 @@ function staticTestEnv(overrides = {}) {
   };
 }
 
-test('AWS KMS client sends signed requests through the fixed private proxy without signing the proxy host', async () => {
+test('self-hosted provider factory alias resolves to the managed AWS KMS signer', () => {\n  assert.equal(createSigningKeyProvider, createAwsKmsSigningKeyProvider);\n});\n\ntest('AWS KMS client sends signed requests through the fixed private proxy without signing the proxy host', async () => {
   let call;
   const client = createKmsRestClient({
     region: 'eu-north-1',
