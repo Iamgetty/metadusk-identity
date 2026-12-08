@@ -19,7 +19,9 @@ COPY adapters ./adapters
 USER node
 EXPOSE 8788
 
+# scripts/start-runtime.sh runs scripts/self-hosted-preflight.mjs for the normal self-hosted profile and then exec node src/index.mjs.
+
 HEALTHCHECK --interval=30s --timeout=6s --start-period=15s --retries=3 \
   CMD ["node", "scripts/verify-self-hosted-health.mjs"]
 
-ENTRYPOINT ["sh", "-c", "node scripts/self-hosted-preflight.mjs && exec node src/index.mjs"]
+ENTRYPOINT ["sh", "scripts/start-runtime.sh"]

@@ -73,7 +73,7 @@ Set:
 
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:aws-kms`
 - `AWS_REGION=<customer AWS region>`
-- `IDENTITY_CUSTOMER_TENANT_ID=<customer tenant>`
+- `IDENTITY_KMS_TENANT_ID=<customer tenant or first-party DII key namespace owner>` (for customer-hosted first-party DII, this avoids requiring a delegated customer identity tenant)
 - `IDENTITY_KMS_KEY_NAMESPACE=<dedicated key namespace>`
 - `IDENTITY_KMS_ACTIVE_KEY_ID=<pre-provisioned key id>`
 - `IDENTITY_KMS_VERIFY_KEY_IDS=<active key id>[,<previous key id>...]`
@@ -123,3 +123,8 @@ IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true
 ```
 
 The PostgreSQL URL, OIDC client secret, encryption key, KMS identifiers, Redis URL and HMAC key must be supplied through the customer's secret manager at deployment time. Never commit real values. Provider conformance must be run against isolated synthetic staging resources before the providers are qualified. Unit tests and a green CI run do not constitute real-provider qualification.
+
+
+## 7. First-party durable DII staging profile
+
+For Metadusk's own DII authority, use the separate opt-in `IDENTITY_STAGING_DURABLE=true` profile documented in `apps/identity-core/README.md`. It requires customer-owned PostgreSQL, externally applied/checksummed migrations, a managed Ed25519 KMS key, a distributed PostgreSQL account-security limiter, a 32-byte externally managed MFA encryption key and an email-delivery provider. It does not use the delegated customer authentication modules above and does not enable production startup. For the Cloudflare relay, configure its fixed relay URL and the AWS workload OIDC signing-key file/audience/token endpoint; those dependencies are mandatory and readiness-checked.

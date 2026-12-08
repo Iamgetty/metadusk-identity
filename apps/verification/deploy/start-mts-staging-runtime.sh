@@ -15,11 +15,18 @@ fi
 
 readonly config_dir="/etc/metadusk-mts-staging"
 readonly env_file="${METADUSK_MTS_STAGING_ENV_FILE:-$config_dir/runtime.env}"
-readonly network="mts-staging-api-internal"
-readonly ipc_volume="mts-staging-parser-ipc"
-readonly api_container="mts-staging-api"
-readonly parser_container="mts-staging-parser-sidecar"
+readonly network="${METADUSK_MTS_STAGING_NETWORK:-mts-staging-api-internal}"
+readonly ipc_volume="${METADUSK_MTS_STAGING_IPC_VOLUME:-mts-staging-parser-ipc}"
+readonly api_container="${METADUSK_MTS_STAGING_API_CONTAINER:-mts-staging-api}"
+readonly parser_container="${METADUSK_MTS_STAGING_PARSER_CONTAINER:-mts-staging-parser-sidecar}"
 readonly socket="/run/metadusk-evidence-parser/parser.sock"
+
+for runtime_name in "$network" "$ipc_volume" "$api_container" "$parser_container"; do
+  if [[ ! "$runtime_name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]]; then
+    echo "MTS staging runtime resource names must be simple Docker identifiers." >&2
+    exit 1
+  fi
+done
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "MTS staging runtime must be started as root." >&2
@@ -159,6 +166,28 @@ docker run --detach --name "$api_container" \
   --env PORT=8080 --env HOST=0.0.0.0 \
   --entrypoint /nodejs/bin/node "$METADUSK_VERIFICATION_IMAGE" \
   dist/staging-server.js >/dev/null
+
+# Optionally join the already-existing private Cloudflare Tunnel network. No host port is
+# published; the API remains reachable only through the existing private connector.
+if [[ -n "${METADUSK_MTS_TUNNEL_NETWORK:-}" ]]; then
+  tunnel_network="$METADUSK_MTS_TUNNEL_NETWORK"
+  tunnel_connector="${METADUSK_MTS_TUNNEL_CONNECTOR:-metadusk-identity-vpc-cloudflared}"
+  if [[ "$(docker network inspect --format '{{.Internal}}' "$tunnel_network" 2>/dev/null || true)" != "true" ]]; then
+    echo "MTS tunnel network must already exist and be marked internal." >&2
+    exit 1
+  fi
+  if ! docker inspect --format '{{json .NetworkSettings.Networks}}' "$tunnel_connector" 2>/dev/null | grep -Fq "\"$tunnel_network\""; then
+    echo "The existing Cloudflare Tunnel connector is not attached to the requested private network." >&2
+    exit 1
+  fi
+  docker network connect "$tunnel_network" "$api_container"
+  private_api_ip="$(docker inspect --format "{{(index .NetworkSettings.Networks \"$tunnel_network\").IPAddress}}" "$api_container")"
+  if [[ ! "$private_api_ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+    echo "Could not determine the private MTS staging API address." >&2
+    exit 1
+  fi
+  echo "MTS staging API attached to existing private tunnel network at $private_api_ip:8080; no host port published."
+fi
 
 api_ready=false
 for attempt in $(seq 1 40); do

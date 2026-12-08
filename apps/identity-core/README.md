@@ -32,3 +32,62 @@ DII includes opt-in adapters for customer OIDC identity (authorization code + PK
 OIDC login uses `POST /v1/oidc/authorize` followed by the configured provider callback at `GET /v1/oidc/callback`. In this mode password-based `POST /v1/sessions` is disabled. Durable OIDC state and encrypted upstream access-token sessions remain in the customer's configured metadata store; DII does not fall back to process memory.
 
 The PostgreSQL metadata schema is provided at `apps/identity-core/sql/customer-metadata-store.sql` for customer-controlled application. Runtime startup never runs this schema. DII's database-free operating mode remains supported when the optional customer metadata provider is not configured.
+
+
+## Durable first-party DII staging
+
+The default DII mode remains database-free and the explicitly named ephemeral preview is non-durable. To run first-party DII with durable identity and account-security state, enable the separate staging-only profile:
+
+- `NODE_ENV=staging`
+- `IDENTITY_AUTHORITY=metadusk`
+- `IDENTITY_STAGING_DURABLE=true`
+- `IDENTITY_PERSISTENCE=postgres`
+- `IDENTITY_DATABASE_OWNER=customer`
+- `IDENTITY_CUSTOMER_DATABASE_URL=<customer-owned PostgreSQL URL>`
+- `IDENTITY_AUTO_MIGRATE=false`
+- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:aws-kms`
+- `IDENTITY_KMS_TENANT_ID=<DII signing namespace owner>`
+- `IDENTITY_KMS_KEY_NAMESPACE=<isolated DII namespace>`
+- `IDENTITY_KMS_ACTIVE_KEY_ID=<pre-provisioned Ed25519 KMS key>`
+- `IDENTITY_KMS_VERIFY_KEY_IDS=<active and retained previous key IDs>`
+- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE=builtin:postgres`
+- Either `IDENTITY_MFA_ENCRYPTION_KEY=<32-byte base64url key from the approved secret manager>` or `IDENTITY_MFA_ENCRYPTION_KEY_FILE=<absolute path to a regular owner-only file>`; configure exactly one. File-backed keys must not be group/world-readable or symlinks.
+- `IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE=builtin:cloudflare-relay` or a reviewed absolute provider-module path.
+
+The database owner must apply and verify every versioned migration in `apps/identity-core/migrations` before startup. DII checks migration checksums and refuses to start if migrations are missing or drifted; it never migrates a customer-owned database. Identities, password hashes, sessions, OAuth state, MFA ciphertext, recovery-code verifiers, one-time password-reset/email-verification tokens and rate-limit buckets are stored in PostgreSQL. MFA secrets are encrypted with AES-256-GCM using the externally managed 32-byte key. Raw recovery codes and reset tokens are never stored; only one-way digests/verifiers are persisted.
+
+JWT signing uses pre-provisioned Ed25519 keys in AWS KMS. Private key material never enters DII; public keys are loaded from KMS metadata and exposed through JWKS. The signing-key namespace is explicitly separated from a customer identity tenant by `IDENTITY_KMS_TENANT_ID`. No key is created or rotated automatically.
+
+This profile does not create infrastructure, provision keys, send provider traffic during startup, or grant database ownership to Metadusk. The database, credentials, backups, retention and migrations remain under the database owner's control. It is staging-only and does not enable production startup.
+
+
+### Customer-owned database migration procedure
+
+The migration operator runs from a controlled environment with the customer database owner's connection (never from the DII runtime):
+
+```sh
+cd apps/identity-core
+DATABASE_URL="$CUSTOMER_DII_MIGRATION_URL" npm run migrate
+```
+
+The migration command is repeatable and checks migration checksums. The runtime receives a separate least-privilege customer-owned login through `IDENTITY_CUSTOMER_DATABASE_URL`; that login must not own the schema or have DDL privileges. Before starting durable staging, verify the migration ledger contains every version in `apps/identity-core/migrations`, then take and test a customer-controlled backup. Do not place database URLs in source control, shell history, CI logs or issue comments.
+
+
+### Existing-host durable staging overlay
+
+For the existing non-production DII host, use `deploy/docker-compose.durable-staging.yml` together with `deploy/docker-compose.metadusk.yml`. The overlay adds no containers, ports, volumes or paid services. It selects the durable profile, disables runtime migrations, reads the existing protected MFA key file, and retains the existing persistent local Ed25519 signer, PostgreSQL rate limiter and Cloudflare email relay.
+
+Before applying it, the database owner must:
+1. Back up the existing DII database and verify the backup.
+2. Create a non-superuser migration owner and a separate restricted runtime login; the runtime login must not own the database/schema and must not have DDL or `BYPASSRLS` privileges.
+3. Apply and verify all checked-in migrations using the migration-owner credential.
+4. Supply `IDENTITY_CUSTOMER_DATABASE_URL` in the protected `/etc/metadusk-identity/identity.env` file. Never put the URL in Git or a shell command.
+
+Then validate and apply the overlay from the deployment directory:
+
+```sh
+docker compose -f docker-compose.metadusk.yml -f docker-compose.durable-staging.yml config
+docker compose -f docker-compose.metadusk.yml -f docker-compose.durable-staging.yml up -d identity
+```
+
+Do not run the second command until the runtime URL uses the restricted role and the migration ledger is verified. The ephemeral preview remains a separate service and must not be pointed at this database.
