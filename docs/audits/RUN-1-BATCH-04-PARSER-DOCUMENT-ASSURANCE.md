@@ -128,3 +128,29 @@ For the running release-labelled staging API/parser pair and the separate parser
 Batch 04 remains OPEN pending merge and integrated-main verification, the full independent fuzzing campaign, dedicated-host runtime qualification of a provenance-linked candidate image, independent dependency/parser review and signed qualification evidence. The protected host has now received a read-only preflight only; no production host, customer evidence, real identity document, production credential, provider or trust anchor was accessed or changed.
 
 **Production remains NOT APPROVED.**
+
+
+## Evidence refresh — 2026-12-08 (PR #178 current head)
+
+This section supersedes earlier candidate-head and workflow-run references above where they differ. It does not change the OPEN disposition or claim independent qualification.
+
+- PR #178 remains open, unmerged and mergeable; current head is `7aed3f114a60ac6ef6d68c6be2cf1d0adabfb127`.
+- Latest-head Verification Platform CI: [run 48148433334](https://github.com/Iamgetty/metadusk-identity/actions/runs/48148433334) — completed successfully; all 12 jobs passed.
+- Latest-head GitHub-hosted synthetic staging runtime smoke: [run 48148433318](https://github.com/Iamgetty/metadusk-identity/actions/runs/48148433318) — passed.
+- Latest-head DII signer Worker configuration dry-run: [run 48148433322](https://github.com/Iamgetty/metadusk-identity/actions/runs/48148433322) — passed; no Worker deployment.
+- The current PR review inventory has no inline review threads. The only recorded review submission is DISMISSED; this is not an independent approval.
+- The read-only host preflight remains PARTIAL / NOT QUALIFIED. The host's observed release revision is not this PR candidate; do not infer that PR #178 is running there.
+- No merge, host mutation, active host parser test, production deployment, route activation, credential use or trust-anchor change was performed.
+
+### Circle 2 close-out decision
+
+Circle 2 is **implementation-complete at candidate/CI level, but not assurance-complete or launch-approved**. The remaining close-out gates are:
+
+1. Repository owner approval and merge of PR #178, followed by verification on the resulting integrated `main` SHA.
+2. Independent malformed-image/PDF fuzzing with a retained corpus, coverage report, reproducible findings and reviewer identity.
+3. Provenance-linked qualification of the exact candidate parser/launcher on the dedicated non-production host, including approved synthetic runtime scenarios.
+4. Owner-reviewed explanation and lifecycle/cost reconciliation for the duplicate MTS stacks; the host auto-stop timer is currently disabled/inactive and must be resolved by an authorized operator.
+5. Independent parser/security and dependency/licensing review, with signed findings and disposition.
+6. A final evidence index tying source SHA, build artifacts, SBOM digest, CI run IDs, host image/launcher digests, test corpus and signed reviews together.
+
+Production remains **NOT APPROVED** until all applicable release gates are independently evidenced and the explicit production approval process is completed. Do not treat the final-circle handoff as permission to deploy.
