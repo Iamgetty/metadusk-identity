@@ -25,7 +25,7 @@ import { createCustomerDatabaseAuthenticationServices } from './customer-databas
 import { createCustomerAccountSecurityServices } from './customer-account-security.mjs';
 import { createCustomerAccountDeletionServices } from './customer-account-deletion.mjs';
 import { createFirstPartyAccountSecurityService } from './first-party-account-security.mjs';
-import { assertFirstPartyAccountSecurityProvider } from './first-party-account-security-provider-contract.mjs';
+import { loadFirstPartyAccountSecurityProvider } from './first-party-account-security-provider-loader.mjs';
 import { createCustomerMetadataRegistries } from './customer-metadata-store.mjs';
 import { createRuntimeReadinessCheck } from './runtime-readiness.mjs';
 import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycle.mjs';
@@ -281,13 +281,18 @@ async function main() {
     }));
   const emailDelivery = authority === 'metadusk' && !ephemeralPreview ? await loadFirstPartyEmailDelivery() : null;
   const firstPartyAccountSecurity = authority === 'metadusk' && !ephemeralPreview
-    ? assertFirstPartyAccountSecurityProvider(createFirstPartyAccountSecurityService({
-      pool, identityRepository, sessions,
-      encryptionKey: durableStaging
-        ? (await import('./staging-durability.mjs')).loadMfaEncryptionKey(process.env)
-        : process.env.IDENTITY_MFA_ENCRYPTION_KEY,
-      emailDelivery,
-    }))
+    ? await loadFirstPartyAccountSecurityProvider({
+      modulePath: process.env.IDENTITY_FIRST_PARTY_ACCOUNT_SECURITY_PROVIDER_MODULE,
+      postgresProviderFactory: dependencies => createFirstPartyAccountSecurityService(dependencies),
+      dependencies: {
+        pool, identityRepository, sessions,
+        encryptionKey: durableStaging
+          ? (await import('./staging-durability.mjs')).loadMfaEncryptionKey(process.env)
+          : process.env.IDENTITY_MFA_ENCRYPTION_KEY,
+        emailDelivery,
+      },
+      requireProductionGuarantees: process.env.NODE_ENV === 'production',
+    })
     : null;
   const accountDeletionService = customerServices?.accountDeletionService ??
     (authority === 'metadusk' ? persistence?.accountDeletion : undefined);
