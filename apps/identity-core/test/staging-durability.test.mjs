@@ -34,6 +34,15 @@ test('durable first-party staging accepts only customer-owned PostgreSQL and per
   assert.deepEqual(result, { ok: true, errors: [] });
 });
 
+test('durable staging requires an explicit opt-in flag', () => {
+  for (const value of [undefined, 'false', 'TRUE']) {
+    const env = valid();
+    if (value === undefined) delete env.IDENTITY_STAGING_DURABLE;
+    else env.IDENTITY_STAGING_DURABLE = value;
+    assert.equal(validateDurableStagingEnvironment(env).ok, false);
+  }
+});
+
 test('durable staging fails closed when any durability dependency is absent', () => {
   for (const key of [
     'IDENTITY_CUSTOMER_DATABASE_URL',
