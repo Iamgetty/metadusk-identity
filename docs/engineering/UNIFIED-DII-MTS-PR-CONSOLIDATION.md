@@ -653,3 +653,13 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Commit 4af7a0324da2d5030cc01a585feabf17e0993510 passed Verification Platform CI run 47891277906 (all 12 jobs successful) and staging runtime smoke run 47891277918 (both jobs successful).
 - The additional scanner coverage was committed in fa5ce472091c96299976b63ed6d2224e51ca48e3 and fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127. At this ledger update, no workflow run or combined status had yet been returned for the latest source head fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127; its CI remains unverified.
 - No independent security approval, merge, production deployment, provider activation, Cloudflare/AWS mutation, secret or IAM change occurred. PR #141 remains open and unmerged.
+
+
+### 2026-12-08 — merged security work and Batch 03 continuation
+
+- Re-fetched GitHub state: consolidation PR #141 is closed and merged (2026-12-07); the historical status text above describing it as open is superseded by this dated correction. The consolidation commit integrated the reviewed DII/MTS work selectively; its merge does not satisfy independent production assessment, provider qualification, privacy/legal acceptance or production authorization.
+- PRs #168, #169, #170 and #171 are now closed and merged to `main` on 2026-12-08. Their merged capabilities are password-reset password-reuse protection, database-free delegated identity lifecycle coverage/staging safeguards, trusted provider-module loading, and MFA enrollment TOTP replay protection. Re-fetch exact merge commits and CI before relying on them in a release evidence statement.
+- Current `main` at the start of this continuation was `0e4af1797ce9c04a70809a89703fe86d6699ab9b`.
+- Batch 03 source review found B03-011: the delegated identity-ID decoders did not reject encoded control characters consistently with the identity-ID constructor. Fix and regression tests were opened in PR #172 (`security/dii-reject-control-character-subjects`). Initial source commits: `7f8d1a9a1aa2947fc27afb28a9fd7928f81aeb36`, `7032a3465727fc10188a21027948fa4f667b11cb`, `cee8534f6bf3bd00d41d34337ba8d33261dd349a`, `e6986fbd445977d93ea7e3220a515628d0d37cd0`; decoder follow-up `a49f75edaa9bc30374212d500a36fa39557479df`.
+- PR #172 awaits exact-head CI and review. No tests are claimed locally. No database, infrastructure, secret, IAM, Cloudflare, MTS runtime, TradeMate resource, provider activation or deployment was accessed or changed.
+- Remaining Batch 03 work includes systematic authentication/session edge cases, tenant and organisation authorization negative tests, OAuth/OIDC and federation race/revocation coverage, HTTP request and logging hardening, and customer-provider security semantics. Batch 03 is not accepted or complete.

@@ -82,7 +82,7 @@ function decodeCustomerIdentityId(identityId, expectedTenantId) {
   const tenantId = decodePart(parts[0]);
   const subject = decodePart(parts[1]);
   if (!tenantId || !subject || tenantId !== expectedTenantId ||
-      subject.length < 1 || subject.length > SUBJECT_MAX) return null;
+      subject.length < 1 || subject.length > SUBJECT_MAX || /[\u0000-\u001f\u007f]/.test(subject)) return null;
   return { tenantId, subject };
 }
 
