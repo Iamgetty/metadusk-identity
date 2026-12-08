@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createOidcAuthorizationCodeProvider } from '../src/oidc-authorization-code-provider.mjs';
+
+const issuer = 'https://issuer.example.test';
+const clientId = 'dii-test-client';
+const tenantId = 'dii-test-tenant';
+const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+function fixture(audience, azp) {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
+  const state = new Map();
+  const calls = [];
+  const stateStore = {
+    async saveOidcLoginState(key, record) { state.set(key, record); },
+    async consumeOidcLoginState(key) { const value = state.get(key); state.delete(key); return value ?? null; },
+    async saveOidcIdentity(subject, record) { calls.push(['identity', subject, record]); },
+    async saveOidcSession(key, record, expiresAt) { calls.push(['session', key, record, expiresAt]); },
+    async getOidcSession() { return null; },
+    async deleteOidcSession() { return true; },
+    async getOidcIdentity() { return null; },
+  };
+  const claims = {
+    iss: issuer, aud: audience, sub: 'synthetic-subject',
+    exp: Math.floor(Date.now() / 1000) + 600,
+    iat: Math.floor(Date.now() / 1000),
+    nonce: null,
+    ...(azp === undefined ? {} : { azp }),
+  };
+  const fetchImpl = async (url, options = {}) => {
+    if (String(url).includes('.well-known/openid-configuration')) {
+      return { ok: true, json: async () => ({
+        issuer, authorization_endpoint: issuer + '/authorize',
+        token_endpoint: issuer + '/token', jwks_uri: issuer + '/jwks',
+        userinfo_endpoint: issuer + '/userinfo',
+        response_types_supported: ['code'], code_challenge_methods_supported: ['S256'],
+      }) };
+    }
+    if (String(url) === issuer + '/jwks') return { ok: true, json: async () => ({ keys: [jwk] }) };
+    if (String(url) === issuer + '/token') {
+      const params = new URLSearchParams(options.body);
+      const stateRecord = [...state.values()][0];
+      claims.nonce = stateRecord.nonce;
+      const header = b64({ alg: 'RS256', kid: 'test-key', typ: 'JWT' });
+      const payload = b64(claims);
+      const input = header + '.' + payload;
+      const signature = sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url');
+      return { ok: true, json: async () => ({
+        token_type: 'Bearer', access_token: 'synthetic-access-token',
+        expires_in: 600, id_token: input + '.' + signature,
+      }) };
+    }
+    if (String(url) === issuer + '/userinfo') {
+      return { ok: true, json: async () => ({ sub: 'synthetic-subject' }) };
+    }
+    throw new Error('Unexpected synthetic OIDC request.');
+  };
+  const env = {
+    IDENTITY_OIDC_ISSUER: issuer,
+    IDENTITY_OIDC_CLIENT_ID: clientId,
+    IDENTITY_OIDC_CLIENT_SECRET: 'synthetic-client-secret',
+    IDENTITY_OIDC_REDIRECT_URI: 'https://dii.example.test/callback',
+    IDENTITY_OIDC_SESSION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
+    IDENTITY_CUSTOMER_TENANT_ID: tenantId,
+  };
+  return { env, stateStore, fetchImpl, calls };
+}
+
+async function runCallback(f) {
+  const provider = await createOidcAuthorizationCodeProvider(f);
+  const login = await provider.beginLogin();
+  const state = new URL(login.authorizationUrl).searchParams.get('state');
+  try {
+    return await provider.completeLogin({ code: 'synthetic-code', state });
+  } finally {
+    await provider.close();
+  }
+}
+
+test('OIDC ID token accepts a single string audience matching the client', async () => {
+  const f = fixture(clientId);
+  const result = await runCallback(f);
+  assert.equal(result.identity.subject, 'synthetic-subject');
+});
+
+test('OIDC ID token rejects a multi-audience claim with a non-string member', async () => {
+  const f = fixture([clientId, { unexpected: 'object' }], clientId);
+  await assert.rejects(runCallback(f), { code: 'INVALID_OIDC_TOKEN' });
+});
+
+test('OIDC ID token rejects an incorrect azp even when aud contains only this client', async () => {
+  const f = fixture(clientId, 'another-client');
+  await assert.rejects(runCallback(f), { code: 'INVALID_OIDC_TOKEN' });
+});
+
+test('OIDC ID token requires azp to identify this client for multiple audiences', async () => {
+  const f = fixture([clientId, 'another-audience']);
+  await assert.rejects(runCallback(f), { code: 'INVALID_OIDC_TOKEN' });
+});
