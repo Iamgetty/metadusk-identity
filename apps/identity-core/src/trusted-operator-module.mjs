@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 /**
  * Validate an operator-selected executable provider module before importing it.
@@ -34,5 +35,5 @@ export function assertTrustedOperatorModulePath(modulePath, variableName = 'Prov
 
 export async function loadTrustedOperatorModule(modulePath, variableName) {
   const resolved = assertTrustedOperatorModulePath(modulePath, variableName);
-  return import(new URL('file://' + resolved).href);
+  return import(pathToFileURL(resolved).href);
 }
