@@ -80,8 +80,8 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
       const amzDate = String(request.headers['x-amz-date'] || '');
       const payloadHash = String(request.headers['x-amz-content-sha256'] || '');
       const sessionToken = String(request.headers['x-amz-security-token'] || '');
-      const authMatch = /^AWS4-HMAC-SHA256 Credential=ASIA[A-Z0-9]{16}\\/(\\d{8})\\/([a-z]{2}-[a-z]+-\\d)\\/kms\\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-target, Signature=[a-f0-9]{64}$/.exec(authorization);
-      if (!authMatch || authMatch[2] !== region || !/^\\d{8}T\\d{6}Z$/.test(amzDate) ||
+      const authMatch = /^AWS4-HMAC-SHA256 Credential=ASIA[A-Z0-9]{16}\/(\d{8})\/([a-z]{2}-[a-z]+-\d)\/kms\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-target, Signature=[a-f0-9]{64}$/.exec(authorization);
+      if (!authMatch || authMatch[2] !== region || !/^\d{8}T\d{6}Z$/.test(amzDate) ||
           authMatch[1] !== amzDate.slice(0, 8) || !/^([a-f0-9]{64})$/.test(payloadHash) ||
           !sessionToken || sessionToken.length > 4096 || authorization.length > 4096) {
         response.writeHead(403, { 'cache-control': 'no-store' });
