@@ -9,15 +9,21 @@ const b64url = bytes => {
   return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
 };
 const validKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+const validEd25519Coordinate = value => {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+  try {
+    const decoded = atob(value.replaceAll('-', '+').replaceAll('_', '/') + '=');
+    return decoded.length === 32 && b64url(Uint8Array.from(decoded, character => character.charCodeAt(0))) === value;
+  } catch { return false; }
+};
 const validJwk = (value, privateKey = false) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      value.kty !== 'OKP' || value.crv !== 'Ed25519' ||
-      typeof value.x !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.x)) return false;
+      value.kty !== 'OKP' || value.crv !== 'Ed25519' || !validEd25519Coordinate(value.x)) return false;
   const allowed = privateKey
     ? new Set(['kty', 'crv', 'x', 'd', 'use', 'alg', 'kid'])
     : new Set(['kty', 'crv', 'x', 'use', 'alg', 'kid']);
   if (Object.keys(value).some(key => !allowed.has(key))) return false;
-  if (privateKey && (typeof value.d !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.d))) return false;
+  if (privateKey && !validEd25519Coordinate(value.d)) return false;
   return true;
 };
 
