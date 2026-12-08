@@ -1,6 +1,6 @@
 # Customer-owned provider integration contract
 
-This document is the vendor-neutral integration specification for connecting an existing customer identity system to Metadusk Identity. It does not select, provision, or activate a provider. Customer credentials, identity records, sessions, recovery state, MFA state, and durable protocol metadata remain under customer control.
+This document specifies the delegated customer-server authentication mode. Metadusk Identity also supports the separate customer-database authentication mode described in [Customer-database authentication integration](CUSTOMER-DATABASE-AUTHENTICATION.md). Both modes keep customer credentials, identity records, sessions, recovery state and MFA state under customer control. This document does not select, provision or activate a provider.
 
 ## 1. Required integration modules
 
@@ -17,7 +17,7 @@ The same `tenantId` must be used by the identity and metadata modules. Each modu
 
 All four module paths are mandatory in the self-hosted staging profile. Files must be regular files at absolute paths, readable by the service account, owned by root or the trusted deployment account, and not group/world writable. Their parent directories must meet the same ownership and write restrictions. Secrets must be obtained at runtime from an approved secret manager or protected environment; never place credentials or private keys in source files.
 
-## 2. Customer identity and session provider
+## 2. Delegated customer identity and session provider
 
 Contract version: `2.0.0`.
 
@@ -30,7 +30,7 @@ The provider must implement:
 - `updateProfile(subject, patch, context)`: apply the supported profile update and return the updated public identity record.
 - `healthCheck(context)`: required by the self-hosted profile; return exactly `true` only when the identity/session dependency is healthy.
 
-### Authentication ownership and credential handling
+### Authentication ownership and credential handling (delegated mode)
 
 The customer remains the authentication authority in this integration. The customer's provider performs password verification and issues, verifies, and revokes the customer-owned session. Metadusk Identity does not create password hashes, retain credential records, or become the account system of record. MAS is a separate future opt-in service and is not part of this provider contract.
 
@@ -78,7 +78,7 @@ The provider must not log passwords, tokens, MFA proofs, recovery codes, session
 
 ## 3. Durable metadata and OAuth/OIDC state store
 
-Contract version: `1.1.0`; OAuth state contract version: `1.1.0`.
+Contract version: `1.1.0`; OAuth state contract version: `1.2.0`.
 
 The module must export `createCustomerMetadataStore({ tenantId, env })`. The returned object must implement every operation below and expose `healthCheck(context)`, returning exactly `true` when the durable store is healthy.
 

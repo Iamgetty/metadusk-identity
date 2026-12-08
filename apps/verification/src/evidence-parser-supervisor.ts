@@ -224,12 +224,7 @@ export async function startEvidenceParserSupervisor(
         if (!server.listening) return resolveClose();
         server.close(() => resolveClose());
       });
-      try {
-        const current = lstatSync(socketPath);
-        if (current.isSocket()) unlinkSync(socketPath);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
+      removeOwnedStaleSocket(socketPath);
     },
   };
 }

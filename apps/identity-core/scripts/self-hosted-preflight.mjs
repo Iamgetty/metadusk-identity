@@ -2,15 +2,15 @@ import { accessSync, constants, lstatSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CUSTOMER_MODULE_ENV_VARS = Object.freeze([
+const AUTH_MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_CUSTOMER_PROVIDER_MODULE',
-  'IDENTITY_CUSTOMER_METADATA_STORE_MODULE',
+  'IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE',
 ]);
-const SHARED_MODULE_ENV_VARS = Object.freeze([
+const REQUIRED_MODULE_ENV_VARS = Object.freeze([
+  'IDENTITY_CUSTOMER_METADATA_STORE_MODULE',
   'IDENTITY_SIGNING_KEY_PROVIDER_MODULE',
   'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
 ]);
-const FIRST_PARTY_MODULE_ENV_VARS = Object.freeze(['IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE']);
 
 export function validateSelfHostedEnvironment(env = process.env, nodeVersion = process.versions.node, trustedOwnerUid = 0) {
   const errors = [];
@@ -18,27 +18,11 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   if (!Number.isInteger(major) || major < 24) errors.push('Node.js 24 or later is required.');
   if (env.NODE_ENV === 'production') errors.push('Production startup remains release-gated.');
   if (env.NODE_ENV !== 'staging') errors.push('Set NODE_ENV=staging for the self-hosted staging profile.');
-  const authority = env.IDENTITY_AUTHORITY ?? 'customer';
-  if (!['customer', 'metadusk'].includes(authority)) errors.push('IDENTITY_AUTHORITY must be customer or metadusk.');
-  if (authority === 'customer') {
-    if (!env.IDENTITY_CUSTOMER_TENANT_ID || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(env.IDENTITY_CUSTOMER_TENANT_ID)) {
-      errors.push('A valid IDENTITY_CUSTOMER_TENANT_ID is required for customer authority.');
-    }
-    if (env.IDENTITY_PERSISTENCE !== 'memory') errors.push('Delegated customer authority requires IDENTITY_PERSISTENCE=memory; customer-owned adapters hold durable identity data.');
-    if (env.IDENTITY_AUTO_MIGRATE === 'true') errors.push('Automatic PostgreSQL migrations are not part of the delegated customer-provider profile.');
-  } else {
-    if (env.IDENTITY_CUSTOMER_TENANT_ID || env.IDENTITY_CUSTOMER_PROVIDER_MODULE || env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE) {
-      errors.push('Metadusk authority must not configure customer-owned identity or metadata providers.');
-    }
-    if (env.IDENTITY_PERSISTENCE !== 'postgres') errors.push('Metadusk authority requires IDENTITY_PERSISTENCE=postgres.');
-    if (env.IDENTITY_AUTO_MIGRATE !== 'true') errors.push('Metadusk staging authority requires explicit IDENTITY_AUTO_MIGRATE=true.');
+  if (!env.IDENTITY_CUSTOMER_TENANT_ID || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(env.IDENTITY_CUSTOMER_TENANT_ID)) {
+    errors.push('A valid IDENTITY_CUSTOMER_TENANT_ID is required.');
   }
-  if (authority === 'metadusk') {
-    const key = env.IDENTITY_MFA_ENCRYPTION_KEY;
-    let decoded;
-    try { decoded = Buffer.from(typeof key === 'string' ? key : '', 'base64url'); } catch { decoded = Buffer.alloc(0); }
-    if (decoded.length !== 32 || decoded.toString('base64url') !== key) errors.push('IDENTITY_MFA_ENCRYPTION_KEY must be a canonical base64url-encoded 32-byte key.');
-  }
+  if (env.IDENTITY_PERSISTENCE !== 'memory') errors.push('Delegated self-hosted mode requires IDENTITY_PERSISTENCE=memory; customer-owned adapters hold durable identity data.');
+  if (env.IDENTITY_AUTO_MIGRATE === 'true') errors.push('Automatic PostgreSQL migrations are not part of the self-hosted customer-provider profile.');
   if (env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK !== 'true') errors.push('Set IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true so every external dependency must expose a health check.');
   const port = Number(env.PORT ?? 8788);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
@@ -60,10 +44,11 @@ export function validateSelfHostedEnvironment(env = process.env, nodeVersion = p
   }
   const audiences = String(env.IDENTITY_TOKEN_AUDIENCES ?? '').split(',').map(value => value.trim()).filter(Boolean);
   if (!audiences.length) errors.push('IDENTITY_TOKEN_AUDIENCES must contain at least one configured audience.');
-  const moduleEnvVars = authority === 'metadusk'
-    ? [...SHARED_MODULE_ENV_VARS, ...FIRST_PARTY_MODULE_ENV_VARS]
-    : [...CUSTOMER_MODULE_ENV_VARS, ...SHARED_MODULE_ENV_VARS];
-  for (const name of moduleEnvVars) {
+  const configuredAuthModules = AUTH_MODULE_ENV_VARS.filter(name => typeof env[name] === 'string' && env[name].trim());
+  if (configuredAuthModules.length !== 1) {
+    errors.push('Configure exactly one customer authentication module: IDENTITY_CUSTOMER_PROVIDER_MODULE or IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE.');
+  }
+  for (const name of [...REQUIRED_MODULE_ENV_VARS, ...configuredAuthModules]) {
     const value = env[name];
     if (typeof value !== 'string' || !value.trim()) {
       errors.push(name + ' must point to a trusted provider module.');

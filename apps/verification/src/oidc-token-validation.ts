@@ -9,7 +9,10 @@ export interface ValidatedOidcIdentity {
 }
 interface JwtHeader { alg: string; kid: string; typ?: string; crit?: unknown; b64?: unknown }
 interface JwtClaims { iss: string; sub: string; aud: string | string[]; exp: number; iat: number; nbf?: number; azp?: string; nonce?: string; auth_time?: number; tenant_id?: string; products?: string[]; scopes?: string[] }
-interface JwkSet { keys: Array<JsonWebKey & { kid?: string; use?: string; alg?: string }> }
+interface RsaPublicJwk { kty: 'RSA'; kid?: string; use?: string; alg?: string; n?: string; e?: string }
+interface Ed25519PublicJwk { kty: 'OKP'; crv?: string; kid?: string; use?: string; alg?: string; x?: string }
+type PublicJwk = RsaPublicJwk | Ed25519PublicJwk;
+interface JwkSet { keys: PublicJwk[] }
 export interface OidcTokenValidationOptions { nonce?: string; maxAuthenticationAgeSeconds?: number }
 export interface OidcTokenValidatorOptions {
   issuers: readonly OidcIssuerConfiguration[]; fetcher?: typeof fetch; now?: () => number;
@@ -74,7 +77,7 @@ export class OidcTokenValidator {
   private readonly cacheTtlMs: number;
   private readonly skew: number;
   private readonly maxTokenLifetimeSeconds: number;
-  private readonly cache = new Map<string, { expiresAt: number; keys: JwkSet['keys'] }>();
+  private readonly jwksKeyMap = new Map<string, { expiresAt: number; keys: JwkSet['keys'] }>();
   private readonly refreshes = new Map<string, Promise<{ expiresAt: number; keys: JwkSet['keys'] }>>();
   private readonly lastKidMissRefreshAt = new Map<string, number>();
   private readonly issuerGenerations = new Map<string, number>();
@@ -109,7 +112,7 @@ export class OidcTokenValidator {
   invalidateIssuer(issuer: string): boolean {
     if (!this.configurations.has(issuer)) return false;
     this.issuerGenerations.set(issuer, (this.issuerGenerations.get(issuer) ?? 0) + 1);
-    this.cache.delete(issuer);
+    this.jwksKeyMap.delete(issuer);
     this.lastKidMissRefreshAt.delete(issuer);
     this.refreshes.delete(issuer);
     return true;
@@ -136,7 +139,7 @@ export class OidcTokenValidator {
     try {
     // Critical JOSE extensions and detached/unencoded payloads are unsupported;
     // rejecting them avoids accepting a token under semantics we do not implement.
-    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid || header.kid.length > JWKS_MAX_KID_LENGTH || /[\u0000-\u001f\u007f]/.test(header.kid) ||
+    if (!['RS256', 'EdDSA'].includes(header.alg) || typeof header.kid !== 'string' || !header.kid || header.kid.length > JWKS_MAX_KID_LENGTH || /[\u0000-\u001f\u007f]/.test(header.kid) ||
         (header.typ !== undefined && header.typ !== 'JWT') ||
         Object.hasOwn(header, 'crit') || Object.hasOwn(header, 'b64') ||
         typeof claims.iss !== 'string') throw new OidcTokenValidationError();
@@ -158,16 +161,39 @@ export class OidcTokenValidator {
       }
     }
     const jwk = await this.signingKey(config, header.kid);
-    if (jwk.kty !== 'RSA' || (jwk.use !== undefined && jwk.use !== 'sig') || (jwk.alg !== undefined && jwk.alg !== 'RS256'))
+    if ((jwk.use !== undefined && jwk.use !== 'sig') ||
+        (jwk.alg !== undefined && jwk.alg !== header.alg)) throw new OidcTokenValidationError();
+
+    // DII currently publishes Ed25519/EdDSA keys. Keep RSA support for
+    // existing customer issuers, but bind each JOSE algorithm to one exact
+    // public-key type and never permit algorithm/key-type substitution.
+    let key: ReturnType<typeof createPublicKey>;
+    let signatureAlgorithm: string | null;
+    if (header.alg === 'RS256' && jwk.kty === 'RSA') {
+      if (typeof jwk.n !== 'string' || typeof jwk.e !== 'string')
+        throw new OidcTokenValidationError();
+      key = createPublicKey({ key: jwk as unknown as import('node:crypto').JsonWebKeyInput["key"], format: 'jwk' });
+      if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < MIN_RSA_MODULUS_BITS)
+        throw new OidcTokenValidationError();
+      signatureAlgorithm = 'RSA-SHA256';
+    } else if (header.alg === 'EdDSA' && jwk.kty === 'OKP' && jwk.crv === 'Ed25519' &&
+        typeof jwk.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(jwk.x)) {
+      key = createPublicKey({ key: jwk as unknown as import('node:crypto').JsonWebKeyInput["key"], format: 'jwk' });
+      if (key.asymmetricKeyType !== 'ed25519') throw new OidcTokenValidationError();
+      signatureAlgorithm = null;
+    } else {
       throw new OidcTokenValidationError();
-    const key = createPublicKey({ key: jwk as unknown as import('node:crypto').JsonWebKeyInput["key"], format: 'jwk' });
-    if (key.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < MIN_RSA_MODULUS_BITS)
-      throw new OidcTokenValidationError();
+    }
     const signature = decode(parts[2]!);
     const signingInput = Buffer.from(parts.slice(0, 2).join('.'), 'ascii');
     let signatureValid = false;
-    try { signatureValid = verifySignature('RSA-SHA256', signingInput, key, signature); }
-    finally { signingInput.fill(0); signature.fill(0); }
+    try {
+      if (signatureAlgorithm === null) {
+        signatureValid = signature.length === 64 && verifySignature(null, signingInput, key, signature);
+      } else {
+        signatureValid = verifySignature(signatureAlgorithm, signingInput, key, signature);
+      }
+    } finally { signingInput.fill(0); signature.fill(0); }
     if (!signatureValid) throw new OidcTokenValidationError();
     const tenantId = claims.tenant_id;
     const productIds = claims.products;
@@ -193,7 +219,7 @@ export class OidcTokenValidator {
   }
 
   private async signingKey(config: OidcIssuerConfiguration, kid: string): Promise<JwkSet['keys'][number]> {
-    let cached = this.cache.get(config.issuer);
+    let cached = this.jwksKeyMap.get(config.issuer);
     if (!cached || cached.expiresAt <= this.now()) cached = await this.refresh(config);
     let matches = cached.keys.filter((entry) => entry.kid === kid);
     if (matches.length === 0) {
@@ -278,21 +304,33 @@ export class OidcTokenValidator {
       const privateParameters = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth'];
       if (document.keys.some((key) => key && privateParameters.some((name) => Object.hasOwn(key, name))))
         throw new OidcTokenInfrastructureError();
-      // Copy only the public RSA fields we consume. Never retain arbitrary JWKS
-      // extensions, certificate chains or private parameters in the key cache.
-      const keys = document.keys.filter((key) => key && key.kty === 'RSA' &&
-        typeof key.kid === 'string' && key.kid.length > 0 && key.kid.length <= JWKS_MAX_KID_LENGTH &&
-        (key.use === undefined || key.use === 'sig') && (key.alg === undefined || key.alg === 'RS256') &&
-        typeof key.n === 'string' && key.n.length > 0 && key.n.length <= JWKS_MAX_MODULUS_LENGTH &&
-        typeof key.e === 'string' && key.e.length > 0 && key.e.length <= JWKS_MAX_EXPONENT_LENGTH)
-        .map((key) => ({
-          kty: 'RSA',
-          kid: key.kid!,
-          n: key.n!,
-          e: key.e!,
-          ...(key.use === undefined ? {} : { use: key.use }),
-          ...(key.alg === undefined ? {} : { alg: key.alg }),
-        }));
+      // Copy only the public RSA and Ed25519 fields we consume. Never retain
+      // arbitrary JWKS extensions, certificate chains or private parameters.
+      const keys: JwkSet['keys'] = [];
+      for (const key of document.keys) {
+        if (!key || typeof key.kid !== 'string' || key.kid.length === 0 ||
+            key.kid.length > JWKS_MAX_KID_LENGTH ||
+            (key.use !== undefined && key.use !== 'sig')) continue;
+        if (key.kty === 'RSA' && (key.alg === undefined || key.alg === 'RS256') &&
+            typeof key.n === 'string' && key.n.length > 0 && key.n.length <= JWKS_MAX_MODULUS_LENGTH &&
+            typeof key.e === 'string' && key.e.length > 0 && key.e.length <= JWKS_MAX_EXPONENT_LENGTH) {
+          keys.push({
+            kty: 'RSA', kid: key.kid, n: key.n, e: key.e,
+            ...(key.use === undefined ? {} : { use: key.use }),
+            ...(key.alg === undefined ? {} : { alg: key.alg }),
+          });
+          continue;
+        }
+        if (key.kty === 'OKP' && key.crv === 'Ed25519' &&
+            (key.alg === undefined || key.alg === 'EdDSA') &&
+            typeof key.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key.x)) {
+          keys.push({
+            kty: 'OKP', crv: 'Ed25519', kid: key.kid, x: key.x,
+            ...(key.use === undefined ? {} : { use: key.use }),
+            ...(key.alg === undefined ? {} : { alg: key.alg }),
+          });
+        }
+      }
       if (keys.length === 0) throw new OidcTokenInfrastructureError();
       const refreshedAt = this.now();
       const result = { expiresAt: refreshedAt + this.cacheTtlMs, keys };
@@ -301,7 +339,7 @@ export class OidcTokenValidator {
       if ((this.issuerGenerations.get(config.issuer) ?? 0) !== generation)
         throw new OidcTokenInfrastructureError();
       this.lastKidMissRefreshAt.set(config.issuer, refreshedAt);
-      this.cache.set(config.issuer, result);
+      this.jwksKeyMap.set(config.issuer, result);
       return result;
     } finally {
       clearSensitiveMemory(document);

@@ -1,0 +1,69 @@
+# DII endpoint state and authority matrix
+
+**Status:** Consolidation design record  
+**Effective:** 2026-12-06  
+**Purpose:** Make database requirements explicit per API capability so optional customer database integration is never confused with a DII-wide prerequisite.
+
+## 1. Operating modes
+
+| Mode | Identity/session authority | Metadata/OAuth authority | Database requirement |
+|---|---|---|---|
+| Delegated customer-provider mode | Configured customer identity provider | Configured customer metadata/OAuth state provider | No database required by DII; providers may be remote APIs or customer-controlled systems |
+| Optional customer-database authentication mode | Configured customer database adapter | Configured customer metadata/OAuth state provider, which may use the same customer-owned DB through a separate adapter | Optional customer-owned DB; only used when the customer explicitly configures the adapter |
+| Local development/test mode | In-memory repositories and session services | In-memory registries/state | No database required; not a durable multi-instance production authority |
+| Legacy first-party PostgreSQL mode | Historical Metadusk-owned PostgreSQL repositories/account-security | Historical PostgreSQL metadata/OAuth persistence | Legacy/non-default profile; not the supported default and not a DII prerequisite. Do not activate without separate explicit architecture approval |
+
+DII must never silently switch modes. If the selected authority is unavailable, fail closed for operations that depend on it. Do not fall back to process-local memory, a Metadusk database or an unapproved storage system.
+
+## 2. DII capability matrix
+
+| API family / routes | Authority and state owner | Database-free mode | Optional customer DB mode | Security/consistency requirement |
+|---|---|---|---|---|
+| Liveness/readiness: /health/live, /health/ready | Process health plus configured provider health checks | Supported | Supported | Liveness is not dependency health; readiness requires exact true from configured required providers |
+| Identity registration/profile: /v1/identities, /v1/identities/me | Customer identity provider or customer DB authentication provider; local in-memory only for dev/test | Supported through configured customer authority; local dev/test can use memory | Supported through customer adapter | Tenant binding, status checks, field allow-listing, no credential disclosure |
+| Login/session create: /v1/sessions | Customer identity/session provider or customer DB authentication provider | Supported through delegated provider; no DII database | Supported using customer-owned credential/session tables | Auth time must come from customer session record; session token raw value never stored; only digest is passed to customer DB |
+| MFA login: /v1/sessions/mfa and /v1/sessions/mfa/verify | Customer account-security authority; optional customer DB adapter may verify customer-owned MFA state | Supported only when delegated provider exposes the required MFA contract | Supported when customer adapter implements atomic challenge/TOTP/session flow | No session cookie before successful second factor; challenge is short-lived, subject/tenant bound, single-use and replay resistant |
+| Logout/session revoke/list: /v1/sessions/current, /v1/sessions, /v1/sessions/revoke-all | Customer session authority | Supported through customer provider | Supported through customer DB adapter | Revocation must be authoritative; do not claim cross-instance guarantees from local memory |
+| Password recovery/email verification: /v1/account-recovery/*, /v1/email-verification/* | Customer account-security authority | Supported only if customer provider implements these operations | Supported only if customer DB adapter implements these operations | Generic responses, single-use purpose-bound tokens, hashed token storage at customer authority, rate limits and session revocation after password reset |
+| MFA enrollment/disable/recovery: /v1/mfa/* | Customer account-security authority | Supported only if customer provider implements the required semantics | Supported only if customer DB adapter implements the required semantics | TOTP replay prevention, step-up proof, recovery-code single use, challenge expiry and no secrets in DII logs |
+| Account deletion: /v1/account-deletion/* | Customer identity lifecycle authority | Supported only if customer provider implements deletion/cancellation lifecycle | Supported only if customer DB adapter implements deletion/cancellation lifecycle | Grace period and cancellation semantics belong to the customer authority; DII must not invent a local durable deletion record |
+| Applications: /v1/applications/* | Customer metadata store | Supported through a customer-owned metadata API/provider | Supported through optional customer metadata adapter | Client secrets stored only as hashes; owner/tenant scope; redirect URI and scope validation |
+| Organisations/memberships: /v1/organisations/* | Customer metadata store | Supported through a customer-owned metadata API/provider | Supported through optional customer metadata adapter | Tenant/owner scope, atomic owner membership, active identity checks |
+| Service identities: organisation service-identity routes | Customer metadata store | Supported through a customer-owned metadata API/provider | Supported through optional customer metadata adapter | Narrow approved scopes, credential hashes, token version/revocation and tenant isolation |
+| OAuth/OIDC consent and protocol state: /oauth2/authorize, /oauth2/consent*, /oauth2/* | Customer OAuth/OIDC state provider | Supported through configured customer metadata/OAuth state provider | Supported through optional customer metadata adapter | Authorization codes and pending state are single-use, hashed before storage, tenant/client/redirect bound, atomic under concurrency |
+| OAuth/OIDC discovery and JWKS: /.well-known/*, /oauth2/jwks | Protocol metadata and configured signing-key provider | Supported without a DII database | Supported without a DII database | Public key publication only; private signing keys remain in the selected customer-controlled KMS/HSM/remote signer |
+| Federation resources/revocation: /v1/federation/*, /oauth2/federation/revoke | Customer metadata/OAuth authority | Supported through configured customer provider | Supported through optional customer metadata adapter | Audience/client/scope allow-list, tenant binding, revocation semantics |
+| Authorization decisions/catalogue: /v1/authorization/* | Customer identity and metadata authorities | Supported through configured customer providers | Supported through customer-owned adapters | No cross-tenant trust by default; permissions come from centrally approved catalogue |
+| Distributed abuse controls | Configured customer/edge rate-limiter provider | No DII DB required; production limiter must be shared/distributed or approved edge control | May use customer-owned DB adapter if explicitly configured | Process-local limiter is not a multi-instance production guarantee |
+
+The route families above summarize the current Identity Core HTTP server. Dynamic path variants and exact request/response schemas remain defined in the route implementation and API contract tests.
+
+## 3. Optional customer-owned PostgreSQL adapters
+
+The repository includes optional TradeMate reference adapters for:
+- customer authentication and session persistence;
+- customer metadata and OAuth/OIDC state;
+- distributed account-security rate limiting.
+
+These adapters connect only when the customer explicitly configures the corresponding module and its customer-owned connection settings. They use certificate-verified TLS, restricted customer database roles, tenant scoping, hashed secrets/tokens and bounded connection pools.
+
+They are examples of an optional client integration, not a Metadusk-owned DII database. Do not use a TradeMate database, credentials or infrastructure as Metadusk infrastructure. Do not make these adapter modules a default dependency or require their environment variables in database-free mode.
+
+## 4. MTS boundary
+
+MTS is a separate transient verification service. It accepts authenticated, bounded requests, validates and processes evidence transiently, invokes approved provider/parser components, and returns a normalized response or callback. It does not retain customer identity, credential, session, evidence, provider-result or verification-history records.
+
+MTS process-local concurrency/rate controls do not promise fleet-wide quotas or durable idempotency. Customers own durable attempt records, correlation, callback deduplication, retention, deletion, audit, appeals and final business decisions. MTS must not add a database, cache, queue, object store, result store or retry ledger.
+
+## 5. Verification required for any mode change
+
+A change to any endpoint or provider contract must include tests for:
+- database-free startup and supported operations without database URLs, database service, migrations or DB connections;
+- optional customer DB mode only when explicitly configured;
+- missing optional DB configuration does not block database-free mode;
+- configured customer authority outage fails closed without local/Metadusk fallback;
+- tenant isolation, concurrent redemption, replay, expiry, revocation and recovery semantics for relevant state;
+- safe generic failures and no credentials/tokens/evidence in logs or telemetry;
+- MTS remains free of database drivers, ORMs and persistence imports.
+
+This matrix is a living document. Update it alongside API routes and provider contracts; do not infer a database requirement merely because an implementation adapter exists.

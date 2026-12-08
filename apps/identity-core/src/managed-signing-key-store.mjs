@@ -135,6 +135,10 @@ export class ManagedEd25519SigningKeyStore {
     if (typeof this.provider.healthCheck !== 'function') return true;
     return (await this.provider.healthCheck()) === true;
   }
+
+  async close() {
+    if (typeof this.provider.close === 'function') await this.provider.close();
+  }
 }
 
 export const SIGNING_KEY_PROVIDER_CONTRACT_VERSION = '1.0.0';

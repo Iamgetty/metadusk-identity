@@ -1,3 +1,4 @@
+import { handleSigningRequest } from './cloudflare-signing-worker.mjs';
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff" },
 });
@@ -15,12 +16,17 @@ function backendRequest(request, origin, prefix="") {
   target.pathname=prefix?(incoming.pathname.slice(prefix.length)||"/"):incoming.pathname;
   target.search=incoming.search;
   const headers=new Headers(request.headers);stripHop(headers);headers.delete("host");headers.delete("forwarded");
+  // The shared hostname can carry DII browser cookies. MTS is bearer/API-only;
+  // never forward DII session cookies across the service boundary.
+  if(prefix === MTS_PREFIX) headers.delete("cookie");
   for(const n of [...headers.keys()])if(n.startsWith("x-forwarded-")||n==="x-real-ip")headers.delete(n);
   headers.set("x-forwarded-host",incoming.host);headers.set("x-forwarded-proto",incoming.protocol.slice(0,-1));headers.set("cache-control","no-store");
   return new Request(target,{method:request.method,headers,body:["GET","HEAD"].includes(request.method)?undefined:request.body,redirect:"manual",duplex:"half"});
 }
 function backendResponse(response,publicOrigin,prefix="",privateOrigin=DII_ORIGIN) {
   const headers=new Headers(response.headers);stripHop(headers);headers.set("cache-control","no-store");headers.set("x-content-type-options","nosniff");
+  // MTS is stateless and bearer-only; do not let it set host-scoped browser cookies.
+  if(prefix === MTS_PREFIX) headers.delete("set-cookie");
   const location=headers.get("location");
   if(location){try{const redirect=new URL(location,privateOrigin);if(redirect.origin===privateOrigin){const publicUrl=new URL(publicOrigin);publicUrl.pathname=prefix+redirect.pathname;publicUrl.search=redirect.search;publicUrl.hash=redirect.hash;headers.set("location",publicUrl.toString());}}catch{headers.delete("location");}}
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
@@ -34,6 +40,11 @@ async function probe(service,request,env,name,origin,prefix=""){
 export default {
  async fetch(request,env){
   const url=new URL(request.url);
+  const signingResponse = await handleSigningRequest(request, env, url.pathname);
+  if (signingResponse) return signingResponse;
+  // Reject encoded path separators and NUL before routing so intermediaries and
+  // backend frameworks cannot disagree about the DII/MTS route boundary.
+  if (/%(?:2f|5c|00)/i.test(url.pathname)) return json({ error: "invalid_path" }, 400);
   if(request.method==="GET"&&url.pathname==="/health/live")return json({service:"metadusk-identity-edge",status:"alive"});
   if(request.method==="GET"&&url.pathname==="/health/edge")return json({service:"metadusk-identity-edge",status:"alive",backends:["dii","mts"]});
   if(request.method==="GET"&&url.pathname==="/health/ready"){

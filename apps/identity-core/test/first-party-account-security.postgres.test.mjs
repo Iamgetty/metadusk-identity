@@ -50,8 +50,12 @@ test('first-party account security persists MFA, recovery, password reset and em
         async sendEmailVerification(payload) { sent.emailVerification = payload; },
         async healthCheck() { return true; },
       };
+      const encryptionKey = randomBytes(32);
       const security = createFirstPartyAccountSecurityService({
-        pool, identityRepository: identities, sessions, encryptionKey: randomBytes(32), emailDelivery, now: () => clock,
+        pool, identityRepository: identities, sessions, encryptionKey, emailDelivery, now: () => clock,
+      });
+      const securityPeer = createFirstPartyAccountSecurityService({
+        pool, identityRepository: identities, sessions, encryptionKey, emailDelivery, now: () => clock,
       });
 
       identity = await identities.create({
@@ -86,6 +90,20 @@ test('first-party account security persists MFA, recovery, password reset and em
       assert.equal(await security.completeMfaLogin(replayLoginChallenge.challengeToken, loginCode), null,
         'the same TOTP time-step must not authorize a second session');
 
+      // Independent service instances cannot both consume the same fresh TOTP counter.
+      clock = (Math.floor(clock / 30000) + 1) * 30000;
+      const concurrentTotp = totp(secret, clock);
+      const concurrentTotpChallenges = await Promise.all([
+        security.createMfaLoginChallenge(identity.id),
+        securityPeer.createMfaLoginChallenge(identity.id),
+      ]);
+      const concurrentTotpResults = await Promise.all([
+        security.completeMfaLogin(concurrentTotpChallenges[0].challengeToken, concurrentTotp),
+        securityPeer.completeMfaLogin(concurrentTotpChallenges[1].challengeToken, concurrentTotp),
+      ]);
+      assert.equal(concurrentTotpResults.filter(Boolean).length, 1,
+        'only one independent service instance may consume a TOTP counter');
+
       // A suspended identity cannot complete an outstanding MFA challenge.
       clock = (Math.floor(clock / 30000) + 1) * 30000;
       const suspendedChallenge = await security.createMfaLoginChallenge(identity.id);
@@ -98,9 +116,16 @@ test('first-party account security persists MFA, recovery, password reset and em
 
       // A recovery code is single-use and cannot be replayed on a fresh challenge.
       const recovery = enabled.recoveryCodes[0];
-      const recoveryChallenge = await security.createMfaLoginChallenge(identity.id);
-      const recovered = await security.completeMfaLogin(recoveryChallenge.challengeToken, recovery);
-      assert.equal(recovered.identity.id, identity.id);
+      const recoveryChallenges = await Promise.all([
+        security.createMfaLoginChallenge(identity.id),
+        securityPeer.createMfaLoginChallenge(identity.id),
+      ]);
+      const recoveryResults = await Promise.all([
+        security.completeMfaLogin(recoveryChallenges[0].challengeToken, recovery),
+        securityPeer.completeMfaLogin(recoveryChallenges[1].challengeToken, recovery),
+      ]);
+      assert.equal(recoveryResults.filter(Boolean).length, 1,
+        'only one independent service instance may consume a recovery code');
       const replayChallenge = await security.createMfaLoginChallenge(identity.id);
       assert.equal(await security.completeMfaLogin(replayChallenge.challengeToken, recovery), null);
 
