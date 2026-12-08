@@ -1,5 +1,4 @@
-import { dirname, isAbsolute, resolve } from 'node:path';
-import { lstatSync, realpathSync } from 'node:fs';
+import { loadTrustedOperatorModule } from './trusted-operator-module.mjs';
 import { isIP } from 'node:net';
 import { InMemoryIdentityRepository } from './identity-repository.mjs';
 import { IdentityService } from './identity-service.mjs';
@@ -32,33 +31,6 @@ import { createGracefulShutdown, safeStartupErrorCode } from './runtime-lifecycl
 import { configureHttpServerPolicy } from './http-runtime-policy.mjs';
 import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.mjs';
 import { createEphemeralAccountSecurityRateLimiter } from './ephemeral-account-security-rate-limiter.mjs';
-
-function loadTrustedOperatorModule(modulePath, variableName) {
-  if (typeof modulePath !== 'string' || modulePath.length > 4096 ||
-      modulePath.trim() !== modulePath || !isAbsolute(modulePath)) {
-    throw new TypeError(variableName + ' must be an absolute trusted module path.');
-  }
-  const resolved = resolve(modulePath);
-  if (realpathSync(resolved) !== resolved) {
-    throw new TypeError(variableName + ' must not traverse symbolic links.');
-  }
-  const file = lstatSync(resolved);
-  const directory = lstatSync(dirname(resolved));
-  const trustedUid = process.getuid?.() ?? 0;
-  for (const [label, stat] of [['file', file], ['directory', directory]]) {
-    if ((label === 'file' && (stat.isSymbolicLink() || !stat.isFile())) ||
-        (label === 'directory' && (stat.isSymbolicLink() || !stat.isDirectory()))) {
-      throw new TypeError(variableName + ' must resolve to a regular file in a real directory.');
-    }
-    if (stat.uid !== 0 && stat.uid !== trustedUid) {
-      throw new TypeError(variableName + ' ' + label + ' must be owned by root or the trusted runtime account.');
-    }
-    if ((stat.mode & 0o022) !== 0) {
-      throw new TypeError(variableName + ' ' + label + ' must not be group-writable or world-writable.');
-    }
-  }
-  return import(new URL('file://' + resolved).href);
-}
 
 async function loadCustomerIdentityServices(metadataStore = null) {
   const modulePath = process.env.IDENTITY_CUSTOMER_PROVIDER_MODULE;
