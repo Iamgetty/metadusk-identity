@@ -18,6 +18,7 @@ import { OpenIdConnectServer } from './oidc-server.mjs';
 import { createAwsWorkloadOidc } from './aws-workload-oidc.mjs';
 import { InMemoryFederationRegistry, ProductFederationService } from './product-federation.mjs';
 import { createPostgresPool, createPostgresPersistence } from './postgres-persistence.mjs';
+import { assertLeastPrivilegeRuntimeRole } from './postgres-runtime-role.mjs';
 import { migrate, verifyMigrations } from './migrations.mjs';
 import { createCustomerIdentityServices } from './customer-identity-provider.mjs';
 import { createCustomerDatabaseAuthenticationServices } from './customer-database-authentication.mjs';
@@ -255,6 +256,7 @@ async function main() {
       process.env.IDENTITY_DATABASE_OWNER === 'customer';
     if (customerOwnedFirstParty) {
       pool = await createPostgresPool({ connectionString: process.env.IDENTITY_CUSTOMER_DATABASE_URL });
+      await assertLeastPrivilegeRuntimeRole(pool);
       await verifyMigrations(pool);
     } else {
       if (process.env.IDENTITY_AUTO_MIGRATE !== 'true') {
