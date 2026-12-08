@@ -3,9 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { ALL_PERMISSIONS } from './permissions.mjs';
 const MAX_BODY_BYTES=16*1024;
+const MAX_WEBAUTHN_BODY_BYTES=64*1024;
 const SESSION_TOKEN_PATTERN=/^[A-Za-z0-9._~-]{40,128}$/;
 function send(res,status,body){const payload=JSON.stringify(body);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(payload)});res.end(payload)}
-async function readBody(req){if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){const e=new Error('A JSON request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY_BYTES){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}if(!size){const e=new Error('Request body is required.');e.status=400;throw e}const body=Buffer.concat(chunks,size);try{const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value}catch{const e=new Error('Request body must be a valid JSON object.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
+async function readBody(req,maxBytes=MAX_BODY_BYTES){if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??'')){const e=new Error('A JSON request body is required.');e.status=415;throw e}const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>maxBytes){for(const p of chunks)p.fill(0);const e=new Error('Request body is too large.');e.status=413;throw e}chunks.push(Buffer.from(chunk))}if(!size){const e=new Error('Request body is required.');e.status=400;throw e}const body=Buffer.concat(chunks,size);try{const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value}catch{const e=new Error('Request body must be a valid JSON object.');e.status=400;throw e}finally{body.fill(0);for(const p of chunks)p.fill(0)}}
 function rateLimitSubject(email){if(typeof email!=='string')return null;const normalized=email.trim().toLowerCase();return normalized?'email:'+createHash('sha256').update(normalized,'utf8').digest('hex'):null}
 function rateLimitOpaqueSubject(value,purpose){if(typeof value!=='string'||!value)return null;return purpose+':'+createHash('sha256').update(value,'utf8').digest('hex')}
 function bearer(req){const m=typeof req.headers.authorization==='string'?/^Bearer ([A-Za-z0-9._~-]{40,128})$/.exec(req.headers.authorization):null;return m?.[1]??null}
@@ -31,7 +32,7 @@ function basicClient(req){
  }catch{return null}finally{bytes?.fill(0)}
 }
 const denied=(res)=>send(res,403,{error:{code:'forbidden',message:'The identity does not have permission to perform this action.'}});
-export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,awsWorkloadOidc,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
+export function createIdentityHttpServer({identityService,authenticationService,accountSecurityService,accountDeletionService,accountSecurityRateLimiter,oidcLoginProvider=null,readinessCheck=async()=>true,applicationRegistry,organisationRegistry,organisationService,serviceIdentityRegistry,authorizationService,oauthServer,oidcServer,awsWorkloadOidc,federationRegistry,federationService,logger=record=>process.stdout.write(JSON.stringify(record)+'\n')}){
  if(!identityService||!authenticationService)throw new TypeError('Identity services are required.');
  if(typeof logger!=='function')throw new TypeError('HTTP request logger must be a function.');
  const authorize=async(identityId,orgId,permission)=>Boolean(authorizationService&&(await authorizationService.decide({identityId,organisationId:orgId,permission})).allowed);
@@ -48,7 +49,7 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const body=await readBody(req);
     if(Object.keys(body).some(key=>key!=='grant_type')||body.grant_type!=='client_credentials')
       return send(res,400,{error:{code:'invalid_grant',message:'The workload token grant is invalid.'}});
-    return send(res,200,awsWorkloadOidc.issueToken(req.headers['cf-access-jwt-assertion']));
+    return send(res,200,await awsWorkloadOidc.issueToken(req.headers['cf-access-jwt-assertion']));
   }
   if(method==='GET'&&path==='/oauth2/jwks'){const keyStores=[oauthServer?.keys,oidcServer?.keys,federationService?.keys].filter(Boolean);if(!keyStores.length)return send(res,404,{error:{code:'not_found',message:'The signing-key endpoint is not configured.'}});const keysById=new Map();for(const store of keyStores){for(const jwk of store.jwks().keys??[]){const fingerprint=[jwk.kty,jwk.crv,jwk.x,jwk.alg??'',jwk.use??''].join(':');const prior=keysById.get(jwk.kid);if(prior&&prior.fingerprint!==fingerprint)return send(res,503,{error:{code:'signing_key_configuration_conflict',message:'The signing-key configuration is temporarily unavailable.'}});keysById.set(jwk.kid,{fingerprint,jwk})}}return send(res,200,{keys:[...keysById.values()].map(value=>value.jwk)})}
   if(method==='GET'&&path==='/.well-known/oauth-authorization-server'){
@@ -108,11 +109,11 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/oauth2/federation/revoke'&&federationService){const form=await readForm(req),credentials=basicClient(req);if(!credentials||!await applicationRegistry.authenticate(credentials.clientId,credentials.clientSecret))return send(res,401,{error:{error:'invalid_client'}});return send(res,200,{revoked:await federationService.revokeAsync(form.get('token')??'',credentials.clientId)})}
   if(method==='POST'&&path==='/v1/account-recovery/requests'){const b=await readBody(req);if(!await limitAccountSecurity('password_reset_request',rateLimitSubject(b.email)))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Account recovery is not configured.'}});return send(res,202,await accountSecurityService.requestPasswordReset(b.email));}
   if(method==='POST'&&path==='/v1/account-recovery/complete'){const b=await readBody(req);if(!await limitAccountSecurity('password_reset_complete',rateLimitOpaqueSubject(b.token,'password-reset-token')))return;if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'Account recovery is not configured.'}});return send(res,200,await accountSecurityService.completePasswordReset(b.token,b.newPassword));}
-  if (method === 'POST' && path === '/v1/sessions/mfa') {
-    const body = await readBody(req);
+  if (method === 'POST' && (path === '/v1/sessions/mfa' || path === '/v1/sessions/mfa/verify')) {
+    const body = await readBody(req,MAX_WEBAUTHN_BODY_BYTES);
     const challengeSubject = rateLimitOpaqueSubject(body.challengeToken, 'mfa-login-challenge');
     if (!(await limitAccountSecurity('mfa_login', challengeSubject))) return;
-    const session = await authenticationService.completeMfaLogin(body.challengeToken, body.code);
+    const session = await authenticationService.completeMfaLogin({ challengeToken: body.challengeToken, method: body.method ?? 'totp', response: body.response ?? body.code }, providerRequestContext(req));
     if (!session) return send(res, 401, { error: { code: 'invalid_mfa_response', message: 'The MFA challenge or code is invalid or expired.' } });
     const maxAge = Math.max(0, Math.min(31536000, Math.floor((Date.parse(session.expiresAt) - Date.now()) / 1000)));
     if (!SESSION_TOKEN_PATTERN.test(session.token) || !Number.isFinite(maxAge) || maxAge < 1) {
@@ -130,13 +131,37 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='GET'&&path==='/health/live')return send(res,200,{status:'ok',service:'metadusk-identity-core'});
   if(method==='GET'&&path==='/health/ready'){let ready=false;try{ready=(await readinessCheck())===true;}catch{}return ready?send(res,200,{status:'ready',service:'metadusk-identity-core'}):send(res,503,{status:'not_ready',service:'metadusk-identity-core'});}
   if(method==='POST'&&path==='/v1/identities'){const body=await readBody(req);if(!await limitAccountSecurity('identity_registration',rateLimitSubject(body.email)))return;const identity=await identityService.register(body);let emailVerification={status:'not_configured',retryable:false};if(accountSecurityService){try{await accountSecurityService.requestEmailVerification(identity.id);emailVerification={status:'sent',retryable:false}}catch(error){if(error?.code!=='ACCOUNT_SECURITY_UNAVAILABLE')throw error;emailVerification={status:'temporarily_unavailable',retryable:true}}}return send(res,201,{identity,emailVerification});}
-  if(method==='POST'&&path==='/v1/sessions'){const credentials=await readBody(req);if(!await limitAccountSecurity('authentication_login',rateLimitSubject(credentials.email)))return;const s=await authenticationService.login(credentials,providerRequestContext(req));if(s.mfaRequired===true)return send(res,202,{mfaRequired:true,challengeToken:s.challengeToken,expiresIn:s.expiresIn});const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(s.expiresAt)-Date.now())/1000)));if(!SESSION_TOKEN_PATTERN.test(s.token)||!Number.isFinite(maxAge)||maxAge<1)throw Object.assign(new Error('Identity provider returned an invalid session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});res.setHeader('set-cookie','__Host-mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
-  if(method==='POST'&&path==='/v1/account-deletion/cancel'){
+  if(method==='POST'&&path==='/v1/oidc/authorize'){
+    if(!oidcLoginProvider)return send(res,501,{error:{code:'capability_not_configured',message:'OIDC login is not configured.'}});
     const body=await readBody(req);
+    if(Object.keys(body).some(key=>key!=='scope')||body.scope!==undefined&&typeof body.scope!=='string')
+      return send(res,400,{error:{code:'invalid_oidc_request',message:'Only an optional scope string is accepted.'}});
+    const result=await oidcLoginProvider.beginLogin({scope:body.scope});
+    return send(res,200,{authorizationUrl:result.authorizationUrl,expiresIn:result.expiresIn});
+  }
+  if(method==='GET'&&path==='/v1/oidc/callback'){
+    if(!oidcLoginProvider)return send(res,501,{error:{code:'capability_not_configured',message:'OIDC login is not configured.'}});
+    const codes=requestUrl.searchParams.getAll('code'),states=requestUrl.searchParams.getAll('state');
+    if(codes.length!==1||states.length!==1||requestUrl.searchParams.has('error'))
+      return send(res,400,{error:{code:'invalid_oidc_callback',message:'A valid OIDC authorization callback is required.'}});
+    const session=await oidcLoginProvider.completeLogin({code:codes[0],state:states[0]});
+    const maxAge=Math.max(0,Math.min(86400,Math.floor((Date.parse(session.expiresAt)-Date.now())/1000)));
+    if(!SESSION_TOKEN_PATTERN.test(session.sessionToken)||!Number.isFinite(maxAge)||maxAge<1||!session.identity)
+      throw Object.assign(new Error('OIDC provider returned an invalid customer session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});
+    res.setHeader('set-cookie','__Host-mdi_session='+session.sessionToken+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);
+    return send(res,201,{session:{expiresAt:session.expiresAt},identity:session.identity});
+  }
+  if(method==='POST'&&path==='/v1/sessions'&&oidcLoginProvider)
+    return send(res,409,{error:{code:'oidc_authorization_required',message:'Use the OIDC authorization-code flow; password login is disabled for this provider.'}});
+  if(method==='POST'&&path==='/v1/sessions'){const credentials=await readBody(req);if(!await limitAccountSecurity('authentication_login',rateLimitSubject(credentials.email)))return;const s=await authenticationService.login(credentials,providerRequestContext(req));if(s.requiresTwoFactor===true){if(typeof s.challengeToken!=='string'||!SESSION_TOKEN_PATTERN.test(s.challengeToken)||typeof s.expiresAt!=='string'||!Number.isFinite(Date.parse(s.expiresAt))||Date.parse(s.expiresAt)<=Date.now())throw Object.assign(new Error('Identity provider returned an invalid MFA challenge.'),{status:502,code:'INVALID_CUSTOMER_MFA_CHALLENGE'});return send(res,202,{requiresTwoFactor:true,challengeToken:s.challengeToken,expiresAt:s.expiresAt});}if(s.mfaRequired===true)return send(res,202,{mfaRequired:true,challengeToken:s.challengeToken,expiresIn:s.expiresIn});const maxAge=Math.max(0,Math.min(31536000,Math.floor((Date.parse(s.expiresAt)-Date.now())/1000)));if(!SESSION_TOKEN_PATTERN.test(s.token)||!Number.isFinite(maxAge)||maxAge<1)throw Object.assign(new Error('Identity provider returned an invalid session.'),{status:502,code:'INVALID_CUSTOMER_SESSION'});res.setHeader('set-cookie','__Host-mdi_session='+s.token+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+maxAge);return send(res,201,{session:{token:s.token,expiresAt:s.expiresAt},identity:s.identity})}
+  if(method==='POST'&&path==='/v1/account-deletion/cancel'){
+    const body=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);
     if(!await limitAccountSecurity('account_deletion_cancel',rateLimitSubject(body.email)))return;
-    if(Object.keys(body).some(key=>!['email','password','mfaCode'].includes(key))||
+    if(Object.keys(body).some(key=>!['email','password','mfaCode','mfaResponse','mfaMethod'].includes(key))||
        typeof body.email!=='string'||typeof body.password!=='string'||body.password.length<12||body.password.length>128||
-       body.mfaCode!==undefined&&typeof body.mfaCode!=='string')
+       body.mfaCode!==undefined&&typeof body.mfaCode!=='string'||
+       body.mfaMethod!==undefined&&!['totp','webauthn'].includes(body.mfaMethod)||
+       body.mfaResponse!==undefined&&(!body.mfaResponse||typeof body.mfaResponse!=='object'||Array.isArray(body.mfaResponse)))
       return send(res,400,{error:{code:'invalid_deletion_recovery',message:'Valid account recovery details are required.'}});
     if(!accountDeletionService)return send(res,501,{error:{code:'capability_not_configured',message:'Account deletion recovery is not configured.'}});
     const recovered=await authenticationService.cancelPendingDeletion({...body,requestId});
@@ -165,12 +190,15 @@ export function createIdentityHttpServer({identityService,authenticationService,
     const authenticatedAt=Date.parse(auth.authTime);
     if(!Number.isFinite(authenticatedAt)||Date.now()-authenticatedAt>10*60*1000||authenticatedAt>Date.now()+60*1000)
       return send(res, 401, {error:{code:'recent_authentication_required',message:'Sign in again before requesting account deletion.'}});
-    const body=await readBody(req);
-    if(Object.keys(body).some(key=>!['confirmation','mfaCode'].includes(key))||body.confirmation!=='DELETE MY ACCOUNT')
+    const body=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);
+    if(Object.keys(body).some(key=>!['confirmation','mfaCode','mfaResponse','mfaMethod'].includes(key))||body.confirmation!=='DELETE MY ACCOUNT'||
+       body.mfaCode!==undefined&&typeof body.mfaCode!=='string'||
+       body.mfaMethod!==undefined&&!['totp','webauthn'].includes(body.mfaMethod)||
+       body.mfaResponse!==undefined&&(!body.mfaResponse||typeof body.mfaResponse!=='object'||Array.isArray(body.mfaResponse)))
       return send(res,400,{error:{code:'explicit_confirmation_required',message:'Submit the exact confirmation phrase to request account deletion.'}});
     if(!accountSecurityService||typeof accountSecurityService.verifyCurrentMfa!=='function')
       return send(res,501,{error:{code:'mfa_confirmation_unavailable',message:'Account deletion confirmation is not fully configured.'}});
-    const mfa=await accountSecurityService.verifyCurrentMfa(actor,body.mfaCode);
+    const mfa=await accountSecurityService.verifyCurrentMfa(actor,body.mfaResponse??body.mfaCode,body.mfaMethod??'totp');
     if(!mfa.verified)
       return send(res,401,{error:{code:'mfa_confirmation_required',message:'A current, unused authenticator code is required when MFA is enabled.'}});
     const result=await accountDeletionService.request(actor,{requestId});
@@ -204,9 +232,9 @@ export function createIdentityHttpServer({identityService,authenticationService,
   if(method==='POST'&&path==='/v1/sessions/revoke-all'){if(!await limitAccountSecurity('session_revoke_all',actor))return;if(!accountSecurityService||typeof accountSecurityService.revokeAllSessions!=='function')return send(res,501,{error:{code:'capability_not_configured',message:'All-session revocation is not configured by this identity provider.'}});return send(res,200,await accountSecurityService.revokeAllSessions(actor))}
   if(method==='POST'&&path==='/v1/account/password'){if(!await limitAccountSecurity('password_change',actor))return;if(!accountSecurityService||typeof accountSecurityService.changePassword!=='function')return send(res,501,{error:{code:'capability_not_configured',message:'Password management is not configured by this identity provider.'}});const b=await readBody(req);return send(res,200,await accountSecurityService.changePassword(actor,b.currentPassword,b.newPassword))}
   if(method==='POST'&&path==='/v1/mfa/enrollments'){if(!await limitAccountSecurity('mfa_enrollment_begin',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,201,await accountSecurityService.beginMfaEnrollment(actor,b.method))}
-  if(method==='POST'&&path==='/v1/mfa/enrollments/confirm'){if(!await limitAccountSecurity('mfa_enrollment_confirm',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.confirmMfaEnrollment(actor,b.challengeId,b.response??b.code))}
+  if(method==='POST'&&path==='/v1/mfa/enrollments/confirm'){if(!await limitAccountSecurity('mfa_enrollment_confirm',actor))return;const b=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.confirmMfaEnrollment(actor,b.challengeId,b.response??b.code))}
   if(method==='POST'&&path==='/v1/mfa/disable/challenges'){if(!await limitAccountSecurity('mfa_disable_challenge',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.beginMfaDisable(actor,b.method))}
-  if(method==='POST'&&path==='/v1/mfa/disable'){if(!await limitAccountSecurity('mfa_disable',actor))return;const b=await readBody(req);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.disableMfa(actor,b.method,b.response??b.code,b.challengeId))}
+  if(method==='POST'&&path==='/v1/mfa/disable'){if(!await limitAccountSecurity('mfa_disable',actor))return;const b=await readBody(req,MAX_WEBAUTHN_BODY_BYTES);if(!accountSecurityService)return send(res,501,{error:{code:'capability_not_configured',message:'MFA is not configured.'}});return send(res,200,await accountSecurityService.disableMfa(actor,b.method,b.response??b.code,b.challengeId))}
   if(method==='GET'&&path==='/v1/identities/me')return send(res,200,{identity:auth.identity});
   if(method==='PATCH'&&path==='/v1/identities/me'){const b=await readBody(req);if(Object.keys(b).some(k=>k!=='displayName'))return send(res,400,{error:{code:'invalid_profile',message:'Only displayName can be updated.'}});return send(res,200,{identity:await identityService.updateProfile(actor,b)})}
   if(method==='GET'&&path==='/v1/authorization/catalogue')return send(res,200,authorizationService.catalogue());

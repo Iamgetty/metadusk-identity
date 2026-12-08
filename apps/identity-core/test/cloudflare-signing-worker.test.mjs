@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, verify } from 'node:crypto';
+import { handleSigningRequest } from '../src/cloudflare-signing-worker.mjs';
+import worker from '../src/cloudflare-worker.mjs';
+
+function fixture() {
+  const pair = generateKeyPairSync('ed25519');
+  const publicJwk = pair.publicKey.export({ format: 'jwk' });
+  const privateJwk = pair.privateKey.export({ format: 'jwk' });
+  const kid = 'mdi-test-ed25519';
+  return {
+    pair, kid,
+    env: {
+      MDI_SIGNER_SHARED_SECRET: 'synthetic-only-shared-secret-with-entropy-123456',
+      MDI_SIGNING_KEYS_JSON: JSON.stringify({
+        activeKid: kid,
+        keys: [{ kid, publicJwk: { ...publicJwk, kid }, privateJwk: { ...privateJwk, kid } }],
+      }),
+    },
+  };
+}
+
+function request(path, { method = 'GET', secret, body } = {}) {
+  return new Request('https://identity.example' + path, {
+    method,
+    headers: secret ? { 'x-mdi-signer-authorization': secret, ...(body ? { 'content-type': 'application/json' } : {}) } : {},
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+test('existing edge Worker routes authenticated signing calls without contacting Lambda', async () => {
+  const { env, kid } = fixture();
+  const response = await worker.fetch(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).activeKid, kid);
+});
+
+test('Cloudflare signer refuses unauthenticated health and signing requests', async () => {
+  const { env } = fixture();
+  const health = await handleSigningRequest(request('/internal/signing/v1/health'), env, '/internal/signing/v1/health');
+  const sign = await handleSigningRequest(request('/internal/signing/v1/sign', { method: 'POST', body: { kid: 'mdi-test-ed25519', signingInput: 'header.payload' } }), env, '/internal/signing/v1/sign');
+  assert.equal(health.status, 401);
+  assert.equal(sign.status, 401);
+});
+
+test('Cloudflare signer signs only with the active Ed25519 key and exposes public key IDs', async () => {
+  const { env, pair, kid } = fixture();
+  const health = await handleSigningRequest(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), env, '/internal/signing/v1/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ready', activeKid: kid, keyIds: [kid] });
+
+  const signingInput = 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6Im1kaS10ZXN0LWVkMjU1MTkifQ.eyJzdWIiOiJzeW50aGV0aWMifQ';
+  const response = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid, signingInput },
+  }), env, '/internal/signing/v1/sign');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.kid, kid);
+  assert.equal(verify(null, Buffer.from(signingInput), pair.publicKey, Buffer.from(result.signature, 'base64url')), true);
+});
+
+test('Cloudflare signer rejects wrong key IDs, malformed inputs and oversized bodies', async () => {
+  const { env, kid } = fixture();
+  const auth = env.MDI_SIGNER_SHARED_SECRET;
+  const wrongKey = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: auth, body: { kid: 'attacker-key', signingInput: 'a'.repeat(30) },
+  }), env, '/internal/signing/v1/sign');
+  assert.equal(wrongKey.status, 400);
+  const malformed = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: auth, body: { kid, signingInput: 'not a compact signing input' },
+  }), env, '/internal/signing/v1/sign');
+  assert.equal(malformed.status, 400);
+  const oversized = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: auth, body: { kid, signingInput: 'a'.repeat(40000) },
+  }), env, '/internal/signing/v1/sign');
+  assert.equal(oversized.status, 413);
+});
+
+test('Cloudflare signer fails readiness when private and public key material do not match', async () => {
+  const { env } = fixture();
+  const other = generateKeyPairSync('ed25519');
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  config.keys[0].privateJwk = { ...other.privateKey.export({ format: 'jwk' }), kid: config.activeKid };
+  const broken = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) };
+  const response = await handleSigningRequest(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), broken, '/internal/signing/v1/health');
+  assert.equal(response.status, 503);
+});
+
+test('Cloudflare signer retains previous public keys during rotation but signs only with the new active key', async () => {
+  const { env, pair: previousPair, kid: previousKid } = fixture();
+  const nextPair = generateKeyPairSync('ed25519');
+  const nextKid = 'mdi-next-ed25519';
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  config.activeKid = nextKid;
+  config.keys = [
+    { kid: previousKid, publicJwk: { ...previousPair.publicKey.export({ format: 'jwk' }), kid: previousKid } },
+    { kid: nextKid, publicJwk: { ...nextPair.publicKey.export({ format: 'jwk' }), kid: nextKid }, privateJwk: { ...nextPair.privateKey.export({ format: 'jwk' }), kid: nextKid } },
+  ];
+  const rotatedEnv = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) };
+  const health = await handleSigningRequest(request('/internal/signing/v1/health', { secret: env.MDI_SIGNER_SHARED_SECRET }), rotatedEnv, '/internal/signing/v1/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: 'ready', activeKid: nextKid, keyIds: [previousKid, nextKid] });
+
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid: nextKid })).toString('base64url');
+  const claims = Buffer.from(JSON.stringify({ sub: 'synthetic' })).toString('base64url');
+  const signingInput = `${header}.${claims}`;
+  const response = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid: nextKid, signingInput },
+  }), rotatedEnv, '/internal/signing/v1/sign');
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(verify(null, Buffer.from(signingInput), nextPair.publicKey, Buffer.from(result.signature, 'base64url')), true);
+
+  const previousKeyAttempt = await handleSigningRequest(request('/internal/signing/v1/sign', {
+    method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET, body: { kid: previousKid, signingInput },
+  }), rotatedEnv, '/internal/signing/v1/sign');
+  assert.equal(previousKeyAttempt.status, 400);
+});

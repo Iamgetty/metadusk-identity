@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { migrate } from '../src/migrations.mjs';
+import { migrate, verifyMigrations } from '../src/migrations.mjs';
 
 const migrationDirectory = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 const migrationFiles = (await readdir(migrationDirectory))
@@ -17,6 +17,13 @@ function fakePool(initialRows = []) {
   return {
     rows,
     events,
+    async query(sql) {
+      events.push(sql.trim().toUpperCase().split(/\s+/).slice(0, 3).join(' '));
+      if (sql.trim().toUpperCase().startsWith('SELECT VERSION, CHECKSUM')) {
+        return { rows: rows.map((row) => ({ ...row })) };
+      }
+      return { rows: [] };
+    },
     async connect() {
       return {
         async query(sql, params = []) {
@@ -72,4 +79,37 @@ test('migration runner applies each unapplied migration once and records its che
   assert.equal(second.applied, false);
   assert.deepEqual(second.versionsApplied, []);
   assert.equal(pool.rows.length, migrationFiles.length);
+});
+
+
+test('customer-owned migration verification is read-only and accepts a complete matching schema', async () => {
+  const rows = [];
+  for (const file of migrationFiles) {
+    const version = file.slice(0, -4);
+    const sql = await readFile(join(migrationDirectory, file), 'utf8');
+    rows.push({ version, checksum: createHash('sha256').update(sql).digest('hex') });
+  }
+  const pool = fakePool(rows);
+  const result = await verifyMigrations(pool);
+  assert.equal(result.verified, true);
+  assert.equal(result.version, migrationFiles.at(-1).slice(0, -4));
+  assert.equal(result.versionsVerified.length, migrationFiles.length);
+  assert.deepEqual(pool.events, ['SELECT VERSION, CHECKSUM']);
+});
+
+test('customer-owned migration verification refuses missing migrations without applying them', async () => {
+  const pool = fakePool([]);
+  await assert.rejects(verifyMigrations(pool), /missing required identity migrations/);
+  assert.deepEqual(pool.events, ['SELECT VERSION, CHECKSUM']);
+});
+
+test('customer-owned migration verification rejects modified and unknown migrations without writes', async () => {
+  const first = migrationFiles[0].slice(0, -4);
+  const modified = fakePool([{ version: first, checksum: '0'.repeat(64) }]);
+  await assert.rejects(verifyMigrations(modified), /checksum does not match/);
+  assert.deepEqual(modified.events, ['SELECT VERSION, CHECKSUM']);
+
+  const unknown = fakePool([{ version: '9999_removed_migration', checksum: 'a'.repeat(64) }]);
+  await assert.rejects(verifyMigrations(unknown), /unknown identity migration/);
+  assert.deepEqual(unknown.events, ['SELECT VERSION, CHECKSUM']);
 });

@@ -61,6 +61,7 @@ jobs:
           --health-retries 10
     env:
       IDENTITY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/metadusk_identity_test
+      IDENTITY_ACCOUNT_SECURITY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/metadusk_identity_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -86,6 +87,23 @@ jobs:
           node-version: 24
       - name: Build the standalone MTS image
         run: docker build --pull --file apps/verification/Dockerfile --tag metadusk-verification:ci .
+      - name: Build and inspect the fail-closed MTS staging image
+        run: |
+          set -euo pipefail
+          docker build --pull --target staging --file apps/verification/Dockerfile --tag metadusk-verification:staging-ci .
+          docker image inspect metadusk-verification:staging-ci | node --input-type=commonjs -e '
+            const assert = require("node:assert/strict");
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const image = JSON.parse(input)[0];
+              assert.ok(image.Config.Env.includes("NODE_ENV=staging"));
+              assert.ok(image.Config.Env.includes("METADUSK_VERIFICATION_STAGING_APPROVED=false"));
+              assert.deepEqual(image.Config.Cmd, ["dist/staging-server.js"]);
+              console.log("PASS: staging image selects the staging entrypoint but remains disabled until explicit runtime approval.");
+            });
+          '
       - name: Scan final MTS image for embedded secrets
         run: bash apps/verification/scripts/scan-image-secrets.sh metadusk-verification:ci
 

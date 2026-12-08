@@ -8,6 +8,8 @@ const audience = 'metadusk-identity-api';
 const now = 1_800_000_000_000;
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'key-1', use: 'sig', alg: 'RS256' };
+const { publicKey: edPublicKey, privateKey: edPrivateKey } = generateKeyPairSync('ed25519');
+const edPublicJwk = { ...edPublicKey.export({ format: 'jwk' }), kid: 'dii-ed25519-1', use: 'sig', alg: 'EdDSA' };
 
 function encode(value) { return Buffer.from(JSON.stringify(value)).toString('base64url'); }
 function token(overrides = {}, headerOverrides = {}) {
@@ -171,6 +173,60 @@ test('rejects RSA signing keys below the 2048-bit minimum', async () => {
     fetcher: async () => new Response(JSON.stringify({ keys: [weakJwk] }), { status: 200 }),
   });
   await assert.rejects(() => instance.validate(weakToken), OidcTokenValidationError);
+});
+
+test('validates DII Ed25519/EdDSA tokens from an explicitly allowlisted JWKS', async () => {
+  const header = encode({ alg: 'EdDSA', typ: 'JWT', kid: 'dii-ed25519-1' });
+  const claims = encode({
+    iss: 'https://metadusk-identity.metadusk.workers.dev',
+    sub: 'opaque-dii-subject',
+    aud: 'metadusk-platform',
+    iat: Math.floor(now / 1000) - 5,
+    exp: Math.floor(now / 1000) + 300,
+    tenant_id: 'trademate-staging',
+    products: ['kyc'],
+    scopes: ['verification:create'],
+  });
+  const input = header + '.' + claims;
+  const jwt = input + '.' + sign(null, Buffer.from(input), edPrivateKey).toString('base64url');
+  const instance = new OidcTokenValidator({
+    issuers: [{
+      issuer: 'https://metadusk-identity.metadusk.workers.dev',
+      audience: 'metadusk-platform',
+      jwksUri: 'https://metadusk-identity.metadusk.workers.dev/oauth2/jwks',
+    }],
+    now: () => now,
+    fetcher: async () => new Response(JSON.stringify({ keys: [edPublicJwk] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }),
+  });
+  const identity = await instance.validate(jwt);
+  assert.equal(identity.issuer, 'https://metadusk-identity.metadusk.workers.dev');
+  assert.equal(identity.subject, 'opaque-dii-subject');
+  assert.equal(identity.audience, 'metadusk-platform');
+  assert.equal(identity.tenantId, 'trademate-staging');
+  assert.deepEqual(identity.productIds, ['kyc']);
+  assert.deepEqual(identity.scopes, ['verification:create']);
+  const parts = jwt.split('.');
+  parts[1] = encode({
+    iss: 'https://metadusk-identity.metadusk.workers.dev',
+    sub: 'attacker-subject',
+    aud: 'metadusk-platform',
+    iat: Math.floor(now / 1000) - 5,
+    exp: Math.floor(now / 1000) + 300,
+  });
+  await assert.rejects(() => instance.validate(parts.join('.')), OidcTokenValidationError);
+});
+
+test('does not allow EdDSA headers to use RSA keys or mismatched JWK algorithms', async () => {
+  const header = encode({ alg: 'EdDSA', typ: 'JWT', kid: 'key-1' });
+  const claims = encode({
+    iss: issuer, sub: 'opaque-user-subject', aud: audience,
+    iat: Math.floor(now / 1000) - 5, exp: Math.floor(now / 1000) + 300,
+  });
+  const input = header + '.' + claims;
+  const jwt = input + '.' + sign(null, Buffer.from(input), edPrivateKey).toString('base64url');
+  await assert.rejects(() => validator().validate(jwt), OidcTokenValidationError);
 });
 
 test('requires explicit HTTPS issuer and JWKS configuration', () => {
