@@ -180,6 +180,15 @@ test('rejects duplicate headers and palettes, split IDAT and illegal palette use
   }
 });
 
+test('accepts legal PNG ancillary chunks on either side of the IDAT sequence', () => {
+  const beforeImageData = createPngWithChunks(['IHDR', 'tEXt', 'IDAT', 'IEND']);
+  const afterImageData = createPngWithChunks(['IHDR', 'IDAT', 'tEXt', 'IEND']);
+  assert.equal(hasValidImageContainer(beforeImageData, 'image/png'), true);
+  assert.equal(hasValidImageContainer(afterImageData, 'image/png'), true);
+  beforeImageData.fill(0);
+  afterImageData.fill(0);
+});
+
 test('reconstructs PNG scanlines using all five filter algorithms', () => {
   const png = createFilteredPng([0, 1, 2, 3, 4]);
   assert.equal(hasValidImageContainer(png, 'image/png'), true);
