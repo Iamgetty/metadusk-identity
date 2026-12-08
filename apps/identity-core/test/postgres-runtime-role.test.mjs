@@ -18,6 +18,9 @@ const safeRole = {
   can_create_database: false,
   can_create_role: false,
   owns_database: false,
+  owns_public_schema: false,
+  can_create_schema: false,
+  owns_public_objects: false,
   has_pg_read_all_data: false,
   has_pg_write_all_data: false,
 };
@@ -40,6 +43,9 @@ for (const field of [
   'can_create_database',
   'can_create_role',
   'owns_database',
+  'owns_public_schema',
+  'can_create_schema',
+  'owns_public_objects',
   'has_pg_read_all_data',
   'has_pg_write_all_data',
 ]) {
