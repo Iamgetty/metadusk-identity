@@ -1,0 +1,39 @@
+name: DII signer Worker configuration validation
+
+on:
+  pull_request:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/identity-core/**"
+      - ".github/workflows/identity-dii-signer-config.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dii-signer-config-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-dedicated-worker:
+    name: Validate dedicated DII Worker bundle without deploying
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out reviewed candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Bundle and validate dedicated DII Worker
+        env:
+          CLOUDFLARE_SEND_METRICS: "false"
+        run: >-
+          npx --yes wrangler@4.171.1 deploy
+          --dry-run
+          --outdir /tmp/metadusk-dii-signer-dry-run
+          --config apps/identity-core/wrangler.dii-signer.toml
+      - name: Confirm dry-run bundle exists
+        run: test -n "$(find /tmp/metadusk-dii-signer-dry-run -type f -print -quit)"
