@@ -1,11 +1,11 @@
 # DII remote signer — operator action checklist
 
-**Scope:** DII remote-signing code and DII staging runtime only. The Cloudflare Worker `metadusk-identity` is shared by DII and MTS.  
-**Do not:** change MTS resources/configuration, Worker routes/VPC bindings, production, or the local staging private-key file. Do not activate or deploy a Worker version as part of this procedure; a Worker release would affect the shared Worker.
+**Scope:** DII remote-signing code, the dedicated `metadusk-dii-signer` Cloudflare Worker, and DII staging runtime only.  
+**Do not:** change MTS resources/configuration, the shared `metadusk-identity` Worker, production, or the local staging private-key file.
 
 ## What this enables
 
-The code change in PR #162 adds the missing runtime selector `builtin:cloudflare-remote`. The current DII staging service continues using its local signer until an operator completes the protected configuration steps below and a separate DII-only staging change is authorized. The Worker secrets have been saved in Cloudflare, but the versions containing those secret bindings are not active; the active Worker version has not been qualified for remote signing. Do not treat saved secrets or green CI as a live signer health check.
+The code change in PR #162 adds the missing runtime selector `builtin:cloudflare-remote`. The current DII staging service continues using its local signer. A dedicated Worker definition now exists at `apps/identity-core/wrangler.dii-signer.toml`; it must be deployed and provisioned independently. Secrets previously saved on the shared Worker are not considered provisioned for DII. Do not treat saved secrets or green CI as a live signer health check.
 
 ## 1. Generate fresh credentials in a trusted environment
 
@@ -23,12 +23,12 @@ Construct a separate backend JSON containing **only** `activeKid`, `kid`, and ea
 ## 2. Install the two Cloudflare Worker secrets
 
 In the Cloudflare dashboard:
-1. Open **Workers & Pages** and select `metadusk-identity`.
+1. Open **Workers & Pages** and create/select the dedicated Worker `metadusk-dii-signer` (deployed from `apps/identity-core/wrangler.dii-signer.toml`).
 2. Open **Settings → Variables and Secrets**.
 3. Add/update these as **Secret**, not plaintext variables:
    - `MDI_SIGNING_KEYS_JSON` — full key JSON including the private JWK.
    - `MDI_SIGNER_SHARED_SECRET` — independent shared secret.
-4. Save both. Do not edit Worker code, deploy a new script, or change bindings/routes.
+4. Save both. Do not add MTS bindings or routes, and do not modify or deploy the shared `metadusk-identity` Worker.
 
 The Worker secret values must remain visible only to the authorized operator. Confirm completion by reporting the two binding names only, never their values.
 
@@ -39,7 +39,7 @@ The existing Compose service reads `/etc/metadusk-identity/identity.env`. An aut
 Set:
 ```text
 IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:cloudflare-remote
-IDENTITY_SIGNER_URL=https://metadusk-identity.metadusk.workers.dev
+IDENTITY_SIGNER_URL=the dedicated `metadusk-dii-signer` workers.dev URL shown by Cloudflare after deployment
 IDENTITY_SIGNER_SHARED_SECRET=<same shared secret as Worker>
 IDENTITY_SIGNING_PUBLIC_KEYS_JSON=<public-only JWK JSON>
 ```
