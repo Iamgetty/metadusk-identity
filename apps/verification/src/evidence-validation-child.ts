@@ -77,9 +77,9 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
   while (cursor < eofOffset && isWhitespace(bytes[cursor]!)) cursor += 1;
   if (cursor >= eofOffset) return false;
   const xrefPrefix = bytes.subarray(xrefOffset, Math.min(xrefOffset + 16_384, eofOffset)).toString('latin1');
-  const classicXref = /^xref(?:\\s|$)/.test(xrefPrefix);
-  const xrefStream = /^\\d+\\s+\\d+\\s+obj\\b/.test(xrefPrefix) &&
-    /\\/Type\\s*\\/XRef\\b/.test(xrefPrefix);
+  const classicXref = /^xref(?:\s|$)/.test(xrefPrefix);
+  const xrefStream = /^\d+\s+\d+\s+obj\b/.test(xrefPrefix) &&
+    /\/Type\s*\/XRef\b/.test(xrefPrefix);
   if (!classicXref && !xrefStream) return false;
   for (const byte of bytes.subarray(eofOffset + eofMarker.length)) {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
