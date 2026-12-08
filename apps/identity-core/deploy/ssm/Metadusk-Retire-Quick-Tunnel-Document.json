@@ -1,0 +1,12 @@
+{
+ "schemaVersion":"2.2",
+ "description":"Stop only the retired temporary DII Quick Tunnel after the dedicated Metadusk Workers VPC tunnel is live. Verify the dedicated connector remains running and the retired connector is stopped. No application or database containers are changed.",
+ "mainSteps":[{"action":"aws:runShellScript","name":"retireTemporaryDiiQuickTunnel","inputs":{"runCommand":[
+ "set -euo pipefail",
+ "docker inspect metadusk-identity-vpc-cloudflared >/dev/null",
+ "docker inspect metadusk-identity-vpc-cloudflared --format '{{.State.Running}}' | grep -qx true",
+ "docker stop metadusk-dii-cloudflared >/dev/null",
+ "docker inspect metadusk-dii-cloudflared --format 'retired_quick_tunnel_running={{.State.Running}}'",
+ "docker inspect metadusk-identity-vpc-cloudflared --format 'dedicated_vpc_connector_running={{.State.Running}} networks={{json .NetworkSettings.Networks}}'"
+ ]}}]
+}

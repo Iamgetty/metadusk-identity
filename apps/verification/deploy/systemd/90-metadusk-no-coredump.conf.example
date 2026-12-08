@@ -1,0 +1,8 @@
+# Reference only: install on a dedicated, approved Metadusk host.
+# This is host-wide systemd-coredump policy; do not apply to shared hosts.
+[Coredump]
+Storage=none
+ProcessSizeMax=0
+ExternalSizeMax=0
+JournalSizeMax=0
+MaxUse=0

@@ -1,4 +1,3 @@
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { readFileSync } from 'node:fs';
 import { hasValidImageContainer } from './evidence-format-validation.js';
 
@@ -61,6 +60,7 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
   for (const byte of bytes.subarray(eofOffset + eofMarker.length)) {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
   }
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   let task: ReturnType<typeof getDocument> | undefined;
   let pdfData: Uint8Array | undefined;
   let workerData: Uint8Array | undefined;
@@ -137,8 +137,19 @@ async function validateEvidence(parsed: unknown): Promise<boolean> {
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(evidence.data)) return false;
     const bytes = Buffer.from(evidence.data, 'base64');
     try {
-      if (bytes.length < 1 || bytes.length > MAX_EVIDENCE_BYTES) return false;
-      if (evidence.mediaType === 'image/jpeg' || evidence.mediaType === 'image/png') {
+      // Node's Base64 decoder accepts non-zero unused padding bits. Require
+      // one canonical representation so equivalent evidence cannot acquire
+      // different encoded identities across gateways and customer systems.
+      if (bytes.length < 1 || bytes.length > MAX_EVIDENCE_BYTES ||
+          bytes.toString('base64') !== evidence.data) return false;
+      if (evidence.mediaType === 'image/jpeg') {
+        // Reject malformed JPEG containers before loading the heavier WASM decoder.
+        // The parser child is one-shot and CPU-bounded, so avoid importing a codec
+        // for inputs that the deterministic structural preflight already rejects.
+        if (!hasValidImageContainer(bytes, evidence.mediaType)) return false;
+        const { decodeJpegPixels } = await import('./jpeg-decoder.js');
+        if (!await decodeJpegPixels(bytes)) return false;
+      } else if (evidence.mediaType === 'image/png') {
         if (!hasValidImageContainer(bytes, evidence.mediaType)) return false;
       } else if (evidence.mediaType === 'application/pdf') {
         if (!await validatePdf(bytes)) return false;

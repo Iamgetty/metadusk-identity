@@ -77,6 +77,25 @@ function clearStageOutput(
       new Uint8Array(value).fill(0);
       return;
     }
+    if (value instanceof Map) {
+      for (const [key, item] of value) {
+        if (budget.visited >= 10_000) break;
+        budget.visited += 1;
+        clearStageOutput(key, seen, depth + 1, budget);
+        clearStageOutput(item, seen, depth + 1, budget);
+      }
+      value.clear();
+      return;
+    }
+    if (value instanceof Set) {
+      for (const item of value) {
+        if (budget.visited >= 10_000) break;
+        budget.visited += 1;
+        clearStageOutput(item, seen, depth + 1, budget);
+      }
+      value.clear();
+      return;
+    }
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length && budget.visited < 10_000; index += 1) {
         budget.visited += 1;
@@ -196,7 +215,7 @@ export async function executeNativeVerificationPipeline(
         outcome: normalized.outcome,
         reasonCodes: normalized.reasonCodes,
         checkedAt: checkedAt.toISOString(),
-        source: { provider: 'metadusk-native' },
+        source: { provider: 'metadusk-identity' },
       });
     }
     return checks;

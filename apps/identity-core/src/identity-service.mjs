@@ -9,8 +9,8 @@ export function normalizeEmail(value) {
 
 function publicIdentity(record) {
   if (!record) return null;
-  const { id, email, displayName, status, createdAt, updatedAt } = record;
-  return { id, email, displayName, status, createdAt, updatedAt };
+  const { id, email, displayName, status, createdAt, updatedAt, emailVerifiedAt } = record;
+  return { id, email, displayName, status, createdAt, updatedAt, emailVerified: Boolean(emailVerifiedAt) };
 }
 
 export class IdentityService {

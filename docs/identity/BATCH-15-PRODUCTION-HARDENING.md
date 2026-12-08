@@ -4,6 +4,8 @@
 **Parent:** Batch 14 — self-hosted installation and infrastructure operations  
 **Purpose:** qualify the delegated, customer-owned identity architecture for controlled production adoption. This batch does not authorize production activation, customer-data migration, vendor account creation, infrastructure provisioning, or deployment.
 
+> **Roadmap priority update:** use the [Finalization and launch roadmap](../operations/FINALIZATION-AND-LAUNCH-ROADMAP.md) as the authoritative order of work. Batch 15's 100-task list is a supporting qualification/evidence register, not permission to expand product scope or start unrelated feature development. Execute only the items that close a launch gate; mark externally dependent items blocked until real evidence and owner approval exist.
+
 ## Non-negotiable architecture boundaries
 
 - Customer-owned identity systems remain authoritative for credentials, password hashes, MFA/recovery secrets, customer sessions and account lifecycle.

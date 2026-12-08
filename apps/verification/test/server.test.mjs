@@ -1,10 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connect } from 'node:net';
-import { createVerificationServer } from '../dist/server.js';
+import { connect, createServer as createNetServer } from 'node:net';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createSyntheticPdf } from './synthetic-pdf.mjs';
+import { createSyntheticMrzPng } from './synthetic-mrz-png.mjs';
+import { createSmileIdWebApiAdapter } from '../dist/smile-id-webapi-adapter.js';
+import { createSmileIdSignature } from '../dist/smile-id-auth.js';
+import { createVerificationServer, enforceProductionLaunchPolicy } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
 
 process.env.NODE_ENV = 'test';
+
+async function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 async function withServer(fn) {
   const server = createVerificationServer();
@@ -15,12 +37,154 @@ async function withServer(fn) {
   finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 }
 
+
+test('standalone launch policy overrides inherited development, test and unset environments', () => {
+  const development = { NODE_ENV: 'development' };
+  enforceProductionLaunchPolicy(development);
+  assert.equal(development.NODE_ENV, 'production');
+
+  const testEnvironment = { NODE_ENV: 'test' };
+  enforceProductionLaunchPolicy(testEnvironment);
+  assert.equal(testEnvironment.NODE_ENV, 'production');
+
+  const unsetEnvironment = {};
+  enforceProductionLaunchPolicy(unsetEnvironment);
+  assert.equal(unsetEnvironment.NODE_ENV, 'production');
+});
+
+test('standalone executable enforces production no-persistence policy for hostile or missing NODE_ENV', async () => {
+  const cases = ['development', 'test', undefined];
+  for (const inheritedNodeEnv of cases) {
+    const portReservation = createNetServer();
+    await new Promise((resolve, reject) => portReservation.listen(0, '127.0.0.1', error => error ? reject(error) : resolve()));
+    const address = portReservation.address();
+    if (!address || typeof address === 'string') throw new Error('Could not reserve a loopback port.');
+    const port = address.port;
+    await new Promise((resolve, reject) => portReservation.close(error => error ? reject(error) : resolve()));
+
+    const childEnv = { ...process.env, HOST: '127.0.0.1', PORT: String(port) };
+    if (inheritedNodeEnv === undefined) delete childEnv.NODE_ENV;
+    else childEnv.NODE_ENV = inheritedNodeEnv;
+
+    const entrypoint = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/server.js');
+    const child = spawn(process.execPath, [entrypoint], {
+      env: childEnv,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4_096); });
+    let exited = false;
+    child.once('exit', () => { exited = true; });
+
+    try {
+      let baseUrl;
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        if (exited) throw new Error(`Standalone service exited before readiness (NODE_ENV=${inheritedNodeEnv ?? 'unset'}): ${stderr}`);
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/health/live`, { signal: AbortSignal.timeout(500) });
+          if (response.ok) { baseUrl = `http://127.0.0.1:${port}`; break; }
+        } catch { /* The child may still be starting. */ }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.ok(baseUrl, `Standalone service did not become live (NODE_ENV=${inheritedNodeEnv ?? 'unset'}): ${stderr}`);
+
+      const readiness = await fetch(`${baseUrl}/health/verification-ready`);
+      assert.equal(readiness.status, 503);
+      const readinessBody = await readiness.json();
+      assert.equal(readinessBody.checks.releasePolicy, 'blocked_no_persistence');
+
+      const verification = await fetch(`${baseUrl}/v1/products/kyc/verifications`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${'a'.repeat(40)}`,
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(verification.status, 503);
+      assert.equal((await verification.json()).error.code, 'verification_disabled_by_no_persistence_policy');
+    } finally {
+      if (!exited) {
+        child.kill('SIGTERM');
+        let stopTimer;
+        try {
+          await Promise.race([
+            once(child, 'exit'),
+            new Promise((_, reject) => { stopTimer = setTimeout(() => reject(new Error('Standalone service did not stop after SIGTERM.')), 5_000); }),
+          ]);
+        } finally {
+          if (stopTimer) clearTimeout(stopTimer);
+        }
+      }
+    }
+  }
+});
+
 test('configures bounded HTTP header, body and keep-alive deadlines', () => {
   const server = createVerificationServer();
   assert.equal(server.headersTimeout, 10_000);
   assert.equal(server.requestTimeout, 30_000);
   assert.equal(server.keepAliveTimeout, 5_000);
   // The server is intentionally not listened on in this configuration-only test.
+});
+
+test('production readiness requires a private isolated parser socket', async () => {
+  const previous = {
+    nodeEnv: process.env.NODE_ENV,
+    socket: process.env.METADUSK_PARSER_SOCKET,
+  };
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-health-'));
+  const socketPath = join(directory, 'parser.sock');
+  const parser = createNetServer();
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.METADUSK_PARSER_SOCKET;
+    const withoutSocket = createVerificationServer();
+    await new Promise(resolve => withoutSocket.listen(0, '127.0.0.1', resolve));
+    const missingAddress = withoutSocket.address();
+    if (!missingAddress || typeof missingAddress === 'string') throw new Error('Test server did not bind a TCP port.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${missingAddress.port}/health/ready`);
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).checks.parserIsolation, 'not_configured');
+    } finally {
+      await new Promise((resolve, reject) => withoutSocket.close(error => error ? reject(error) : resolve()));
+    }
+
+    await new Promise((resolve, reject) => parser.listen(socketPath, error => error ? reject(error) : resolve()));
+    chmodSync(socketPath, 0o600);
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    const withSocket = createVerificationServer();
+    await new Promise(resolve => withSocket.listen(0, '127.0.0.1', resolve));
+    const address = withSocket.address();
+    if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/health/parser-ready`);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).checks.parserSocket, 'ok');
+      const ready = await fetch(`http://127.0.0.1:${address.port}/health/ready`);
+      assert.equal(ready.status, 200);
+      assert.equal((await ready.json()).checks.parserIsolation, 'ok');
+
+      // A private socket inside a group/world-writable directory is not a
+      // trusted parser boundary, even when the socket itself is mode 0600.
+      chmodSync(directory, 0o777);
+      const unsafeDirectory = await fetch(`http://127.0.0.1:${address.port}/health/parser-ready`);
+      assert.equal(unsafeDirectory.status, 503);
+      assert.equal((await unsafeDirectory.json()).checks.parserSocket, 'unavailable');
+      chmodSync(directory, 0o700);
+    } finally {
+      await new Promise((resolve, reject) => withSocket.close(error => error ? reject(error) : resolve()));
+    }
+  } finally {
+    if (parser.listening) await new Promise(resolve => parser.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+    if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous.nodeEnv;
+    if (previous.socket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previous.socket;
+  }
 });
 
 test('liveness and readiness endpoints respond independently', async () => {
@@ -60,6 +224,140 @@ function approvedRuntime(overrides = {}) {
     ...overrides,
   };
 }
+
+test('authenticated verification requests submit async jobs with trusted tenant callback configuration', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  let submittedPayload;
+  let outboundCallback;
+  let uploadCalls = 0;
+  const tenantCallbackRegistry = {
+    'tenant-a': {
+      callbackUrl: 'https://hooks.customer.example/events',
+      callbackSecret: 'customer-webhook-secret-with-at-least-32-bytes',
+      allowedHosts: ['hooks.customer.example'],
+    },
+  };
+  const adapter = createSmileIdWebApiAdapter({
+    adapterKey: 'mock-ng-id',
+    countryCodes: ['NG'],
+    productIds: ['kyc'],
+    assuranceLevels: ['standard'],
+    verificationKinds: ['government_id'],
+    jobType: 4,
+    imageTypeIds: { government_id_front: 0 },
+    configuration: { partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key', environment: 'sandbox' },
+    status: 'enabled',
+    fetcher: async (_input, init) => {
+      if (init?.method === 'POST') {
+        submittedPayload = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({
+          upload_url: 'https://smile-uploads-test.s3.us-west-2.amazonaws.com/path/archive.zip?signature=temporary',
+          smile_job_id: '0000000123',
+          code: '2202',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      uploadCalls += 1;
+      return new Response(null, { status: 200 });
+    },
+  });
+  const runtime = approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+    tenantCallbackRegistry,
+    providerAdapters: [adapter],
+  });
+  const callbackRelay = {
+    configuration: { partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key' },
+    encryptionKey: Buffer.alloc(32, 5),
+    mtsCallbackBaseUrl: 'https://mts.example.com',
+    allowedMtsCallbackHosts: ['mts.example.com'],
+    fetcher: async (_url, init) => {
+      outboundCallback = String(init?.body);
+      return new Response(null, { status: 204 });
+    },
+  };
+  const server = createVerificationServer(runtime, callbackRelay);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/v1/products/kyc/verifications`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${'a'.repeat(40)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        kind: 'government_id',
+        countryCode: 'NG',
+        correlationId: 'opaque-customer-attempt-202',
+        subject: { reference: 'customer-ref-202', type: 'individual' },
+        consent: {
+          captured: true,
+          capturedAt: new Date(Date.now() - 1000).toISOString(),
+          noticeVersion: 'notice-v1',
+        },
+        evidence: [{
+          type: 'government_id_front',
+          mediaType: 'image/png',
+          data: createSyntheticMrzPng().toString('base64'),
+        }],
+      }),
+    });
+    assert.equal(response.status, 202);
+    const body = await response.json();
+    assert.equal(body.verification.status, 'accepted');
+    assert.deepEqual(body.verification.checks, []);
+    assert.equal(uploadCalls, 1, 'the sandbox adapter should submit and upload one in-memory job package');
+    assert.match(submittedPayload.callback_url, /^https:\/\/mts\.example\.com\/internal\/callbacks\//);
+    assert.equal(submittedPayload.callback_url.includes('customer.example'), false);
+    assert.equal(submittedPayload.partner_params.customer_correlation_id, 'opaque-customer-attempt-202');
+    const serialized = JSON.stringify(body);
+    assert.equal(serialized.includes('customer-webhook-secret'), false);
+    assert.equal(serialized.includes('sandbox-partner'), false);
+    assert.equal(serialized.includes('customer.example'), false);
+    assert.equal(serialized.includes('0000000123'), false);
+
+    const callbackToken = new URL(submittedPayload.callback_url).pathname.split('/').pop();
+    const callbackTimestamp = new Date().toISOString();
+    const providerCallback = {
+      PartnerParams: {
+        job_id: 'internal-job-123',
+        user_id: 'internal-user-456',
+        job_type: 4,
+        customer_correlation_id: 'opaque-customer-attempt-202',
+      },
+      SmileJobID: 'upstream-job-789',
+      ResultCode: '0840',
+      IsFinalResult: 'true',
+      timestamp: callbackTimestamp,
+      signature: createSmileIdSignature({ partnerId: 'sandbox-partner', apiKey: 'sandbox-test-key' }, callbackTimestamp).signature,
+      Actions: { Verify_ID_Number: 'Verified', Liveness_Check: 'Passed' },
+      PersonalInfo: { fullName: 'Sensitive identity data' },
+    };
+    const callbackResponse = await fetch(`http://127.0.0.1:${address.port}/internal/callbacks/${callbackToken}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(providerCallback),
+    });
+    assert.equal(callbackResponse.status, 200);
+    assert.equal((await callbackResponse.json()).status, 'accepted');
+    const normalized = JSON.parse(outboundCallback);
+    assert.equal(normalized.type, 'verification.updated');
+    assert.equal(normalized.correlationId, 'opaque-customer-attempt-202');
+    assert.equal(normalized.verification.status, 'completed');
+    assert.equal(normalized.verification.outcome, 'approved');
+    assert.equal(JSON.stringify(normalized).includes('smile-id'), false);
+    assert.equal(JSON.stringify(normalized).includes('upstream-job-789'), false);
+    assert.equal(JSON.stringify(normalized).includes('internal-job-123'), false);
+    assert.equal(JSON.stringify(normalized).includes('Sensitive identity data'), false);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
 
 test('verification defaults to fail-closed outside explicit local test/development or approved staging', async () => {
   const previousNodeEnv = process.env.NODE_ENV;
@@ -410,5 +708,181 @@ test('production verification remains disabled under strict no-persistence polic
     else process.env.METADUSK_CF_ABUSE_CONTROL_HMAC_SECRET = previous.secret;
     if (previous.mode === undefined) delete process.env.METADUSK_ABUSE_CONTROL_MODE;
     else process.env.METADUSK_ABUSE_CONTROL_MODE = previous.mode;
+  }
+});
+
+
+test('rejects invalid content types and malformed JSON before provider execution', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const server = createVerificationServer(approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+  }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    const cases = [
+      { name: 'unsupported content type', contentType: 'text/plain', body: '{}' },
+      { name: 'malformed JSON', contentType: 'application/json', body: '{"broken":' },
+    ];
+    for (const item of cases) {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/products/kyc/verifications`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${'a'.repeat(40)}`,
+          'content-type': item.contentType,
+        },
+        body: item.body,
+      });
+      assert.equal(response.status, 400, item.name);
+      assert.equal((await response.json()).error.code, 'invalid_request', item.name);
+      assert.equal(response.headers.get('connection'), 'close', item.name);
+    }
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('rejects oversized chunked bodies while streaming without accepting the remainder', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const server = createVerificationServer(approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+  }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  try {
+    let received = '';
+    const response = await new Promise((resolve, reject) => {
+      const socket = connect(address.port, '127.0.0.1');
+      socket.setTimeout(15_000, () => socket.destroy(new Error('Chunked oversized-body rejection timed out.')));
+      socket.on('data', chunk => { received += chunk.toString('latin1'); });
+      socket.once('end', () => resolve(received));
+      socket.once('close', () => resolve(received));
+      socket.once('error', error => received ? resolve(received) : reject(error));
+      socket.once('connect', () => {
+        const body = Buffer.alloc(26 * 1024 * 1024 + 1, 0x20);
+        socket.write([
+          'POST /v1/products/kyc/verifications HTTP/1.1',
+          'Host: localhost',
+          `Authorization: Bearer ${'a'.repeat(40)}`,
+          'Content-Type: application/json',
+          'Transfer-Encoding: chunked',
+          'Connection: keep-alive',
+          '',
+          (body.length).toString(16),
+          '',
+        ].join('\r\n'));
+        socket.write(body);
+        socket.write('\r\n0\r\n\r\n');
+      });
+    });
+    assert.match(response, /^HTTP\/1\.1 413/m);
+    assert.match(response, /connection: close/i);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+
+test('HTTP client disconnect aborts an in-flight parser socket request', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-http-parser-abort-'));
+  const parserSocketPath = join(directory, 'parser.sock');
+  let parserAcceptedResolve;
+  let parserClosedResolve;
+  const parserAccepted = new Promise(resolve => { parserAcceptedResolve = resolve; });
+  const parserClosed = new Promise(resolve => { parserClosedResolve = resolve; });
+  let parserClient;
+  const parserServer = createNetServer(socket => {
+    parserClient = socket;
+    socket.once('data', () => parserAcceptedResolve());
+    socket.once('close', () => parserClosedResolve());
+  });
+  await new Promise((resolve, reject) => {
+    parserServer.once('error', reject);
+    parserServer.listen(parserSocketPath, () => {
+      chmodSync(parserSocketPath, 0o600);
+      resolve();
+    });
+  });
+
+  const previous = {
+    nodeEnv: process.env.NODE_ENV,
+    parserSocket: process.env.METADUSK_PARSER_SOCKET,
+    inline: process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD,
+  };
+  process.env.NODE_ENV = 'test';
+  process.env.METADUSK_PARSER_SOCKET = parserSocketPath;
+  delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-a',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const server = createVerificationServer(approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+  }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+
+  const pdf = createSyntheticPdf().toString('base64');
+  const body = JSON.stringify({
+    kind: 'government_id',
+    countryCode: 'NG',
+    subject: { reference: 'synthetic-customer-reference', type: 'individual' },
+    consent: {
+      captured: true,
+      capturedAt: new Date(Date.now() - 1000).toISOString(),
+      noticeVersion: 'notice-v1',
+    },
+    evidence: [{ type: 'government_id_front', mediaType: 'application/pdf', data: pdf }],
+  });
+
+  let client;
+  try {
+    client = connect(address.port, '127.0.0.1');
+    client.setTimeout(5_000, () => client.destroy(new Error('HTTP disconnect test timed out.')));
+    await new Promise((resolve, reject) => {
+      client.once('connect', resolve);
+      client.once('error', reject);
+    });
+    client.write([
+      'POST /v1/products/kyc/verifications HTTP/1.1',
+      'Host: localhost',
+      `Authorization: Bearer ${'a'.repeat(40)}`,
+      'Content-Type: application/json',
+      `Content-Length: ${Buffer.byteLength(body)}`,
+      'Connection: keep-alive',
+      '',
+      '',
+    ].join('\r\n'));
+    client.write(body);
+
+    await withTimeout(parserAccepted, 5_000, 'Parser did not receive the synthetic request.');
+    client.destroy();
+
+    await withTimeout(parserClosed, 5_000, 'HTTP client disconnect did not close the in-flight parser socket.');
+  } finally {
+    client?.destroy();
+    parserClient?.destroy();
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await new Promise((resolve, reject) => parserServer.close(error => error ? reject(error) : resolve()));
+    if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous.nodeEnv;
+    if (previous.parserSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previous.parserSocket;
+    if (previous.inline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previous.inline;
+    rmSync(directory, { recursive: true, force: true });
   }
 });

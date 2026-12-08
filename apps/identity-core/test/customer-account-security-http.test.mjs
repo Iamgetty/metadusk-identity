@@ -204,3 +204,89 @@ test('email-verification completion rate limiting receives a hash, never the ver
   assert.equal(observed.subject.includes(verificationToken), false);
   assert.equal(providerCalls, 0);
 });
+
+test('successful first-party registration automatically requests email verification', async (t) => {
+  let verificationRequests = 0;
+  const base = await withServer(t, {
+    identityService: {
+      async register(input) {
+        assert.equal(input.email, 'person@example.com');
+        return { id: 'mdi_registered_identity', email: input.email, emailVerified: false };
+      },
+    },
+    accountSecurityService: {
+      async requestEmailVerification(identityId) {
+        assert.equal(identityId, 'mdi_registered_identity');
+        verificationRequests += 1;
+        return { accepted: true };
+      },
+    },
+  });
+  const response = await fetch(base + '/v1/identities', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'person@example.com', displayName: 'Person', password: 'a sufficiently long password' }),
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).identity.emailVerified, false);
+  assert.equal(verificationRequests, 1);
+});
+
+
+test('registration remains successful when verification delivery is temporarily unavailable', async (t) => {
+  const base = await withServer(t, {
+    identityService: {
+      async register(input) {
+        return { id: 'mdi_delivery_retry_identity', email: input.email, emailVerified: false };
+      },
+    },
+    accountSecurityService: {
+      async requestEmailVerification() {
+        throw Object.assign(new Error('private SMTP credentials must not be exposed'), {
+          code: 'ACCOUNT_SECURITY_UNAVAILABLE',
+        });
+      },
+    },
+  });
+  const response = await fetch(base + '/v1/identities', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'delivery-retry@example.com',
+      displayName: 'Delivery Retry',
+      password: 'a sufficiently long password',
+    }),
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.identity.id, 'mdi_delivery_retry_identity');
+  assert.deepEqual(body.emailVerification, { status: 'temporarily_unavailable', retryable: true });
+  assert.equal(JSON.stringify(body).includes('private SMTP'), false);
+});
+
+
+test('authenticated password changes are rate-limited and delegated to the account-security provider',async t=>{
+ let observed,change;
+ const base=await withServer(t,{accountSecurityService:{async changePassword(identityId,currentPassword,newPassword){change={identityId,currentPassword,newPassword};return{changed:true}}},async accountSecurityRateLimiter(input){observed=input;return true}});
+ const response=await fetch(base+'/v1/account/password',{method:'POST',headers:{authorization:'Bearer '+ 's'.repeat(40),'content-type':'application/json'},body:JSON.stringify({currentPassword:'Current password 2026!',newPassword:'New password value 2026!'})});
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{changed:true});
+ assert.equal(observed.action,'password_change');assert.equal(observed.subject,'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ');
+ assert.deepEqual(change,{identityId:'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ',currentPassword:'Current password 2026!',newPassword:'New password value 2026!'});
+});
+
+
+test('password change fails closed when a customer identity provider has not implemented the capability',async t=>{
+ const base=await withServer(t,{accountSecurityService:{async requestPasswordReset(){return{accepted:true}}}});
+ const response=await fetch(base+'/v1/account/password',{method:'POST',headers:{authorization:'Bearer '+ 's'.repeat(40),'content-type':'application/json'},body:JSON.stringify({currentPassword:'Current password 2026!',newPassword:'New password value 2026!'})});
+ assert.equal(response.status,501);
+ assert.equal((await response.json()).error.code,'capability_not_configured');
+});
+
+
+test('all-session revocation is rate-limited and delegated to the configured identity provider',async t=>{
+ let observed,subject;
+ const base=await withServer(t,{accountSecurityService:{async revokeAllSessions(id){subject=id;return{revoked:3}}},async accountSecurityRateLimiter(input){observed=input;return true}});
+ const response=await fetch(base+'/v1/sessions/revoke-all',{method:'POST',headers:{authorization:'Bearer '+ 's'.repeat(40)}});
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{revoked:3});
+ assert.equal(observed.action,'session_revoke_all');assert.equal(subject,'mdi_ext_dGVuYW50LWE.Y3VzdG9tZXItMQ');
+});

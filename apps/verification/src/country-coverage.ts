@@ -3,6 +3,8 @@
  * Registry records contain capability metadata only—never provider credentials,
  * end-user passwords, identity evidence, or raw provider responses.
  */
+import { VERIFICATION_KINDS } from './contracts.js';
+
 export const AFRICAN_ISO2_CODES = [
   'DZ','AO','BJ','BW','BF','BI','CV','CM','CF','TD','KM','CG','CD','CI','DJ','EG',
   'GQ','ER','SZ','ET','GA','GM','GH','GN','GW','KE','LS','LR','LY','MG','MW','ML',
@@ -17,8 +19,9 @@ export interface CountryProductCoverage {
   countryCode: AfricanCountryCode;
   productId: string;
   status: CoverageStatus;
-  supportedSubjectTypes: readonly ('person' | 'business')[];
+  supportedSubjectTypes: readonly ('person' | 'business' | 'transaction')[];
   assuranceLevels: readonly string[];
+  /** Explicit provider selection order. The first compatible enabled adapter wins. */
   approvedAdapterKeys: readonly string[];
   policyVersion: string;
   effectiveFrom: string;
@@ -43,7 +46,7 @@ export interface CoverageRequest {
   verificationKind?: import('./contracts.js').VerificationKind;
   countryCode: string;
   productId: string;
-  subjectType: 'person' | 'business';
+  subjectType: 'person' | 'business' | 'transaction';
   assuranceLevel: string;
   now?: Date;
 }
@@ -100,10 +103,10 @@ export function validateCoverageRegistry(registry: CountryCoverageRegistry): voi
         typeof entry.policyVersion !== 'string' || !POLICY_VERSION.test(entry.policyVersion) ||
         !isCanonicalUtcTimestamp(entry.effectiveFrom) ||
         !isCanonicalUtcTimestamp(entry.reviewedAt) ||
-        !Array.isArray(entry.supportedSubjectTypes) || entry.supportedSubjectTypes.length === 0 ||
-        !entry.supportedSubjectTypes.every((type: unknown) => type === 'person' || type === 'business') ||
+        !Array.isArray(entry.supportedSubjectTypes) || entry.supportedSubjectTypes.length === 0 || entry.supportedSubjectTypes.length > 3 ||
+        !entry.supportedSubjectTypes.every((type: unknown) => type === 'person' || type === 'business' || type === 'transaction') ||
         new Set(entry.supportedSubjectTypes).size !== entry.supportedSubjectTypes.length ||
-        !Array.isArray(entry.assuranceLevels) || entry.assuranceLevels.length === 0 ||
+        !Array.isArray(entry.assuranceLevels) || entry.assuranceLevels.length === 0 || entry.assuranceLevels.length > 32 ||
         !entry.assuranceLevels.every((level: unknown) => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)) ||
         new Set(entry.assuranceLevels).size !== entry.assuranceLevels.length ||
         !Array.isArray(entry.approvedAdapterKeys) || entry.approvedAdapterKeys.length > 64 ||
@@ -131,9 +134,18 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
   request: CoverageRequest,
 ): { coverage: CountryProductCoverage; adapter: ApprovedProviderAdapter } {
   validateCoverageRegistry(registry);
+  if (!request || typeof request !== 'object' ||
+      !['person', 'business', 'transaction'].includes(request.subjectType) ||
+      typeof request.assuranceLevel !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(request.assuranceLevel) ||
+      !Array.isArray(adapters) || adapters.length > 256) throw new CoverageUnavailableError();
   const now = request.now ?? new Date();
-  if (!Number.isFinite(now.getTime()) || !isAfricanCountryCode(request.countryCode) ||
-      !PRODUCT_ID.test(request.productId)) throw new CoverageUnavailableError();
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime()) ||
+      !isAfricanCountryCode(request.countryCode) ||
+      typeof request.productId !== 'string' || !PRODUCT_ID.test(request.productId)) throw new CoverageUnavailableError();
+  if (request.verificationKind !== undefined &&
+      !VERIFICATION_KINDS.includes(request.verificationKind)) {
+    throw new CoverageUnavailableError();
+  }
 
   const coverage = registry.entries.find((entry) =>
     entry.countryCode === request.countryCode && entry.productId === request.productId);
@@ -146,13 +158,23 @@ export function resolveCountryCoverage<T extends ApprovedProviderAdapter & { cap
     throw new CoverageUnavailableError();
   }
 
-  const adapter = adapters.find((candidate) =>
-    coverage.approvedAdapterKeys.includes(candidate.adapterKey) &&
-    candidate.status === 'enabled' &&
-    candidate.countryCodes.includes(coverage.countryCode) &&
-    candidate.productIds.includes(coverage.productId) &&
-    candidate.assuranceLevels.includes(request.assuranceLevel) &&
-    (request.verificationKind === undefined || candidate.capabilities?.verificationKinds.includes(request.verificationKind) === true));
+  // The coverage record, not runtime array order, owns provider priority.
+  // This keeps routing deterministic when adapters are registered in a different
+  // order across otherwise equivalent service instances.
+  const adapter = coverage.approvedAdapterKeys
+    .map((adapterKey) => adapters.find((candidate) => candidate !== null && typeof candidate === 'object' && candidate.adapterKey === adapterKey))
+    .find((candidate) => candidate !== undefined &&
+      typeof candidate.adapterKey === 'string' &&
+      candidate.status === 'enabled' &&
+      Array.isArray(candidate.countryCodes) && candidate.countryCodes.includes(coverage.countryCode) &&
+      Array.isArray(candidate.productIds) && candidate.productIds.includes(coverage.productId) &&
+      Array.isArray(candidate.assuranceLevels) && candidate.assuranceLevels.includes(request.assuranceLevel) &&
+      (request.verificationKind === undefined ||
+        (candidate.capabilities !== undefined &&
+         Array.isArray(candidate.capabilities.countryCodes) &&
+         candidate.capabilities.countryCodes.includes(coverage.countryCode) &&
+         Array.isArray(candidate.capabilities.verificationKinds) &&
+         candidate.capabilities.verificationKinds.includes(request.verificationKind))));
   if (!adapter) throw new CoverageUnavailableError();
   return { coverage, adapter };
 }

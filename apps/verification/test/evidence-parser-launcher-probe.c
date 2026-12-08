@@ -1,9 +1,11 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <linux/seccomp.h>
 #include <unistd.h>
 
@@ -19,6 +21,19 @@ int main(void) {
   errno = 0;
   int network_fd = socket(AF_INET, SOCK_STREAM, 0);
   if (network_fd != -1 || errno != EPERM) return 11;
+
+#if defined(__x86_64__)
+  /* A syscall-number ABI bit must not bypass the native socket deny rule. */
+  pid_t x32_child = fork();
+  if (x32_child < 0) return 23;
+  if (x32_child == 0) {
+    (void)syscall((long)SYS_socket | 0x40000000L, AF_INET, SOCK_STREAM, 0);
+    _exit(24);
+  }
+  int x32_status = 0;
+  if (waitpid(x32_child, &x32_status, 0) != x32_child ||
+      !WIFSIGNALED(x32_status) || WTERMSIG(x32_status) != SIGSYS) return 25;
+#endif
 
   int pair[2] = {-1, -1};
   if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return 12;

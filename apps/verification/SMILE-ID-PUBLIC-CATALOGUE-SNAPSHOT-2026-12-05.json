@@ -1,0 +1,1270 @@
+{
+  "schemaVersion": 1,
+  "source": "Smile ID public V3 supported_id_types and supported_documents endpoints",
+  "retrievedAt": "2026-12-05",
+  "records": [
+    {
+      "countryCode": "NG",
+      "idTypes": [
+        {
+          "country": "NG",
+          "type": "BANK_ACCOUNT",
+          "label": "Bank Account",
+          "regex": "^[0-9]{10}$",
+          "requiredFields": [
+            "bank_code",
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "BVN",
+          "label": "Bank Verification Number",
+          "regex": "^[0-9]{11}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "BVN_MFA",
+          "label": "Bank Verification Number",
+          "regex": "^[0-9]{11}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "session_id",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "DRIVERS_LICENSE",
+          "label": "Driver's License",
+          "regex": "^[a-zA-Z]{3}([ -]{1})?[A-Za-z0-9]{6,12}$",
+          "requiredFields": [
+            "country",
+            "dob",
+            "first_name",
+            "id_number",
+            "id_type",
+            "last_name",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "NATIONAL_ID",
+          "label": "National ID",
+          "regex": "^[0-9]{10}$",
+          "requiredFields": [
+            "country",
+            "dob",
+            "first_name",
+            "id_number",
+            "id_type",
+            "last_name",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "NIN",
+          "label": "National ID",
+          "regex": "^[0-9]{11}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "NIN_SLIP",
+          "label": "National ID (Slip)",
+          "regex": "^[0-9]{11}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "NIN_V2",
+          "label": "National ID (NIN)",
+          "regex": "^[0-9]{11}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "PASSPORT",
+          "label": "Passport",
+          "regex": "^[A-Za-z]{1}( )?[0-9]{8}$",
+          "requiredFields": [
+            "country",
+            "dob",
+            "first_name",
+            "id_number",
+            "id_type",
+            "last_name",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(234|0)\\d{10}$",
+          "requiredFields": [
+            "country",
+            "first_name",
+            "id_number",
+            "id_type",
+            "last_name",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "NG",
+          "type": "VOTER_ID",
+          "label": "Voter ID",
+          "regex": "^[a-zA-Z0-9 ]{9,29}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        }
+      ],
+      "documents": {
+        "country": {
+          "code": "NG",
+          "name": "Nigeria",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "REGISTRATION_CERTIFICATE",
+            "name": "Registration Certificate",
+            "example": [
+              "Registration certificate"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Residency cards",
+              "Residency permits"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Refugee document",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "VOTER_ID",
+            "name": "Voter's ID",
+            "example": [
+              "Voter's Identity Card"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:44.958Z"
+    },
+    {
+      "countryCode": "KE",
+      "idTypes": [
+        {
+          "country": "KE",
+          "type": "ALIEN_CARD",
+          "label": "Alien Card",
+          "regex": "^[0-9]{6,9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "DRIVERS_LICENSE",
+          "label": "Driver's License",
+          "regex": "^[0-9]{1,9}$",
+          "requiredFields": [
+            "citizenship",
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "KRA_PIN",
+          "label": "KRA PIN (via National ID)",
+          "regex": "^[0-9]{1,9}$",
+          "requiredFields": [
+            "citizenship",
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "NATIONAL_ID",
+          "label": "National ID",
+          "regex": "^[0-9]{1,9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "NATIONAL_ID_NO_PHOTO",
+          "label": "National ID No Photo",
+          "regex": "^[0-9]{1,9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "PASSPORT",
+          "label": "Passport",
+          "regex": "^[A-Z0-9]{7,9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(\\+?254|0)?\\d{9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "KE",
+          "type": "TAX_INFORMATION",
+          "label": "KRA PIN",
+          "regex": "^[Aa]\\d{9}[a-zA-Z]$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        }
+      ],
+      "documents": {
+        "country": {
+          "code": "KE",
+          "name": "Kenya",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "ALIEN_CARD",
+            "name": "Alien ID",
+            "example": [
+              "Alien Identity Card"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Residency cards",
+              "Residency permits"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Refugee document",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "UNIFORMED_SERVICES_CARD",
+            "name": "Uniformed Services Card",
+            "example": [
+              "Military",
+              "Other Armed Forces Id"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:45.348Z"
+    },
+    {
+      "countryCode": "ZA",
+      "idTypes": [
+        {
+          "country": "ZA",
+          "type": "NATIONAL_ID",
+          "label": "National ID",
+          "regex": "^[0-9]{13}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "ZA",
+          "type": "NATIONAL_ID_NO_PHOTO",
+          "label": "National ID No Photo",
+          "regex": "^[0-9]{13}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "ZA",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(27|0)\\d{9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "ZA",
+          "type": "REFUGEE_ID",
+          "label": "Refugee ID",
+          "regex": "^[A-Za-z]{3,6}\\d{7,12}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        }
+      ],
+      "documents": {
+        "country": {
+          "code": "ZA",
+          "name": "South Africa",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1,
+            "subTypes": [
+              {
+                "id": "green_book",
+                "name": "Green Book",
+                "example": [
+                  "Green Book"
+                ],
+                "format": 7,
+                "hasBack": false,
+                "displayStandalone": true
+              }
+            ]
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Residency cards",
+              "Residency permits",
+              "Temporary Asylum Visa"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "SEAMANS_ID",
+            "name": "Seaman's ID",
+            "example": [
+              "Seaman Book",
+              "Seaman Id"
+            ],
+            "hasBack": true,
+            "format": 3
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Refugee document",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:45.523Z"
+    },
+    {
+      "countryCode": "GH",
+      "idTypes": [
+        {
+          "country": "GH",
+          "type": "DRIVERS_LICENSE",
+          "label": "Driver's License",
+          "regex": "^[a-zA-Z0-9!-]{6,18}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "GHANA_CARD",
+          "label": "GHANA CARD",
+          "regex": "^[A-Za-z]{3}(-\\d{9}-\\d|\\d{9}\\d)$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "GHANA_CARD_NO_PHOTO",
+          "label": "Ghana Card No Photo",
+          "regex": "^[A-Za-z]{3}(-\\d{9}-\\d|\\d{9}\\d)$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "NEW_VOTER_ID",
+          "label": "New Voter ID",
+          "regex": "^[0-9]{10,12}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "PASSPORT",
+          "label": "Passport",
+          "regex": "^[A-Za-z]{1,2}[0-9]{6,7}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(\\+?233(24|25|54|55|59)|0(24|25|54|55|59))\\d{7}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "operator",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(\\+?233(20|50)|0(20|50))\\d{7}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "operator",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(\\+?233(26|27|56)|0(26|27|56))\\d{7}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "operator",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "SSNIT",
+          "label": "SSNIT",
+          "regex": "^[A-Za-z]{1}[A-Za-z0-9]{12,14}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "GH",
+          "type": "VOTER_ID",
+          "label": "Voter ID",
+          "regex": "^[0-9]{10,12}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        }
+      ],
+      "documents": {
+        "country": {
+          "code": "GH",
+          "name": "Ghana",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "HEALTH_CARD",
+            "name": "Health Card",
+            "example": [
+              "Health Card",
+              "Health Insurance Card"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "Ecowas ID",
+              "Ghana Card",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 5
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "REGISTRATION_CERTIFICATE",
+            "name": "Registration Certificate",
+            "example": [
+              "Registration certificate"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Residency cards",
+              "Residency permits"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "SEAMANS_ID",
+            "name": "Seaman's ID",
+            "example": [
+              "Seaman Book",
+              "Seaman Id"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "SOCIAL_ID",
+            "name": "Social ID",
+            "example": [
+              "Social Identity Card",
+              "Social Security Card"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Refugee document",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "VOTER_ID",
+            "name": "Voter's ID",
+            "example": [
+              "Voter's Identity Card"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:45.720Z"
+    },
+    {
+      "countryCode": "EG",
+      "idTypes": [],
+      "documents": {
+        "country": {
+          "code": "EG",
+          "name": "Egypt",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "HEALTH_CARD",
+            "name": "Health Card",
+            "example": [
+              "Health Card",
+              "Health Insurance Card"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "REGISTRATION_CERTIFICATE",
+            "name": "Registration Certificate",
+            "example": [
+              "Registration certificate"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Residency cards",
+              "Residency permits"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "SEAMANS_ID",
+            "name": "Seaman's ID",
+            "example": [
+              "Seaman Book",
+              "Seaman Id"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Refugee document",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "UNIFORMED_SERVICES_CARD",
+            "name": "Uniformed Services Card",
+            "example": [
+              "Military",
+              "Other Armed Forces Id"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:45.921Z"
+    },
+    {
+      "countryCode": "UG",
+      "idTypes": [
+        {
+          "country": "UG",
+          "type": "NATIONAL_ID_NO_PHOTO",
+          "label": "National ID No Photo",
+          "regex": "^[A-Za-z0-9]{14}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        },
+        {
+          "country": "UG",
+          "type": "PHONE_NUMBER",
+          "label": "Phone Number",
+          "regex": "^(256|0)\\d{9}$",
+          "requiredFields": [
+            "country",
+            "id_number",
+            "id_type",
+            "partner_id",
+            "partner_params",
+            "timestamp"
+          ]
+        }
+      ],
+      "documents": {
+        "country": {
+          "code": "UG",
+          "name": "Uganda",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Refugee ID",
+              "Residency cards",
+              "Residency permits"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "VOTER_ID",
+            "name": "Voter's ID",
+            "example": [
+              "Voter's Identity Card"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:46.102Z"
+    },
+    {
+      "countryCode": "RW",
+      "idTypes": [],
+      "documents": {
+        "country": {
+          "code": "RW",
+          "name": "Rwanda",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "RESIDENT_ID",
+            "name": "Resident ID",
+            "example": [
+              "Residency cards",
+              "Residency permits",
+              "Refugee ID"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:46.286Z"
+    },
+    {
+      "countryCode": "SN",
+      "idTypes": [],
+      "documents": {
+        "country": {
+          "code": "SN",
+          "name": "Senegal",
+          "continent": "AFRICA"
+        },
+        "idTypes": [
+          {
+            "code": "DRIVERS_LICENSE",
+            "name": "Driver's License",
+            "example": [
+              "Driving License"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "IDENTITY_CARD",
+            "name": "Identity Card",
+            "example": [
+              "Consular IDs",
+              "Diplomat IDs",
+              "National IDs"
+            ],
+            "hasBack": true,
+            "format": 1
+          },
+          {
+            "code": "PASSPORT",
+            "name": "Passport",
+            "example": [
+              "Passports"
+            ],
+            "hasBack": false,
+            "format": 3
+          },
+          {
+            "code": "REGISTRATION_CERTIFICATE",
+            "name": "Registration Certificate",
+            "example": [
+              "Registration certificate"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "TRAVEL_DOC",
+            "name": "Travel Document",
+            "example": [
+              "Border crossing documents",
+              "Refugee document",
+              "Visas"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "VOTER_ID",
+            "name": "Voter's ID",
+            "example": [
+              "Voter's Identity Card"
+            ],
+            "hasBack": false,
+            "format": 1
+          },
+          {
+            "code": "",
+            "name": "Others",
+            "example": [
+              "My document is not listed"
+            ],
+            "hasBack": true,
+            "format": 1
+          }
+        ]
+      },
+      "retrievedAt": "2026-12-05T08:44:46.465Z"
+    }
+  ]
+}

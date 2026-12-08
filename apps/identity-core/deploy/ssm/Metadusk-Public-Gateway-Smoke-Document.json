@@ -1,0 +1,15 @@
+{
+ "schemaVersion":"2.2",
+ "description":"Fixed public-path smoke test for the Metadusk Identity Cloudflare gateway. Sends unauthenticated GET requests only to fixed health endpoints and prints status codes and bounded response bodies. No secrets or mutations.",
+ "mainSteps":[{"action":"aws:runShellScript","name":"testMetaduskPublicHealthRoutes","inputs":{"runCommand":[
+ "set -euo pipefail",
+ "command -v curl >/dev/null",
+ "for path in /health/live /health/edge /health/ready /mts/health/ready; do",
+ "  printf '\\n=== %s ===\\n' \"$path\"",
+ "  curl --connect-timeout 8 --max-time 20 --silent --show-error --output /tmp/metadusk-health-body --write-out 'HTTP_STATUS=%{http_code}\\n' \"https://metadusk-identity.metadusk.workers.dev$path\"",
+ "  head -c 1200 /tmp/metadusk-health-body",
+ "  printf '\\n'",
+ "done",
+ "rm -f /tmp/metadusk-health-body"
+ ]}}]
+}

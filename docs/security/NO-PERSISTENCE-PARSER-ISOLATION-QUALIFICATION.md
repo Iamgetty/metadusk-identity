@@ -60,7 +60,7 @@ This verifies the selected launcher behavior on the CI runner architecture only.
 
 ### NP07-02 — Unix socket trust and access control not proven
 
-The API validates that METADUSK_PARSER_SOCKET is an absolute, bounded path. The source does not itself verify the socket's owner, group, mode, parent-directory ownership/mode, or the identity of the connected peer.
+The current API source performs more than lexical path validation. Before connecting, it requires a canonical absolute path within the platform path-length bound; uses `lstat` to require a real socket rather than a symlink; requires the socket owner UID to equal the API process UID and the socket mode to be exactly `0600`; resolves and checks the immediate parent directory; and requires that directory to be a real directory owned by root or the API UID with no group/world write bits. Regression tests cover world-readable sockets, symlink socket paths, and group/world-writable socket directories. These checks are useful source-level controls, but they do not authenticate the listening peer (for example, through `SO_PEERCRED`), prove that the configured path belongs to the expected systemd socket unit, or independently eliminate every time-of-check/time-of-use race. The source also does not enforce a separate socket group ACL: access is constrained by the API UID and exact socket mode.
 
 Required evidence:
 - Dedicated, non-world-writable socket directory owned by the intended service account.
@@ -156,3 +156,20 @@ These changes reduce accidental socket substitution and some mutable-buffer rete
 - Provider HTTP transport clears its mutable `Headers` values after both successful and failed network requests. The HTTP adapter also best-effort clears the provider-supplied header object after use. Request bytes and provider response objects continue to be cleared as documented.
 
 These are best-effort JavaScript object/buffer cleanup measures. Immutable strings, runtime/native copies, fetch implementation internals, kernel/network buffers, provider-owned state and any third-party logging/telemetry remain outside source-level zeroization guarantees. No customer provider was activated or tested.
+
+
+## Current-main socket trust reconciliation — 2026-12-05
+
+The socket trust checks described above are present in current `main`, not merely proposed. `isTrustedParserSocket()` performs the following checks before the connection is opened:
+
+- The configured path is canonical and absolute, has no embedded NUL or surrounding whitespace, and is within the Unix socket path-length bound.
+- The immediate parent path resolves to itself; the socket entry is inspected with `lstat` and must be an actual socket.
+- The socket owner UID must match the API process UID and its permission bits must be exactly `0600`.
+- The immediate parent must be a real directory, owned by root or the API UID, with no group/world write bits.
+- Regression tests exercise world-readable socket rejection, symlink socket rejection, and group/world-writable parent-directory rejection.
+
+The reference socket unit declares `SocketUser=metadusk-api`, `SocketGroup=metadusk-api`, `SocketMode=0600`, `DirectoryMode=0755` and `Accept=yes`. The parser service template declares a dedicated non-root user/group, `PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`, empty capability sets, `NoNewPrivileges=yes`, resource limits and a four-second runtime ceiling. These are checked-in reference unit files, not evidence that systemd installed or loaded them on a host.
+
+Residual limitations remain: the API does not verify the connected peer using `SO_PEERCRED`; the source check and subsequent connect are separate operations; and a parent directory owned by the API UID remains writable by that UID even when group/world write bits are absent. The intended systemd deployment should use a root-owned runtime directory and must be verified with effective ownership/mode output. Do not infer peer identity or deployed socket activation from the source checks alone.
+
+The older PR #40 branch is closed and was not merged wholesale. Current-main implementation and tests must be treated as the source of truth; its historical documentation must not be treated as deployed evidence.

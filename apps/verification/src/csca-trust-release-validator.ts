@@ -136,7 +136,7 @@ export function validateCscaTrustRelease(input: {
         JSON.stringify(payload) !== payloadText ||
         payload.format !== RELEASE_FORMAT ||
         typeof payload.releaseId !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(payload.releaseId) ||
-        !Number.isSafeInteger(payload.sequence) || (payload.sequence as number) <= input.highestAcceptedSequence ||
+        !Number.isSafeInteger(payload.sequence) || (payload.sequence as number) < input.highestAcceptedSequence ||
         typeof payload.issuer !== 'string' || payload.issuer.length < 1 || payload.issuer.length > 100 ||
         !validIso(payload.createdAt) || !validIso(payload.effectiveFrom) || !validIso(payload.expiresAt) ||
         !Array.isArray(payload.anchors) || payload.anchors.length < 1 || payload.anchors.length > MAX_ANCHORS) return unavailable();

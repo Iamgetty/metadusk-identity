@@ -1,0 +1,26 @@
+{
+ "schemaVersion":"2.2",
+ "description":"Fixed Metadusk Cloudflare Workers VPC connector installation. Reads one exact SecureString parameter, rejects the placeholder, and starts a dedicated connector attached only to the DII and MTS API networks. No arbitrary command parameters or secret output.",
+ "mainSteps":[{"action":"aws:runShellScript","name":"installMetaduskIdentityVPCConnector","inputs":{"runCommand":[
+ "set -euo pipefail",
+ "readonly parameter_name=/metadusk/nonprod/cloudflare/metadusk-identity-vpc-token",
+ "readonly token_dir=/run/metadusk-identity",
+ "readonly token_file=/run/metadusk-identity/cloudflare-tunnel-token",
+ "mkdir -p \"$token_dir\"",
+ "chmod 0700 \"$token_dir\"",
+ "aws ssm get-parameter --name \"$parameter_name\" --with-decryption --query Parameter.Value --output text > \"$token_file.tmp\"",
+ "if grep -q '^PENDING_SET_CLOUDFLARE_TUNNEL_TOKEN$' \"$token_file.tmp\"; then rm -f \"$token_file.tmp\"; echo 'Cloudflare tunnel token parameter still contains its setup placeholder.' >&2; exit 42; fi",
+ "token_bytes=$(wc -c < \"$token_file.tmp\")",
+ "if [ \"$token_bytes\" -lt 80 ] || [ \"$token_bytes\" -gt 4096 ]; then rm -f \"$token_file.tmp\"; echo 'Cloudflare tunnel token parameter has an invalid length.' >&2; exit 43; fi",
+ "mv \"$token_file.tmp\" \"$token_file\"",
+ "chown root:root \"$token_file\"",
+ "chmod 0400 \"$token_file\"",
+ "docker image inspect cloudflare/cloudflared:latest >/dev/null",
+ "docker rm --force metadusk-identity-vpc-cloudflared >/dev/null 2>&1 || true",
+ "docker run --pull=never --detach --name metadusk-identity-vpc-cloudflared --restart unless-stopped --network bridge --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64 --memory 128m --memory-swap 128m --cpus 0.25 --log-driver none --user 0:0 --mount type=bind,source=/run/metadusk-identity/cloudflare-tunnel-token,target=/run/secrets/cloudflare-tunnel-token,readonly cloudflare/cloudflared:latest tunnel --no-autoupdate run --token-file /run/secrets/cloudflare-tunnel-token",
+ "docker network connect metadusk-dii-private metadusk-identity-vpc-cloudflared",
+ "docker network connect mts-parser-api-debian13-test metadusk-identity-vpc-cloudflared",
+ "docker inspect metadusk-identity-vpc-cloudflared | python3 -c 'import json,sys; x=json.load(sys.stdin)[0]; print(\"container=\"+x[\"Name\"], \"state=\"+x[\"State\"][\"Status\"], \"networks=\"+str(list(x[\"NetworkSettings\"][\"Networks\"].keys())), \"published=\"+str(x[\"NetworkSettings\"].get(\"Ports\") or {}))'",
+ "echo 'Metadusk Workers VPC connector started; token value was not printed.'"
+ ]}}]
+}

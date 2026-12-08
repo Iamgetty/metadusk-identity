@@ -1,24 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import {
-  createPostgresPool, PostgresIdentityRepository, PostgresSessionService,
-  PostgresApplicationRegistry, PostgresOrganisationRegistry,
+  createPostgresPool, PostgresIdentityRepository, PostgresSessionService, PostgresOrganisationRegistry,
+  PostgresApplicationRegistry,
   PostgresServiceIdentityRegistry, PostgresFederationRegistry, PostgresOAuthStateStore,
   PostgresSigningKeyRepository, PostgresAuditEventRepository, PostgresMaintenanceService,
 } from '../src/postgres-persistence.mjs';
 import { migrate } from '../src/migrations.mjs';
+import { createPostgresCustomerMetadataStore, CUSTOMER_POSTGRES_METADATA_SCHEMA } from '../src/postgres-customer-metadata-store.mjs';
 import { OpenIdConnectServer } from '../src/oidc-server.mjs';
 import { Ed25519SigningKeyStore } from '../src/oauth-signing-keys.mjs';
 import { OAuthAuthorizationServer } from '../src/oauth-server.mjs';
 import { ProductFederationService } from '../src/product-federation.mjs';
 import { IdentityService } from '../src/identity-service.mjs';
+import { PostgresAccountDeletionService } from '../src/account-deletion-service.mjs';
+import { PostgresAccountDeletionDryRun } from '../src/account-deletion-dry-run.mjs';
 
 const connectionString=process.env.IDENTITY_TEST_DATABASE_URL;
 
 test('PostgreSQL migration is repeatable and durable adapters preserve identity authority invariants', {skip:!connectionString}, async () => {
   const pool=await createPostgresPool({connectionString});
   try {
-    assert.equal((await migrate(pool)).applied,true);
+    const initialMigration = await migrate(pool);
+    assert.equal(typeof initialMigration.applied, 'boolean');
+    assert.ok(Array.isArray(initialMigration.versionsApplied));
+    assert.ok(initialMigration.version);
     assert.equal((await migrate(pool)).applied,false);
     await pool.query(`TRUNCATE federation_token_revocations,federation_resources,oauth_token_revocations,
       oauth_signing_keys,oauth_consents,oauth_authorization_codes,service_identities,
@@ -81,8 +88,14 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await organisations.removeMember(org.id,member.id),true);
 
     const serviceIdentities=new PostgresServiceIdentityRegistry(pool);
+    const deletion=new PostgresAccountDeletionService(pool);
     const service=await serviceIdentities.create({organisationId:org.id,name:'Build Agent',scopes:['applications:manage']});
     assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret));
+    await assert.rejects(deletion.request(owner.id, { requestId: 'owner-delete-with-service-identity' }), {
+      code: 'ACCOUNT_DELETION_OWNERSHIP_BLOCKED',
+    });
+    assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret),
+      'an owned organisation and its service identity must remain intact when owner deletion is blocked');
     const rotatedService=await serviceIdentities.rotate(service.serviceIdentity.id,org.id);
     assert.equal(await serviceIdentities.authenticate(service.serviceIdentity.id,service.clientSecret),null);
     assert.ok(await serviceIdentities.authenticate(service.serviceIdentity.id,rotatedService.clientSecret));
@@ -128,11 +141,39 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     await assert.rejects(stateStore.recordIssuedToken('inactive-identity-token',owner.id,created.application.clientId,inactiveNow+300),{code:'IDENTITY_NOT_ACTIVE'});
     await identities.setStatus(owner.id,'active');
 
-    const request=await oidcA.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
+    const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,serviceIdentityRegistry:serviceIdentities,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const preSuspensionClientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.ok(await oauth.validateAsync(preSuspensionClientToken.access_token));
+    await identities.setStatus(owner.id,'suspended');
+    assert.equal(await oauth.validateAsync(preSuspensionClientToken.access_token),null);
+    await identities.setStatus(owner.id,'active');
+    assert.equal(await oauth.validateAsync(preSuspensionClientToken.access_token),null);
+    const postReactivationClientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.ok(await oauth.validateAsync(postReactivationClientToken.access_token));
+    const tokenService=await serviceIdentities.create({organisationId:org.id,name:'Token Agent',scopes:['applications:manage']});
+    const serviceAccess=await oauth.issueClientCredentials({clientId:tokenService.serviceIdentity.id,clientSecret:tokenService.clientSecret,scope:'applications:manage'});
+    const serviceClaims=await oauth.validateAsync(serviceAccess.access_token);
+    assert.equal(serviceClaims.token_use,'service_access');
+    assert.equal(serviceClaims.organisation_id,org.id);
+    assert.equal(serviceClaims.sub,tokenService.serviceIdentity.id);
+    const narrowedService=await serviceIdentities.updateScopes(tokenService.serviceIdentity.id,org.id,['organisation:read']);
+    assert.deepEqual(narrowedService.scopes,['organisation:read']);
+    assert.equal(await oauth.validateAsync(serviceAccess.access_token),null);
+    await identities.setStatus(owner.id,'suspended');
+    assert.equal(await oauth.validateAsync(serviceAccess.access_token),null);
+    await identities.setStatus(owner.id,'active');
+    assert.equal(await oauth.validateAsync(serviceAccess.access_token),null);
+    const reissuedServiceAccess=await oauth.issueClientCredentials({clientId:tokenService.serviceIdentity.id,clientSecret:tokenService.clientSecret,scope:'organisation:read'});
+    assert.ok(await oauth.validateAsync(reissuedServiceAccess.access_token));
+    await serviceIdentities.revoke(tokenService.serviceIdentity.id,org.id);
+    assert.equal(await oauth.validateAsync(reissuedServiceAccess.access_token),null);
+    const request=await oidcA.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile offline_access',state:'state-value-123456',nonce:'nonce-value-123456',codeChallenge:challenge});
     assert.equal(request.consent_required,true);
     const oidcB=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcB.completeConsent({identityId:member.id,consentRequestId:request.consent_request_id,decision:'approve'}),{code:'INVALID_CONSENT'});
     const approved=await oidcB.completeConsent({identityId:owner.id,consentRequestId:request.consent_request_id,decision:'approve'});
+    const consentInventory=await stateStore.listConsents(owner.id);
+    assert.equal(consentInventory.some(item=>item.clientId===created.application.clientId&&item.clientName==='Admin API'),true);
     const code=new URL(approved.redirect_url).searchParams.get('code');
     const oidcC=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     await assert.rejects(oidcC.exchangeCode({code,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:'https://wrong.example.test/callback',codeVerifier:verifier}),{code:'INVALID_GRANT'});
@@ -141,13 +182,21 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await oidcC.userInfo(tokens.access_token)).sub,owner.id);
     const oidcAfterRestart=new OpenIdConnectServer({applicationRegistry:applications,identityService:new IdentityService(identities),signingKeys:keys,issuer:'https://identity.example.test',stateStore});
     assert.equal((await oidcAfterRestart.userInfo(tokens.access_token)).sub,owner.id);
-    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
+    assert.equal(typeof tokens.refresh_token,'string');
+    const refreshed=await oidcAfterRestart.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret});
+    assert.notEqual(refreshed.refresh_token,tokens.refresh_token);
+    assert.equal((await oidcAfterRestart.userInfo(refreshed.access_token)).sub,owner.id);
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:tokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
+    assert.equal(await oidcAfterRestart.validateAccessToken(refreshed.access_token),null);
+    const secondAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile offline_access',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge});
     assert.equal(secondAuthorization.consent_required,false);
     const singleUseCode=new URL(secondAuthorization.redirect_url).searchParams.get('code');
     const redemption=await Promise.allSettled([1,2].map(()=>oidcAfterRestart.exchangeCode({code:singleUseCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier})));
     assert.equal(redemption.filter(result=>result.status==='fulfilled').length,1);
     assert.equal(redemption.filter(result=>result.status==='rejected'&&result.reason.code==='INVALID_GRANT').length,1);
-    const oauth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
+    const secondTokens=redemption.find(result=>result.status==='fulfilled').value;
+    assert.equal(typeof secondTokens.refresh_token,'string');
+
     const clientToken=await oauth.issueClientCredentials({clientId:created.application.clientId,clientSecret:rotated.clientSecret});
     assert.equal((await oauth.introspectAsync(clientToken.access_token,created.application.clientId)).active,true);
     assert.equal(await oauth.revokeAsync(clientToken.access_token,created.application.clientId),true);
@@ -155,20 +204,31 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     const federationForTokens=new PostgresFederationRegistry(pool);
     const federationService=new ProductFederationService({registry:federationForTokens,applications,identities:new IdentityService(identities),oidcServer:oidcAfterRestart,signingKeys:keys,issuer:'https://identity.example.test',revocationStore:stateStore});
     const tokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Durable test resource',audience:'https://durable-resource.example.test/',clientIds:[created.application.clientId],scopes:['contracts:read']});
-    const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    const delegated=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:secondTokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
     assert.ok(await federationService.validate(delegated.access_token,{audience:tokenResource.audience,scope:'contracts:read'}));
     assert.equal(await federationService.revokeAsync(delegated.access_token,created.application.clientId),true);
     assert.equal(await federationService.validate(delegated.access_token,{audience:tokenResource.audience}),null);
 
-    const preReplacementToken=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:tokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
+    const preReplacementToken=await federationService.exchange({clientId:created.application.clientId,clientSecret:rotated.clientSecret,subjectToken:secondTokens.access_token,audience:tokenResource.audience,scope:'contracts:read'});
     assert.ok(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}));
     assert.equal(await federationForTokens.revoke(tokenResource.id,owner.id),true);
     const replacementTokenResource=await federationService.createResource({ownerIdentityId:owner.id,name:'Replacement durable resource',audience:tokenResource.audience,clientIds:[created.application.clientId],scopes:['contracts:read']});
     assert.notEqual(replacementTokenResource.id,tokenResource.id);
     assert.equal(await federationService.validate(preReplacementToken.access_token,{audience:tokenResource.audience}),null);
 
-    assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),true);
-    await assert.rejects(oidcAfterRestart.userInfo(tokens.access_token),{code:'INVALID_TOKEN'});
+    await applications.updateScopes(created.application.clientId,owner.id,['openid','organisation:read']);
+    const scopedAuthorization=await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid offline_access organisation:read',state:'scope-state-987654',nonce:'scope-nonce-987654',codeChallenge:challenge});
+    assert.equal(scopedAuthorization.consent_required,true);
+    const scopedApproval=await oidcAfterRestart.completeConsent({identityId:owner.id,consentRequestId:scopedAuthorization.consent_request_id,decision:'approve'});
+    const scopedCode=new URL(scopedApproval.redirect_url).searchParams.get('code');
+    const scopedTokens=await oidcAfterRestart.exchangeCode({code:scopedCode,clientId:created.application.clientId,clientSecret:rotated.clientSecret,redirectUri:created.application.redirectUris[0],codeVerifier:verifier});
+    await applications.updateScopes(created.application.clientId,owner.id,['openid']);
+    await assert.rejects(oidcAfterRestart.userInfo(scopedTokens.access_token),{code:'INVALID_TOKEN'});
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:scopedTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
+
+    assert.equal(await oidcAfterRestart.revokeConsent(owner.id,created.application.clientId),false,'scope updates already revoke the prior consent grant');
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:secondTokens.refresh_token,clientId:created.application.clientId,clientSecret:rotated.clientSecret}),{code:'INVALID_GRANT'});
+    await assert.rejects(oidcAfterRestart.userInfo(secondTokens.access_token),{code:'INVALID_TOKEN'});
     assert.equal((await oidcAfterRestart.beginAuthorization({identityId:owner.id,authTime:new Date().toISOString(),clientId:created.application.clientId,redirectUri:created.application.redirectUris[0],scope:'openid profile',state:'state-value-654321',nonce:'nonce-value-654321',codeChallenge:challenge})).consent_required,true);
 
     const federation=new PostgresFederationRegistry(pool);
@@ -180,10 +240,18 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await federation.findByAudience(resource.audience)).id,replacement.id);
 
     const revocableApp=await applications.create({ownerIdentityId:owner.id,name:'Revocation Test Client',type:'confidential',redirectUris:['https://revocation.example.test/callback'],scopes:['openid']});
+    const versionedApp=await applications.create({ownerIdentityId:owner.id,name:'Refresh Version Client',type:'confidential',redirectUris:['https://refresh-version.example.test/callback'],scopes:['openid']});
+    await stateStore.saveConsent(owner.id,versionedApp.application.clientId,['openid']);
+    const versionedRefresh='r'.repeat(43),versionedRefreshHash=(await import('node:crypto')).createHash('sha256').update(versionedRefresh).digest();
+    await stateStore.createRefreshToken({tokenHash:versionedRefreshHash,familyId:'refresh-client-version-family',identityId:owner.id,clientId:versionedApp.application.clientId,scopes:['openid'],authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+3600,clientVersion:versionedApp.application.tokenVersion});
+    const rotatedVersionedApp=await applications.rotate(versionedApp.application.clientId,owner.id);
+    await assert.rejects(oidcAfterRestart.exchangeRefreshToken({refreshToken:versionedRefresh,clientId:versionedApp.application.clientId,clientSecret:rotatedVersionedApp.clientSecret}),{code:'INVALID_GRANT'});
     const revocationOAuth=new OAuthAuthorizationServer({applicationRegistry:applications,signingKeys:keys,issuer:'https://identity.example.test',audiences:['metadusk-platform'],revocationStore:stateStore});
     const liveClientToken=await revocationOAuth.issueClientCredentials({clientId:revocableApp.application.clientId,clientSecret:revocableApp.clientSecret});
     assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,true);
     await stateStore.saveConsent(owner.id,revocableApp.application.clientId,['openid']);
+    const revocableRefreshHash=Buffer.alloc(32,0x33),revocableRefreshFamily='revocable-client-family';
+    await stateStore.createRefreshToken({tokenHash:revocableRefreshHash,familyId:revocableRefreshFamily,identityId:owner.id,clientId:revocableApp.application.clientId,scopes:['openid'],authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+3600,jti:'revocable-refresh-access',accessExpiresAt:Math.floor(Date.now()/1000)+300});
     await stateStore.createPending(Buffer.from('aa'.repeat(32),'hex'),{identityId:owner.id,authTime:new Date().toISOString(),clientId:revocableApp.application.clientId,createdAt:Math.floor(Date.now()/1000)},Math.floor(Date.now()/1000)+300);
     await stateStore.createAuthorizationCode(Buffer.from('bb'.repeat(32),'hex'),{clientId:revocableApp.application.clientId,identityId:owner.id,redirectUri:'https://revocation.example.test/callback',scopes:['openid'],codeChallenge:challenge,nonce:'revocation-nonce',authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+300});
     await stateStore.recordIssuedToken('issued-revocation-test',owner.id,revocableApp.application.clientId,Math.floor(Date.now()/1000)+300);
@@ -191,22 +259,191 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal(await applications.authenticate(revocableApp.application.clientId,revocableApp.clientSecret),null);
     assert.equal((await revocationOAuth.introspectAsync(liveClientToken.access_token,revocableApp.application.clientId)).active,false);
     assert.equal(await stateStore.isTokenRevoked('issued-revocation-test'),true);
+    assert.equal((await pool.query('SELECT revoked_at FROM oauth_refresh_tokens WHERE token_hash=$1',[revocableRefreshHash])).rows[0].revoked_at!==null,true);
+    assert.equal(await stateStore.isTokenRevoked('revocable-refresh-access'),true);
     assert.equal((await pool.query('SELECT revoked_at FROM oauth_consents WHERE identity_id=$1 AND client_id=$2',[owner.id,revocableApp.application.clientId])).rows[0].revoked_at!==null,true);
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_pending_consents WHERE client_id=$1',[revocableApp.application.clientId])).rows[0].count,0);
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM oauth_authorization_codes WHERE client_id=$1 AND redeemed_at IS NULL',[revocableApp.application.clientId])).rows[0].count,0);
 
-    await pool.query('TRUNCATE identity_sessions,oauth_pending_consents,oauth_authorization_codes,oauth_issued_tokens,oauth_token_revocations,federation_token_revocations');
+    await pool.query('TRUNCATE identity_sessions,oauth_pending_consents,oauth_authorization_codes,oauth_refresh_tokens,oauth_issued_tokens,oauth_token_revocations,federation_token_revocations');
     const expiredCreatedAt=new Date('1999-12-31T23:58:00.000Z');
     const expiredAt=new Date('1999-12-31T23:59:00.000Z');
     await pool.query('INSERT INTO identity_sessions(token_hash,identity_id,created_at,expires_at) VALUES($1,$2,$3,$4)',[Buffer.alloc(32,11),owner.id,expiredCreatedAt,expiredAt]);
     await pool.query('INSERT INTO oauth_pending_consents(request_hash,identity_id,client_id,payload,expires_at) VALUES($1,$2,$3,$4::jsonb,$5)',[Buffer.alloc(32,12),owner.id,created.application.clientId,'{}',expiredAt]);
     await pool.query('INSERT INTO oauth_authorization_codes(code_hash,client_id,identity_id,redirect_uri,scopes,code_challenge,nonce,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[Buffer.alloc(32,13),created.application.clientId,owner.id,created.application.redirectUris[0],['openid'],'A'.repeat(43),'expired-code-nonce',expiredCreatedAt,expiredAt]);
     await pool.query('INSERT INTO oauth_issued_tokens(jti,identity_id,client_id,expires_at) VALUES($1,$2,$3,$4)',['expired-issued-token',owner.id,created.application.clientId,expiredAt]);
+    await pool.query('INSERT INTO oauth_refresh_tokens(token_hash,family_id,identity_id,client_id,scopes,auth_time,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)',[Buffer.alloc(32,14),'expired-refresh-family',owner.id,created.application.clientId,['openid'],expiredCreatedAt,expiredAt]);
     await pool.query('INSERT INTO oauth_token_revocations(jti,client_id,token_use,expires_at) VALUES($1,$2,$3,$4)',['expired-oauth-revocation',created.application.clientId,'oidc_access',expiredAt]);
     await pool.query('INSERT INTO federation_token_revocations(jti,client_id,expires_at) VALUES($1,$2,$3)',['expired-federation-revocation',created.application.clientId,expiredAt]);
     const pruned=await new PostgresMaintenanceService(pool).pruneExpiredState({batchSize:10});
-    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,oauthRevocations:1,federationRevocations:1});
+    assert.deepEqual(pruned,{identitySessions:1,pendingConsents:1,authorizationCodes:1,issuedTokens:1,refreshTokens:1,oauthRevocations:1,federationRevocations:1,accountSecurityRateLimits:0});
   } finally {
     await pool.end();
+  }
+});
+
+
+test('account deletion scheduling and cancellation execute against the migrated PostgreSQL schema', {
+  skip: !connectionString ? 'Set IDENTITY_TEST_DATABASE_URL to a dedicated disposable PostgreSQL database.' : false,
+}, async () => {
+  const parsed = new URL(connectionString);
+  const databaseName = decodeURIComponent(parsed.pathname.slice(1));
+  assert.match(databaseName, /(^|[_-])(test|testing)([_-]|$)/i,
+    'Refusing to run account deletion integration tests outside a clearly named test database.');
+
+  const pool = await createPostgresPool({ connectionString, max: 3 });
+  let identity;
+  try {
+    await migrate(pool);
+    const identities = new PostgresIdentityRepository(pool);
+    const sessions = new PostgresSessionService(pool, { ttlSeconds: 600 });
+    const deletion = new PostgresAccountDeletionService(pool);
+    const organisations = new PostgresOrganisationRegistry(pool);
+    identity = await identities.create({
+      email: 'deletion-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
+      displayName: 'Deletion Integration',
+      passwordHash: 'scrypt$integration-test',
+    });
+
+    const originalSession = await sessions.create(identity.id);
+    const scheduled = await deletion.request(identity.id, { requestId: 'integration-delete-request' });
+    assert.equal(scheduled.status, 'pending_deletion');
+    assert.equal(scheduled.gracePeriodDays, 30);
+    assert.ok(Date.parse(scheduled.scheduledFor) - Date.parse(scheduled.requestedAt) >= 30 * 24 * 60 * 60 * 1000);
+
+    const stored = await pool.query(
+      'SELECT status,deletion_requested_at,deletion_scheduled_for FROM identities WHERE id=$1',
+      [identity.id],
+    );
+    assert.equal(stored.rows[0].status, 'pending_deletion');
+    assert.ok(stored.rows[0].deletion_requested_at);
+    assert.ok(stored.rows[0].deletion_scheduled_for);
+    assert.equal(await sessions.get(originalSession.token), null);
+
+    await assert.rejects(deletion.request(identity.id), { code: 'IDENTITY_NOT_ACTIVE' });
+
+    const cancelled = await deletion.cancel(identity.id, { requestId: 'integration-delete-cancel' });
+    assert.deepEqual(cancelled, { cancelled: true, status: 'active', requiresNewSession: true });
+    assert.equal(await sessions.get(originalSession.token), null,
+      'cancellation must not restore sessions revoked by the deletion request');
+    const freshSession = await sessions.create(identity.id);
+    assert.equal((await sessions.get(freshSession.token)).identityId, identity.id);
+
+    const secondSchedule = await deletion.request(identity.id, { requestId: 'integration-delete-request-2' });
+    assert.equal(secondSchedule.status, 'pending_deletion');
+    await pool.query(
+      "UPDATE identities SET deletion_requested_at=now()-interval '31 days', deletion_scheduled_for=now()-interval '1 day' WHERE id=$1",
+      [identity.id],
+    );
+
+    const owner = await identities.create({
+      email: 'membership-owner-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
+      displayName: 'Membership Owner',
+      passwordHash: 'scrypt$integration-test',
+    });
+    const member = await identities.create({
+      email: 'membership-member-' + (await import('node:crypto')).randomBytes(12).toString('hex') + '@example.test',
+      displayName: 'Membership Member',
+      passwordHash: 'scrypt$integration-test',
+    });
+    const organisation = await organisations.create({ name: 'Membership Disposition Test', ownerIdentityId: owner.id });
+    await organisations.addMember(organisation.id, member.id, 'developer');
+    await deletion.request(member.id, { requestId: 'membership-delete-request' });
+    await pool.query(
+      "UPDATE identities SET deletion_requested_at=now()-interval '31 days', deletion_scheduled_for=now()-interval '1 day' WHERE id=$1",
+      [member.id],
+    );
+
+    const dryRun = await new PostgresAccountDeletionDryRun(pool, { codeVersion: 'postgres-integration-test' }).evaluate();
+    assert.equal(dryRun.mode, 'report_only');
+    assert.equal(dryRun.dueAccountCount, 2);
+    assert.equal(dryRun.destructiveExecutionAvailable, false);
+    const primaryAccount = dryRun.accounts.find(account => account.identityRef === identity.id);
+    assert.ok(primaryAccount.blockers.includes('append_only_audit_actor_references'));
+    assert.equal(primaryAccount.status, 'blocked');
+    const membershipAccount = dryRun.accounts.find(account => account.identityRef === member.id);
+    assert.ok(membershipAccount.blockers.includes('identity_memberships'));
+    assert.ok(membershipAccount.blockers.includes('append_only_audit_actor_references'));
+    assert.ok(await organisations.membership(organisation.id, member.id));
+    assert.equal(await organisations.removeMember(organisation.id, member.id), true);
+    assert.equal(await organisations.membership(organisation.id, member.id), null);
+    const afterMembershipRemoval = await new PostgresAccountDeletionDryRun(pool, {
+      codeVersion: 'postgres-integration-test',
+    }).evaluate();
+    const afterMembership = afterMembershipRemoval.accounts.find(account => account.identityRef === member.id);
+    assert.ok(afterMembership);
+    assert.ok(!afterMembership.blockers.includes('identity_memberships'));
+    assert.ok(afterMembership.blockers.includes('append_only_audit_actor_references'));
+    assert.equal(afterMembership.status, 'blocked');
+
+    await assert.rejects(deletion.cancel(identity.id), { code: 'ACCOUNT_DELETION_GRACE_EXPIRED' });
+    assert.equal((await pool.query('SELECT status FROM identities WHERE id=$1', [identity.id])).rows[0].status,
+      'pending_deletion');
+  } finally {
+    await pool.end();
+  }
+});
+
+test('customer metadata adapter enforces RLS and atomic single-use state on PostgreSQL', {skip:!connectionString}, async () => {
+  const admin = await createPostgresPool({ connectionString });
+  const role = 'dii_customer_metadata_runtime_test';
+  const password = randomBytes(32).toString('hex');
+  const tenantA = 'metadata-test-' + randomBytes(8).toString('hex');
+  const tenantB = tenantA + '-other';
+  let runtime = null, providerA = null, providerB = null;
+  try {
+    await admin.query('DROP OWNED BY ' + role).catch(() => {});
+    await admin.query('DROP ROLE IF EXISTS ' + role);
+    await admin.query(CUSTOMER_POSTGRES_METADATA_SCHEMA);
+    await admin.query("CREATE ROLE " + role + " LOGIN PASSWORD '" + password + "' NOSUPERUSER NOBYPASSRLS");
+    await admin.query('GRANT USAGE ON SCHEMA public TO ' + role);
+    await admin.query('GRANT SELECT ON dii_customer_metadata_tenant_access TO ' + role);
+    await admin.query('GRANT SELECT, INSERT, UPDATE, DELETE ON dii_customer_metadata TO ' + role);
+    await admin.query("INSERT INTO dii_customer_metadata_tenant_access(db_role,tenant_id) VALUES ('" + role + "','" + tenantA + "')");
+    const runtimeUrl = new URL(connectionString);
+    runtimeUrl.username = role;
+    runtimeUrl.password = password;
+    runtime = await createPostgresPool({ connectionString: runtimeUrl.href });
+    providerA = await createPostgresCustomerMetadataStore({ tenantId: tenantA, pool: runtime });
+    providerB = await createPostgresCustomerMetadataStore({ tenantId: tenantB, pool: runtime });
+    assert.equal(await providerA.healthCheck(), true);
+    assert.equal(await providerB.healthCheck(), false);
+
+    const created = await providerA.applications.create({
+      ownerIdentityId: 'synthetic-owner', name: 'Synthetic metadata app', type: 'public',
+      redirectUris: ['https://client.example.test/callback'], scopes: ['openid'],
+    });
+    const clientId = created.application.clientId;
+    assert.equal((await providerA.applications.find(clientId)).clientId, clientId);
+    assert.equal(await providerB.applications.find(clientId), null);
+    const bypass = await runtime.query("SELECT record_id FROM dii_customer_metadata WHERE record_id=$1", [clientId]);
+    assert.equal(bypass.rows.length, 0);
+
+    const code = randomBytes(32), codeRecord = {
+      identityId: 'synthetic-owner', clientId, redirectUri: 'https://client.example.test/callback',
+      codeChallenge: 'synthetic-pkce-challenge', expiresAt: Math.floor(Date.now()/1000) + 300,
+    };
+    await providerA.oauthState.createAuthorizationCode(code, codeRecord);
+    const redemptions = await Promise.all([
+      providerA.oauthState.redeemAuthorizationCode(code, clientId, codeRecord.redirectUri, codeRecord.codeChallenge),
+      providerA.oauthState.redeemAuthorizationCode(code, clientId, codeRecord.redirectUri, codeRecord.codeChallenge),
+    ]);
+    assert.equal(redemptions.filter(Boolean).length, 1);
+
+    const pendingKey = randomBytes(32), pending = { identityId: 'synthetic-owner', clientId };
+    await providerA.oauthState.createPending(pendingKey, pending, Math.floor(Date.now()/1000) + 300);
+    const consumptions = await Promise.all([
+      providerA.oauthState.consumePending(pendingKey, 'synthetic-owner'),
+      providerA.oauthState.consumePending(pendingKey, 'synthetic-owner'),
+    ]);
+    assert.equal(consumptions.filter(Boolean).length, 1);
+  } finally {
+    if (providerA) await providerA.close().catch(() => {});
+    else if (runtime) await runtime.end().catch(() => {});
+    await admin.query("DELETE FROM dii_customer_metadata WHERE tenant_id LIKE 'metadata-test-%'").catch(() => {});
+    await admin.query('DELETE FROM dii_customer_metadata_tenant_access WHERE db_role=$1', [role]).catch(() => {});
+    await admin.query('DROP OWNED BY ' + role).catch(() => {});
+    await admin.query('DROP ROLE IF EXISTS ' + role).catch(() => {});
+    await admin.end();
   }
 });
