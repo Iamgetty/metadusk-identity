@@ -97,15 +97,12 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
       data: workerData,
       useSystemFonts: false,
       disableFontFace: true,
-      enableXfa: true,
+      enableXfa: false,
       stopAtErrors: true,
       maxImageSize: 1_000_000,
       verbosity: 0,
     });
     const document = await task.promise;
-    // XFA is an active, XML-backed form format. Ask PDF.js to parse it so
-    // both pure-XFA and hybrid AcroForm/XFA documents are detectable.
-    if (document.isPureXfa || document.allXfaHtml !== null) return false;
     if (document.numPages < 1 || document.numPages > MAX_PDF_PAGES) return false;
 
     const [actions, attachments, fields, openAction] = await Promise.all([
