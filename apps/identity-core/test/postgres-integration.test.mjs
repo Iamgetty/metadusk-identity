@@ -437,6 +437,28 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
       providerA.oauthState.consumePending(pendingKey, 'synthetic-owner'),
     ]);
     assert.equal(consumptions.filter(Boolean).length, 1);
+
+    const refreshTokenHash = randomBytes(32), familyId = 'refresh-family-' + randomBytes(8).toString('hex');
+    const issuedJti = 'refresh-version-issued-' + randomBytes(8).toString('hex');
+    const now = Math.floor(Date.now() / 1000);
+    await providerA.oauthState.createRefreshToken({
+      tokenHash: refreshTokenHash, familyId, identityId: 'synthetic-owner', clientId,
+      scopes: ['openid', 'offline_access'], authTime: now, expiresAt: now + 3600,
+      clientVersion: 1, jti: issuedJti, accessExpiresAt: now + 600,
+    });
+    await providerA.oauthState.recordIssuedToken(issuedJti, 'synthetic-owner', clientId, now + 600, familyId);
+    const invalidated = await providerA.oauthState.rotateRefreshToken({
+      tokenHash: refreshTokenHash, newTokenHash: randomBytes(32), expiresAt: now + 3600,
+      now, expectedClientId: clientId, expectedClientVersion: 2, requestedScopes: null,
+    });
+    assert.equal(invalidated.status, 'client_version_changed');
+    assert.equal(await providerA.oauthState.isTokenRevoked(issuedJti), true,
+      'a client-version change must revoke access tokens issued by the stale refresh-token family');
+    const replay = await providerA.oauthState.rotateRefreshToken({
+      tokenHash: refreshTokenHash, newTokenHash: randomBytes(32), expiresAt: now + 3600,
+      now, expectedClientId: clientId, expectedClientVersion: 1, requestedScopes: null,
+    });
+    assert.equal(replay.status, 'replay');
   } finally {
     if (providerA) await providerA.close().catch(() => {});
     else if (runtime) await runtime.end().catch(() => {});
