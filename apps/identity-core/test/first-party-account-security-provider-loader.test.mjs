@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { loadFirstPartyAccountSecurityProvider } from '../src/first-party-account-security-provider-loader.mjs';
 import {
   FIRST_PARTY_ACCOUNT_SECURITY_CONTRACT_VERSION,
