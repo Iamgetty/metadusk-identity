@@ -548,3 +548,13 @@ test('delegated authentication routes pending-deletion cancellation to the custo
   assert.equal(result.cancelled,true);
   assert.equal(result.identity.id,customerIdentityId('tenant-a','customer-user-1'));
 });
+
+
+test('customer identity decoder rejects encoded control characters before provider lookup', async () => {
+  const { provider, calls } = fixture();
+  const services = createCustomerIdentityServices({ provider, tenantId: 'tenant-a' });
+  const tenant = Buffer.from('tenant-a').toString('base64url');
+  const subject = Buffer.from('customer\u0000user').toString('base64url');
+  assert.equal(await services.identityService.getById(`mdi_ext_${tenant}.${subject}`), null);
+  assert.equal(calls.some(([name]) => name === 'getIdentity'), false);
+});
