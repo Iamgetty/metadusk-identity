@@ -86,8 +86,45 @@ PR #178 candidate verification (not yet merged to `main`):
 
 These are automated CI observations. They do not substitute for independent fuzzing, independent parser review or dedicated-host qualification. No local test execution is claimed by this report.
 
+## Protected non-production host: read-only preflight (2026-12-08)
+
+A narrowly scoped, read-only qualification inventory was performed on the authorized MTS non-production EC2 host in `eu-north-1` using Systems Manager. No host configuration, service, container, image, credential, document, provider, trust anchor or data was changed. No parser request or synthetic evidence submission was sent to the running host.
+
+### AWS and host posture observed
+
+- EC2 instance state is `running`; EC2 instance, system and attached-EBS status checks are all `ok`.
+- Systems Manager reports the node `Online`, with a current SSM Agent and successful association status.
+- Host OS is Amazon Linux 2023; x86_64 kernel 6.18.62.
+- Root EBS volume is 16 GiB gp3 and encrypted.
+- IMDSv2 is required.
+- The attached security group has no inbound rules. Egress includes TCP 443 to the internet and Cloudflare Tunnel TCP/UDP 7844 to the listed Cloudflare address ranges.
+- The MTS host auto-stop service/timer files exist, but `mts-host-auto-stop.timer` is **disabled and inactive**. Its configured 22-hour poweroff is therefore not currently enforced. This is a cost-control/operations blocker; it was not enabled because this qualification was read-only.
+- Host resource snapshot: 829 MiB available memory, 8.8 GiB free root-disk space, low load. These are point-in-time observations, not capacity qualification.
+
+### Parser container posture observed
+
+For the running release-labelled staging API/parser pair and the separate parser qualification pair:
+
+- API and parser processes run as UID/GID `65532`.
+- Effective, permitted and bounding Linux capabilities are zero; `NoNewPrivs=1`; `Seccomp=2` with one active filter (Docker's configured built-in seccomp profile).
+- Containers are non-privileged with read-only root filesystems and `no-new-privileges:true`; parser sidecars use `network_mode=none`.
+- API and parser share a dedicated named IPC volume. The API is on an internal API network, not the parser's network.
+- The parser Unix socket exists as a socket with mode `0600`, owner/group `65532:65532`; the sidecar's `/proc/net/unix` reports the listening socket.
+- The observed runtime limits include 512 MiB memory, 1 CPU, 32 PIDs, no core dumps, a 64-descriptor parser `nofile` limit, and a 16 MiB `noexec,nosuid,nodev` temporary filesystem. Container logs use the `none` driver.
+- The MTS one-shot systemd launcher matches the repository's current `mts-runtime.service` definition. The separate systemd parser socket/service files are reference-only and are not installed on this Docker-sidecar host; the parser is actually isolated by the Docker network and container controls described above.
+
+### Deployment identity and unresolved host gates
+
+- The release-labelled MTS staging pair reports OCI revision `b0aab80a86b9274ffcf4c9d13ab2b9d1f499c0fc`. This is not PR #178's candidate head `f888baa66be7c44b4c438875760016e93669b06b`; the candidate parser changes have not been deployed to this host.
+- Four MTS API/parser pairs were present at the time of inspection. This duplicate-stack inventory needs an owner-reviewed explanation and lifecycle/cost reconciliation; no containers were stopped or removed.
+- A separate qualification image had no OCI source-revision label. The native launcher existed as a root-owned, mode-`0555` ELF binary, but the launcher SHA-256 differed between the release-labelled and unlabelled qualification stacks. Without build provenance linking each binary digest to a reviewed source commit and CI artifact, the exact deployed launcher cannot be independently attested.
+- The parser socket and isolation metadata are positive static observations only. No accepted-socket handoff, peer identity, inherited-descriptor, seccomp syscall allowlist, crash/timeout/abort/overload, socket rotation or service-restart scenario was exercised on this host. Those tests would require an explicitly approved synthetic runtime test plan and must not use real evidence.
+- The candidate code remains unmerged. Therefore these observations do not qualify PR #178's code, do not constitute a full dedicated-host runtime qualification, and do not replace independent fuzzing, review or signed evidence.
+
+**Host preflight disposition:** PARTIAL / NOT QUALIFIED. The read-only checks confirm a running, SSM-managed, encrypted, no-inbound host and meaningful container isolation controls. The disabled auto-stop timer, multiple concurrent MTS stacks, missing provenance on the older qualification image, and absence of candidate-code deployment and active runtime test evidence prevent Batch 04 host qualification from closing.
+
 ## Decision
 
-Batch 04 remains OPEN pending merge and integrated-main verification, the full independent fuzzing campaign, dedicated-host qualification, independent dependency/parser review and signed qualification evidence. The protected host and external assessment gates have not been accessed or completed. No production host, customer evidence, real identity document, production credential, provider or trust anchor was accessed or changed.
+Batch 04 remains OPEN pending merge and integrated-main verification, the full independent fuzzing campaign, dedicated-host runtime qualification of a provenance-linked candidate image, independent dependency/parser review and signed qualification evidence. The protected host has now received a read-only preflight only; no production host, customer evidence, real identity document, production credential, provider or trust anchor was accessed or changed.
 
 **Production remains NOT APPROVED.**
