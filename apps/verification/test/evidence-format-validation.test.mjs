@@ -155,7 +155,7 @@ function createPngWithChunks(chunks, colorType = 2) {
     PLTE: pngChunk('PLTE', palette),
     IDAT: pngChunk('IDAT', pixels),
     IEND: pngChunk('IEND', Buffer.alloc(0)),
-    tEXt: pngChunk('tEXt', Buffer.from('note\\0fixture')),
+    tEXt: pngChunk('tEXt', Buffer.from('note\0fixture')),
   };
   const png = Buffer.concat([signature, ...chunks.map((name) => standard[name])]);
   header.fill(0);
