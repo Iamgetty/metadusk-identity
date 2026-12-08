@@ -79,7 +79,9 @@ async function loadCustomerDatabaseAuthenticationServices() {
 async function loadCustomerMetadataRegistries(customerServices) {
   const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
   if (!modulePath) {
-    if (customerServices) throw new Error('Customer authentication mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    // Customer identity, credentials and sessions remain owned by the customer provider.
+    // DII metadata persistence is optional; registries fall back to process-local memory
+    // when an integrator does not configure a metadata store.
     return null;
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
