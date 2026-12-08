@@ -56,6 +56,24 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await identities.setStatus(owner.id,'suspended')).status,'suspended');
     assert.equal(await sessions.get(activeAgain.token),null);
     await assert.rejects(sessions.create(owner.id),{code:'IDENTITY_NOT_ACTIVE'});
+
+    // Race session creation against suspension. The identity-row lock in both
+    // operations must serialize them: either creation is rejected, or the
+    // newly-created session is revoked by the suspension transaction.
+    assert.equal((await identities.setStatus(owner.id,'active')).status,'active');
+    const racedCreation=await Promise.allSettled([
+      sessions.create(owner.id),
+      identities.setStatus(owner.id,'suspended'),
+    ]);
+    assert.equal(racedCreation[1].status,'fulfilled');
+    assert.equal(racedCreation[1].value.status,'suspended');
+    if(racedCreation[0].status==='fulfilled'){
+      assert.equal(await sessions.get(racedCreation[0].value.token),null,
+        'a session created concurrently with suspension must not survive it');
+    }else{
+      assert.equal(racedCreation[0].reason?.code,'IDENTITY_NOT_ACTIVE',
+        'session creation must fail when suspension wins the identity lock');
+    }
     assert.equal((await identities.setStatus(owner.id,'active')).status,'active');
     const postReactivation=await sessions.create(owner.id);
     assert.equal((await sessions.get(postReactivation.token)).identityId,owner.id);

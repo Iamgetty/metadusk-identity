@@ -69,4 +69,13 @@ test('organisation security APIs allow self-service and restrict cross-member se
   const ownerCanRevokeMemberSession = await request(member.id + '/sessions/session_123', ownerSession.token, 'DELETE');
   assert.equal(ownerCanRevokeMemberSession.status, 200);
   assert.deepEqual(calls.at(-1), { action: 'revoke', identityId: member.id, sessionId: 'session_123' });
+
+  const outsider = await identities.register({ email: 'security-outsider@example.test', displayName: 'Outsider', password: 'correct horse battery' });
+  const outsiderSession = sessions.create(outsider.id);
+  await organisationService.create({ name: 'Unrelated Org', ownerIdentityId: outsider.id });
+  const callCountBeforeCrossOrgAttempt = calls.length;
+  const outsiderCannotListMemberSessions = await request(member.id + '/sessions', outsiderSession.token);
+  assert.equal(outsiderCannotListMemberSessions.status, 403);
+  assert.equal(calls.length, callCountBeforeCrossOrgAttempt,
+    'cross-organisation denial must happen before account-security provider access');
 });
