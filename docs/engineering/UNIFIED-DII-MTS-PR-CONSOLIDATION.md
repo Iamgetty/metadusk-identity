@@ -672,3 +672,12 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Identified B03-012: the built-in OIDC ID-token verifier did not fully validate the shape of the `aud` claim or reject a mismatched `azp` when a single audience was present.
 - Opened implementation branch `security/dii-validate-oidc-audience-claims` from main `183d3e0a2f315a821e87051f7504f7514e8e2ea7`. Added strict audience/authorized-party validation and synthetic RSA/JWKS regression tests. Changes are not merged; exact-head CI/review remain pending.
 - No local test execution is claimed. No AWS/Cloudflare/production resources, secrets, TradeMate resources, MTS runtime, provider credentials or paid services were accessed or changed. Database-optional/customer-owned persistence architecture remains unchanged.
+
+
+### 2026-12-08 — PR #173 merged; Batch 03 continues
+
+- PR #173, `security(oidc): validate audience and authorized-party claims`, merged to `main` at `3ab22a02eb0210f983e77d9c24dffc2bb39d0a9a` (reviewed source head `32f5fd6bd00b95456902050b31bd8cbd306fa0de`).
+- Exact-head GitHub Actions passed: Identity GitHub-hosted staging runtime smoke (including first-party PostgreSQL account-security integration), dedicated DII signer Worker bundle validation (no deployment), and Verification Platform CI. All jobs in these runs concluded successfully.
+- An approval was recorded before merge. The PR added strict OIDC `aud` shape/uniqueness and `azp` client binding checks plus synthetic RSA/JWKS regression tests.
+- The earlier statement that PR #173 awaited exact-head CI/review is historical and superseded. No local test execution is claimed. No production deployment, route activation, real customer IdP qualification, secrets, IAM, Cloudflare, AWS, MTS runtime, TradeMate resources or paid infrastructure were used or changed.
+- Batch 03 remains in progress; remaining session/refresh-token concurrency, federation revocation, HTTP request hardening and tenant/organisation negative-test scope is not yet accepted.
