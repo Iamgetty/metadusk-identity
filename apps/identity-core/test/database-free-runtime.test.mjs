@@ -390,7 +390,7 @@ test('customer-delegated DII runtime starts without DII or customer metadata dat
       password: 'customer-owned-password',
     }),
   });
-  assert.equal(login.status, 201, 'database-free delegated login failed: ' + await login.text());
+  assert.equal(login.status, 201, 'database-free delegated login must succeed');
   const authenticated = await login.json();
   assert.equal(authenticated.identity.email, 'database-free@example.test');
   assert.equal(authenticated.session.token, 'customer-session-token-'.padEnd(48, 'x'));
