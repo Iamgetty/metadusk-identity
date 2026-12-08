@@ -26,5 +26,6 @@
   },
   "optionalDependencies": {
     "pg": "8.23.1"
-  }
+  },
+  "license": "UNLICENSED"
 }
