@@ -16,6 +16,10 @@ test('OAuth HTTP endpoints expose metadata and JWKS and issue, introspect and re
   const rejected=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials'})});
   assert.equal(rejected.status,401,'malformed Basic credentials must not be accepted');
  }
+ const duplicateGrant=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials&grant_type=authorization_code'});
+ assert.equal(duplicateGrant.status,400,'duplicate OAuth form parameters must be rejected before grant processing');
+ const wrongContentType=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/json'},body:JSON.stringify({grant_type:'client_credentials'})});
+ assert.equal(wrongContentType.status,415,'OAuth token endpoints must reject non-form request bodies');
  const meta=await fetch(base+'/.well-known/oauth-authorization-server');assert.deepEqual((await meta.json()).grant_types_supported,['client_credentials'],'discovery must not advertise OIDC or token-exchange grants when those services are absent');
  const jwks=await fetch(base+'/oauth2/jwks');assert.equal((await jwks.json()).keys[0].alg,'EdDSA');
  const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{authorization:auth,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'client_credentials',scope:'organisation:read'})});assert.equal(tokenResponse.status,200);const token=(await tokenResponse.json()).access_token;
