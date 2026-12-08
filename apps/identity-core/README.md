@@ -44,6 +44,7 @@ The default DII mode remains database-free and the explicitly named ephemeral pr
 - `IDENTITY_PERSISTENCE=postgres`
 - `IDENTITY_DATABASE_OWNER=customer`
 - `IDENTITY_CUSTOMER_DATABASE_URL=<customer-owned PostgreSQL URL>`
+- For Amazon RDS, mount the regional AWS RDS CA bundle read-only and set `IDENTITY_POSTGRES_SSL_CA_FILE` to its absolute container path. The runtime rejects symlinks, writable/non-regular files and bundles larger than 1 MiB; certificate-chain and hostname verification remain enabled.
 - `IDENTITY_AUTO_MIGRATE=false`
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:aws-kms`
 - `IDENTITY_KMS_TENANT_ID=<DII signing namespace owner>`
