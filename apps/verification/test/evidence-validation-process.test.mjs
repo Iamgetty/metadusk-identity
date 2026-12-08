@@ -347,6 +347,22 @@ test('rejects interactive PDF form fields', async () => {
   }
 });
 
+test('rejects PDF documents containing XFA form data', async () => {
+  const xfa = createSyntheticPdf({
+    catalogExtra: ' /AcroForm << /Fields [] /XFA [(template) 5 0 R] >>',
+    extraObjects: [
+      '5 0 obj\\n<< /Length 36 >>\\nstream\\n<xdp:xdp></xdp:xdp>\\nendstream\\nendobj\\n',
+    ],
+  });
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: xfa.toString('base64') },
+    ]), false, 'XFA form data must be rejected');
+  } finally {
+    xfa.fill(0);
+  }
+});
+
 test('rejects PDF embedded-file attachments', async () => {
   const attachment = createSyntheticPdf({
     catalogExtra: ' /Names << /EmbeddedFiles << /Names [(payload.bin) 5 0 R] >> >>',
