@@ -322,3 +322,15 @@ No DB roles/passwords, migrations, secret values, or service deployment/cutover 
 ### DII host secret-sync runtime — 2026-12-06
 
 Installed official Node v24.22.1 Linux x64 on the non-production DII host after verifying the vendor SHA-256. It is available at `/opt/node24/bin/node` and `/usr/local/bin/node-24`; AWS CLI v2.38.0 is already installed. No default system `node` symlink was created. The root-only secret sync script can be invoked after the updated source is present in the V2 checkout. The script has not been run because the DII customer secret is still empty.
+
+## 2026-12-08 — reviewed staging deployment and customer database path
+
+- DII public staging preview was rebuilt from merged main commit 1fc46f5a7b64c90e14a765aed188e7ed03e06386, which includes the PostgreSQL runtime-role ownership guard. The new preview container is healthy and carries that exact source revision. It remains the explicitly ephemeral profile (IDENTITY_STAGING_EPHEMERAL_PREVIEW=true, in-memory persistence); this is not durable first-party account authority qualification.
+- After the Cloudflare DII VPC service was pointed at the new preview container, public DII liveness, readiness, OIDC discovery and JWKS returned HTTP 200. The unauthenticated /v1/identities/me endpoint returned the expected HTTP 401.
+- MTS public liveness, readiness, parser readiness and catalogue returned HTTP 200. Verification readiness remains HTTP 503 by design; no external verification provider was activated.
+- The selected customer-owned TradeMate staging RDS PostgreSQL 18.1 instance is available, private, encrypted and deletion-protected. The existing private VPC peering path and RDS security-group rule permit the DII staging host to reach TCP/5432. No route, security group or database configuration was changed during this check.
+- The initial TLS check exposed that the host default trust store did not include the Amazon RDS CA. The official AWS eu-north-1 CA bundle was installed at /etc/metadusk-identity/rds-eu-north-1-bundle.pem as root-owned mode 0644. A PostgreSQL STARTTLS handshake then passed CA-chain and hostname verification. The repository change to consume this file through IDENTITY_POSTGRES_SSL_CA_FILE is pending review in PR #155.
+- The protected DII staging parameter path currently has no runtime database credential, and RDS IAM database authentication is disabled. The restricted login, database migration/role state and runtime connection are therefore not qualified. Do not activate the durable overlay or claim DII durability until those checks pass.
+- No production service, route, database schema, credential, IAM policy or paid infrastructure was changed. The previous DII preview container was preserved for rollback.
+
+**Launch interpretation:** the public staging preview is live and smoke-tested, but DII first-party durability, remote KMS signing, provider conformance, MTS verification, independent security/privacy acceptance, operational recovery and production authorization remain open.
