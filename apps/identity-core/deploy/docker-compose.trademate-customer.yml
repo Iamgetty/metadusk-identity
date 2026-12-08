@@ -6,8 +6,10 @@ services:
     image: metadusk-identity-trademate-customer:staging
     container_name: metadusk-dii-identity-customer
     env_file:
+      - path: /etc/metadusk-identity/identity.env
+        required: true
       - path: /etc/metadusk-identity/trademate-customer.env
-        required: false
+        required: true
     environment:
       NODE_ENV: staging
       HOST: 0.0.0.0
