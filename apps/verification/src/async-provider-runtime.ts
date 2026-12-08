@@ -18,7 +18,7 @@ export interface SmileIdPartnerApprovalConfiguration {
   assuranceLevels: readonly string[];
   verificationKinds: readonly string[];
   jobType: 2 | 4;
-  imageTypeIds: Readonly<Record<string, 0 | 2>>;
+  imageTypeIds: Readonly<Record<string, number>>;
 }
 
 /**
