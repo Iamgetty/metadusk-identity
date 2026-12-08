@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadFirstPartyAccountSecurityProvider } from '../src/first-party-account-security-provider-loader.mjs';
@@ -91,6 +91,35 @@ test('production guarantee requirements are enforced on custom providers', async
       dependencies: {},
       requireProductionGuarantees: true,
     }), error => error.code === 'ACCOUNT_SECURITY_PROVIDER_GUARANTEES_MISSING');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('provider loader rejects symbolic links and group/world-writable provider modules', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-account-security-trust-'));
+  const modulePath = join(directory, 'provider.mjs');
+  const linkPath = join(directory, 'provider-link.mjs');
+  const source = `
+    export default async () => {
+      const operations = ${JSON.stringify(FIRST_PARTY_ACCOUNT_SECURITY_OPERATIONS)};
+      return Object.fromEntries([['contractVersion','1.0.0'], ...operations.map(name => [name, async () => true])]);
+    };
+  `;
+  try {
+    writeFileSync(modulePath, source, { mode: 0o600 });
+    symlinkSync(modulePath, linkPath);
+    await assert.rejects(() => loadFirstPartyAccountSecurityProvider({
+      modulePath: linkPath,
+      dependencies: {},
+    }), /symbolic links/);
+
+    chmodSync(modulePath, 0o666);
+    await assert.rejects(() => loadFirstPartyAccountSecurityProvider({
+      modulePath,
+      dependencies: {},
+    }), /group-writable or world-writable/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
