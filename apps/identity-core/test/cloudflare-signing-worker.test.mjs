@@ -144,3 +144,26 @@ test('dedicated DII signer Worker exposes only signer endpoints and needs no sha
   const otherPath = await dedicated.fetch(new Request('https://dii-signer.example/mts/health/ready'), env);
   assert.equal(otherPath.status, 404);
 });
+
+test('Cloudflare signer rejects private keys for inactive rotation keys', () => {
+  const { env } = fixture();
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  const previous = generateKeyPairSync('ed25519');
+  config.keys.unshift({
+    kid: 'mdi-previous-ed25519',
+    publicJwk: { ...previous.publicKey.export({ format: 'jwk' }), kid: 'mdi-previous-ed25519' },
+    privateJwk: { ...previous.privateKey.export({ format: 'jwk' }), kid: 'mdi-previous-ed25519' },
+  });
+  assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) }), null);
+});
+
+test('Cloudflare signer rejects unknown configuration and JWK metadata fields', () => {
+  const { env } = fixture();
+  const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  config.unexpected = true;
+  assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) }), null);
+
+  const jwkConfig = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
+  jwkConfig.keys[0].privateJwk.alg = 'HS256';
+  assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(jwkConfig) }), null);
+});
