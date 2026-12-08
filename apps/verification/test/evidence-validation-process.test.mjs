@@ -75,6 +75,56 @@ test('uses the isolated Unix-socket parser when configured', async () => {
 });
 
 
+test('reconnects successfully after the parser Unix socket is rotated', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-socket-rotation-'));
+  const socketPath = join(directory, 'parser.sock');
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousInline = process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+  let server;
+  const startServer = async () => {
+    const nextServer = createServer(socket => {
+      socket.on('data', () => socket.end('1'));
+    });
+    await new Promise((resolve, reject) => {
+      nextServer.once('error', reject);
+      nextServer.listen(socketPath, () => {
+        chmodSync(socketPath, 0o600);
+        resolve();
+      });
+    });
+    return nextServer;
+  };
+  const stopServer = async current => {
+    if (current?.listening) await new Promise(resolve => current.close(resolve));
+  };
+  try {
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    process.env.NODE_ENV = 'production';
+    delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    server = await startServer();
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'selfie', mediaType: 'image/png', data: validPng },
+    ]), true, 'first parser socket should accept evidence');
+    await stopServer(server);
+    server = undefined;
+    rmSync(socketPath, { force: true });
+    server = await startServer();
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'selfie', mediaType: 'image/png', data: validPng },
+    ]), true, 'new parser socket at the rotated path should accept evidence');
+  } finally {
+    await stopServer(server);
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousInline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('enforces the parser socket deadline and releases local capacity', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-timeout-'));
   const socketPath = join(directory, 'parser.sock');
