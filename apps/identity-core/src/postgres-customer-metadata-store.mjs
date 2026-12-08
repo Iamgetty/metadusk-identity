@@ -314,7 +314,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     },
     async createRefreshToken(record) { return put('refreshTokens', digest(record.tokenHash), { ...record, consumed: false, revoked: false }, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
-    async rotateRefreshToken({ tokenHash, newTokenHash, expiresAt, now, expectedClientId, requestedScopes }) {
+    async rotateRefreshToken({ tokenHash, newTokenHash, expiresAt, now, expectedClientId, expectedClientVersion = 1, requestedScopes }) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -323,6 +323,11 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
         const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE", [tenant, key]);
         const prior = rows[0]?.payload;
         if (!prior || prior.clientId !== expectedClientId) { await client.query('COMMIT'); return { status: 'invalid' }; }
+        if ((prior.clientVersion ?? 1) !== expectedClientVersion) {
+          await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{revoked}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'familyId'=$2", [tenant, prior.familyId]);
+          await client.query("INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,payload,expires_at) SELECT $1,'revokedTokens',record_id,jsonb_build_object('jti',record_id,'clientId',payload->>'clientId','tokenUse','oidc_access'),expires_at FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='issuedTokens' AND payload->>'familyId'=$2 AND expires_at>now() ON CONFLICT(tenant_id,namespace,record_id) DO NOTHING", [tenant, prior.familyId]);
+          await client.query('COMMIT'); return { status: 'client_version_changed' };
+        }
         if (prior.consumed || prior.revoked) {
           await client.query("UPDATE dii_customer_metadata SET payload=jsonb_set(payload,'{revoked}','true'::jsonb),updated_at=now() WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'familyId'=$2", [tenant, prior.familyId]);
           await client.query("INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,payload,expires_at) SELECT $1,'revokedTokens',payload->>'jti',jsonb_build_object('jti',payload->>'jti','clientId',payload->>'clientId','tokenUse','oidc_access'),to_timestamp((payload->>'accessExpiresAt')::double precision) FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND payload->>'familyId'=$2 AND payload ? 'jti' ON CONFLICT(tenant_id,namespace,record_id) DO NOTHING", [tenant, prior.familyId]);
