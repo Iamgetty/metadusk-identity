@@ -311,3 +311,10 @@ The built-in OIDC authorization-code provider previously checked that the config
 - Add synthetic RSA/JWKS regression tests for a valid single audience, non-string array members, incorrect single-audience `azp`, and missing multi-audience `azp`.
 
 No provider credentials, customer accounts, databases, infrastructure, production routes or deployment were used. The tests are synthetic and do not qualify a real customer identity provider. Exact-head CI and review are pending.
+
+
+## B03-012 disposition — merged PR #173 (2026-12-08)
+
+PR #173, `security(oidc): validate audience and authorized-party claims`, merged to `main` at `3ab22a02eb0210f983e77d9c24dffc2bb39d0a9a` from reviewed head `32f5fd6bd00b95456902050b31bd8cbd306fa0de`. The PR requires `aud` to be a non-empty string or unique array of non-empty strings, and requires any present `azp` to match the configured client ID while retaining the multi-audience requirement. Synthetic RSA/JWKS regression tests cover the accepted and rejected cases.
+
+Exact-head GitHub Actions passed for identity runtime smoke and PostgreSQL account-security integration, dedicated DII signer Worker bundle validation without deployment, and Verification Platform CI. Approval was recorded before merge. This closes B03-012 at the code/test level; it does not qualify a real customer IdP or production configuration. No local test execution is claimed. Batch 03 remains open for the remaining OAuth/OIDC replay/concurrency, session lifecycle, federation revocation, HTTP security and tenant/organisation authorization review.
