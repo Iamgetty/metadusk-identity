@@ -1,0 +1,116 @@
+name: DII staging remote-signer credential preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dii-staging-remote-signer-preflight
+  cancel-in-progress: false
+
+jobs:
+  validate-protected-credentials:
+    name: Validate DII signer credentials without deployment or network calls
+    runs-on: ubuntu-latest
+    environment:
+      name: dii-staging-remote-signer
+    timeout-minutes: 5
+    steps:
+      - name: Check out reviewed candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Validate secret presence and Ed25519 key agreement
+        env:
+          MDI_SIGNING_KEYS_JSON: ${{ secrets.MDI_SIGNING_KEYS_JSON }}
+          IDENTITY_SIGNING_PUBLIC_KEYS_JSON: ${{ secrets.IDENTITY_SIGNING_PUBLIC_KEYS_JSON }}
+          MDI_SIGNER_SHARED_SECRET: ${{ secrets.MDI_SIGNER_SHARED_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createPrivateKey, createPublicKey } from 'node:crypto';
+
+          const fail = () => {
+            process.stderr.write('FAIL: protected DII signer credential preflight. Values and parser details were suppressed.\n');
+            process.exit(1);
+          };
+
+          try {
+            const workerRaw = process.env.MDI_SIGNING_KEYS_JSON;
+            const backendRaw = process.env.IDENTITY_SIGNING_PUBLIC_KEYS_JSON;
+            const shared = process.env.MDI_SIGNER_SHARED_SECRET;
+
+            if (typeof workerRaw !== 'string' || workerRaw.length < 2 || workerRaw.length > 5000 ||
+                typeof backendRaw !== 'string' || backendRaw.length < 2 || backendRaw.length > 5000 ||
+                typeof shared !== 'string' || shared.length < 32 || shared.length > 512) fail();
+
+            const worker = JSON.parse(workerRaw);
+            const backend = JSON.parse(backendRaw);
+            const validKid = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+            const validPublic = (jwk, kid) =>
+              jwk && typeof jwk === 'object' && !Array.isArray(jwk) &&
+              Object.keys(jwk).every(key => ['kty', 'crv', 'x', 'use', 'alg', 'kid'].includes(key)) &&
+              jwk.kty === 'OKP' && jwk.crv === 'Ed25519' &&
+              typeof jwk.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(jwk.x) &&
+              Buffer.from(jwk.x, 'base64url').length === 32 &&
+              Buffer.from(jwk.x, 'base64url').toString('base64url') === jwk.x &&
+              (jwk.use === undefined || jwk.use === 'sig') &&
+              (jwk.alg === undefined || jwk.alg === 'EdDSA') &&
+              (jwk.kid === undefined || jwk.kid === kid);
+
+            if (!worker || typeof worker !== 'object' || Array.isArray(worker) ||
+                Object.keys(worker).some(key => !['activeKid', 'keys'].includes(key)) ||
+                !validKid(worker.activeKid) || !Array.isArray(worker.keys) ||
+                worker.keys.length < 1 || worker.keys.length > 12 ||
+                !backend || typeof backend !== 'object' || Array.isArray(backend) ||
+                Object.keys(backend).some(key => !['activeKid', 'keys'].includes(key)) ||
+                backend.activeKid !== worker.activeKid || !Array.isArray(backend.keys) ||
+                backend.keys.length !== worker.keys.length) fail();
+
+            const ids = new Set();
+            let activePrivateKeyCount = 0;
+            for (const record of worker.keys) {
+              if (!record || typeof record !== 'object' || Array.isArray(record) ||
+                  Object.keys(record).some(key => !['kid', 'publicJwk', 'privateJwk'].includes(key)) ||
+                  !validKid(record.kid) || ids.has(record.kid) ||
+                  !validPublic(record.publicJwk, record.kid)) fail();
+              ids.add(record.kid);
+
+              const publicRecord = backend.keys.find(item => item?.kid === record.kid);
+              if (!publicRecord || !validPublic(publicRecord.publicJwk, record.kid) ||
+                  publicRecord.publicJwk.x !== record.publicJwk.x) fail();
+
+              if (record.kid === worker.activeKid) {
+                const privateJwk = record.privateJwk;
+                if (!privateJwk || typeof privateJwk !== 'object' || Array.isArray(privateJwk) ||
+                    Object.keys(privateJwk).some(key => !['kty', 'crv', 'x', 'd', 'use', 'alg', 'kid'].includes(key)) ||
+                    privateJwk.kty !== 'OKP' || privateJwk.crv !== 'Ed25519' ||
+                    typeof privateJwk.d !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(privateJwk.d) ||
+                    Buffer.from(privateJwk.d, 'base64url').length !== 32 ||
+                    Buffer.from(privateJwk.d, 'base64url').toString('base64url') !== privateJwk.d ||
+                    privateJwk.x !== record.publicJwk.x ||
+                    (privateJwk.kid !== undefined && privateJwk.kid !== record.kid) ||
+                    (privateJwk.use !== undefined && privateJwk.use !== 'sig') ||
+                    (privateJwk.alg !== undefined && privateJwk.alg !== 'EdDSA')) fail();
+
+                const privateKey = createPrivateKey({ key: privateJwk, format: 'jwk' });
+                const derivedPublic = createPublicKey(privateKey).export({ format: 'jwk' });
+                if (derivedPublic.x !== record.publicJwk.x) fail();
+                activePrivateKeyCount++;
+              } else if (record.privateJwk !== undefined) {
+                fail();
+              }
+            }
+
+            if (activePrivateKeyCount !== 1 ||
+                backend.keys.some(item => !ids.has(item?.kid) ||
+                  Object.keys(item ?? {}).some(key => key !== 'kid' && key !== 'publicJwk'))) fail();
+
+            process.stdout.write('PASS: all three protected secrets are present; shared-secret length is acceptable; Worker private/public key pair agrees; backend configuration contains matching public keys only. No values were printed.\n');
+          } catch {
+            fail();
+          }
+          NODE
