@@ -4,7 +4,7 @@
 
 OPEN — source-level hardening is present on `main`; PR #178 adds the missing direct regression evidence and wires the evidence-parser suites into CI. Independent parser assurance and deployed-host qualification remain outstanding. This report is not a completed independent fuzzing campaign, independent parser assessment, dedicated-host runtime qualification or production approval.
 
-**Candidate implementation:** [PR #178](https://github.com/Iamgetty/metadusk-identity/pull/178) is open and unmerged. Its current tested head is `c73d9df05f7ce187cddf8fb0c0ac3023c77d358c`. It adds direct PNG palette-boundary tests, PDF malformed-xref and EOF tests, an explicit XFA-disablement assertion, a reproducible seeded PDF mutation test, operator/text extraction budget tests, progressive multi-scan JPEG coverage, and includes the two evidence-parser `.mjs` suites in the normal verification test command. These changes are not yet part of `main`.
+**Candidate implementation:** [PR #178](https://github.com/Iamgetty/metadusk-identity/pull/178) is open and unmerged. Its current tested head is `dac85a94a9a18ded2c71087e1708895d7befe14b`. It adds direct PNG palette-boundary tests, PDF malformed-xref and EOF tests, an explicit XFA-disablement assertion, a reproducible seeded PDF mutation test, operator/text extraction budget tests, progressive multi-scan JPEG coverage, and includes the two evidence-parser `.mjs` suites in the normal verification test command. These changes are not yet part of `main`.
 
 The historical candidate PR #45 is superseded by parser hardening already integrated into current `main`. Do not merge PR #45 or its stale branch as a unit. Current main includes hardened parser IPC socket-path and ownership checks, fail-closed behavior when the parser is unavailable, sensitive-buffer cleanup, and native launcher/seccomp qualification coverage. These repository observations do not prove effective controls on a deployed host.
 
@@ -44,6 +44,7 @@ The historical candidate proposed explicitly setting `enableXfa: false` while av
 - PR #178 adds a preflight bound for the final PDF `startxref` numeric offset, rejecting non-numeric and out-of-document pointers before PDF.js can recover them.
 - Active PDF features such as JavaScript actions, open actions, attachments and interactive form fields are rejected.
 - Parser IPC input/response sizes, concurrency and deadlines are bounded.
+- Synthetic Unix-socket rotation tests prove the API reconnects to a replacement socket at the configured path.
 - Production parser execution requires the configured systemd AF_UNIX socket; there is no inline parser fallback.
 - Native launcher and seccomp tests cover syscall restrictions and local IPC behavior.
 - CI exercises x86_64 and ARM64 parser qualification paths.
@@ -58,7 +59,7 @@ These are repository and CI observations only. They do not establish effective s
 4. Review PDF.js and image-parser dependency advisories, licensing and update policy independently. CI dependency audits and SBOM generation are useful evidence, not a substitute for that review.
 5. Qualify the exact native launcher binary and systemd units on a dedicated non-production Metadusk host.
 6. Verify socket ownership, permissions, accepted-socket handoff, peer identity, process lifecycle, namespace isolation, inherited descriptors and seccomp behavior on every supported architecture.
-7. Run runtime crash, timeout, abort, overload, socket-rotation and service-restart tests with synthetic evidence only.
+7. Complete dedicated-host runtime crash, timeout, abort, overload, socket-rotation and service-restart qualification with synthetic evidence only; the in-process parser tests already cover timeout, abort, overload and socket rotation.
 8. Obtain independent parser/security review and retain signed qualification evidence.
 
 ## Preliminary dependency advisory and licence snapshot
@@ -79,8 +80,8 @@ PR #178 candidate verification (not yet merged to `main`):
 
 - Commit: `3f5b35f7343d3d2feeee02bbd8b46c017757d809`
 - GitHub Actions run: [48143033182](https://github.com/Iamgetty/metadusk-identity/actions/runs/48143033182)
-- Result: all 12 jobs passed, including service typecheck/tests, 164 compiled service tests, 42 evidence-parser `.mjs` tests, identity-core tests, SDK and CLI checks, x86_64/aarch64 parser seccomp qualification, MTS isolated runtime qualification, container/Compose validation, secret/dependency/SBOM checks and the production-release-gate check.
-- The 42 parser tests include direct operator and text-item budget regressions, recursive Form XObject rejection, progressive multi-scan JPEG validation, legal PNG ancillary placement, the seeded 16-case PDF mutation corpus and the existing deterministic PNG/JPEG mutation cases.
+- Result: all 12 jobs passed, including service typecheck/tests, 164 compiled service tests, 43 evidence-parser `.mjs` tests, identity-core tests, SDK and CLI checks, x86_64/aarch64 parser seccomp qualification, MTS isolated runtime qualification, container/Compose validation, secret/dependency/SBOM checks and the production-release-gate check.
+- The 43 parser tests include direct operator and text-item budget regressions, recursive Form XObject rejection, progressive multi-scan JPEG validation, legal PNG ancillary placement, parser Unix-socket rotation, the seeded 16-case PDF mutation corpus and the existing deterministic PNG/JPEG mutation cases.
 - The production-release-gate job passed by confirming that production remains gated. This is not a production deployment or approval.
 
 These are automated CI observations. They do not substitute for independent fuzzing, independent parser review or dedicated-host qualification. No local test execution is claimed by this report.
