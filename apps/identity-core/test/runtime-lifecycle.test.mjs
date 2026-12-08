@@ -28,6 +28,14 @@ test('shutdown still releases the pool if HTTP close reports an error', async ()
   assert.equal(poolEnded, true);
 });
 
+test('graceful shutdown closes customer-owned adapter pools after the HTTP listener', async () => {
+  const calls = [];
+  const server = { listening: true, close(callback) { calls.push('server'); this.listening = false; callback(); } };
+  const customerAdapter = async () => { calls.push('customer-adapter'); };
+  await createGracefulShutdown({ server, closeDependencies: [customerAdapter] })();
+  assert.deepEqual(calls, ['server', 'customer-adapter']);
+});
+
 test('shutdown accepts a runtime without a database pool', async () => {
   const server = { listening: false, close() { throw new Error('must not close an inactive listener'); } };
   await createGracefulShutdown({ server })();
@@ -36,6 +44,7 @@ test('shutdown accepts a runtime without a database pool', async () => {
 test('shutdown rejects invalid runtime dependencies', () => {
   assert.throws(() => createGracefulShutdown({ server: {} }), /HTTP server/);
   assert.throws(() => createGracefulShutdown({ server: { close() {} }, pool: {} }), /pool/);
+  assert.throws(() => createGracefulShutdown({ server: { close() {} }, closeDependencies: [true] }), /close functions/);
 });
 
 

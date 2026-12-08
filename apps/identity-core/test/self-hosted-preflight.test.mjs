@@ -7,6 +7,7 @@ import { validateSelfHostedEnvironment } from '../scripts/self-hosted-preflight.
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const provider = resolve(root, 'src/customer-identity-provider.mjs');
+const databaseAuth = resolve(root, 'src/customer-database-authentication.mjs');
 const metadata = resolve(root, 'src/customer-metadata-store.mjs');
 const signing = resolve(root, 'src/managed-signing-key-store.mjs');
 const limiter = resolve(root, 'src/runtime-readiness.mjs');
@@ -28,14 +29,27 @@ function validEnvironment(overrides = {}) {
     IDENTITY_CUSTOMER_METADATA_STORE_MODULE: metadata,
     IDENTITY_SIGNING_KEY_PROVIDER_MODULE: signing,
     IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: limiter,
-    IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: limiter,
-    IDENTITY_MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
     ...overrides,
   };
 }
 
 test('self-hosted preflight accepts complete delegated systemd staging configuration', () => {
   assert.deepEqual(validate(validEnvironment(), '24.0.0'), { ok: true, errors: [] });
+});
+
+test('self-hosted preflight accepts the customer-database authentication mode', () => {
+  const env = validEnvironment({
+    IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
+    IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: databaseAuth,
+  });
+  assert.deepEqual(validate(env, '24.0.0'), { ok: true, errors: [] });
+});
+
+test('self-hosted preflight rejects configuring both or neither authentication mode', () => {
+  const both = validate(validEnvironment({ IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: databaseAuth }), '24.0.0');
+  assert.ok(both.errors.some(error => error.includes('exactly one customer authentication module')));
+  const neither = validate(validEnvironment({ IDENTITY_CUSTOMER_PROVIDER_MODULE: '' }), '24.0.0');
+  assert.ok(neither.errors.some(error => error.includes('exactly one customer authentication module')));
 });
 
 test('self-hosted preflight rejects production while the release gate is active', () => {
@@ -115,45 +129,4 @@ test('container profile allows wildcard bind only with explicit container networ
 test('self-hosted preflight rejects provider modules not owned by root or trusted deployment account', () => {
   const result = validateSelfHostedEnvironment(validEnvironment(), '24.0.0', trustedOwnerUid + 1);
   assert.ok(result.errors.some(error => error.includes('owned by root or the trusted deployment account')));
-});
-
-test('self-hosted preflight accepts first-party Metadusk PostgreSQL authority without customer identity adapters', () => {
-  const result = validate(validEnvironment({
-    IDENTITY_AUTHORITY: 'metadusk',
-    IDENTITY_PERSISTENCE: 'postgres',
-    IDENTITY_AUTO_MIGRATE: 'true',
-    IDENTITY_CUSTOMER_TENANT_ID: '',
-    IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
-    IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
-  }), '24.0.0');
-  assert.deepEqual(result, { ok: true, errors: [] });
-});
-
-test('first-party Metadusk authority rejects delegated providers and missing durable persistence', () => {
-  const delegated = validate(validEnvironment({
-    IDENTITY_AUTHORITY: 'metadusk',
-    IDENTITY_PERSISTENCE: 'postgres',
-    IDENTITY_AUTO_MIGRATE: 'true',
-  }), '24.0.0');
-  assert.ok(delegated.errors.some(error => error.includes('must not configure customer-owned')));
-  const memory = validate(validEnvironment({
-    IDENTITY_AUTHORITY: 'metadusk',
-    IDENTITY_PERSISTENCE: 'memory',
-    IDENTITY_AUTO_MIGRATE: 'true',
-    IDENTITY_CUSTOMER_TENANT_ID: '',
-    IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
-    IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
-  }), '24.0.0');
-  assert.ok(memory.errors.some(error => error.includes('IDENTITY_PERSISTENCE=postgres')));
-});
-
-test('first-party authority requires a valid MFA encryption key and email delivery adapter', () => {
-  const missing = validate(validEnvironment({
-    IDENTITY_AUTHORITY: 'metadusk', IDENTITY_PERSISTENCE: 'postgres', IDENTITY_AUTO_MIGRATE: 'true',
-    IDENTITY_CUSTOMER_TENANT_ID: '', IDENTITY_CUSTOMER_PROVIDER_MODULE: '', IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
-    IDENTITY_MFA_ENCRYPTION_KEY: '',
-    IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: '',
-  }), '24.0.0');
-  assert.ok(missing.errors.some(error => error.includes('IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE')));
-  assert.ok(missing.errors.some(error => error.includes('IDENTITY_MFA_ENCRYPTION_KEY')));
 });

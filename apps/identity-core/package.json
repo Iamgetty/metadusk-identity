@@ -15,7 +15,13 @@
     "smoke": "node scripts/verify-self-hosted-health.mjs",
     "conformance:metadata": "node scripts/run-customer-metadata-conformance.mjs",
     "conformance:signing": "node scripts/run-signing-key-conformance.mjs",
-    "maintenance:prune": "node scripts/prune-expired-state.mjs"
+    "maintenance:prune": "node scripts/prune-expired-state.mjs",
+    "conformance:rate-limiter": "node scripts/run-account-security-rate-limiter-conformance.mjs",
+    "conformance:identity-provider": "node scripts/run-customer-identity-provider-conformance.mjs",
+    "conformance:account-security": "node scripts/run-customer-account-security-conformance.mjs",
+    "conformance:webauthn": "node scripts/run-customer-webauthn-conformance.mjs",
+    "conformance:oidc-provider": "node scripts/run-oidc-authorization-code-conformance.mjs",
+    "conformance:trademate-auth": "node scripts/run-trademate-customer-auth-conformance.mjs"
   },
   "optionalDependencies": {
     "pg": "8.23.1"

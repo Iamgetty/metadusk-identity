@@ -47,7 +47,7 @@ const groups = {
 };
 
 export function createCustomerMetadataStore({ tenantId }) {
-  const provider = { contractVersion: '1.1.0', oauthState: { contractVersion: '1.1.0' } };
+  const provider = { contractVersion: '1.1.0', oauthState: { contractVersion: '1.2.0' } };
   for (const [group, methods] of Object.entries(groups)) {
     provider[group] = {};
     for (const method of methods) {
@@ -61,7 +61,7 @@ export function createCustomerMetadataStore({ tenantId }) {
       };
     }
   }
-  provider.oauthState.contractVersion = '1.1.0';
+  provider.oauthState.contractVersion = '1.2.0';
   provider.healthCheck = async context => context.tenantId === tenantId;
   return provider;
 }
