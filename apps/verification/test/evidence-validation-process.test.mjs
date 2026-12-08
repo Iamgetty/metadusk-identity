@@ -448,6 +448,34 @@ test('fully parses bounded PDF documents in the disposable child process', async
   assert.equal(rejected, false);
 });
 
+test('rejects PDF documents that exceed the operator budget', async () => {
+  const excessiveOperators = createSyntheticPdf({ contentStream: 'q Q '.repeat(50_001) });
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: excessiveOperators.toString('base64') },
+    ]), false, 'operator count above the parser ceiling must be rejected');
+  } finally {
+    excessiveOperators.fill(0);
+  }
+});
+
+test('rejects PDF documents that exceed the extracted text-item budget', async () => {
+  const excessiveText = createSyntheticPdf({
+    pageResources: '/Font << /F1 5 0 R >>',
+    contentStream: 'BT /F1 12 Tf (x) Tj ET '.repeat(10_001),
+    extraObjects: [
+      '5 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\\nendobj\\n',
+    ],
+  });
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: excessiveText.toString('base64') },
+    ]), false, 'text item count above the parser ceiling must be rejected');
+  } finally {
+    excessiveText.fill(0);
+  }
+});
+
 test('keeps the isolated PDF parser total under a seeded synthetic mutation corpus', async () => {
   const seed = 0x4d545334;
   const mutationCount = 16;
