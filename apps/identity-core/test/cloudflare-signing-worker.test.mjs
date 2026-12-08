@@ -167,3 +167,19 @@ test('Cloudflare signer rejects unknown configuration and JWK metadata fields', 
   jwkConfig.keys[0].privateJwk.alg = 'HS256';
   assert.equal(keyConfiguration({ ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(jwkConfig) }), null);
 });
+
+test('dedicated DII signer rejects encoded path separators and unsupported methods', async () => {
+  const { env } = fixture();
+  const dedicated = (await import('../cloudflare/dii-signing-worker.mjs')).default;
+  const encodedPath = await dedicated.fetch(
+    new Request('https://dii-signer.example/internal%2fsigning/v1/health'),
+    env,
+  );
+  assert.equal(encodedPath.status, 400);
+
+  const wrongMethod = await dedicated.fetch(
+    request('/internal/signing/v1/health', { method: 'POST', secret: env.MDI_SIGNER_SHARED_SECRET }),
+    env,
+  );
+  assert.equal(wrongMethod.status, 405);
+});
