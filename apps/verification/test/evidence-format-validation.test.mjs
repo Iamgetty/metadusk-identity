@@ -46,6 +46,25 @@ test('accepts complete bounded JPEG and rejects truncated or appended data', () 
   jpeg.fill(0);
 });
 
+test('accepts progressive multi-scan JPEG and rejects a malformed later scan marker', () => {
+  const rendered = spawnSync('convert', [
+    '-size', '16x16', 'gradient:white-black', '-interlace', 'Plane', '-quality', '80', 'jpeg:-',
+  ], { encoding: null, maxBuffer: 1024 * 1024 });
+  assert.equal(rendered.status, 0, 'ImageMagick progressive JPEG fixture renderer must succeed');
+  const progressive = rendered.stdout;
+  const scanMarkers = [];
+  for (let offset = 0; offset + 1 < progressive.length; offset += 1) {
+    if (progressive[offset] === 0xff && progressive[offset + 1] === 0xda) scanMarkers.push(offset);
+  }
+  assert.ok(scanMarkers.length > 1, 'fixture must contain multiple JPEG scans');
+  assert.equal(hasValidImageContainer(progressive, 'image/jpeg'), true);
+  const malformed = Buffer.from(progressive);
+  malformed.writeUInt16BE(1, scanMarkers[1] + 2);
+  assert.equal(hasValidImageContainer(malformed, 'image/jpeg'), false);
+  progressive.fill(0);
+  malformed.fill(0);
+});
+
 test('does not accept image bytes under a different media type', () => {
   const png = createSyntheticMrzPng();
   assert.equal(hasValidImageContainer(png, 'image/jpeg'), false);
