@@ -303,13 +303,34 @@ test('customer-delegated DII runtime starts without DII or customer metadata dat
   const providerPath = join(directory, 'provider.mjs');
   await writeFile(providerPath, `
     export async function createCustomerIdentityProvider() {
+      const identities = new Map([['customer-subject-1', {
+        subject: 'customer-subject-1',
+        email: 'database-free@example.test',
+        displayName: 'Database-Free Customer',
+        status: 'active',
+      }]]);
+      const sessions = new Map();
       return {
         contractVersion: '2.0.0',
-        async authenticate() { return null; },
-        async verifySession() { return null; },
-        async revokeSession() { return true; },
-        async getIdentity() { return null; },
-        async updateProfile() { return null; },
+        async authenticate(credentials) {
+          if (credentials.email !== 'database-free@example.test' ||
+              credentials.password !== 'customer-owned-password') return null;
+          const sessionToken = 'customer-session-token-'.padEnd(48, 'x');
+          const authTime = new Date().toISOString();
+          const expiresAt = new Date(Date.now() + 600000).toISOString();
+          sessions.set(sessionToken, { subject: 'customer-subject-1', authTime, expiresAt });
+          return { subject: 'customer-subject-1', sessionToken, authTime, expiresAt };
+        },
+        async verifySession(token) { return sessions.get(token) ?? null; },
+        async revokeSession(token) { return sessions.delete(token); },
+        async getIdentity(subject) { return identities.get(subject) ?? null; },
+        async updateProfile(subject, patch) {
+          const identity = identities.get(subject);
+          if (!identity) return null;
+          const updated = { ...identity, ...patch };
+          identities.set(subject, updated);
+          return updated;
+        },
         async healthCheck() { return true; },
       };
     }
@@ -360,4 +381,43 @@ test('customer-delegated DII runtime starts without DII or customer metadata dat
   }
   assert.equal(ready, true, 'customer-delegated database-free DII failed readiness: ' + stderr);
   assert.equal(child.exitCode, null, 'customer-delegated database-free DII exited unexpectedly: ' + stderr);
+
+  const login = await fetch(base + '/v1/sessions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: 'database-free@example.test',
+      password: 'customer-owned-password',
+    }),
+  });
+  assert.equal(login.status, 201, 'database-free delegated login failed: ' + await login.text());
+  const authenticated = await login.json();
+  assert.equal(authenticated.identity.email, 'database-free@example.test');
+  assert.equal(authenticated.session.token, 'customer-session-token-'.padEnd(48, 'x'));
+
+  const headers = {
+    authorization: 'Bearer ' + authenticated.session.token,
+    'content-type': 'application/json',
+  };
+  const currentIdentity = await fetch(base + '/v1/identities/me', { headers });
+  assert.equal(currentIdentity.status, 200);
+  assert.equal((await currentIdentity.json()).identity.displayName, 'Database-Free Customer');
+
+  const profileUpdate = await fetch(base + '/v1/identities/me', {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ displayName: 'Updated Without DII Database' }),
+  });
+  assert.equal(profileUpdate.status, 200);
+  assert.equal((await profileUpdate.json()).identity.displayName, 'Updated Without DII Database');
+
+  const logout = await fetch(base + '/v1/sessions/current', {
+    method: 'DELETE',
+    headers,
+  });
+  assert.equal(logout.status, 204);
+
+  const rejectedAfterLogout = await fetch(base + '/v1/identities/me', { headers });
+  assert.equal(rejectedAfterLogout.status, 401,
+    'customer-owned session revocation must take effect without a DII database');
 });
