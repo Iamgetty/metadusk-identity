@@ -74,9 +74,9 @@ function validatePng(data: Buffer): boolean {
       break;
     } else {
       if (seenData) endedData = true;
-      // Reject unknown critical chunks; ancillary chunks are tolerated only before IDAT.
+      // Ignore unknown ancillary chunks on either side of IDAT, but never
+      // allow another IDAT chunk after the contiguous image-data sequence.
       if ((typeBytes[0]! & 0x20) === 0) return false;
-      if (seenData) return false;
     }
     if (type !== 'IDAT' && seenData) endedData = true;
     offset += length + 12;
