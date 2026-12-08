@@ -120,12 +120,46 @@ test('email verification cannot activate a suspended identity', async () => {
 });
 
 
+test('password reset rejects reusing the existing password before changing credentials', async () => {
+  const previousPassword = 'a sufficiently long previous password';
+  const previousPasswordHash = await hashPassword(previousPassword);
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes('SELECT t.identity_id')) {
+        return { rows: [{ identity_id: 'mdi_test_identity', password_hash: previousPasswordHash }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+
+  await assert.rejects(
+    service.completePasswordReset('r'.repeat(43), previousPassword),
+    error => error.code === 'PASSWORD_REUSE' && error.status === 409,
+  );
+  assert.equal(calls.some(sql => sql.startsWith('UPDATE identities')), false);
+  assert.equal(calls.at(-1), 'ROLLBACK');
+});
+
 test('password reset revokes refresh-token families as well as sessions and access tokens', async () => {
   const calls = [];
   const client = {
     async query(sql, values) {
       calls.push({ sql, values });
-      if (sql.includes('SELECT t.identity_id')) return { rows: [{ identity_id: 'mdi_test_identity' }], rowCount: 1 };
+      if (sql.includes('SELECT t.identity_id')) return { rows: [{ identity_id: 'mdi_test_identity', password_hash: await hashPassword('an older distinct password') }], rowCount: 1 };
       if (sql.startsWith('UPDATE identities')) return { rows: [{ id: 'mdi_test_identity' }], rowCount: 1 };
       return { rows: [], rowCount: 1 };
     },
