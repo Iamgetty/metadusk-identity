@@ -215,7 +215,7 @@ test('rejects indexed PNG pixels outside PLTE for every supported packed bit dep
 });
 
 test('enforces the indexed PNG palette-size limit for each packed bit depth', () => {
-  for (const bitDepth of [1, 2, 4]) {
+  for (const bitDepth of [1, 2, 4, 8]) {
     const maximum = 2 ** bitDepth;
     const valid = createIndexedPng(0, bitDepth, maximum);
     const oversized = createIndexedPng(0, bitDepth, maximum + 1);
