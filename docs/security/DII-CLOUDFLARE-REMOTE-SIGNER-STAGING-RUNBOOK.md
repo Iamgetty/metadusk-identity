@@ -4,7 +4,7 @@ Status: procedure only. This document does not mean credentials have been genera
 
 ## Scope and safety
 
-This runbook configures only the existing non-production DII runtime and the existing `metadusk-identity` Cloudflare Worker. It does not authorize production changes, Worker code deployment, routing changes, database changes, or IAM changes.
+This runbook configures only the non-production DII runtime and the dedicated `metadusk-dii-signer` Cloudflare Worker defined by `apps/identity-core/wrangler.dii-signer.toml`. The dedicated Worker has no MTS binding, route, or backend proxy. Do not use the shared `metadusk-identity` Worker for DII signing. This runbook does not authorize production changes, database changes, or IAM changes.
 
 Keep the currently working local staging signer in place until the remote signer has passed an authenticated health check and a complete DII token-signing/verification round trip. Do not remove or overwrite the local key as part of provisioning.
 
@@ -19,7 +19,7 @@ The Worker accepts two secret-text bindings:
 
 The DII backend requires:
 
-- `IDENTITY_SIGNER_URL`: HTTPS Worker origin only, with no path, query, fragment, username, or password. For the current non-production Worker this origin is `https://metadusk-identity.metadusk.workers.dev`.
+- `IDENTITY_SIGNER_URL`: HTTPS Worker origin only, with no path, query, fragment, username, or password. Set this to the actual `metadusk-dii-signer` workers.dev URL shown by Cloudflare after the dedicated Worker is deployed. Do not substitute the shared `metadusk-identity` Worker URL.
 - `IDENTITY_SIGNER_SHARED_SECRET`: exactly the same value as the Worker shared-secret binding.
 - `IDENTITY_SIGNING_PUBLIC_KEYS_JSON`: public-key-only JSON matching the Worker key IDs and public JWKs.
 
@@ -80,8 +80,8 @@ Use a unique, immutable `kid` for each key. The active key must be present in th
 
 1. Generate a fresh Ed25519 key pair and a separate cryptographically random shared secret in an approved secret-management environment. Do not use a key or secret previously printed, pasted, or otherwise exposed.
 2. Validate that the public JWK and private JWK have matching `x` values, correct Ed25519 metadata, canonical base64url encoding, and the same `kid`.
-3. Install `MDI_SIGNING_KEYS_JSON` and `MDI_SIGNER_SHARED_SECRET` as Cloudflare Worker secret bindings for the existing non-production Worker. Do not change its script, VPC bindings, routes, or deployment version as part of this step.
-4. Install the same shared secret and public-only key JSON in the DII staging runtime's approved secret source. Keep file-based environment material owner-only (root-owned, mode 0600 or stricter) and do not put private JWK material on the DII backend.
+3. Deploy only the dedicated DII signer using `npx wrangler deploy --config apps/identity-core/wrangler.dii-signer.toml` from the repository root. Then install `MDI_SIGNING_KEYS_JSON` and `MDI_SIGNER_SHARED_SECRET` as secret bindings on `metadusk-dii-signer` only. Do not modify or deploy the shared `metadusk-identity` Worker; do not add MTS bindings or routes.
+4. Install the dedicated signer's shared secret and public-only key JSON in the DII staging runtime's approved secret source. Keep file-based environment material owner-only (root-owned, mode 0600 or stricter) and do not put private JWK material on the DII backend.
 5. Set `IDENTITY_SIGNER_URL` to the Worker origin above. Preserve the local signer configuration as a documented rollback path; do not silently fall back to local signing if the remote signer is configured but unhealthy.
 6. Restart only the DII staging service during an approved maintenance window, after checking the exact compose/service target and rollback command. Do not restart MTS or change the shared Worker.
 7. From the DII runtime, call the signer's authenticated `GET /internal/signing/v1/health`. It must return `status: ready`, the exact active `kid`, and the expected key-ID list. An unauthenticated request must remain HTTP 401.
@@ -100,7 +100,7 @@ Use a unique, immutable `kid` for each key. The active key must be present in th
 At the last non-production inspection:
 
 - The Worker signer route was reachable and rejected unauthenticated requests with HTTP 401.
-- The Worker had no `MDI_SIGNING_KEYS_JSON` or `MDI_SIGNER_SHARED_SECRET` secret bindings.
+- The shared `metadusk-identity` Worker previously received these secret names, but those bindings are not the DII signer deployment. The dedicated `metadusk-dii-signer` Worker must be provisioned independently.
 - The DII staging container still used its local staging signing-key provider and private-key file.
 - No remote signing round trip had been completed.
 
