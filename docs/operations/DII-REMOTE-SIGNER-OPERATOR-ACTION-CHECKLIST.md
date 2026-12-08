@@ -1,11 +1,11 @@
 # DII remote signer — operator action checklist
 
-**Scope:** existing DII non-production Worker and DII staging container only.  
-**Do not:** touch TradeMate resources, MTS containers/configuration, Worker routes/VPC bindings, production, or the local staging private-key file.
+**Scope:** DII remote-signing code and DII staging runtime only. The Cloudflare Worker `metadusk-identity` is shared by DII and MTS.  
+**Do not:** change MTS resources/configuration, Worker routes/VPC bindings, production, or the local staging private-key file. Do not activate or deploy a Worker version as part of this procedure; a Worker release would affect the shared Worker.
 
 ## What this enables
 
-The code change in PR #162 adds the missing runtime selector `builtin:cloudflare-remote`. The current DII staging service continues using its local signer until an operator completes the protected configuration steps below and a separate staging restart is authorized.
+The code change in PR #162 adds the missing runtime selector `builtin:cloudflare-remote`. The current DII staging service continues using its local signer until an operator completes the protected configuration steps below and a separate DII-only staging change is authorized. The Worker secrets have been saved in Cloudflare, but the versions containing those secret bindings are not active; the active Worker version has not been qualified for remote signing. Do not treat saved secrets or green CI as a live signer health check.
 
 ## 1. Generate fresh credentials in a trusted environment
 
