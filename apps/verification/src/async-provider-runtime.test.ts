@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { computeSmileIdPartnerApprovalConfigDigest, loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 
 const sandbox = { partnerId: 'partner-test', apiKey: 'sandbox-test-secret', environment: 'sandbox' as const };
@@ -24,7 +24,7 @@ const tenantConfig = {
   },
 };
 
-function withConfig(callback: (env: NodeJS.ProcessEnv) => void): void {
+function withConfig(callback: (env: NodeJS.ProcessEnv, directory: string) => void): void {
   const directory = mkdtempSync(join(tmpdir(), 'mts-async-runtime-'));
   try {
     const adapterPath = join(directory, 'adapter.json');
@@ -37,11 +37,33 @@ function withConfig(callback: (env: NodeJS.ProcessEnv) => void): void {
       METADUSK_ASYNC_ADAPTER_CONFIG_FILE: adapterPath,
       METADUSK_TENANT_CALLBACKS_FILE: tenantPath,
       METADUSK_CALLBACK_BASE_URL: 'https://mts.example.com',
-    });
+    }, directory);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+test('approval digest is stable across object-key order and array ordering', () => {
+  const digest = computeSmileIdPartnerApprovalConfigDigest(adapterConfig);
+  assert.equal(digest, computeSmileIdPartnerApprovalConfigDigest({
+    ...adapterConfig,
+    countryCodes: ['NG'],
+    imageTypeIds: { government_id_front: 0 },
+  }));
+  assert.match(digest, /^[a-f0-9]{64}$/);
+});
+
+test('approval digest changes when any approved routing or evidence mapping changes', () => {
+  const digest = computeSmileIdPartnerApprovalConfigDigest(adapterConfig);
+  for (const changed of [
+    { ...adapterConfig, countryCodes: ['NG', 'KE'] },
+    { ...adapterConfig, jobType: 2 as const },
+    { ...adapterConfig, imageTypeIds: { government_id_front: 0, selfie: 2 } },
+    { ...adapterConfig, assuranceLevels: ['enhanced'] },
+  ]) {
+    assert.notEqual(computeSmileIdPartnerApprovalConfigDigest(changed), digest);
+  }
+});
 
 test('loads tenant-bound sandbox async composition but never enables its provider adapter', () => {
   withConfig(env => {
@@ -81,9 +103,7 @@ test('passes protected adapter and tenant settings into the authenticated servic
 
 test('does not activate or compose a provider without the complete trusted configuration', () => {
   assert.equal(loadAsyncProviderRuntimeFromEnv({}, sandbox), undefined);
-  assert.throws(() => loadAsyncProviderRuntimeFromEnv({
-    METADUSK_ASYNC_ADAPTER_CONFIG_FILE: '/tmp/adapter.json',
-  }, sandbox));
+  assert.throws(() => loadAsyncProviderRuntimeFromEnv({ METADUSK_ASYNC_ADAPTER_CONFIG_FILE: '/tmp/adapter.json' }, sandbox));
   assert.throws(() => loadAsyncProviderRuntimeFromEnv({
     METADUSK_ASYNC_ADAPTER_CONFIG_FILE: '/tmp/adapter.json',
     METADUSK_TENANT_CALLBACKS_FILE: '/tmp/tenants.json',
@@ -92,12 +112,7 @@ test('does not activate or compose a provider without the complete trusted confi
 });
 
 test('rejects non-HTTPS MTS callback origins', () => {
-  withConfig(env => {
-    assert.throws(() => loadAsyncProviderRuntimeFromEnv({
-      ...env,
-      METADUSK_CALLBACK_BASE_URL: 'http://mts.example.com',
-    }, sandbox));
-  });
+  withConfig(env => assert.throws(() => loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_CALLBACK_BASE_URL: 'http://mts.example.com' }, sandbox)));
 });
 
 test('rejects world-readable protected tenant configuration', () => {
@@ -119,71 +134,70 @@ test('rejects unknown adapter configuration keys and unapproved job types', () =
   });
 });
 
-
 test('keeps async adapter disabled unless an explicit sandbox enable flag is set', () => {
-  withConfig(env => {
-    const runtime = loadAsyncProviderRuntimeFromEnv(env, sandbox);
-    assert.equal(runtime?.providerAdapters[0]?.status, 'disabled');
-  });
+  withConfig(env => assert.equal(loadAsyncProviderRuntimeFromEnv(env, sandbox)?.providerAdapters[0]?.status, 'disabled'));
 });
 
 test('requires complete current partner-admin evidence before enabling the async adapter', () => {
-  withConfig(env => {
-    assert.throws(() => loadAsyncProviderRuntimeFromEnv({
-      ...env,
-      METADUSK_ASYNC_ADAPTER_ENABLED: 'true',
-    }, sandbox));
-  });
+  withConfig(env => assert.throws(() => loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_ASYNC_ADAPTER_ENABLED: 'true' }, sandbox)));
 });
 
-test('enables only with explicit flag and current partner-admin evidence', () => {
+test('enables only with current partner-admin evidence bound to the exact config digest', () => {
   withConfig(env => {
     const path = env.METADUSK_ASYNC_ADAPTER_CONFIG_FILE!;
-    writeFileSync(path, JSON.stringify({
-      ...adapterConfig,
+    const approval = {
       partnerActivationConfirmed: true,
       partnerEvidenceRef: 'partner-ticket-2026-12',
       partnerConfirmedAt: new Date().toISOString(),
       partnerConfirmedBy: 'partner_admin',
-    }), { mode: 0o600 });
+      partnerEvidenceConfigSha256: computeSmileIdPartnerApprovalConfigDigest(adapterConfig),
+    };
+    writeFileSync(path, JSON.stringify({ ...adapterConfig, ...approval }), { mode: 0o600 });
     chmodSync(path, 0o600);
-    const runtime = loadAsyncProviderRuntimeFromEnv({
-      ...env,
-      METADUSK_ASYNC_ADAPTER_ENABLED: 'true',
-    }, sandbox);
+    const runtime = loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_ASYNC_ADAPTER_ENABLED: 'true' }, sandbox);
     assert.equal(runtime?.providerAdapters[0]?.status, 'enabled');
+  });
+});
+
+test('rejects approval evidence copied onto a changed country or image mapping', () => {
+  withConfig(env => {
+    const path = env.METADUSK_ASYNC_ADAPTER_CONFIG_FILE!;
+    const approval = {
+      partnerActivationConfirmed: true,
+      partnerEvidenceRef: 'partner-ticket-2026-12',
+      partnerConfirmedAt: new Date().toISOString(),
+      partnerConfirmedBy: 'partner_admin',
+      partnerEvidenceConfigSha256: computeSmileIdPartnerApprovalConfigDigest(adapterConfig),
+    };
+    for (const changed of [
+      { ...adapterConfig, countryCodes: ['NG', 'KE'] },
+      { ...adapterConfig, imageTypeIds: { government_id_front: 0, selfie: 2 } },
+      { ...adapterConfig, jobType: 2 as const },
+    ]) {
+      writeFileSync(path, JSON.stringify({ ...changed, ...approval }), { mode: 0o600 });
+      chmodSync(path, 0o600);
+      assert.throws(() => loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_ASYNC_ADAPTER_ENABLED: 'true' }, sandbox));
+    }
   });
 });
 
 test('rejects stale, future-dated and noncanonical partner evidence when activation is requested', () => {
   withConfig(env => {
-    const path = env.METADUSK_ASYNC_ADAPTER_CONFIG_FILE!;
-    const evidence = {
+    const approval = {
       partnerActivationConfirmed: true,
       partnerEvidenceRef: 'partner-ticket-2026-12',
-      partnerConfirmedAt: '2026-12-04T10:00:00.000Z',
       partnerConfirmedBy: 'partner_admin',
+      partnerEvidenceConfigSha256: computeSmileIdPartnerApprovalConfigDigest(adapterConfig),
     };
-    for (const partnerConfirmedAt of [
-      '2024-01-01T00:00:00.000Z',
-      '2099-01-01T00:00:00.000Z',
-      '2026-12-04',
-    ]) {
-      writeFileSync(path, JSON.stringify({ ...adapterConfig, ...evidence, partnerConfirmedAt }), { mode: 0o600 });
+    const path = env.METADUSK_ASYNC_ADAPTER_CONFIG_FILE!;
+    for (const partnerConfirmedAt of ['2024-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2026-12-04']) {
+      writeFileSync(path, JSON.stringify({ ...adapterConfig, ...approval, partnerConfirmedAt }), { mode: 0o600 });
       chmodSync(path, 0o600);
-      assert.throws(() => loadAsyncProviderRuntimeFromEnv({
-        ...env,
-        METADUSK_ASYNC_ADAPTER_ENABLED: 'true',
-      }, sandbox));
+      assert.throws(() => loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_ASYNC_ADAPTER_ENABLED: 'true' }, sandbox));
     }
   });
 });
 
 test('rejects invalid async activation flag values', () => {
-  withConfig(env => {
-    assert.throws(() => loadAsyncProviderRuntimeFromEnv({
-      ...env,
-      METADUSK_ASYNC_ADAPTER_ENABLED: 'yes',
-    }, sandbox));
-  });
+  withConfig(env => assert.throws(() => loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_ASYNC_ADAPTER_ENABLED: 'yes' }, sandbox)));
 });
