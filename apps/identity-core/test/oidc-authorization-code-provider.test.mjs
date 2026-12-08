@@ -13,8 +13,9 @@ function fixture(audience, azp) {
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
   const state = new Map();
   const calls = [];
+  let savedNonce = null;
   const stateStore = {
-    async saveOidcLoginState(key, record) { state.set(key, record); },
+    async saveOidcLoginState(key, record) { savedNonce = record.nonce; state.set(key, record); },
     async consumeOidcLoginState(key) { const value = state.get(key); state.delete(key); return value ?? null; },
     async saveOidcIdentity(subject, record) { calls.push(['identity', subject, record]); },
     async saveOidcSession(key, record, expiresAt) { calls.push(['session', key, record, expiresAt]); },
@@ -40,8 +41,7 @@ function fixture(audience, azp) {
     }
     if (String(url) === issuer + '/jwks') return { ok: true, json: async () => ({ keys: [jwk] }) };
     if (String(url) === issuer + '/token') {
-      const stateRecord = [...state.values()][0];
-      claims.nonce = stateRecord.nonce;
+      claims.nonce = savedNonce;
       const header = b64({ alg: 'RS256', kid: 'test-key', typ: 'JWT' });
       const payload = b64(claims);
       const input = header + '.' + payload;
