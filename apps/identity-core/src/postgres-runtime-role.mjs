@@ -13,6 +13,18 @@ export async function assertLeastPrivilegeRuntimeRole(pool) {
       r.rolcreaterole AS can_create_role,
       (r.oid = d.datdba) AS owns_database,
       EXISTS (
+        SELECT 1 FROM pg_namespace n
+        WHERE n.nspname = 'public' AND n.nspowner = r.oid
+      ) AS owns_public_schema,
+      COALESCE(has_schema_privilege(current_user, 'public', 'CREATE'), false) AS can_create_schema,
+      EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relowner = r.oid
+          AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+      ) AS owns_public_objects,
+      EXISTS (
         SELECT 1 FROM pg_roles p
         WHERE p.rolname = 'pg_read_all_data'
           AND pg_has_role(current_user, p.oid, 'MEMBER')
@@ -41,6 +53,9 @@ export async function assertLeastPrivilegeRuntimeRole(pool) {
     role.can_create_database,
     role.can_create_role,
     role.owns_database,
+    role.owns_public_schema,
+    role.can_create_schema,
+    role.owns_public_objects,
     role.has_pg_read_all_data,
     role.has_pg_write_all_data,
   ].some(Boolean);
