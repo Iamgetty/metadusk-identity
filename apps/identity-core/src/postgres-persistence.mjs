@@ -26,15 +26,22 @@ export function postgresTlsConfiguration(connectionString, env = process.env) {
   const isolatedStaging = env.NODE_ENV === 'staging' &&
     env.IDENTITY_POSTGRES_SSL === 'false' &&
     parsed.hostname === 'identity-db';
-  return local || isolatedStaging ? false : { rejectUnauthorized: true };
+  if (local || isolatedStaging) return false;
+
+  const ca = env.IDENTITY_POSTGRES_SSL_CA;
+  if (ca !== undefined && (typeof ca !== 'string' || !ca.includes('-----BEGIN CERTIFICATE-----') ||
+      !ca.includes('-----END CERTIFICATE-----'))) {
+    throw new Error('IDENTITY_POSTGRES_SSL_CA must contain a PEM-encoded CA certificate.');
+  }
+  return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
 }
 
-export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10}={}) {
+export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10,env=process.env}={}) {
   if (typeof connectionString !== 'string' || !connectionString) throw new Error('DATABASE_URL is required for PostgreSQL persistence.');
   const { Pool } = await import('pg');
   return new Pool({
     connectionString, max, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000,
-    ssl: postgresTlsConfiguration(connectionString),
+    ssl: postgresTlsConfiguration(connectionString, env),
   });
 }
 export async function verifyPostgres(pool){const{rows}=await pool.query("SELECT current_database() AS database,current_user AS role,current_setting('server_version') AS version");return rows[0]}

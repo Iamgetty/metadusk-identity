@@ -6,14 +6,14 @@ This guide describes a Linux/systemd **staging** installation of the headless id
 
 - Linux with systemd.
 - Node.js 24 or later.
-- A customer-owned identity provider module.
+- Exactly one customer authentication integration: a delegated customer identity provider, or an optional customer-database authentication adapter.
 - A customer-owned durable metadata store implementing contract 1.1.0.
 - A managed Ed25519 signing-key provider (KMS/HSM or approved remote signer).
 - A distributed account-security rate limiter.
 - TLS termination at an approved reverse proxy or load balancer.
 - Customer-owned backups, recovery procedures and monitoring for the identity and metadata systems.
 
-Metadusk Identity does not provision or own customer credential storage. In delegated mode, set `IDENTITY_PERSISTENCE=memory`: customer identity/session and metadata providers remain the durable systems of record. PostgreSQL is an optional development adapter and is not needed for this profile.
+Metadusk Identity does not provision or own customer credential storage. DII supports database-free delegated mode and an optional customer-database authentication mode. In delegated mode, the customer's provider owns identity/session authority. In customer-database mode, the customer may explicitly configure its own database through `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE`; the customer remains owner of that database and its records. In both modes, set `IDENTITY_PERSISTENCE=memory` so DII does not use a Metadusk-owned identity database. The optional PostgreSQL driver is only needed by a PostgreSQL customer adapter; it does not create or require a Metadusk database.
 
 ## Install a staging instance
 
@@ -23,8 +23,8 @@ Metadusk Identity does not provision or own customer credential storage. In dele
 4. Install the reviewed source under `/opt/metadusk-identity`, owned by root and readable but not writable by the service account. Create the directories with `sudo install -d -o root -g metadusk-identity -m 0750 /opt/metadusk-identity` and `sudo install -d -o metadusk-identity -g metadusk-identity -m 0750 /var/lib/metadusk-identity` before copying the artifact.
 5. Create `/etc/metadusk-identity` with `sudo install -d -o root -g metadusk-identity -m 0750 /etc/metadusk-identity`.
 6. Copy `deploy/identity.env.example` to `/etc/metadusk-identity/identity.env`. Replace all example values. Set file ownership to `root:metadusk-identity` and mode `0640`.
-7. Install the four trusted provider modules at the absolute paths configured in the environment file. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
-8. From `/opt/metadusk-identity/apps/identity-core`, install the delegated-profile runtime set with `npm ci --omit=optional --omit=dev --no-audit --no-fund`. This profile has no required third-party runtime packages; the PostgreSQL driver is optional and is deliberately omitted. Do not run database migrations for this profile.
+7. Install the trusted provider modules at the absolute paths configured in the environment file. Configure exactly one authentication module: the delegated customer provider or the optional customer-database adapter. Also install the metadata, signing-key and distributed rate-limit modules. They must be readable by the service account and not group-writable or world-writable, and stored beneath non-writable directories. Keep secrets out of module source and load them from an approved secret manager or protected runtime environment.
+8. From `/opt/metadusk-identity/apps/identity-core`, install the runtime set with `npm ci --omit=dev --no-audit --no-fund`. For a database-free delegated deployment, the optional PostgreSQL driver may be omitted with `--omit=optional`. For a customer-owned PostgreSQL adapter, include the optional `pg` dependency. DII's own persistence remains `memory`; do not run Metadusk database migrations for either customer-owned mode.
 9. Run the self-hosted preflight as the service account with the same environment variables systemd will load:
    `node scripts/self-hosted-preflight.mjs`.
 10. Install `deploy/systemd/metadusk-identity.service` as `/etc/systemd/system/metadusk-identity.service`.
@@ -42,9 +42,9 @@ The environment template uses these settings:
 - `PORT=8788`: local HTTP listener.
 - `IDENTITY_ISSUER`: canonical HTTPS issuer URL exposed to clients.
 - `IDENTITY_TOKEN_AUDIENCES`: comma-separated, explicitly approved token audiences.
-- `IDENTITY_PERSISTENCE=memory`: delegated customer providers own identity/session and metadata persistence.
+- `IDENTITY_PERSISTENCE=memory`: DII does not use a Metadusk-owned identity database. In delegated mode, the customer provider owns identity/session state; in optional customer-database mode, the configured customer adapter uses the customer's own database.
 - `IDENTITY_CUSTOMER_TENANT_ID`: same tenant identifier for identity and metadata providers.
-- `IDENTITY_CUSTOMER_PROVIDER_MODULE`: absolute path to customer identity/session adapter.
+- Exactly one of `IDENTITY_CUSTOMER_PROVIDER_MODULE` (delegated customer identity/session adapter) or `IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE` (optional customer-owned database authentication adapter). Do not configure both.
 - `IDENTITY_CUSTOMER_METADATA_STORE_MODULE`: absolute path to customer metadata/OAuth-state adapter.
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE`: absolute path to managed signing-key provider.
 - `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE`: absolute path to distributed rate-limit adapter.
@@ -58,11 +58,11 @@ Do not put passwords, client secrets, private keys, access tokens, reset tokens,
 - `GET /health/live` reports that the process and HTTP server are responding. It does not assert dependency health.
 - The HTTP server applies bounded defaults: 10-second header timeout, 30-second request timeout, 5-second keep-alive timeout, 1,000 requests per socket and 64 headers.
 - `GET /health/ready` requires every configured dependency health check to return exactly `true`.
-- The self-hosted profile requires health checks from the customer identity provider, customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
+- The self-hosted profile requires health checks from the selected customer authentication provider (delegated or customer-database), customer metadata store, managed signing-key provider and distributed rate limiter; startup fails if any adapter omits its required health-check method.
 - When the optional PostgreSQL development adapter is configured, readiness also runs `SELECT 1`.
 - Any false result, non-true result, or thrown dependency error returns HTTP 503. Do not expose dependency exception details in health responses.
 
-The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing the optional PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window, throttles repeated startup failures and disables core dumps.
+The service handles SIGTERM and SIGINT by stopping the HTTP listener before closing configured customer adapters and the optional development PostgreSQL pool. systemd uses SIGTERM and a 30-second stop window, throttles repeated startup failures and disables core dumps.
 
 ## Operations
 
@@ -134,43 +134,25 @@ The Compose profile also caps memory at 1 GiB, sets memory+swap equal to 1 GiB (
 - Configure AWS security groups, network ACLs, host firewall and outbound egress controls separately. The API requires outbound HTTPS to its configured issuer and customer providers; use a customer-managed egress proxy or maintained allowlist, not an invented static range. Keep inbound Node access loopback-only.
 
 
-## Metadusk first-party authority profile
+## Legacy first-party PostgreSQL profile — not the DII default
 
-Metadusk's own ecosystem uses `IDENTITY_AUTHORITY=metadusk`. In this mode, Metadusk Identity is the system of record for first-party accounts, password hashes, identity lifecycle, sessions, application registrations, organisation records and durable OAuth/OIDC state. The service uses its native PostgreSQL persistence implementation; it must not load customer identity or metadata adapters and must not silently fall back to in-memory persistence.
+**Status: legacy implementation profile; not an approved DII deployment requirement.**
 
-For isolated staging only, configure:
+Historical documentation and code contain an explicitly selected Metadusk-authority PostgreSQL profile. Its presence must not be interpreted as making a Metadusk-owned database mandatory or as replacing the supported database-free and optional customer-owned database modes.
 
-- `IDENTITY_AUTHORITY=metadusk`
-- `IDENTITY_PERSISTENCE=postgres`
-- `IDENTITY_AUTO_MIGRATE=true` (explicit staging-only migration opt-in)
-- `IDENTITY_SIGNING_KEY_PROVIDER_MODULE` for a managed Ed25519 signer
-- `IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE` for a distributed limiter
-- `IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true`
+The controlling DII architecture is:
+- DII operates without requiring a database.
+- A customer may optionally connect its own database through the supported customer adapter.
+- The customer remains owner of that database and its data.
+- Database-free/delegated provider mode remains supported.
+- No deployment may silently require or create a Metadusk-owned database.
 
-The signing and rate-limiter modules remain externally operated dependencies; no AWS, Cloudflare storage, or paid infrastructure is provisioned by this profile. PostgreSQL must be an already approved, dedicated Metadusk identity database with TLS, restricted network access, backups and tested restore. Do not reuse TradeMate databases or credentials.
+Do not use the legacy IDENTITY_AUTHORITY=metadusk / IDENTITY_PERSISTENCE=postgres profile for a new deployment or describe it as the default, required or production-qualified DII architecture. Its runtime paths, environment templates, PostgreSQL migrations, Docker profile and first-party account-security implementation remain in the repository pending a separate feature-by-feature compatibility review. Do not delete or activate them as part of documentation-only reconciliation.
 
-The existing first-party account service stores password hashes and session token digests in PostgreSQL. Native first-party MFA enrollment, encrypted authenticator-secret storage, recovery-token delivery and account-security workflows are not yet qualified by this profile. Until those capabilities are implemented and tested, do not claim first-party MFA/recovery readiness or expose this profile as a production identity service. The production startup gate remains in force.
+Any future proposal to retain, redesign or remove this legacy profile must demonstrate that it does not make a database mandatory for DII and must receive explicit architecture review. Production startup remains release-gated.
 
+## Legacy first-party PostgreSQL staging container — not an approved DII default
 
-### First-party account security dependencies
+The repository retains a separate Dockerfile.metadusk and docker-compose.metadusk.yml profile for historical first-party PostgreSQL staging. This profile is not the default DII deployment model and must not be used to infer that DII requires a Metadusk-owned database.
 
-Metadusk authority requires an approved email delivery adapter exporting `createEmailDeliveryProvider()` with `sendPasswordReset`, `sendEmailVerification` and `healthCheck` methods. It also requires `IDENTITY_MFA_ENCRYPTION_KEY`, a base64url-encoded 32-byte secret supplied at runtime from an approved secret manager. Never commit the key or include it in logs.
-
-The first-party account-security implementation stores only token digests, encrypts TOTP seeds with AES-256-GCM, expires enrollment and sign-in challenges, limits challenge attempts, and returns recovery codes only once. Password reset revokes active sessions. Email verification updates the first-party identity record. TOTP is currently supported; WebAuthn/passkeys are not yet implemented. The email adapter is an integration contract and must be connected to an approved Metadusk mail service before reset and verification flows are operational.
-
-
-## First-party Metadusk DII staging container
-
-The delegated customer-provider Compose profile above intentionally omits the optional PostgreSQL driver. Do not use it for Metadusk's first-party PostgreSQL-backed authority.
-
-For the first-party staging authority, use the separate `Dockerfile.metadusk` and `deploy/docker-compose.metadusk.yml` profile:
-
-1. Create `/var/lib/metadusk-identity` on the existing host, owned by UID/GID 1000 with mode `0700`; this is local disk on the already-approved non-production host, not a new AWS resource.
-2. Prepare `/etc/metadusk-identity/identity.env` from `deploy/identity-metadusk.env.example`. It contains non-secret staging settings only.
-3. The isolated `staging-bootstrap` container creates a dedicated random database password, MFA encryption key and Ed25519 staging signing key in that local directory. It runs without network access, emits no secret values, and refuses to run outside staging. The files are owner-only and persist across container restarts.
-4. The DII PostgreSQL container reads its password from the protected local file. The DII identity container reads the MFA and signing keys from the same read-only mount. The database and Mailpit services share only the private internal Docker network with DII. No DII, database or mail-catcher port is published on the host.
-5. From `apps/identity-core`, build with `docker compose -f deploy/docker-compose.metadusk.yml build`.
-6. Start the isolated staging service with `docker compose -f deploy/docker-compose.metadusk.yml up -d`.
-7. Confirm readiness with `docker compose -f deploy/docker-compose.metadusk.yml ps`, then run synthetic account, password-reset, email-verification and OIDC smoke tests. Mailpit is a local staging sink; it does not deliver real email.
-
-This profile includes the optional `pg` driver required by first-party DII, explicitly selects `IDENTITY_AUTHORITY=metadusk`, and runs only in staging. It publishes the service on host loopback, uses a read-only root filesystem, drops Linux capabilities, disables additional swap, and retains bounded CPU, memory, process and descriptor limits. It does not provision PostgreSQL, create cloud resources, configure production secrets or remove the production startup gate. Use only a dedicated approved DII database; never use TradeMate infrastructure.
+Do not build, start, provision or deploy this legacy profile as part of the unified PR. Its code, templates, migrations, local secret bootstrap and database service require a separate compatibility/security review against the DII database-free and optional customer-owned database contract. Retain the files unchanged until that review determines whether they should be adapted or retired.
