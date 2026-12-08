@@ -222,3 +222,31 @@ test('signed-in identities can list only their current OAuth consent grants',asy
  await f.oidc.revokeConsent(f.identity.id,f.app.application.clientId);
  assert.deepEqual(await f.oidc.listConsents(f.identity.id),[]);
 });
+
+test('durable refresh-token rotation rejects and revokes a family after the client token version changes',async()=>{
+ const f=await fixture();
+ const stored={tokenHash:null,familyId:'synthetic-refresh-family',identityId:f.identity.id,clientId:f.app.application.clientId,scopes:['openid','offline_access'],authTime:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+3600,clientVersion:1};
+ let revoked=false,expectedVersion=null,authorizationCode=null;
+ const stateStore={
+  async getConsent(){return ['openid','offline_access']},
+  async saveConsent(){},
+  async createAuthorizationCode(hash,record){authorizationCode=record},
+  async getAuthorizationCodeChallenge(){return authorizationCode?.codeChallenge??null},
+  async redeemAuthorizationCode(){const value=authorizationCode;authorizationCode=null;return value},
+  async createRefreshToken(record){stored.tokenHash=record.tokenHash},
+  async rotateRefreshToken(args){expectedVersion=args.expectedClientVersion;return{status:'rotated',familyId:stored.familyId,identityId:stored.identityId,clientId:stored.clientId,scopes:stored.scopes,authTime:stored.authTime,clientVersion:stored.clientVersion}},
+  async revokeRefreshToken(){revoked=true;return true},
+  async recordIssuedToken(){},
+  async isTokenRevoked(){return false},
+  async revokeToken(){},
+ };
+ const oidc=new OpenIdConnectServer({applicationRegistry:f.apps,identityService:f.identityService,signingKeys:f.keys,issuer:'https://identity.example.test',stateStore});
+ const request=await oidc.beginAuthorization({identityId:f.identity.id,authTime:new Date().toISOString(),clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],scope:'openid offline_access',state:randomBytes(16).toString('base64url'),nonce:randomBytes(16).toString('base64url'),codeChallenge:f.challenge,codeChallengeMethod:'S256'});
+ const code=new URL(request.redirect_url).searchParams.get('code');
+ const issued=await oidc.exchangeCode({code,clientId:f.app.application.clientId,redirectUri:f.app.application.redirectUris[0],codeVerifier:f.verifier});
+ assert.ok(issued.refresh_token);
+ await f.apps.updateScopes(f.app.application.clientId,'mdi_owner',['openid']);
+ await assert.rejects(oidc.exchangeRefreshToken({refreshToken:issued.refresh_token,clientId:f.app.application.clientId}),{code:'INVALID_GRANT'});
+ assert.equal(expectedVersion,2);
+ assert.equal(revoked,true);
+});
