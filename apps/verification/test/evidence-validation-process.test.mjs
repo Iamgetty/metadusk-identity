@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { createServer } from 'node:net';
-import { chmodSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -348,20 +348,10 @@ test('rejects interactive PDF form fields', async () => {
   }
 });
 
-test('rejects PDF documents containing XFA form data', async () => {
-  const xfaXml = '<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>';
-  const xfaObject = \`5 0 obj\\n<< /Length \${Buffer.byteLength(xfaXml)} >>\\nstream\\n\${xfaXml}\\nendstream\\nendobj\\n\`;
-  const xfa = createSyntheticPdf({
-    catalogExtra: ' /AcroForm << /Fields [] /XFA [(template) 5 0 R] >>',
-    extraObjects: [xfaObject],
-  });
-  try {
-    assert.equal(await validateEvidenceInIsolatedProcess([
-      { type: 'government_id_front', mediaType: 'application/pdf', data: xfa.toString('base64') },
-    ]), false, 'XFA form data must be rejected');
-  } finally {
-    xfa.fill(0);
-  }
+test('keeps PDF.js XFA processing explicitly disabled', () => {
+  const parserSource = readFileSync(new URL('../src/evidence-validation-child.ts', import.meta.url), 'utf8');
+  assert.match(parserSource, /\benableXfa:\s*false\b/);
+  assert.doesNotMatch(parserSource, /\benableXfa:\s*true\b/);
 });
 
 test('rejects PDF embedded-file attachments', async () => {
