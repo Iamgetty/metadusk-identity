@@ -22,8 +22,14 @@ Construct a separate backend JSON containing **only** `activeKid`, `kid`, and ea
 
 ## 2. Install the two Cloudflare Worker secrets
 
-In the Cloudflare dashboard:
-1. Open **Workers & Pages** and create/select the dedicated Worker `metadusk-dii-signer` (deployed from `apps/identity-core/wrangler.dii-signer.toml`).
+From the repository root, deploy only the dedicated Worker:
+
+```sh
+npx wrangler deploy --config apps/identity-core/wrangler.dii-signer.toml
+```
+
+Then in the Cloudflare dashboard:
+1. Open **Workers & Pages** and select `metadusk-dii-signer`.
 2. Open **Settings → Variables and Secrets**.
 3. Add/update these as **Secret**, not plaintext variables:
    - `MDI_SIGNING_KEYS_JSON` — full key JSON including the private JWK.
@@ -39,7 +45,7 @@ The existing Compose service reads `/etc/metadusk-identity/identity.env`. An aut
 Set:
 ```text
 IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:cloudflare-remote
-IDENTITY_SIGNER_URL=the dedicated `metadusk-dii-signer` workers.dev URL shown by Cloudflare after deployment
+IDENTITY_SIGNER_URL=<dedicated-metadusk-dii-signer-workers-dev-origin>
 IDENTITY_SIGNER_SHARED_SECRET=<same shared secret as Worker>
 IDENTITY_SIGNING_PUBLIC_KEYS_JSON=<public-only JWK JSON>
 ```
