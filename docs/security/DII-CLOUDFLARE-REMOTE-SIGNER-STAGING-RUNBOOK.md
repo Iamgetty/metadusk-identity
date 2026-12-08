@@ -105,3 +105,18 @@ At the last non-production inspection:
 - No remote signing round trip had been completed.
 
 Therefore remote signing remains **not configured** until the sequence above has been executed and the cryptographic round trip has passed.
+
+## Automated staging qualification
+
+After the Worker secret bindings and DII public-only signer configuration have been installed through the approved protected secret channels, run the qualification from the DII staging runtime:
+
+```sh
+cd apps/identity-core
+npm run conformance:signing:cloudflare
+```
+
+The runtime must set `NODE_ENV=staging`, `IDENTITY_REMOTE_SIGNING_QUALIFICATION=true`, `IDENTITY_ALLOW_CONFORMANCE_SIGNING=true`, and a reserved matching `IDENTITY_CONFORMANCE_TENANT_ID` / `IDENTITY_CONFORMANCE_SIGNING_KEY_NAMESPACE` pair. The signer URL, shared secret, public-only JWK set and issuer must come from protected runtime configuration; never put secret values in the command line or repository.
+
+The command performs an authenticated remote signer health check, signs a synthetic JWT through the Cloudflare Worker, verifies the returned signature locally, fetches the DII discovery document and live `/oauth2/jwks` response, compares the published key set with the configured public keys, independently verifies the JWT using the live JWKS, and confirms tampered signatures are rejected. It emits only a redacted pass/fail report and public key identifiers. It refuses production, non-staging, non-synthetic tenant namespaces, or missing explicit signing authorization.
+
+A successful command is the required remote signing round-trip and JWKS staging evidence. Unit tests with mocked fetch responses are not a substitute for this live qualification.
