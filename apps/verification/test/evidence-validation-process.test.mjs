@@ -364,6 +364,34 @@ test('rejects PDF embedded-file attachments', async () => {
   }
 });
 
+test('rejects PDF files with an out-of-range cross-reference offset', async () => {
+  const malformed = createSyntheticPdf();
+  const startXref = malformed.lastIndexOf(Buffer.from('startxref\\n'));
+  assert.ok(startXref >= 0);
+  const valueOffset = startXref + Buffer.byteLength('startxref\\n');
+  const valueEnd = malformed.indexOf(0x0a, valueOffset);
+  malformed.write('9999999999', valueOffset, valueEnd - valueOffset, 'ascii');
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: malformed.toString('base64') },
+    ]), false);
+  } finally {
+    malformed.fill(0);
+  }
+});
+
+test('rejects PDF files whose final EOF marker is truncated', async () => {
+  const valid = createSyntheticPdf();
+  const truncated = valid.subarray(0, valid.length - 3);
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: truncated.toString('base64') },
+    ]), false);
+  } finally {
+    valid.fill(0);
+  }
+});
+
 test('rejects arbitrary trailing payload after the PDF end marker', async () => {
   const polyglot = Buffer.concat([createSyntheticPdf(), Buffer.from('MZ executable payload')]);
   try {
