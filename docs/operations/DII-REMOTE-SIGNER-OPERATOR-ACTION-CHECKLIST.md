@@ -25,7 +25,7 @@ Construct a separate backend JSON containing **only** `activeKid`, `kid`, and ea
 From the repository root, use the repository's pinned Wrangler CLI version (`4.171.1`) and deploy only the dedicated Worker:
 
 ```sh
-npx wrangler deploy --config apps/identity-core/wrangler.dii-signer.toml
+npx --yes wrangler@4.171.1 deploy --config apps/identity-core/wrangler.dii-signer.toml
 ```
 
 Then in the Cloudflare dashboard:
