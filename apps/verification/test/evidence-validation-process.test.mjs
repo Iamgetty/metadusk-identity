@@ -366,9 +366,9 @@ test('rejects PDF embedded-file attachments', async () => {
 
 test('rejects PDF files with an out-of-range cross-reference offset', async () => {
   const malformed = createSyntheticPdf();
-  const startXref = malformed.lastIndexOf(Buffer.from('startxref\\n'));
+  const startXref = malformed.lastIndexOf(Buffer.from('startxref\n'));
   assert.ok(startXref >= 0);
-  const valueOffset = startXref + Buffer.byteLength('startxref\\n');
+  const valueOffset = startXref + Buffer.byteLength('startxref\n');
   const valueEnd = malformed.indexOf(0x0a, valueOffset);
   malformed.write('9999999999', valueOffset, valueEnd - valueOffset, 'ascii');
   try {
