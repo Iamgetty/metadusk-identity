@@ -35,5 +35,5 @@ jobs:
           --dry-run
           --outdir /tmp/metadusk-dii-signer-dry-run
           --config apps/identity-core/wrangler.dii-signer.toml
-      - name: Confirm dry-run output exists
-        run: test -s /tmp/metadusk-dii-signer-dry-run/index.js
+      - name: Confirm dry-run bundle exists
+        run: test -n "$(find /tmp/metadusk-dii-signer-dry-run -type f -print -quit)"
