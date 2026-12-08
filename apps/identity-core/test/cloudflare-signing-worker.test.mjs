@@ -121,12 +121,12 @@ test('Cloudflare signer retains previous public keys during rotation but signs o
 test('Cloudflare signer rejects non-canonical Ed25519 JWK coordinates before use', () => {
   const { env } = fixture();
   const config = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
-  config.keys[0].publicJwk.x = 'A'.repeat(43);
+  config.keys[0].publicJwk.x = 'A'.repeat(42) + 'B';
   const invalidPublic = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(config) };
   assert.equal(keyConfiguration(invalidPublic), null);
 
   const privateConfig = JSON.parse(env.MDI_SIGNING_KEYS_JSON);
-  privateConfig.keys[0].privateJwk.d = 'A'.repeat(43);
+  privateConfig.keys[0].privateJwk.d = 'A'.repeat(42) + 'B';
   const invalidPrivate = { ...env, MDI_SIGNING_KEYS_JSON: JSON.stringify(privateConfig) };
   assert.equal(keyConfiguration(invalidPrivate), null);
 });
