@@ -79,7 +79,9 @@ async function loadCustomerDatabaseAuthenticationServices() {
 async function loadCustomerMetadataRegistries(customerServices) {
   const modulePath = process.env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE;
   if (!modulePath) {
-    if (customerServices) throw new Error('Customer authentication mode requires IDENTITY_CUSTOMER_METADATA_STORE_MODULE; in-memory metadata fallback is not permitted.');
+    // Customer identity, credentials and sessions remain owned by the customer provider.
+    // DII metadata persistence is optional; registries fall back to process-local memory
+    // when an integrator does not configure a metadata store.
     return null;
   }
   const tenantId = process.env.IDENTITY_CUSTOMER_TENANT_ID;
@@ -148,11 +150,16 @@ async function loadSigningKeyStore({ ephemeralPreview = false } = {}) {
     if (process.env.IDENTITY_AUTHORITY === 'metadusk') throw new Error('Metadusk authority requires a managed Ed25519 signing-key provider.');
     return new Ed25519SigningKeyStore();
   }
-  const loaded = modulePath === 'builtin:aws-kms'
-    ? await import('./aws-kms-signing-provider.mjs')
+  const builtinProvider = modulePath === 'builtin:aws-kms'
+    ? { path: './aws-kms-signing-provider.mjs', factoryName: 'createAwsKmsSigningKeyProvider' }
+    : modulePath === 'builtin:cloudflare-remote'
+      ? { path: './cloudflare-remote-signing-provider.mjs', factoryName: 'createCloudflareRemoteSigningKeyProvider' }
+      : null;
+  const loaded = builtinProvider
+    ? await import(builtinProvider.path)
     : await import(pathToFileURL(resolve(modulePath)).href);
-  const factory = modulePath === 'builtin:aws-kms'
-    ? loaded.createAwsKmsSigningKeyProvider
+  const factory = builtinProvider
+    ? loaded[builtinProvider.factoryName]
     : loaded.createSigningKeyProvider ?? loaded.default;
   if (typeof factory !== 'function') throw new Error('Signing-key provider module must export createSigningKeyProvider().');
   const provider = await factory({ env: process.env });
