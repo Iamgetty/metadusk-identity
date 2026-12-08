@@ -297,6 +297,34 @@ test('ephemeral Metadusk preview refuses production, PostgreSQL and configured d
 });
 
 
+test('staging customer authority refuses process-local identity and session fallback', async () => {
+  const child = spawn(process.execPath, ['src/index.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      NODE_ENV: 'staging',
+      IDENTITY_AUTHORITY: 'customer',
+      IDENTITY_PERSISTENCE: 'memory',
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
+      IDENTITY_CUSTOMER_PROVIDER_MODULE: '',
+      IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: '',
+      IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
+      IDENTITY_CUSTOMER_TENANT_ID: '',
+      DATABASE_URL: '',
+      IDENTITY_DATABASE_URL: '',
+      TRADEMATE_IDENTITY_DATABASE_URL: '',
+      IDENTITY_CUSTOMER_DATABASE_URL: '',
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const [code] = await once(child, 'exit');
+  assert.notEqual(code, 0);
+  assert.match(stderr, /Metadusk Identity startup failed \(STARTUP_FAILED\)/);
+});
+
 test('customer-delegated DII runtime starts without DII or customer metadata database configuration', async t => {
   const port = await unusedPort();
   const directory = await mkdtemp(join(tmpdir(), 'dii-db-free-customer-'));
@@ -339,7 +367,7 @@ test('customer-delegated DII runtime starts without DII or customer metadata dat
     cwd: new URL('..', import.meta.url),
     env: {
       ...process.env,
-      NODE_ENV: 'test',
+      NODE_ENV: 'staging',
       HOST: '127.0.0.1',
       PORT: String(port),
       IDENTITY_AUTHORITY: 'customer',
