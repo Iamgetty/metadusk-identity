@@ -142,7 +142,7 @@ test('customer PostgreSQL TLS safely loads a CA bundle from a root-controlled fi
   const file = join(directory, 'rds-ca.pem');
   const link = join(directory, 'rds-ca-link.pem');
   try {
-    writeFileSync(file, ca, { mode: 0o644 });
+    writeFileSync(file, ca, { mode: 0o444 });
     assert.deepEqual(postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: file }), {
       rejectUnauthorized: true, ca,
     });
@@ -152,7 +152,7 @@ test('customer PostgreSQL TLS safely loads a CA bundle from a root-controlled fi
     }), /Configure only one/);
     symlinkSync(file, link);
     assert.throws(() => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: link }), /Unable to safely read/);
-    chmodSync(file, 0o666);
+    chmodSync(file, 0o644);
     assert.throws(() => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: file }), /non-writable regular file/);
   } finally {
     rmSync(directory, { recursive: true, force: true });

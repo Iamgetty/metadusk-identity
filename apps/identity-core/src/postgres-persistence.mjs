@@ -30,7 +30,7 @@ function readPostgresCaFile(path) {
   try {
     descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
     const stat = fstatSync(descriptor);
-    if (!stat.isFile() || (stat.mode & 0o022) !== 0 || stat.size < 1 || stat.size > 1024 * 1024) {
+    if (!stat.isFile() || (stat.mode & 0o222) !== 0 || stat.size < 1 || stat.size > 1024 * 1024) {
       throw new Error('IDENTITY_POSTGRES_SSL_CA_FILE must be a non-writable regular file no larger than 1 MiB.');
     }
     const ca = readFileSync(descriptor, 'utf8');
