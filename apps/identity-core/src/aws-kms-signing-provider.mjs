@@ -66,7 +66,7 @@ async function loadAwsCredentials(env, fetchImpl) {
   if (!credentialResponse.ok) throw new Error('AWS instance role credentials are unavailable.');
   return credentialShape(await credentialResponse.json());
 }
-function createKmsRestClient({ region, env, fetchImpl }) {
+export function createKmsRestClient({ region, env, fetchImpl }) {
   let cachedCredentials = null;
   const webIdentityRoleArn = env.IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN || null;
   const webIdentityCredentials = webIdentityRoleArn
@@ -80,7 +80,17 @@ function createKmsRestClient({ region, env, fetchImpl }) {
     : null;
   const endpointSuffix = region.startsWith('cn-') ? 'amazonaws.com.cn' : 'amazonaws.com';
   const host = 'kms.' + region + '.' + endpointSuffix;
-  const endpoint = 'https://' + host + '/';
+  const directEndpoint = 'https://' + host + '/';
+  const proxyEndpoint = env.IDENTITY_KMS_API_PROXY_URL || null;
+  if (proxyEndpoint) {
+    const proxyUrl = new URL(proxyEndpoint);
+    if (proxyUrl.protocol !== 'http:' || proxyUrl.hostname !== 'dii-db-egress' ||
+        proxyUrl.port !== '8443' || proxyUrl.pathname !== '/kms' ||
+        proxyUrl.username || proxyUrl.password || proxyUrl.search || proxyUrl.hash) {
+      throw new TypeError('DII KMS API proxy must use the fixed internal egress endpoint.');
+    }
+  }
+  const endpoint = proxyEndpoint || directEndpoint;
   async function credentials() {
     if (!cachedCredentials || cachedCredentials.expiration - Date.now() < 60000) {
       cachedCredentials = webIdentityCredentials
@@ -121,8 +131,10 @@ function createKmsRestClient({ region, env, fetchImpl }) {
       const signature = hmac(kSigning, stringToSign, 'hex');
       headers.authorization = 'AWS4-HMAC-SHA256 Credential=' + creds.accessKeyId + '/' + scope +
         ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
+      const requestHeaders = { ...headers };
+      if (proxyEndpoint) delete requestHeaders.host;
       const response = await fetchImpl(endpoint, {
-        method: 'POST', headers, body, signal: AbortSignal.timeout(8000), redirect: 'error',
+        method: 'POST', headers: requestHeaders, body, signal: AbortSignal.timeout(8000), redirect: 'error',
       });
       const resultText = await response.text();
       if (!response.ok) throw new Error('AWS KMS ' + operation + ' request failed with HTTP ' + response.status + '.');
