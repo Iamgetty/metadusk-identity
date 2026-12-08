@@ -476,6 +476,29 @@ test('rejects PDF documents that exceed the extracted text-item budget', async (
   }
 });
 
+test('fails closed on recursively nested PDF Form XObjects', async () => {
+  const formStream = 'q /Loop Do Q';
+  const recursiveForm = `5 0 obj\\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Loop 5 0 R >> >> /Length ${Buffer.byteLength(formStream)} >>\\nstream\\n${formStream}\\nendstream\\nendobj\\n`;
+  const pathological = createSyntheticPdf({
+    pageResources: '/XObject << /Loop 5 0 R >>',
+    contentStream: 'q /Loop Do Q',
+    extraObjects: [recursiveForm],
+  });
+  let accepted = false;
+  try {
+    try {
+      accepted = await validateEvidenceInIsolatedProcess([
+        { type: 'government_id_front', mediaType: 'application/pdf', data: pathological.toString('base64') },
+      ]);
+    } catch (error) {
+      assert.ok(error instanceof EvidenceParserUnavailableError, 'parser failure must be the fail-closed error');
+    }
+    assert.equal(accepted, false, 'recursive Form XObject graphs must not be accepted');
+  } finally {
+    pathological.fill(0);
+  }
+});
+
 test('keeps the isolated PDF parser total under a seeded synthetic mutation corpus', async () => {
   const seed = 0x4d545334;
   const mutationCount = 16;
