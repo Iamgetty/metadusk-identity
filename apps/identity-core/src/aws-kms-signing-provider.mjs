@@ -218,3 +218,5 @@ export async function createAwsKmsSigningKeyProvider({ env = process.env, client
     async close() { if (closed) return; closed = true; if (typeof client.destroy === 'function') client.destroy(); },
   });
 }
+
+export const createSigningKeyProvider = createAwsKmsSigningKeyProvider;
