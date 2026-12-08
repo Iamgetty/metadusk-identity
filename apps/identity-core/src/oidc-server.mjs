@@ -135,7 +135,7 @@ export class OpenIdConnectServer {
     const replacement=randomBytes(32).toString('base64url'),now=this.now();
     let rotated;
     if(this.stateStore) {
-      rotated=await this.stateStore.rotateRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),newTokenHash:Buffer.from(digest(replacement),'hex'),expiresAt:now+this.refreshTtl,now,expectedClientId:clientId,requestedScopes:requested});
+      rotated=await this.stateStore.rotateRefreshToken({tokenHash:Buffer.from(digest(refreshToken),'hex'),newTokenHash:Buffer.from(digest(replacement),'hex'),expiresAt:now+this.refreshTtl,now,expectedClientId:clientId,expectedClientVersion:app.tokenVersion??1,requestedScopes:requested});
     } else {
       const key=digest(refreshToken),prior=this.#refreshTokens.get(key);
       if(!prior)rotated={status:'invalid'};
@@ -169,6 +169,10 @@ export class OpenIdConnectServer {
           }
         }
       }
+    }
+    if(this.stateStore&&rotated.status==='rotated'&&(rotated.clientVersion??1)!==(app.tokenVersion??1)) {
+      await this.stateStore.revokeRefreshToken(Buffer.from(digest(refreshToken),'hex'),clientId);
+      throw fail('Refresh token was invalidated by a client permission or credential change.','INVALID_GRANT');
     }
     if(rotated.status==='replay')throw fail('Refresh-token reuse was detected; the token family has been revoked.','INVALID_GRANT');
     if(rotated.status==='invalid_scope')throw fail('Refresh-token scopes cannot be expanded.','INVALID_SCOPE');
