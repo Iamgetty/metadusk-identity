@@ -23,7 +23,7 @@ services:
       IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: /app/adapters/trademate-customer-database-auth.mjs
       IDENTITY_CUSTOMER_METADATA_STORE_MODULE: /app/src/trademate-postgres-metadata-store.mjs
       IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /app/src/trademate-postgres-rate-limiter.mjs
-      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: builtin:aws-kms
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /app/src/aws-kms-signing-provider.mjs
       IDENTITY_KMS_STS_PROXY_URL: http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity
       IDENTITY_KMS_API_PROXY_URL: http://dii-db-egress:8443/kms
       IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN: arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole
