@@ -173,15 +173,21 @@ test('rejects PNG scanlines with an out-of-range filter byte', () => {
   png.fill(0);
 });
 
-function createIndexedPng(pixelIndex) {
+function createIndexedPng(pixelIndex, bitDepth = 1) {
+  const width = 9;
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(width, 0);
   header.writeUInt32BE(1, 4);
-  header[8] = 1;
+  header[8] = bitDepth;
   header[9] = 3;
   const palette = Buffer.from([0, 0, 0]);
-  const raw = Buffer.from([0, (pixelIndex & 1) << 7]);
+  const rowBytes = Math.ceil(width * bitDepth / 8);
+  const raw = Buffer.alloc(rowBytes + 1);
+  const bitOffset = (width - 1) * bitDepth;
+  const byteOffset = 1 + (bitOffset >> 3);
+  const shift = 8 - bitDepth - (bitOffset & 7);
+  raw[byteOffset] = (pixelIndex & ((1 << bitDepth) - 1)) << shift;
   const compressed = deflateSync(raw);
   const png = Buffer.concat([
     signature,
@@ -197,13 +203,15 @@ function createIndexedPng(pixelIndex) {
   return png;
 }
 
-test('rejects indexed PNG pixels that reference palette entries outside PLTE', () => {
-  const valid = createIndexedPng(0);
-  const invalid = createIndexedPng(1);
-  assert.equal(hasValidImageContainer(valid, 'image/png'), true);
-  assert.equal(hasValidImageContainer(invalid, 'image/png'), false);
-  valid.fill(0);
-  invalid.fill(0);
+test('rejects indexed PNG pixels outside PLTE for every supported packed bit depth', () => {
+  for (const bitDepth of [1, 2, 4, 8]) {
+    const valid = createIndexedPng(0, bitDepth);
+    const invalid = createIndexedPng(1, bitDepth);
+    assert.equal(hasValidImageContainer(valid, 'image/png'), true, `valid ${bitDepth}-bit palette index`);
+    assert.equal(hasValidImageContainer(invalid, 'image/png'), false, `out-of-range ${bitDepth}-bit palette index`);
+    valid.fill(0);
+    invalid.fill(0);
+  }
 });
 
 test('image container parsers remain total under deterministic malformed-input mutations', () => {
