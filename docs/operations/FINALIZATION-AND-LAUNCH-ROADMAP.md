@@ -5,17 +5,17 @@
 
 ## Product and architecture baseline
 
-Metadusk Identity is the DII service within MIVC. DII supports database-free operation and optional customer-owned database integration. A DII-owned database is not a universal prerequisite or launch blocker.
+Metadusk Identity is a headless Digital Identity Infrastructure (DII) service and Metadusk's first-party identity authority. It also supports a separate customer-delegated integration profile for customers that choose to retain their own identity authority. These profiles must remain explicit and must not be mixed implicitly.
 
-- Database-free/delegated mode uses explicit customer-owned identity, session and metadata authorities for capabilities that require authoritative state.
-- Optional customer-database mode is selected only when a customer deliberately connects its own database. The customer owns its database, schema, credentials, data, access policy, backups, retention and availability.
-- Development/test persistence adapters are optional and must not become production prerequisites.
-- Do not silently fall back to process-local state or a Metadusk-owned database when a configured customer authority is unavailable.
+- **Metadusk first-party authority profile:** DII is authoritative for identities issued within the Metadusk ecosystem, including the applicable account lifecycle, authentication/session and account-security state. The existing Identity Core first-party profile uses PostgreSQL persistence. A production deployment of this profile therefore requires a dedicated, approved PostgreSQL environment, least-privilege database roles, RLS where required by the schema, migration/drift controls, encryption, signing/MFA key custody, backup/restore and recovery qualification.
+- **Customer-delegated integration profile:** where a customer elects to retain its own identity authority, the customer's identity provider owns that customer's credentials, password hashes, MFA/recovery factors, sessions and account lifecycle. The customer's metadata provider owns that tenant's durable metadata and OAuth/OIDC state. This profile must not silently fall back to Metadusk-owned credential or metadata persistence.
+- The first-party and delegated profiles are distinct deployment choices. Their environment templates, runtime guards, provider modules, data-flow records and release evidence must identify the selected profile.
 - Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
-- A shared/distributed rate limiter or approved edge control is required for production where the applicable security profile requires it.
-- MTS is a stateless, database-free service capability within the shared DII/MTS non-production backend environment. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
-- DII and MTS currently use the same non-production backend environment. Their internal routes and service responsibilities must remain isolated; do not introduce separate-host or separate-subdomain assumptions into the launch plan.
-- DII and MTS capabilities retain separate authorization and activation gates. Shared backend deployment does not automatically authorize verification or external evidence processing.
+- A shared/distributed rate limiter or approved edge control is required for production.
+- PostgreSQL is not a universal requirement for every delegated customer integration, but it is required by the existing Metadusk first-party authority profile unless that profile is deliberately redesigned and independently reviewed.
+- Do not introduce an unreviewed schema, credential store, authentication mode, or TradeMate infrastructure to complete this release. Use the existing first-party profile and its controls when launching Metadusk as the identity authority.
+- The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
+- The MTS verification route is a separate activation decision. Launching DII does not automatically authorize document/biometric verification or external evidence processing.
 
 The binding rules are in [DII and MTS Database Ownership and Operating Modes](../architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
