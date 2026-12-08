@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PostgresIdentityRepository, PostgresSessionService, PostgresMaintenanceService } from '../src/postgres-persistence.mjs';
 
 test('PostgreSQL identity repository uses parameterized inserts and maps persisted identity fields', async () => {
@@ -130,4 +133,28 @@ test('customer PostgreSQL TLS supports an explicit PEM CA and rejects malformed 
     () => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA: 'not-a-certificate' }),
     /must contain a PEM-encoded CA certificate/,
   );
+});
+
+test('customer PostgreSQL TLS safely loads a CA bundle from a root-controlled file', () => {
+  const connection = 'postgresql://customer:secret@db.customer.example:5432/identity';
+  const ca = '-----BEGIN CERTIFICATE-----\\nZmFrZS1jZXJ0\\n-----END CERTIFICATE-----';
+  const directory = mkdtempSync(join(tmpdir(), 'dii-postgres-ca-'));
+  const file = join(directory, 'rds-ca.pem');
+  const link = join(directory, 'rds-ca-link.pem');
+  try {
+    writeFileSync(file, ca, { mode: 0o444 });
+    assert.deepEqual(postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: file }), {
+      rejectUnauthorized: true, ca,
+    });
+    assert.throws(() => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: 'relative/ca.pem' }), /absolute path/);
+    assert.throws(() => postgresTlsConfiguration(connection, {
+      IDENTITY_POSTGRES_SSL_CA: ca, IDENTITY_POSTGRES_SSL_CA_FILE: file,
+    }), /Configure only one/);
+    symlinkSync(file, link);
+    assert.throws(() => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: link }), /Unable to safely read/);
+    chmodSync(file, 0o644);
+    assert.throws(() => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA_FILE: file }), /non-writable regular file/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
