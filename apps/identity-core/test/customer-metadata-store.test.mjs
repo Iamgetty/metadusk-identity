@@ -109,10 +109,10 @@ test('customer token-revocation checks reject non-boolean results fail closed', 
 });
 
 
-test('customer metadata provider health check is optional and fails closed when configured', async () => {
+test('customer metadata provider health check fails closed when missing or unhealthy', async () => {
   const { provider } = fixture();
   const defaultStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
-  assert.equal(await defaultStore.healthCheck(), true);
+  assert.equal(await defaultStore.healthCheck(), false);
   provider.healthCheck = async context => context.tenantId === 'tenant-health';
   const healthyStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-health' });
   const unhealthyStore = createCustomerMetadataRegistries({ provider, tenantId: 'tenant-other' });
@@ -136,7 +136,7 @@ test('customer metadata store rejects missing and unsupported contract versions'
 test('customer metadata store rejects missing and unsupported OAuth state contract versions', () => {
   const { provider } = fixture();
   delete provider.oauthState.contractVersion;
-  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.2.0/);
   provider.oauthState.contractVersion = '0.9.0';
-  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.1.0/);
+  assert.throws(() => validateCustomerMetadataStore(provider), /OAuth\/OIDC state store contractVersion must equal 1.2.0/);
 });

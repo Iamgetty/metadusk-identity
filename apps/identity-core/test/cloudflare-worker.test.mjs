@@ -134,6 +134,20 @@ test("backend failures return a generic 503 without exposing exception text", as
   assert.match(body, /dii_backend_unavailable/);
 });
 
+test("encoded path separators and NUL are rejected before DII/MTS routing", async () => {
+  let backendCalled = false;
+  const env = {
+    DII_BACKEND: { fetch: async () => { backendCalled = true; return new Response("unexpected"); } },
+    MTS_BACKEND: { fetch: async () => { backendCalled = true; return new Response("unexpected"); } },
+  };
+  for (const path of ["/mts%2Fv1/identities", "/mts%5Cv1/identities", "/v1/%00admin"]) {
+    const response = await worker.fetch(new Request("https://identity.example" + path), env);
+    assert.equal(response.status, 400, path);
+    assert.deepEqual(await response.json(), { error: "invalid_path" });
+  }
+  assert.equal(backendCalled, false);
+});
+
 test("MTS-prefixed requests route only to the MTS service and strip the public prefix", async () => {
   let seen;
   const env = {
@@ -146,6 +160,45 @@ test("MTS-prefixed requests route only to the MTS service and strip the public p
   assert.equal(new URL(seen.url).pathname,"/v1/products");
   assert.equal(new URL(seen.url).search,"?x=1");
 });
+test("MTS shared-host requests preserve bearer auth but never forward DII cookies", async () => {
+  let mtsRequest;
+  let diiCalled = false;
+  const env = {
+    DII_BACKEND: { fetch: async () => { diiCalled = true; return new Response("wrong backend"); } },
+    MTS_BACKEND: { fetch: async request => { mtsRequest = request; return new Response("ok"); } },
+  };
+  const response = await worker.fetch(new Request("https://identity.example/mts/v1/verifications", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer synthetic-mts-token",
+      cookie: "__Host-mdi_session=synthetic-dii-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ synthetic: true }),
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(diiCalled, false);
+  assert.equal(new URL(mtsRequest.url).pathname, "/v1/verifications");
+  assert.equal(mtsRequest.headers.get("authorization"), "Bearer synthetic-mts-token");
+  assert.equal(mtsRequest.headers.has("cookie"), false);
+});
+
+test("MTS responses cannot set host-scoped cookies and internal redirects retain the MTS prefix", async () => {
+  const env = {
+    MTS_BACKEND: { fetch: async () => new Response(null, {
+      status: 302,
+      headers: {
+        location: "http://metadusk-mts-backend.internal/oauth/callback?state=synthetic",
+        "set-cookie": "__Host-mts_session=should-not-cross; Secure; HttpOnly; Path=/",
+      },
+    }) },
+  };
+  const response = await worker.fetch(new Request("https://identity.example/mts/login"), env);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "https://identity.example/mts/oauth/callback?state=synthetic");
+  assert.equal(response.headers.has("set-cookie"), false);
+});
+
 test("DII and MTS readiness are both required and reported independently", async () => {
   const env={
     DII_BACKEND:{fetch:async()=>new Response("ok",{status:200})},
@@ -161,4 +214,28 @@ test("missing MTS binding fails closed without falling back to DII", async () =>
   const response=await worker.fetch(new Request("https://identity.example/mts/health/live"),env);
   assert.equal(response.status,503);
   assert.equal(diiCalled,false);
+});
+
+
+test("shared-host AWS workload token requests preserve the Cloudflare Access assertion for DII validation", async () => {
+  let observed;
+  const assertion = "synthetic.cloudflare.access.assertion";
+  const env = { DII_BACKEND: { fetch: async request => {
+    observed = request;
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  } } };
+  const request = new Request("https://metadusk-identity.metadusk.workers.dev/aws-email-oidc/token", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "cf-access-jwt-assertion": assertion,
+    },
+    body: JSON.stringify({ grant_type: "client_credentials" }),
+  });
+  const response = await worker.fetch(request, env);
+  assert.equal(response.status, 200);
+  assert.equal(new URL(observed.url).origin, "http://metadusk-dii-backend.internal");
+  assert.equal(new URL(observed.url).pathname, "/aws-email-oidc/token");
+  assert.equal(observed.headers.get("cf-access-jwt-assertion"), assertion);
+  assert.equal(observed.headers.get("cache-control"), "no-store");
 });

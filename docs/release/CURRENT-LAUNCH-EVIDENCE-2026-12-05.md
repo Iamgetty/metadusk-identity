@@ -34,7 +34,7 @@ A fresh read-only inventory on 2026-12-05 found:
 | Resource | Current result | Launch implication |
 |---|---|---|
 | EC2 | `metadusk-mts-nonprod` and a separate TradeMate staging host | No dedicated Metadusk production DII/MTS runtime identified |
-| RDS | Only `trademate-db`, tagged TradeMate / Staging | Must not be reused for DII |
+| RDS | `trademate-db`, PostgreSQL 18.1, available, private, encrypted and tagged TradeMate / Staging | Explicitly selected by the user as the customer-owned DII first-customer staging integration target; not a Metadusk-owned database and never used by MTS |
 | S3 | No buckets | No Metadusk backup/evidence bucket available |
 | AWS Backup | No backup plans | No qualified automated backup plan |
 | KMS aliases | TradeMate DB alias and AWS-managed aliases; no Metadusk production alias | No qualified DII production key alias |
@@ -113,3 +113,94 @@ The relay remains test-only: the Worker source fixes the sender to `onboarding@r
 7. Exact-artifact release and rollback evidence is complete.
 
 No new paid infrastructure was created for this evidence refresh.
+
+## 2026-12-06 — TradeMate first-customer update
+
+The prior statement that TradeMate RDS must not be reused for DII is superseded by the user's explicit decision to use TradeMate as DII's first customer. The existing TradeMate staging RDS instance is the customer-owned integration target; DII must connect only through the reviewed customer adapters and a dedicated least-privilege database principal. DII remains database-free when this optional integration is not configured. MTS remains zero-database and must never connect to TradeMate PostgreSQL.
+
+Fresh read-only AWS observations:
+- `trademate-db` is PostgreSQL 18.1, `available`, private, encrypted, 20 GiB, with one-day backup retention and deletion protection enabled.
+- TradeMate staging backend EC2 and MTS non-production EC2 are running; both SSM agents report online.
+- Five KMS keys were discovered and described; all are symmetric encryption keys. No Ed25519 `ECC_NIST_EDWARDS25519` / `SIGN_VERIFY` key was identified.
+- No ElastiCache cache cluster was returned. The existing TradeMate PostgreSQL distributed rate-limiter adapter is the selected first-customer path; Redis/Valkey is not an additional prerequisite.
+
+The TradeMate repository contains customer-controlled migrations 063 (authentication adapter functions), 064 (distributed rate-limit counters) and 065 (metadata/OAuth state). Their presence in GitHub does not prove they are applied to the live staging RDS database. The live schema, role grants, DII-to-RDS network path and TLS/secret injection remain unverified. Do not run migrations from DII or access TradeMate production data.
+
+The DII candidate adds `npm run conformance:trademate-auth` for the TradeMate authentication adapter, guarded to staging/test and reserved synthetic `.invalid` accounts. It complements the existing metadata and rate-limiter conformance runners. These commands have not yet been run against the actual RDS instance.
+
+PR #141 is open, not draft and unmerged at head `54c71e37781f0d22409844eda3fb443540eccd6a`. Exact-head Verification platform CI run `47692617695` and Identity staging runtime smoke run `47692617693` passed. No submitted reviews or inline review threads are recorded.
+
+No AWS or Cloudflare resources, secrets, DNS, tunnels or Worker bindings were changed. No database migration or host command was run. No deployment or production activation occurred.
+
+
+### TradeMate RDS private-network reachability — 2026-12-06
+
+The DII/MTS tunnel connector originates from the MTS non-production EC2 host in VPC `10.80.0.0/16`; the TradeMate staging RDS instance is in VPC `172.31.0.0/16`. AWS read-only inspection found no VPC peering connections or Transit Gateway attachments. The RDS security group allows TCP 5432 only from the TradeMate backend EC2 security group. The current DII/MTS workload therefore has no verified network path to the customer database.
+
+This is a live integration blocker, not a missing code adapter. It requires TradeMate customer-owner approval for a private network route and narrowly scoped RDS ingress from the DII workload. No public RDS exposure or infrastructure changes were made.
+
+
+### Cloudflare and GitHub CI — 2026-12-06
+
+Cloudflare read-only inspection:
+- The `metadusk-identity` Worker has separate `DII_BACKEND` and `MTS_BACKEND` VPC service bindings.
+- Both the `metadusk-identity-vpc` and `trademate-aws-staging` tunnels report healthy with four active connections each.
+- The DII email OIDC tunnel origin resolves to `metadusk-dii-identity:8788` on the MTS non-production host. Tunnel health is not proof of customer database connectivity.
+
+GitHub exact-head verification for PR #141 head `dd61f056a7760731c49c8dee66a0e5ddd458ce28`:
+- Verification platform CI run `47695851132`: passed.
+- Identity GitHub-hosted staging runtime smoke run `47695851145`: passed.
+- The first-party PostgreSQL integration tests and new TradeMate conformance CLI safety tests passed in CI. The TradeMate conformance runner itself has not yet been executed against the live TradeMate RDS.
+
+
+### DII container network isolation — 2026-12-06
+
+The first-party DII Compose profile places the Identity service only on the internal `metadusk-dii-private` Docker network. Its email egress is routed through a separate restricted proxy. Therefore a VPC peering connection and RDS security-group rule alone are insufficient for the current direct PostgreSQL adapter. A DII-only, destination-restricted database egress path is also required. MTS must remain excluded from this path and DII must not gain unrestricted internet egress. No Compose or AWS networking changes were made.
+
+
+### TradeMate customer-mode and AWS signing identity — 2026-12-06
+
+The first-party Compose profile `docker-compose.metadusk.yml` is not the TradeMate customer profile: it sets `IDENTITY_AUTHORITY=metadusk`, `IDENTITY_PERSISTENCE=postgres`, and local migrations. Runtime code rejects customer-owned authentication/metadata modules in that mode. TradeMate integration requires the customer authority profile with memory persistence, no automatic migrations, and the existing TradeMate adapters. Cloudflare's DII tunnel origin name matches the first-party profile's container name, but the active host Compose configuration has not been inspected; do not infer it from the route alone.
+
+The MTS EC2 instance profile uses `MetaduskMTSNonProdSSMRole`, which has SSM core permissions, read access to the Smile ID sandbox secret and access to read/decrypt the Cloudflare tunnel token. It has no KMS `Sign` permission. No Ed25519 KMS signing key was identified. Do not add DII signing permission to the shared MTS role; use a DII-only temporary credential source for the KMS adapter, with EC2 metadata fallback disabled until that source exists.
+
+
+### TradeMate lifecycle-state correction and final CI — 2026-12-06
+
+The DII customer adapter now handles TradeMate's actual `users.status` values: `pending` resolves as unavailable; `active`, `suspended` and `closed` map to supported customer identity states. Regression tests cover all four.
+
+Latest implementation code head `9000dd4882355a3dfd3b947b1c216bb026d40572` passed Verification platform CI run `47697448211` and Identity staging runtime smoke run `47697448187`. Both runs completed successfully, including Identity Core tests, PostgreSQL integration, CLI safety, MTS isolation, parser architectures, SDK/CLI, OIDC/JWKS and synthetic authentication/session/revocation.
+
+
+### Non-production TradeMate AWS foundation — 2026-12-06
+
+- Active VPC peering: `pcx-09061511f52e66112`, between DII/MTS VPC `10.80.0.0/16` and TradeMate RDS VPC `172.31.0.0/16`; DNS resolution enabled.
+- Route tables: DII host `rtb-01a9f024579c3c363` routes `172.31.0.0/16` to the peer; TradeMate `rtb-0598c01fa01b8c646` routes only `10.80.1.0/24` back to the peer.
+- Security groups: DII host `sg-0cd149c7d254fdb7f` permits TCP 5432 egress only to TradeMate VPC; RDS `sg-0b8c91288a83085e3` permits TCP 5432 from DII host `10.80.1.64/32` in addition to existing TradeMate backend access.
+- DII host resolved the RDS hostname privately and completed a TCP 5432 connectivity probe.
+- Official AWS RDS global CA bundle installed at `/etc/metadusk-identity/certs/rds-global-bundle.pem`.
+- KMS keys: active `955c650e-8648-4f9d-b093-8bf6596dacb1`; next `88359264-f3ea-4b5c-b19b-37a1032c87b7`. Both are enabled `ECC_NIST_EDWARDS25519` `SIGN_VERIFY` keys tagged to `trademate-staging`.
+- DII-only role `MetaduskDIITradeMateKmsSignerRole` trusts only the existing OIDC provider with audience `sts.amazonaws.com` and subject `metadusk-dii-identity`; it can describe/read public key metadata and sign only with those keys using `ED25519_SHA_512`. MTS EC2 role unchanged.
+- DII-only proxy and customer Compose profile are being validated in PR #142 before folding into PR #141. No service cutover or database migrations performed.
+- The TradeMate application DB role visibility check found `trademate_app` and `trademate_worker`; it did not find `trademate_identity` or `trademate_identity_login`. The app role cannot read the migration registry. The actual 063–065 migration state and migration-role state must be confirmed by TradeMate's protected migration workflow.
+
+
+### Dedicated DII customer secret — 2026-12-06
+
+Created placeholder secret `trademate/staging/dii-identity` (empty JSON; no credential values). Created `MetaduskDIITradeMateCustomerSecretReaderRole` with DII-only OIDC trust and only `secretsmanager:GetSecretValue` on the exact secret. Added `secretsmanager:PutSecretValue` for that exact secret to the existing TradeMate staging publish role. TradeMate PR #391 is merged to main at `9a780cace72897368612cb5505377ec885634324`. Its protected staging credential workflow now sets the DII login password and populates the secret after role bootstrap; it has not been manually dispatched. The DII repository now includes a root-only host sync script that uses the DII OIDC key and temporary credentials to write the three-field customer env file without logging secret values. No secret value or DB password has been written.
+
+
+### Latest non-production verification — 2026-12-06
+
+TradeMate PR #391 merged at `9a780cace72897368612cb5505377ec885634324`. Its required PR checks passed, including SAST/SCA/secrets, PostgreSQL 16/18 role/RLS, database migration integration, browser acceptance and Cloudflare Worker build/runtime. It patches vulnerable lockfile dependencies `cross-spawn` 7.1.0 → 7.1.2 and `minimatch` 11.0.9 → 11.0.10. The ten protected staging-workflow required checks on the post-merge main SHA are running.
+
+The dedicated DII secret remains an empty placeholder: `arn:aws:secretsmanager:eu-north-1:661406600284:secret:trademate/staging/dii-identity-uggRYP`. Its reader role is `arn:aws:iam::661406600284:role/MetaduskDIITradeMateCustomerSecretReaderRole`. The TradeMate identity login password and TOTP key have not been written.
+
+Cloudflare's latest read-only check found both `metadusk-identity-vpc` and `trademate-aws-staging` tunnels healthy with one active connection each. The `metadusk-identity` Worker still has separate DII and MTS VPC service bindings; the DII OIDC metadata/JWKS/token routes target `metadusk-dii-identity:8788`, preserved by the customer Compose profile.
+
+No staging database migrations or role/password changes have run, no secret values have been populated, and no DII service cutover or production change has occurred.
+
+
+### DII host runtime preparation — 2026-12-06
+
+Installed official Node v24.22.1 Linux x64 on the non-production DII host after verifying the vendor checksum. Runtime is available at `/opt/node24/bin/node` and `/usr/local/bin/node-24`; AWS CLI v2.38.0 is present. No default system Node alias was added and no service was restarted. The customer secret sync utility has not been run because `trademate/staging/dii-identity` remains an empty placeholder.

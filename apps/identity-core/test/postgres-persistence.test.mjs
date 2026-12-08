@@ -115,6 +115,19 @@ test('PostgreSQL TLS may be disabled only for the explicit isolated DII staging 
   const internal = 'postgresql://dii_staging:secret@identity-db:5432/metadusk_identity';
   assert.equal(postgresTlsConfiguration(internal, { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), false);
   assert.deepEqual(postgresTlsConfiguration(internal, { NODE_ENV: 'production', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
-  assert.deepEqual(postgresTlsConfiguration('postgresql://user:pass@db.example.com:5432/db', { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
+  const customerDatabase = 'postgresql://customer:secret@db.example.com:5432/identity';
+  assert.deepEqual(postgresTlsConfiguration(customerDatabase, { NODE_ENV: 'staging', IDENTITY_POSTGRES_SSL: 'false' }), { rejectUnauthorized: true });
   assert.equal(postgresTlsConfiguration('postgresql://user:pass@127.0.0.1:5432/db', { NODE_ENV: 'production' }), false);
+});
+
+test('customer PostgreSQL TLS supports an explicit PEM CA and rejects malformed CA configuration', () => {
+  const connection = 'postgresql://customer:secret@db.customer.example:5432/identity';
+  const ca = '-----BEGIN CERTIFICATE-----\\nZmFrZS1jZXJ0\\n-----END CERTIFICATE-----';
+  assert.deepEqual(postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA: ca }), {
+    rejectUnauthorized: true, ca,
+  });
+  assert.throws(
+    () => postgresTlsConfiguration(connection, { IDENTITY_POSTGRES_SSL_CA: 'not-a-certificate' }),
+    /must contain a PEM-encoded CA certificate/,
+  );
 });

@@ -24,6 +24,26 @@ export function createEmailEgressProxy({ fetchImpl = globalThis.fetch } = {}) {
       response.end('{"ok":true}');
       return;
     }
+    if (request.method === 'GET' && url.pathname === '/access/certs' && url.search === '') {
+      try {
+        const upstream = await fetchImpl('https://lucky-hall-c3f1.cloudflareaccess.com/cdn-cgi/access/certs', {
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(5000),
+          redirect: 'error',
+        });
+        const body = await upstream.text();
+        if (body.length > 65536) throw new Error('Access signing-key response too large.');
+        response.writeHead(upstream.status, {
+          'content-type': upstream.headers.get('content-type') || 'application/json',
+          'cache-control': 'no-store',
+        });
+        response.end(body);
+      } catch {
+        response.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end('{"keys":[]}');
+      }
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/health/provider') {
       const authorization = request.headers.authorization || '';
       if (!/^Bearer [A-Za-z0-9_.-]{100,4096}$/.test(authorization)) {
