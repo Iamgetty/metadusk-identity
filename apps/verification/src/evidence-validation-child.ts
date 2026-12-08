@@ -57,6 +57,30 @@ async function validatePdf(bytes: Buffer): Promise<boolean> {
   const eofMarker = Buffer.from('%%EOF', 'ascii');
   const eofOffset = bytes.lastIndexOf(eofMarker);
   if (eofOffset < 0) return false;
+
+  // PDF.js deliberately attempts recovery when startxref is invalid. Evidence
+  // intake rejects that ambiguity instead: the final pointer must resolve to
+  // a classic xref table or a declared xref-stream object.
+  const startXrefMarker = Buffer.from('startxref', 'ascii');
+  const startXrefOffset = bytes.lastIndexOf(startXrefMarker);
+  if (startXrefOffset < 0 || startXrefOffset >= eofOffset) return false;
+  let cursor = startXrefOffset + startXrefMarker.length;
+  const isWhitespace = (value: number): boolean =>
+    value === 0x00 || value === 0x09 || value === 0x0a ||
+    value === 0x0c || value === 0x0d || value === 0x20;
+  while (cursor < eofOffset && isWhitespace(bytes[cursor]!)) cursor += 1;
+  const digitsStart = cursor;
+  while (cursor < eofOffset && bytes[cursor]! >= 0x30 && bytes[cursor]! <= 0x39) cursor += 1;
+  if (cursor === digitsStart) return false;
+  const xrefOffset = Number(bytes.toString('ascii', digitsStart, cursor));
+  if (!Number.isSafeInteger(xrefOffset) || xrefOffset < 0 || xrefOffset >= eofOffset) return false;
+  while (cursor < eofOffset && isWhitespace(bytes[cursor]!)) cursor += 1;
+  if (cursor >= eofOffset) return false;
+  const xrefPrefix = bytes.subarray(xrefOffset, Math.min(xrefOffset + 16_384, eofOffset)).toString('latin1');
+  const classicXref = /^xref(?:\\s|$)/.test(xrefPrefix);
+  const xrefStream = /^\\d+\\s+\\d+\\s+obj\\b/.test(xrefPrefix) &&
+    /\\/Type\\s*\\/XRef\\b/.test(xrefPrefix);
+  if (!classicXref && !xrefStream) return false;
   for (const byte of bytes.subarray(eofOffset + eofMarker.length)) {
     if (![0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20].includes(byte)) return false;
   }
