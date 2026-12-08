@@ -349,11 +349,11 @@ test('rejects interactive PDF form fields', async () => {
 });
 
 test('rejects PDF documents containing XFA form data', async () => {
+  const xfaXml = '<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>';
+  const xfaObject = \`5 0 obj\\n<< /Length \${Buffer.byteLength(xfaXml)} >>\\nstream\\n\${xfaXml}\\nendstream\\nendobj\\n\`;
   const xfa = createSyntheticPdf({
     catalogExtra: ' /AcroForm << /Fields [] /XFA [(template) 5 0 R] >>',
-    extraObjects: [
-      '5 0 obj\n<< /Length 21 >>\nstream\n<xdp:xdp></xdp:xdp>\nendstream\nendobj\n',
-    ],
+    extraObjects: [xfaObject],
   });
   try {
     assert.equal(await validateEvidenceInIsolatedProcess([
