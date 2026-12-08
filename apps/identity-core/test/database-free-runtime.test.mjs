@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
 
@@ -291,4 +294,70 @@ test('ephemeral Metadusk preview refuses production, PostgreSQL and configured d
     assert.notEqual(code, 0);
     assert.match(stderr, /Metadusk Identity startup failed/);
   }
+});
+
+
+test('customer-delegated DII runtime starts without DII or customer metadata database configuration', async t => {
+  const port = await unusedPort();
+  const directory = await mkdtemp(join(tmpdir(), 'dii-db-free-customer-'));
+  const providerPath = join(directory, 'provider.mjs');
+  await writeFile(providerPath, `
+    export async function createCustomerIdentityProvider() {
+      return {
+        contractVersion: '2.0.0',
+        async authenticate() { return null; },
+        async verifySession() { return null; },
+        async revokeSession() { return true; },
+        async getIdentity() { return null; },
+        async updateProfile() { return null; },
+        async healthCheck() { return true; },
+      };
+    }
+  `);
+  const child = spawn(process.execPath, ['src/index.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      IDENTITY_AUTHORITY: 'customer',
+      IDENTITY_PERSISTENCE: 'memory',
+      IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'false',
+      IDENTITY_CUSTOMER_PROVIDER_MODULE: providerPath,
+      IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE: '',
+      IDENTITY_CUSTOMER_METADATA_STORE_MODULE: '',
+      IDENTITY_CUSTOMER_TENANT_ID: 'db-free-customer-test',
+      IDENTITY_SIGNING_KEY_PROVIDER_MODULE: '',
+      IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: '',
+      DATABASE_URL: '',
+      IDENTITY_DATABASE_URL: '',
+      TRADEMATE_IDENTITY_DATABASE_URL: '',
+      IDENTITY_CUSTOMER_DATABASE_URL: '',
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    if (child.exitCode === null && child.signalCode === null) {
+      await Promise.race([once(child, 'exit'), new Promise(resolve => setTimeout(resolve, 3000))]);
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const base = 'http://127.0.0.1:' + port;
+  let ready = false;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (child.exitCode !== null) break;
+    try {
+      const response = await fetch(base + '/health/ready');
+      if (response.status === 200) { ready = true; break; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(ready, true, 'customer-delegated database-free DII failed readiness: ' + stderr);
+  assert.equal(child.exitCode, null, 'customer-delegated database-free DII exited unexpectedly: ' + stderr);
 });
