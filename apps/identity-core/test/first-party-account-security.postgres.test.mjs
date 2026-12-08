@@ -68,19 +68,22 @@ test('first-party account security persists MFA, recovery, password reset and em
       const enrollment = await security.beginMfaEnrollment(identity.id, 'totp');
       const secret = new URL(enrollment.provisioningUri).searchParams.get('secret');
       assert.ok(secret);
-      const enabled = await security.confirmMfaEnrollment(identity.id, enrollment.challengeId, totp(secret));
+      const enrollmentCounter = Math.floor(clock / 30000);
+      const enabled = await security.confirmMfaEnrollment(identity.id, enrollment.challengeId, totp(secret, clock));
       assert.equal(enabled.enabled, true);
       assert.equal(enabled.recoveryCodes.length, 10);
       assert.equal(await security.isMfaEnabled(identity.id), true);
       const credential = await pool.query(
-        'SELECT secret_ciphertext,secret_nonce,secret_tag,enabled_at FROM identity_mfa_credentials WHERE identity_id=$1',
+        'SELECT secret_ciphertext,secret_nonce,secret_tag,enabled_at,last_used_counter FROM identity_mfa_credentials WHERE identity_id=$1',
         [identity.id],
       );
       assert.equal(credential.rows.length, 1);
       assert.ok(Buffer.isBuffer(credential.rows[0].secret_ciphertext));
       assert.ok(credential.rows[0].enabled_at);
+      assert.equal(Number(credential.rows[0].last_used_counter), enrollmentCounter);
 
       // TOTP completes the MFA login challenge and only then creates a persisted session.
+      clock = (Math.floor(clock / 30000) + 1) * 30000;
       const loginCode = totp(secret, clock);
       const loginChallenge = await security.createMfaLoginChallenge(identity.id);
       const loggedIn = await security.completeMfaLogin(loginChallenge.challengeToken, loginCode);
