@@ -478,7 +478,7 @@ test('rejects PDF documents that exceed the extracted text-item budget', async (
 
 test('fails closed on recursively nested PDF Form XObjects', async () => {
   const formStream = 'q /Loop Do Q';
-  const recursiveForm = `5 0 obj\\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Loop 5 0 R >> >> /Length ${Buffer.byteLength(formStream)} >>\\nstream\\n${formStream}\\nendstream\\nendobj\\n`;
+  const recursiveForm = `5 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Loop 5 0 R >> >> /Length ${Buffer.byteLength(formStream)} >>\nstream\n${formStream}\nendstream\nendobj\n`;
   const pathological = createSyntheticPdf({
     pageResources: '/XObject << /Loop 5 0 R >>',
     contentStream: 'q /Loop Do Q',
