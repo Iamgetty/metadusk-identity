@@ -1,0 +1,7 @@
+name = "metadusk-dii-signer"
+main = "./cloudflare/dii-signing-worker.mjs"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+# Provision MDI_SIGNING_KEYS_JSON and MDI_SIGNER_SHARED_SECRET as Worker
+# secrets in this Worker only. Do not add MTS service bindings or routes.
