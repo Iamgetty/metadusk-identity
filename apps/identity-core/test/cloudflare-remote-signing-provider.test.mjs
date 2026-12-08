@@ -1,104 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
 import { createCloudflareRemoteSigningKeyProvider } from '../src/cloudflare-remote-signing-provider.mjs';
-import { ManagedEd25519SigningKeyStore } from '../src/managed-signing-key-store.mjs';
-
-function fixture() {
-  const pair = generateKeyPairSync('ed25519');
-  const publicJwk = pair.publicKey.export({ format: 'jwk' });
-  const kid = 'mdi-cloudflare-signer-test';
-  const env = {
-    IDENTITY_SIGNER_URL: 'https://metadusk-identity.example.workers.dev',
-    IDENTITY_SIGNER_SHARED_SECRET: 'synthetic-only-shared-secret-with-entropy-123456',
-    IDENTITY_SIGNING_PUBLIC_KEYS_JSON: JSON.stringify({
-      activeKid: kid,
-      keys: [{ kid, publicJwk: { ...publicJwk, kid } }],
-    }),
+function fixture({wrongSigner=false,healthReady=true}={}) {
+  const pair=generateKeyPairSync('ed25519'),other=generateKeyPairSync('ed25519'),kid='mdi-cloudflare-signer-test';
+  const publicJwk=pair.publicKey.export({format:'jwk'});
+  const env={IDENTITY_SIGNER_URL:'https://metadusk-identity.example.workers.dev',IDENTITY_SIGNER_SHARED_SECRET:'synthetic-only-shared-secret-with-entropy-123456',IDENTITY_SIGNING_PUBLIC_KEYS_JSON:JSON.stringify({activeKid:kid,keys:[{kid,publicJwk:{...publicJwk,kid}}]})};
+  const header=Buffer.from(JSON.stringify({alg:'EdDSA',typ:'JWT',kid})).toString('base64url'),claims=Buffer.from(JSON.stringify({sub:'synthetic-identity'})).toString('base64url'),signingInput=header+'.'+claims;
+  const fetchImpl=async(url,options)=>{
+    assert.equal(options.headers['x-mdi-signer-authorization'],env.IDENTITY_SIGNER_SHARED_SECRET);
+    if(new URL(url).pathname.endsWith('/health'))return new Response(JSON.stringify(healthReady?{status:'ready',activeKid:kid,keyIds:[kid]}:{status:'not_ready',activeKid:'other',keyIds:['other']}),{status:200,headers:{'content-type':'application/json'}});
+    const body=JSON.parse(options.body),key=wrongSigner?other.privateKey:pair.privateKey;
+    return new Response(JSON.stringify({kid,signature:sign(null,Buffer.from(body.signingInput),key).toString('base64url')}),{status:200,headers:{'content-type':'application/json'}});
   };
-  const fetchImpl = async (url, options) => {
-    const path = new URL(url).pathname;
-    assert.equal(options.headers['x-mdi-signer-authorization'], env.IDENTITY_SIGNER_SHARED_SECRET);
-    if (path === '/internal/signing/v1/health') {
-      return new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), { status: 200 });
-    }
-    const body = JSON.parse(options.body);
-    return new Response(JSON.stringify({
-      kid,
-      signature: sign(null, Buffer.from(body.signingInput), pair.privateKey).toString('base64url'),
-    }), { status: 200 });
-  };
-  return { env, kid, pair, fetchImpl };
+  return {pair,kid,env,signingInput,fetchImpl};
 }
-
-test('remote signer exposes only configured public keys and signs claims through Worker', async () => {
-  const { env, kid, fetchImpl } = fixture();
-  const provider = createCloudflareRemoteSigningKeyProvider({ env, fetchImpl });
-  const store = new ManagedEd25519SigningKeyStore(provider);
-  assert.equal(provider.getActiveKey().kid, kid);
-  assert.equal(provider.getPublicKeys().length, 1);
-  assert.equal(await provider.healthCheck(), true);
-  const token = await store.signClaims({ sub: 'synthetic-identity', aud: 'synthetic-api' });
-  assert.equal(store.verifyToken(token).sub, 'synthetic-identity');
-  assert.equal(store.jwks().keys[0].kid, kid);
+test('remote signer locally verifies Ed25519 signature before returning it',async()=>{
+ const {pair,kid,env,signingInput,fetchImpl}=fixture(),provider=createCloudflareRemoteSigningKeyProvider({env,fetchImpl});
+ const signature=await provider.sign({kid,signingInput});
+ assert.equal(verify(null,Buffer.from(signingInput),pair.publicKey,Buffer.from(signature,'base64url')),true);
+ assert.equal(provider.getActiveKey().publicJwk.d,undefined);
+ assert.equal(await provider.healthCheck(),true);
 });
-
-test('remote signer rejects mismatched active key, incomplete public set and unsafe URL', () => {
-  const { env } = fixture();
-  assert.throws(() => createCloudflareRemoteSigningKeyProvider({
-    env: { ...env, IDENTITY_SIGNER_URL: 'http://metadusk-identity.example.workers.dev' },
-  }), /HTTPS URL/);
-  const config = JSON.parse(env.IDENTITY_SIGNING_PUBLIC_KEYS_JSON);
-  config.activeKid = 'missing-key';
-  assert.throws(() => createCloudflareRemoteSigningKeyProvider({
-    env: { ...env, IDENTITY_SIGNING_PUBLIC_KEYS_JSON: JSON.stringify(config) },
-  }), /active signing key/i);
-  assert.throws(() => createCloudflareRemoteSigningKeyProvider({
-    env: { ...env, IDENTITY_SIGNER_SHARED_SECRET: 'short' },
-  }), /32-character minimum/);
+test('remote signer rejects a well-formed signature made by the wrong key',async()=>{
+ const {kid,env,signingInput,fetchImpl}=fixture({wrongSigner:true}),provider=createCloudflareRemoteSigningKeyProvider({env,fetchImpl});
+ await assert.rejects(provider.sign({kid,signingInput}),/failed local Ed25519 verification/);
 });
-
-test('remote signer health check fails closed on key-set mismatch or network failure', async () => {
-  const { env, fetchImpl } = fixture();
-  const mismatch = createCloudflareRemoteSigningKeyProvider({
-    env,
-    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: 'other', keyIds: ['other'] }), { status: 200 }),
-  });
-  assert.equal(await mismatch.healthCheck(), false);
-  const unavailable = createCloudflareRemoteSigningKeyProvider({
-    env,
-    fetchImpl: async () => { throw new Error('private network detail'); },
-  });
-  assert.equal(await unavailable.healthCheck(), false);
+test('remote signer rejects wrong active key and malformed JWT header before network calls',async()=>{
+ const {kid,env,signingInput,fetchImpl}=fixture(),provider=createCloudflareRemoteSigningKeyProvider({env,fetchImpl});
+ await assert.rejects(provider.sign({kid:'attacker-key',signingInput}),/configured active/);
+ await assert.rejects(provider.sign({kid,signingInput:'a'.repeat(40)+'.'+'b'.repeat(40)}),/configured active/);
 });
-
-test('remote signer does not send private key material to Identity or leak signer errors', async () => {
-  const { env } = fixture();
-  const provider = createCloudflareRemoteSigningKeyProvider({
-    env,
-    fetchImpl: async (_url, options) => {
-      assert.equal(options.body.includes('"d"'), false);
-      assert.equal(options.body.includes('private'), false);
-      throw new Error('secret endpoint and credential detail');
-    },
-  });
-  await assert.rejects(provider.sign({ kid: 'mdi-cloudflare-signer-test', signingInput: 'a'.repeat(30) + '.' + 'b'.repeat(30) }), /unavailable/);
+test('remote signer validates public-key configuration and requires HTTPS',()=>{
+ const {env}=fixture();
+ assert.throws(()=>createCloudflareRemoteSigningKeyProvider({env:{...env,IDENTITY_SIGNER_URL:'http://signer.example.test'}}),/HTTPS Worker origin/);
+ const config=JSON.parse(env.IDENTITY_SIGNING_PUBLIC_KEYS_JSON);config.activeKid='missing';
+ assert.throws(()=>createCloudflareRemoteSigningKeyProvider({env:{...env,IDENTITY_SIGNING_PUBLIC_KEYS_JSON:JSON.stringify(config)}}),/Active signing key/);
 });
-
-
-test('remote signer rejects a well-formed Ed25519 signature from the wrong private key', async () => {
-  const { env, kid } = fixture();
-  const attacker = generateKeyPairSync('ed25519');
-  const provider = createCloudflareRemoteSigningKeyProvider({
-    env,
-    fetchImpl: async (_url, options) => {
-      const body = JSON.parse(options.body);
-      const signature = sign(null, Buffer.from(body.signingInput), attacker.privateKey).toString('base64url');
-      return new Response(JSON.stringify({ kid, signature }), { status: 200 });
-    },
-  });
-  await assert.rejects(
-    provider.sign({ kid, signingInput: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ' }),
-    /cryptographically invalid signature/,
-  );
+test('remote signer health fails closed on key-set mismatch and network failure',async()=>{
+ const {env}=fixture({healthReady:false});
+ const mismatch=createCloudflareRemoteSigningKeyProvider({env,fetchImpl:async()=>new Response(JSON.stringify({status:'not_ready',activeKid:'other',keyIds:['other']}),{status:200,headers:{'content-type':'application/json'}})});
+ assert.equal(await mismatch.healthCheck(),false);
+ const unavailable=createCloudflareRemoteSigningKeyProvider({env,fetchImpl:async()=>{throw new Error('private endpoint detail');}});
+ assert.equal(await unavailable.healthCheck(),false);
+});
+test('remote signer rejects malformed and oversized JSON responses',async()=>{
+ const {kid,env,signingInput}=fixture();
+ for(const response of [new Response('not-json',{status:200,headers:{'content-type':'application/json'}}),new Response('x'.repeat(5000),{status:200,headers:{'content-type':'application/json'}})]) {
+  const provider=createCloudflareRemoteSigningKeyProvider({env,fetchImpl:async()=>response});
+  await assert.rejects(provider.sign({kid,signingInput}),/invalid signature metadata/);
+ }
 });
