@@ -58,3 +58,41 @@ export function loadPersonaWebhookConfiguration(path: string): PersonaWebhookCon
   }
   return Object.freeze({ secrets: Object.freeze(secrets) });
 }
+
+
+/**
+ * Validates an AWS Secrets Manager SecretString without writing it to disk.
+ * The value may be a raw current signing secret or a JSON rotation envelope
+ * containing currentSecret and optional previousSecret.
+ */
+export function loadPersonaWebhookConfigurationFromSecretString(secretValue: string): PersonaWebhookConfiguration {
+  if (typeof secretValue !== 'string' || secretValue.length < 32 || secretValue.length > MAX_CONFIG_BYTES) {
+    throw new Error('Persona webhook signing secret is invalid.');
+  }
+  let record: Record<string, unknown>;
+  if (secretValue.trimStart().startsWith('{')) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(secretValue) as unknown; }
+    catch { throw new Error('Persona webhook signing secret is invalid.'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Persona webhook signing secret is invalid.');
+    }
+    record = parsed as Record<string, unknown>;
+    if (Object.keys(record).some(key => key !== 'currentSecret' && key !== 'previousSecret')) {
+      throw new Error('Persona webhook signing secret is invalid.');
+    }
+  } else {
+    record = { currentSecret: secretValue };
+  }
+  if (typeof record.currentSecret !== 'string' ||
+      (record.previousSecret !== undefined && typeof record.previousSecret !== 'string')) {
+    throw new Error('Persona webhook signing secret is invalid.');
+  }
+  const secrets = [record.currentSecret, record.previousSecret].filter((value): value is string => typeof value === 'string');
+  if (secrets.some(secret => Buffer.byteLength(secret) < 32 || Buffer.byteLength(secret) > 256 ||
+      /[\\u0000-\\u001f\\u007f]/.test(secret)) ||
+      new Set(secrets).size !== secrets.length) {
+    throw new Error('Persona webhook signing secret is invalid.');
+  }
+  return Object.freeze({ secrets: Object.freeze(secrets) });
+}
