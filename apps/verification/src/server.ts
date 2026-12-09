@@ -26,6 +26,7 @@ import { CustomerCallbackDeliveryError, relayPersonaTransactionUpdate, relayProv
 import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
 import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
 import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
+import { loadPersonaAwsSecrets, type PersonaAwsSecrets } from './persona-aws-secrets.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
@@ -752,6 +753,7 @@ export interface ConfiguredVerificationRuntime {
 /** Compose reviewed sandbox/provider adapters from protected non-request configuration. */
 export function loadConfiguredVerificationRuntime(
   env: NodeJS.ProcessEnv = process.env,
+  personaAwsSecrets?: PersonaAwsSecrets,
 ): ConfiguredVerificationRuntime {
   const smileIdConfiguration = loadSmileIdConfiguration(env);
   if (smileIdConfiguration && smileIdConfiguration.environment !== 'sandbox') {
@@ -759,12 +761,14 @@ export function loadConfiguredVerificationRuntime(
   }
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
   const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
-  const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env);
+  const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env, personaAwsSecrets?.apiKey);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
   const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
-  const personaWebhookConfiguration = personaWebhookConfigPath
-    ? loadPersonaWebhookConfiguration(personaWebhookConfigPath)
-    : undefined;
+  const personaWebhookConfiguration = personaAwsSecrets
+    ? Object.freeze({ secrets: personaAwsSecrets.webhookSecrets })
+    : personaWebhookConfigPath
+      ? loadPersonaWebhookConfiguration(personaWebhookConfigPath)
+      : undefined;
   if (personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
     throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
   }
@@ -824,10 +828,32 @@ export function loadConfiguredVerificationRuntime(
 }
 
 
+/**
+ * Production-only composition path for AWS Secrets Manager. The feature flag
+ * is opt-in so merely provisioning secrets cannot alter an existing runtime.
+ * Persona adapters remain disabled by their adapter factory and production
+ * verification remains blocked by the no-persistence launch policy.
+ */
+export async function loadConfiguredVerificationRuntimeFromAws(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ConfiguredVerificationRuntime> {
+  const enabled = env.METADUSK_PERSONA_AWS_SECRETS_ENABLED ?? 'false';
+  if (enabled !== 'true' && enabled !== 'false') {
+    throw new Error('METADUSK_PERSONA_AWS_SECRETS_ENABLED must be true or false.');
+  }
+  if (enabled === 'false') return loadConfiguredVerificationRuntime(env);
+  if (env.NODE_ENV !== 'production') {
+    throw new Error('AWS production Persona secrets may only be loaded by the production runtime.');
+  }
+  const secrets = await loadPersonaAwsSecrets();
+  return loadConfiguredVerificationRuntime(env, secrets);
+}
+
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // The production entrypoint always forces production policy before loading config.
   enforceProductionLaunchPolicy();
-  const { runtime, callbackRelay, callbackKey } = loadConfiguredVerificationRuntime(process.env);
+  const { runtime, callbackRelay, callbackKey } = await loadConfiguredVerificationRuntimeFromAws(process.env);
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
