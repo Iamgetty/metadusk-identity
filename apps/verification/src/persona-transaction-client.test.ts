@@ -90,7 +90,7 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   assert.equal(capturedUrl?.toString(), 'https://api.withpersona.com/api/v1/transactions');
   assert.equal(capturedSignal?.aborted, false);
   assert.equal(capturedHeaders?.authorization, 'Bearer persona_sandbox_key_for_tests_123456');
-  assert.match(capturedHeaders?.['idempotency-key'] ?? '', /^[0-9a-f-]{36}$/i);
+  assert.match(capturedHeaders?.['idempotency-key'] ?? '', /^mts-[a-f0-9]{64}$/);
   assert.equal(capturedHeaders?.['persona-version'], '2026-09-29');
   assert.equal(capturedHeaders?.['key-inflection'], 'kebab');
   assert.ok(capturedBody);
@@ -103,6 +103,37 @@ test('Persona client sends the fixed JSON:API request and clears request and res
   assert.deepEqual(parsed.data.attributes.fields, { name_first: 'Ada', name_last: 'Lovelace' });
   assert.ok(capturedBody.every(byte => byte === 0), 'request body buffer is cleared');
   assert.ok(responseBytes.every(byte => byte === 0), 'consumed response chunk is cleared');
+});
+
+test('uses a stable idempotency key when the same transaction input is retried', async () => {
+  const keys: string[] = [];
+  const client = createPersonaTransactionClientWithTransport({
+    apiKey: 'persona_sandbox_key_for_tests_123456', environment: 'sandbox',
+  }, {
+    async postWithHeaders(_url, _body, _signal, headers) {
+      keys.push(headers['idempotency-key'] ?? '');
+      return new Response(JSON.stringify({ data: { id: 'txn_123', type: 'transaction', attributes: { status: 'created' } } }), {
+        status: 201, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const input = { transactionTypeId: 'transaction_type_ng', referenceId: 'A'.repeat(96), fields: { name_first: 'Ada' } };
+  await client.submit(input);
+  await client.submit(input);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+});
+
+test('rejects malformed explicit idempotency keys before network access', async () => {
+  let called = false;
+  const client = createPersonaTransactionClientWithTransport({
+    apiKey: 'persona_sandbox_key_for_tests_123456', environment: 'sandbox',
+  }, { async postWithHeaders() { called = true; throw new Error('unexpected'); } });
+  await assert.rejects(client.submit({
+    transactionTypeId: 'transaction_type_ng', referenceId: 'A'.repeat(96),
+    fields: { name_first: 'Ada' }, idempotencyKey: 'not-valid',
+  }));
+  assert.equal(called, false);
 });
 
 test('Persona client returns only a generic failure for non-success provider status', async () => {
