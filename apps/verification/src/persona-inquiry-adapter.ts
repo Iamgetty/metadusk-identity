@@ -78,18 +78,19 @@ export function buildPersonaInquiryInput(
       !/^[A-Za-z0-9_-]{40,2048}$/.test(referenceId) ||
       !mapping.fields || typeof mapping.fields !== 'object' ||
       !Array.isArray(mapping.required) || mapping.required.length < 1 ||
-      mapping.required.some(key => !ATTRIBUTES.includes(key)) ||
+      mapping.required.some((key: unknown) => typeof key !== 'string' || !ATTRIBUTES.includes(key as PersonaInquiryIdentityAttribute)) ||
       new Set(mapping.required).size !== mapping.required.length ||
       (mapping.identifierType !== undefined &&
         (typeof mapping.identifierType !== 'string' || !/^[A-Z][A-Z0-9_-]{1,31}$/.test(mapping.identifierType))) ||
       (Object.prototype.hasOwnProperty.call(mapping.fields, 'identifierValue') !== (mapping.identifierType !== undefined))) {
     throw new Error('The configured Persona Inquiry fields are unavailable.');
   }
+  const requiredAttributes = mapping.required as readonly PersonaInquiryIdentityAttribute[];
   const configured = Object.entries(mapping.fields) as [PersonaInquiryIdentityAttribute, string][];
   if (configured.length < 3 || configured.length > ATTRIBUTES.length ||
       configured.some(([key, field]) => !ATTRIBUTES.includes(key) || typeof field !== 'string' || !FIELD.test(field)) ||
       new Set(configured.map(([, field]) => field)).size !== configured.length ||
-      mapping.required.some(key => !Object.prototype.hasOwnProperty.call(mapping.fields, key))) {
+      requiredAttributes.some(key => !Object.prototype.hasOwnProperty.call(mapping.fields, key))) {
     throw new Error('The configured Persona Inquiry fields are unavailable.');
   }
 
@@ -101,7 +102,7 @@ export function buildPersonaInquiryInput(
     }
     if (value !== undefined) fields[providerField] = value;
   }
-  for (const required of mapping.required) {
+  for (const required of requiredAttributes) {
     const providerField = mapping.fields[required];
     if (!providerField || !fields[providerField]) {
       throw new Error('The configured Persona Inquiry fields are unavailable.');
