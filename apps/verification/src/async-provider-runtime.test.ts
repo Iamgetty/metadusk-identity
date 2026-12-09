@@ -190,94 +190,15 @@ test('rejects invalid async activation flag values', () => {
 });
 
 
-test('composes eight country-specific Persona adapters but keeps every route disabled', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-runtime-'));
-  const path = join(directory, 'persona.json');
-  const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
-    countryCode,
-    transactionTypeId: 'sandbox-' + countryCode,
-    fields: { givenName: 'first_name', familyName: 'last_name', dateOfBirth: 'birthdate' },
-    required: ['givenName', 'familyName', 'dateOfBirth'],
-    qualification: { state: 'not_assessed' },
-  }));
-  try {
-    writeFileSync(path, JSON.stringify({
-      environment: 'sandbox',
-      enabled: false,
-      apiKey: 'persona_sandbox_placeholder-key-0001',
-      countries,
-    }), { mode: 0o600 });
-    chmodSync(path, 0o600);
-    const adapters = loadPersonaDatabaseAdaptersFromEnv({
-      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    });
-    assert.equal(adapters.length, 8);
-    assert.deepEqual(adapters.map(adapter => adapter.countryCodes[0]), ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN']);
-    assert.deepEqual(adapters.map(adapter => adapter.status), Array(8).fill('disabled'));
-    assert.equal(new Set(adapters.map(adapter => adapter.adapterKey)).size, 8);
-    assert.equal(adapters.every(adapter => adapter.productIds.includes('kyc')), true);
-    const normalized = normalizeProviderAdapterRegistry(adapters);
-    assert.equal(normalized.length, 8);
-    assert.equal(normalized.every(adapter => adapter.status === 'disabled'), true);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('does not construct Persona adapters without an explicit protected configuration path', () => {
+test('does not compose Persona Transaction adapters when no Inquiry configuration is present', () => {
   assert.deepEqual(loadPersonaDatabaseAdaptersFromEnv({}), []);
 });
 
-test('builds eight disabled Persona sandbox adapters from protected API transaction-type configuration', () => {
-  const adapters = loadPersonaDatabaseAdaptersFromEnv({
-    METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID: 'txntp_sandbox_shared_workflow',
-  }, 'persona_sandbox_test-key-123456789');
-  assert.equal(adapters.length, 8);
-  assert.deepEqual(adapters.map(adapter => adapter.countryCodes[0]), ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN']);
-  assert.deepEqual(adapters.map(adapter => adapter.status), Array(8).fill('disabled'));
-  assert.equal(new Set(adapters.map(adapter => adapter.adapterKey)).size, 8);
-});
-
-test('requires the sandbox API key from protected secret storage for default Persona routes', () => {
+test('rejects retired Persona Transaction configuration instead of submitting Transactions', () => {
   assert.throws(() => loadPersonaDatabaseAdaptersFromEnv({
     METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID: 'txntp_sandbox_shared_workflow',
-  }), /protected secret storage/);
-});
-
-
-
-test('enables all eight Persona sandbox routes when every country is sandbox-qualified and enabled', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-qualified-runtime-'));
-  const path = join(directory, 'persona.json');
-  const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
-    countryCode,
-    transactionTypeId: 'sandbox-' + countryCode,
-    fields: { givenName: 'first_name', familyName: 'last_name', dateOfBirth: 'birthdate' },
-    required: ['givenName', 'familyName', 'dateOfBirth'],
-    qualification: {
-      state: 'sandbox_qualified',
-      evidenceRef: 'provider-coverage-evidence-' + countryCode,
-      confirmedAt: '2026-12-07T12:00:00.000Z',
-      confirmedBy: 'provider_admin',
-    },
-  }));
-  try {
-    writeFileSync(path, JSON.stringify({
-      environment: 'sandbox',
-      enabled: true,
-      apiKey: 'persona_sandbox_placeholder-key-0001',
-      countries,
-    }), { mode: 0o600 });
-    chmodSync(path, 0o600);
-    const adapters = loadPersonaDatabaseAdaptersFromEnv({
-      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    });
-    assert.equal(adapters.length, 8);
-    assert.equal(adapters.every(adapter => adapter.status === 'enabled'), true);
-    const normalized = normalizeProviderAdapterRegistry(adapters);
-    assert.equal(normalized.length, 8);
-    assert.equal(normalized.every(adapter => adapter.status === 'enabled'), true);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  }), /Transaction configuration is retired/);
+  assert.throws(() => loadPersonaDatabaseAdaptersFromEnv({
+    METADUSK_PERSONA_SANDBOX_CONFIG_FILE: '/tmp/legacy-persona-transaction-config.json',
+  }), /Transaction configuration is retired/);
 });
