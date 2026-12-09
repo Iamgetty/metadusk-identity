@@ -21,7 +21,7 @@ No identity data is prefilled by this adapter. Persona's template controls the c
 
 ## Required Persona dashboard configuration
 
-Create and publish a Dynamic Flow template in Sandbox under Inquiries > Templates. Use an itmpl_ ID. The template must be reviewed for intended countries, document types, selfie/liveness checks, decisioning, expiration and user experience. Do not use a legacy tmpl_ template.
+Create and publish a Dynamic Flow template in Sandbox under Inquiries > Templates. Use an itmpl_ ID. Persona explicitly blocks both the list-all and retrieve-template API endpoints from Sandbox; they require a production API key. Therefore, use the Sandbox Dashboard to obtain the template ID rather than switching to a production key. The template must be reviewed for intended countries, document types, selfie/liveness checks, decisioning, expiration and user experience. Do not use a legacy tmpl_ template.
 
 Configure the Sandbox webhook endpoint to send at least:
 - inquiry.created
