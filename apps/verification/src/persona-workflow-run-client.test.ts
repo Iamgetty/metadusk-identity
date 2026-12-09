@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createPersonaWorkflowRunClient, createPersonaWorkflowRunClientWithTransport } from './persona-workflow-run-client.js';
+
+const apiKey = 'persona_sandbox_key_for_tests_123456';
+const input = {
+  workflowId: 'wfl_TestWorkflow123',
+  referenceId: 'A'.repeat(96),
+  fields: { name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
+};
+
+test('Workflow Run client is sandbox-only and rejects malformed configuration', () => {
+  assert.throws(() => createPersonaWorkflowRunClient({ apiKey: 'short', environment: 'sandbox' }));
+  assert.throws(() => createPersonaWorkflowRunClient({ apiKey, environment: 'production' as 'sandbox' }));
+});
+
+test('Workflow Run client validates input before network access', async () => {
+  const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox', lookup: async () => {
+    throw new Error('network must not be reached');
+  }});
+  await assert.rejects(client.trigger({ ...input, workflowId: 'transaction_type_123' }));
+  await assert.rejects(client.trigger({ ...input, referenceId: 'customer-123' }));
+  await assert.rejects(client.trigger({ ...input, fields: { 'invalid-key': 'x' } }));
+});
+
+test('triggers the fixed API Workflow Run endpoint without transaction identifiers', async () => {
+  let url = '';
+  let body: Uint8Array | undefined;
+  let snapshot: Uint8Array | undefined;
+  let headers: Readonly<Record<string, string>> | undefined;
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async postWithHeaders(target, bytes, _signal, requestHeaders) {
+      url = target.toString();
+      body = bytes;
+      snapshot = bytes.slice();
+      headers = requestHeaders;
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_ExampleRun123', type: 'workflow-run', attributes: { status: 'in_progress' } },
+      }), { status: 201, headers: { 'content-type': 'application/vnd.api+json' } });
+    },
+  });
+  const accepted = await client.trigger(input);
+  assert.equal(url, 'https://api.withpersona.com/api/v1/workflows/wfl_TestWorkflow123/trigger');
+  assert.equal(accepted.workflowRunId, 'wfr_ExampleRun123');
+  assert.equal(accepted.status, 'in_progress');
+  assert.equal(headers?.authorization, 'Bearer ' + apiKey);
+  assert.equal(headers?.['persona-version'], '2026-09-29');
+  assert.match(headers?.['idempotency-key'] ?? '', /^mts-wfr-[a-f0-9]{64}$/);
+  const parsed = JSON.parse(new TextDecoder().decode(snapshot!)) as { data: { attributes: { fields: Record<string, string> } } };
+  assert.deepEqual(parsed.data.attributes.fields, input.fields);
+  assert.equal('transaction_type_id' in parsed.data.attributes, false);
+  assert.equal('reference_id' in parsed.data.attributes, false);
+  assert.ok(body?.every(byte => byte === 0), 'request buffer is cleared');
+});
+
+test('stable idempotency key is used for the same workflow and opaque reference', async () => {
+  const keys: string[] = [];
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async postWithHeaders(_url, _body, _signal, headers) {
+      keys.push(headers['idempotency-key'] ?? '');
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_ExampleRun123', type: 'workflow-run', attributes: { status: 'in_progress' } },
+      }), { status: 201, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  await client.trigger(input);
+  await client.trigger(input);
+  assert.equal(keys[0], keys[1]);
+});
+
+test('rejects invalid response objects and provider errors without leaking payloads', async () => {
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async postWithHeaders() {
+      return new Response(JSON.stringify({ data: { id: 'txn_123', type: 'transaction', attributes: { status: 'created' } } }), {
+        status: 201, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  await assert.rejects(client.trigger(input), /Persona Workflow Run request failed/);
+});
