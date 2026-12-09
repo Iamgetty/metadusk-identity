@@ -8,7 +8,7 @@ const required = (value, name) => {
   return value.trim();
 };
 
-export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = globalThis.fetch, connectImpl = net.createConnection } = {}) {
   const region = required(env.AWS_REGION, 'AWS_REGION');
   const rdsHost = required(env.TRADEMATE_RDS_HOST, 'TRADEMATE_RDS_HOST');
   const rdsPort = Number(env.TRADEMATE_RDS_PORT || '5432');
@@ -17,7 +17,7 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
   const databasePort = Number(env.TRADEMATE_RDS_PROXY_PORT || '5432');
   const stsPort = Number(env.IDENTITY_KMS_STS_PROXY_PORT || '8443');
   const bindHost = env.DII_EGRESS_BIND_HOST || '0.0.0.0';
-  const MAX_STS_BODY = 16 * 1024;
+  // Keep the TCP relay idle timeout above the customer pg.Pool idle timeouts.\n  // The pools must retire idle clients before this proxy closes their sockets.\n  const DATABASE_IDLE_TIMEOUT_MS = 120_000;\n  const MAX_STS_BODY = 16 * 1024;
   const MAX_STS_RESPONSE = 64 * 1024;
   const MAX_KMS_BODY = 16 * 1024;
   const MAX_KMS_RESPONSE = 64 * 1024;
@@ -41,7 +41,7 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
       issuerUrl.href !== issuerUrl.origin + '/aws-email-oidc') {
     throw new TypeError('DII workload issuer is invalid.');
   }
-  if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');\n  if (typeof connectImpl !== 'function') throw new TypeError('A database connection implementation is required.');
 
   const databaseServer = net.createServer(client => {
     const upstream = net.createConnection({ host: rdsHost, port: rdsPort });
