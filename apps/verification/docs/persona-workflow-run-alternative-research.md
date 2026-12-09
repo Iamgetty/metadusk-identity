@@ -339,3 +339,32 @@ Therefore:
 ### Current implementation decision
 
 Keep the existing Workflow Run client and its tests. Do not wire it into the provider runtime yet: the API trigger is implemented, but the Workflow's database-verification capability for this no-Transaction path and the result-to-callback correlation contract are not yet demonstrated end-to-end. Keep every Persona route disabled. The next engineering task is to validate the secure Workflow-to-Metadusk result callback path and then add a separate Workflow Run result adapter plus synthetic end-to-end tests. No live credentials, real identity data, merge, deployment, or production activation is authorized by this experiment.
+
+
+### Candidate result callback: signed Make HTTPS Request action
+
+A potentially viable correlation path has been identified in Persona's Workflow product:
+
+- The **Make HTTPS Request** Workflow action can POST a custom JSON body to an external service, configure request headers, and use a Persona Secret to sign the request with a Persona HMAC signature.
+- Persona's documentation explicitly describes this action as a way to deliver more precise information back to an external system, similar to a webhook.
+- The same signature format can be validated using the existing raw-body Persona HMAC verification implementation, provided the workflow action is configured with the matching secret and the documented signature format.
+- The API-triggered Workflow has access to the original trigger fields through its `trigger` method-chain root. That provides a possible way to echo the opaque Metadusk callback-state token into the signed callback body.
+
+References:
+- https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/
+- https://docs.withpersona.com/2025-12-08/workflows-best-practices
+- https://help.withpersona.com/articles/nlTpuEIPeSmXpKY4Bgs9ac/
+- https://help.withpersona.com/articles/6ADlpksU5PGtbzlxiT6KEh/
+
+Important limitation: Persona's public method-chain guide explains how to read trigger fields and related objects, but does not explicitly document the exact method-chain path for the output of a standalone Run Verification action in an API-triggered Workflow. The callback body can likely carry the original trigger reference, but the exact supported path for the Verification ID, type, final status, and check results must be confirmed in the Workflow editor's field picker or with Persona. Do not guess method-chain expressions or build a parser around guessed fields.
+
+The Make HTTPS Request action is listed as Growth and Enterprise only (not Startup Program or Essential). This is an additional account-plan gate.
+
+This is now the preferred transactionless experiment:
+1. API-triggered Workflow receives the normalized identity fields plus the opaque callback-state token.
+2. Workflow executes the configured Run Verification action using the intended Database Verification template.
+3. A subsequent Make HTTPS Request action POSTs the opaque trigger-state token and actual Verification result to Metadusk.
+4. Persona signs that outgoing request using its configured Persona Secret; Metadusk verifies the signature against the raw request body, validates the exact schema, and relays only a provider-neutral result.
+5. Workflow completion alone is never accepted as a verification result.
+
+Before runtime wiring, confirm that the account supports this combination (API trigger + Database Verification Run Verification template + Make HTTPS Request), that the Run Verification step exposes its result to the later action, and that no Inquiry or Transaction is created. This combination could solve the callback correlation gap without a Transaction ID, but it has not yet been exercised against the actual Persona sandbox account.
