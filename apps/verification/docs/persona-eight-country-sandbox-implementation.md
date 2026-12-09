@@ -67,7 +67,7 @@ For each of NG, KE, ZA, GH, EG, UG, RW, and SN, record these values only after v
 4. Whether a national identifier is required, its exact Persona field name, and the verified identifier type/format.
 5. Address/subdivision requirements and accepted formats.
 6. Synthetic sandbox test fixture instructions and expected outcomes.
-7. Whether the country uses database matching, a fallback inquiry, or both.
+7. Confirm the country workflow performs backend database matching only. Persona UI fallback inquiries are prohibited for Metadusk.
 
 Do not use national identifiers such as NIN, BVN, Ghana Card, Kenyan ID, or other country-specific identifiers as assumptions. The identifier mapping must be based on Persona's country-specific workflow requirements. Do not put real identity data in tests, logs, or the evidence register.
 
@@ -88,9 +88,9 @@ Persona recommends the `transaction.status-updated` event for determining the tr
 - `declined`
 - `needs_review`
 - `errored`
-- `pending_fallback_inquiry` when the configured workflow hands off to a fallback inquiry (the event may also contain `fallback_inquiry_id`; Metadusk does not expose that provider identifier to tenants).
+- `pending_fallback_inquiry` is a provider configuration exception for Metadusk: the customer-invisible database-only workflow must not hand off to Persona UI. Never expose its inquiry ID or redirect the user.
 
-The current relay normalizes `pending_fallback_inquiry` to `processing` / `pending`; it does not treat a fallback hand-off as approval or rejection.
+The current relay normalizes `pending_fallback_inquiry` to `processing` / `pending`; it does not treat the event as approval or rejection. Operations must investigate and correct the Persona workflow configuration; Metadusk must not surface a Persona inquiry.
 
 Webhook processing must:
 
@@ -241,7 +241,7 @@ Automated tests were added for response normalization, malformed responses, canc
 
 ## Webhook status handling update
 
-The event normalizer now accepts Persona's documented `pending_fallback_inquiry` status in addition to the five core transaction statuses. The customer-facing callback maps this hand-off to `processing` with outcome `pending`, without forwarding Persona's fallback inquiry ID. Tests cover normalization and status mapping. This is a conservative pending state only; a later fallback inquiry completion needs its own verified event mapping before it can resolve the verification.
+The event normalizer accepts Persona's documented `pending_fallback_inquiry` status defensively. The Metadusk callback maps it to `processing` / `pending` without forwarding the provider inquiry ID or any customer redirect. This state is an operational configuration exception, not an alternate user journey; the backend-only workflow must be corrected before country qualification.
 
 
 ## Webhook retry budget and persistence boundary
