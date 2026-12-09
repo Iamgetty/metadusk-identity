@@ -30,7 +30,7 @@ function payload(status: string, overrides: Record<string, unknown> = {}): unkno
 }
 
 test('normalizes each documented transaction status without exposing provider data', () => {
-  const cases = ['created', 'approved', 'declined', 'needs_review', 'errored'] as const;
+  const cases = ['created', 'pending_fallback_inquiry', 'approved', 'declined', 'needs_review', 'errored'] as const;
   for (const input of cases) {
     const event = normalizePersonaTransactionWebhook(payload(input));
     assert.equal(event.status, input);
@@ -49,7 +49,7 @@ test('produces a stable opaque event ID across duplicate deliveries', () => {
 
 test('rejects non-transaction events, wrong event names and unsupported statuses', () => {
   assert.throws(() => normalizePersonaTransactionWebhook({}), PersonaWebhookEventError);
-  assert.throws(() => normalizePersonaTransactionWebhook(payload('pending_fallback_inquiry')), PersonaWebhookEventError);
+  assert.throws(() => normalizePersonaTransactionWebhook(payload('unknown_future_status')), PersonaWebhookEventError);
   assert.throws(() => normalizePersonaTransactionWebhook(payload('approved', { name: 'inquiry.completed' })), PersonaWebhookEventError);
 });
 
