@@ -41,11 +41,11 @@ function parseVersions(value: unknown, workflowId: string): readonly PersonaWork
   }
   const root = value as { data?: unknown; links?: unknown };
   const data = root.data;
-  if (!Array.isArray(data) || data.length > 100 ||
-      (root.links !== undefined && (!root.links || typeof root.links !== 'object' ||
-        Array.isArray(root.links) || !('next' in root.links) ||
-        ((root.links as Record<string, unknown>).next !== null &&
-         (root.links as Record<string, unknown>).next !== undefined))) {
+  const links = root.links;
+  const hasNextPage = links !== undefined && (!links || typeof links !== 'object' ||
+    Array.isArray(links) || !('next' in links) ||
+    (links as Record<string, unknown>).next != null);
+  if (!Array.isArray(data) || data.length > 100 || hasNextPage) {
     // Do not silently return a partial schema inventory. Cursor pagination
     // must be handled explicitly before a multi-page workflow can be trusted.
     throw new Error('invalid');
