@@ -320,8 +320,8 @@ currentSecret and an optional distinct previousSecret, each 32–512 bytes
 with control characters rejected. This keeps webhook signing material separate
 from the Persona API key, Smile ID configuration and customer request data.
 
-Tests were added for current-secret loading, two-secret rotation, unknown keys,
-missing/short/duplicate secrets, non-absolute paths and world-readable files.
+Test coverage includes loading and rotation, schema rejection, missing or duplicate
+values, non-absolute paths and files with overly broad permissions.
 They have **not been executed**.
 
 This loader is not yet called by runtime composition and no HTTP webhook route
