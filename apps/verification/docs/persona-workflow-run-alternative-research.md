@@ -368,3 +368,52 @@ This is now the preferred transactionless experiment:
 5. Workflow completion alone is never accepted as a verification result.
 
 Before runtime wiring, confirm that the account supports this combination (API trigger + Database Verification Run Verification template + Make HTTPS Request), that the Run Verification step exposes its result to the later action, and that no Inquiry or Transaction is created. This combination could solve the callback correlation gap without a Transaction ID, but it has not yet been exercised against the actual Persona sandbox account.
+
+
+## Documentation correction and result-callback feasibility review (9 December 2026)
+
+### Correct plan entitlement
+
+The current Persona Help Center's Run Verification page lists Essential, Growth, and Enterprise. The current Make HTTPS Request page lists **Enterprise only**; it is unavailable on Startup Program, Essential, and Growth. Earlier notes in this document that described Make HTTPS Request as Growth + Enterprise were incorrect and are superseded here.
+
+- Run Verification plans: https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+- Make HTTPS Request plans: https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/
+
+Therefore the proposed combination requires an Enterprise entitlement for the callback action, even though the Run Verification action itself is available on lower plans.
+
+### What current method-chain documentation actually proves
+
+Persona's current Method Chains guide says:
+- Workflow action steps use the same `trigger` root as Workflow conditional steps.
+- An API-triggered Workflow can access data passed in the API trigger body.
+- Method chains can navigate attributes and relationships of the trigger object and objects available in that action's context.
+- The guide's examples of verification relationships are attached to an Inquiry trigger (for example, `trigger > verification_government_id`); it does not document a generic path from an API-triggered Workflow's standalone Run Verification action to that action's newly created Verification object.
+
+References:
+- https://help.withpersona.com/articles/6ADlpksU5PGtbzlxiT6KEh/
+- https://docs.withpersona.com/2026-09-29/workflows
+
+The Run Verification step guide confirms that the selected Verification Template determines the checks and that the Workflow trigger fields can be mapped into its required fields. It does not document the result object's method-chain name or how a later Make HTTPS Request action accesses that result.
+
+- https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+
+The Make HTTPS Request guide confirms a later Workflow action can POST a custom JSON body and can sign the request with a Persona Secret; its optional Response Schema is for receiving a response back from Metadusk, not for exposing the preceding Verification result.
+
+- https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/
+- https://docs.withpersona.com/2025-12-08/workflows-best-practices
+
+### Engineering conclusion
+
+The signed callback is a viable transport mechanism, but the critical value binding is not established by public docs: we do not yet know whether the Make HTTPS Request action's method-chain picker exposes the standalone Run Verification result in this API-triggered workflow.
+
+Do not invent a chain such as `steps.run_verification.verification.status`. It is not documented. The actual Workflow editor must show the available output in its picker, or Persona Support must confirm the exact supported method chain / result object.
+
+The safest no-Transaction experiment is now precisely defined:
+1. Configure an API-triggered Workflow with required identity input fields and the opaque Metadusk callback reference.
+2. Add Run Verification using a Database Verification template.
+3. Inspect the subsequent Make HTTPS Request action's method-chain picker for the result created by that exact Run Verification step.
+4. If available, POST the opaque trigger reference plus the actual Verification ID, type, final status, and any required check summary; sign with a dedicated Persona Secret.
+5. Metadusk verifies the HMAC over raw bytes, validates a strict schema, rejects duplicate/out-of-order/unknown outcomes, and only then relays a provider-neutral result.
+6. If the picker does not expose the result, do not send a success-like callback. Use a supported Verification event plus a documented correlation mechanism only if Persona confirms one; otherwise the transactionless route remains blocked.
+
+No live request, runtime wiring, country activation, merge, or deployment has occurred.
