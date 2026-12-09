@@ -68,3 +68,31 @@ test('rejects missing, malformed or oversized correlation references and timesta
 
   assert.throws(() => normalizePersonaTransactionWebhook(payload('approved', { 'created-at': 'not-a-date' })), PersonaWebhookEventError);
 });
+
+test('does not interpret Workflow Run completion as a Transaction or verification outcome', () => {
+  const workflowRunCompleted = {
+    data: {
+      type: 'event',
+      id: 'evt_WorkflowRunCompleted123',
+      attributes: {
+        name: 'workflow-run.completed',
+        'created-at': '2026-12-09T12:00:00.000Z',
+        payload: {
+          data: {
+            type: 'workflow-run',
+            id: 'wfr_ExampleWorkflowRun123',
+            attributes: { status: 'completed' },
+            relationships: {
+              workflow: { data: { type: 'workflow', id: 'wfl_ExampleWorkflow123' } },
+              'workflow-version': { data: { type: 'workflow-version', id: 'wfv_ExampleVersion123' } },
+            },
+          },
+        },
+      },
+    },
+  };
+  assert.throws(
+    () => normalizePersonaTransactionWebhook(workflowRunCompleted),
+    PersonaWebhookEventError,
+  );
+});
