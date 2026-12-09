@@ -1,4 +1,4 @@
-import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secretsmanager';
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { fromInstanceMetadata } from '@smithy/credential-provider-imds';
 import { loadPersonaWebhookConfigurationFromSecretString } from './persona-webhook-configuration.js';
 
