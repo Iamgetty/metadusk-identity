@@ -1,4 +1,3 @@
-import { clearSensitiveMemory } from './sensitive-memory.js';
 import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-https-resolver-transport.js';
 import type { PersonaTransactionTypeSchema } from './persona-transaction-type-schema.js';
 
@@ -95,11 +94,18 @@ async function parseBoundedSchemaResponse(response: Response, expectedId: string
 /** Read-only, sandbox-only client for Persona's documented Transaction Type retrieval endpoint. */
 export function createPersonaTransactionTypeClient(options: PersonaTransactionTypeClientOptions) {
   validateOptions(options);
-  const transport = new PinnedHttpsResolverTransport(
-    [ENDPOINT + ':transaction-type-id'],
-    options.lookup ? { lookup: options.lookup } : {},
-  );
-  return createPersonaTransactionTypeClientWithTransport(options, transport);
+  return Object.freeze({
+    async retrieve(transactionTypeId: string, parentSignal?: AbortSignal): Promise<PersonaTransactionTypeSchema> {
+      if (typeof transactionTypeId !== 'string' || !/^[A-Za-z0-9_-]{3,128}$/.test(transactionTypeId)) {
+        throw new Error('Persona Transaction Type schema request failed.');
+      }
+      const url = new URL(ENDPOINT + encodeURIComponent(transactionTypeId));
+      const transport = new PinnedHttpsResolverTransport(
+        [url.toString()], options.lookup ? { lookup: options.lookup } : {},
+      );
+      return createPersonaTransactionTypeClientWithTransport(options, transport).retrieve(transactionTypeId, parentSignal);
+    },
+  });
 }
 
 /** @internal Test seam; never exposed through the public package entrypoint. */
@@ -133,7 +139,6 @@ export function createPersonaTransactionTypeClientWithTransport(
       } finally {
         clearTimeout(timeout);
         parentSignal?.removeEventListener('abort', abort);
-        clearSensitiveMemory({ apiKey: options.apiKey });
       }
     },
   });
