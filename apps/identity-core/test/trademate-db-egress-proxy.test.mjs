@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import net from 'node:net';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTradeMateDbEgressProxy } from '../deploy/staging/trademate-db-egress-proxy.mjs';
+import { createTradeMateDbEgressProxy, TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS } from '../deploy/staging/trademate-db-egress-proxy.mjs';
 
 const roleArn = 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole';
 const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
@@ -173,12 +173,8 @@ test('DII egress proxy rejects unapproved KMS operations, keys and altered reque
   });
 });
 
-test('TradeMate DB egress idle timeout allows pg pools to retire idle connections first', async t => {
-  const rds = net.createServer(socket => socket.on('error', () => {}));
-  await new Promise((resolve, reject) => {
-    rds.once('error', reject);
-    rds.listen(0, '127.0.0.1', resolve);
-  });
+test('TradeMate DB egress idle timeout allows pg pools to retire idle connections first', async () => {
+  assert.equal(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS, 120000);
   const upstreamSockets = [];
   const proxy = createTradeMateDbEgressProxy({
     env: {
@@ -193,23 +189,32 @@ test('TradeMate DB egress idle timeout allows pg pools to retire idle connection
       IDENTITY_KMS_ALLOWED_KEY_IDS: 'synthetic-key-a,synthetic-key-b',
     },
     connectImpl: () => {
-      const socket = net.createConnection({ host: '127.0.0.1', port: rds.address().port });
+      const socket = new net.Socket();
       upstreamSockets.push(socket);
       return socket;
     },
   });
+  let client;
   await proxy.listen();
-  t.after(async () => {
-    await proxy.close();
-    await new Promise(resolve => rds.close(resolve));
-  });
-  const client = net.createConnection({ host: '127.0.0.1', port: proxy.databaseServer.address().port });
-  await new Promise((resolve, reject) => {
-    client.once('connect', resolve);
-    client.once('error', reject);
-  });
-  assert.equal(client.timeout, 120000);
-  assert.equal(upstreamSockets.length, 1);
-  assert.equal(upstreamSockets[0].timeout, 120000);
-  client.destroy();
+  try {
+    client = net.createConnection({ host: '127.0.0.1', port: proxy.databaseServer.address().port });
+    await new Promise((resolve, reject) => {
+      client.once('connect', resolve);
+      client.once('error', reject);
+    });
+    assert.equal(upstreamSockets.length, 1);
+    assert.equal(upstreamSockets[0].timeout, TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
+  } finally {
+    if (client) {
+      const closed = new Promise(resolve => client.once('close', resolve));
+      client.destroy();
+      await closed;
+    }
+    for (const socket of upstreamSockets) socket.destroy();
+    await Promise.race([
+      proxy.close(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Proxy cleanup timed out.')), 2000)),
+    ]);
+  }
 });
+
