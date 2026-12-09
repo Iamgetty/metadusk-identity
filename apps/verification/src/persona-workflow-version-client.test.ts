@@ -79,7 +79,9 @@ test('production composition allowlists exact query endpoint before DNS', async 
     environment: 'sandbox',
     lookup: async () => {
       lookupCalled = true;
-      throw new Error('stop before network connection');
+      // A private DNS answer is rejected before any socket is opened. This
+      // proves the exact allowlisted URL reaches DNS without contacting Persona.
+      return [{ address: '127.0.0.1', family: 4 }];
     },
   });
   await assert.rejects(client.list(workflowId));
