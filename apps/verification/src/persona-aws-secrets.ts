@@ -1,4 +1,5 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { fromInstanceMetadata } from '@aws-sdk/credential-provider-imds';
 import { loadPersonaWebhookConfigurationFromSecretString } from './persona-webhook-configuration.js';
 
 export const PERSONA_AWS_REGION = 'eu-north-1';
@@ -42,7 +43,11 @@ export async function loadPersonaAwsSecretsWithReader(
 }
 
 export async function loadPersonaAwsSecrets(): Promise<PersonaAwsSecrets> {
-  const client = new SecretsManagerClient({ region: PERSONA_AWS_REGION });
+  const client = new SecretsManagerClient({
+    region: PERSONA_AWS_REGION,
+    // Force the EC2 instance profile; do not fall back to environment or shared-file keys.
+    credentials: fromInstanceMetadata(),
+  });
   try {
     return await loadPersonaAwsSecretsWithReader(async secretId => {
       const result = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
