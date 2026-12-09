@@ -122,6 +122,12 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
     application_name: 'metadusk-identity-customer-adapter',
     options: '-c role=trademate_identity',
   });
+  // pg.Pool emits "error" for idle clients that lose their socket. Without a
+  // listener Node treats that event as unhandled and terminates the service.
+  pool.on?.('error', error => {
+    const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'UNKNOWN';
+    process.stderr.write(JSON.stringify({ event: 'trademate_customer_identity_pool_error', code }) + '\n');
+  });
 
   const provider = {
     contractVersion: '1.0.0',
