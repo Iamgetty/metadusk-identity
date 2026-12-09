@@ -7,7 +7,7 @@ import { clearSensitiveMemory } from './sensitive-memory.js';
 import { isMtsInitialLaunchCountry, type MtsInitialLaunchCountryCode } from './mts-launch-countries.js';
 
 export interface PersonaDatabaseTransactionSubmitter {
-  (input: { transactionTypeId: string; referenceId: string; fields: Record<string, string>; idempotencyKey?: string }, signal?: AbortSignal): Promise<void>;
+  (input: { transactionTypeId: string; referenceId: string; fields: Record<string, string> }, signal?: AbortSignal): Promise<void>;
 }
 
 export interface PersonaDatabaseAdapterOptions {
