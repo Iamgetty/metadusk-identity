@@ -168,3 +168,13 @@ Official reference:
 - No national identifier field is guessed.
 - All country qualification states remain `not_assessed`.
 - Sandbox activation remains disabled until each country passes synthetic transaction and signed webhook qualification.
+
+
+## Runtime configuration for the shared Transaction Type path
+
+The runtime can now compose the eight default country adapters without a country JSON file when these two values are supplied by protected server configuration:
+
+- `METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID`: the organisation's actual sandbox Transaction Type ID (for example, an ID beginning with `txntp_`; never use a documentation sample).
+- The sandbox API key is passed to the runtime from protected secret storage as the in-memory API-key override; it is not read from a customer request or written to the country configuration.
+
+This defaults path always creates eight **disabled** adapters. It does not bypass country qualification or enable API submissions. The full owner-protected country configuration file remains available for per-country Transaction Type IDs, custom field mappings, and qualification evidence. Do not store the sandbox API key in source control or expose it in logs.
