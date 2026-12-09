@@ -26,3 +26,5 @@ b9a569a826e1e120b6638008e5cf354f84284cd0:docs/providers/PERSONA-SANDBOX-ADAPTER-
 # it is not a bearer token, private key, client secret, or signing credential.
 e9d324ad63ccddadc7cfd5a4f677a6393d529044:apps/identity-core/deploy/bootstrap-trademate-customer-env.sh:generic-api-key:13
 8d5c922701f045a185dfd6cbab1140246c661dad:apps/identity-core/deploy/bootstrap-trademate-customer-env.sh:generic-api-key:13
+# Exact reviewed false positive in the merged Persona integration contract: the flagged text is a prose test-case label, not a credential.
+60bc0bf4772b2f5ad60ad89cdd6120ec1ebd78bd:docs/providers/PERSONA-SANDBOX-ADAPTER-INTEGRATION-CONTRACT.md:generic-api-key:323
