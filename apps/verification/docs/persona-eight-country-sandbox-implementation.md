@@ -55,6 +55,12 @@ Do not use national identifiers such as NIN, BVN, Ghana Card, Kenyan ID, or othe
 
 The protected runtime configuration must contain exactly one country mapping per country, a real transaction type ID, and the exact reviewed field mapping. Keep `enabled: false` and each qualification at `not_assessed` until the evidence gate is met. Placeholder IDs or guessed field mappings are not deployable configuration.
 
+## Transaction submission idempotency boundary
+
+The transaction client derives Persona's optional `Idempotency-Key` deterministically from the Transaction Type ID and the exact encrypted `reference_id`. Replaying the same immutable request therefore reuses the same key. A newly constructed callback-state token has a fresh encryption nonce and is a different request identity, so this mechanism does not deduplicate a higher-level resubmission that rebuilds the token. The transport deliberately performs one POST and no automatic retries.
+
+Before adding automatic retries or claiming end-to-end duplicate prevention, the service needs a stable operation identity and a way to reuse the exact prepared request across attempts. The current no-persistence design does not provide that guarantee. Keep automatic retries disabled; treat ambiguous network timeouts as unresolved until the original webhook or a separately approved reconciliation process establishes the outcome.
+
 ## Webhook contract
 
 Persona recommends the `transaction.status-updated` event for determining the transaction outcome. The documented status values include:
