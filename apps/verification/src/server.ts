@@ -25,6 +25,7 @@ import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-
 import { CustomerCallbackDeliveryError, relayPersonaTransactionUpdate, relayProviderCallback } from './provider-callback-relay.js';
 import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
 import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
+import { normalizePersonaInquiryWebhook } from './persona-inquiry-webhook-event.js';
 import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
 import { loadPersonaAwsSecrets, type PersonaAwsSecrets } from './persona-aws-secrets.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
@@ -469,7 +470,16 @@ async function route(
       }
       try {
         const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody)) as unknown;
-        const update = normalizePersonaTransactionWebhook(payload);
+        const root = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+          ? payload as Record<string, unknown> : undefined;
+        const eventData = root?.data !== null && typeof root?.data === 'object' && !Array.isArray(root.data)
+          ? root.data as Record<string, unknown> : undefined;
+        const eventAttributes = eventData?.attributes !== null && typeof eventData?.attributes === 'object' &&
+          !Array.isArray(eventData.attributes) ? eventData.attributes as Record<string, unknown> : undefined;
+        const eventName = eventAttributes?.name;
+        const update = typeof eventName === 'string' && eventName.startsWith('inquiry.')
+          ? normalizePersonaInquiryWebhook(payload)
+          : normalizePersonaTransactionWebhook(payload);
         await relayPersonaTransactionUpdate(callbackRelay.encryptionKey, update, {
           signal: abortController.signal,
           ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
