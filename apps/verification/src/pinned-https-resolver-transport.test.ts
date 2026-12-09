@@ -39,3 +39,19 @@ test('requires an exact provisioned endpoint and never follows a caller-selected
     transport.post(new URL('https://attacker.example/v1/mts/source'), new Uint8Array([1]), new AbortController().signal),
   );
 });
+
+test('allows an exact provisioned HTTPS endpoint with a fixed query string', async () => {
+  const endpoint = 'https://api.withpersona.com/api/v1/workflow-versions?filter%5Bworkflow-id%5D=wfl_TestWorkflow123';
+  const transport = new PinnedHttpsResolverTransport(
+    [endpoint],
+    { lookup: async () => [{ address: '8.8.8.8', family: 4 }] },
+  );
+  await assert.rejects(
+    transport.getWithHeaders(new URL(endpoint + '&unexpected=1'), new AbortController().signal, {}),
+    /aborted/,
+  );
+  await assert.rejects(
+    transport.getWithHeaders(new URL(endpoint), new AbortController().signal, {}),
+    /aborted/,
+  );
+});
