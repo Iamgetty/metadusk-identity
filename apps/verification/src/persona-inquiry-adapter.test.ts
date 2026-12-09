@@ -42,7 +42,7 @@ test('fails closed for non-Inquiry template IDs, malformed field names and missi
   assert.throws(() => buildPersonaInquiryInput(profile, referenceId, {
     ...mapping, fields: { ...mapping.fields, givenName: 'name_first' },
   }));
-  assert.throws(() => buildPersonaInquiryInput({ givenName: 'Ada' }, referenceId, mapping));
+  assert.throws(() => buildPersonaInquiryInput({ ...profile, dateOfBirth: '' }, referenceId, mapping));
 });
 
 test('maps only the explicitly configured identifier type and issuing country', () => {
