@@ -177,10 +177,11 @@ export function loadAsyncProviderRuntimeFromEnv(
  */
 export function loadPersonaDatabaseAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
+  apiKeyOverride?: string,
 ): readonly RuntimeProviderAdapter[] {
   const path = env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE;
   if (path === undefined) return Object.freeze([]);
-  const configuration = loadPersonaSandboxConfiguration(path);
+  const configuration = loadPersonaSandboxConfiguration(path, apiKeyOverride);
   const client = createPersonaTransactionClient({
     environment: configuration.environment,
     apiKey: configuration.apiKey,
