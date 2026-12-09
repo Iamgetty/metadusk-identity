@@ -53,6 +53,13 @@ The current Cloudflare Worker-secret signing approach is not equivalent to a pro
 
 **Decision:** DII cannot pass production acceptance on the evidence and resources currently available at a strict zero-cost budget.
 
+### Runtime and packaging constraints confirmed from source
+
+- DII's `apps/identity-core/package.json` declares PostgreSQL's `pg` driver as an optional dependency, and its existing self-hosted Compose file provisions a dedicated PostgreSQL 17 container with a persistent named volume. The Compose file is explicitly staging configuration. This confirms that the current deployable design is not a stateless Worker-only service.
+- MTS's `apps/verification/package.json` includes Node.js OCR/PDF/evidence-processing dependencies (`tesseract.js`, `pdfjs-dist`, `asn1js`, `pkijs`, `@jsquash/jpeg`). Its evidence parser supervisor uses Node's `child_process.spawn`, a native launcher, Unix-domain sockets, a separate process, and bounded container/cgroup controls. This is a materially different runtime from a standard Cloudflare Worker and cannot be moved there by changing a deployment target; a Worker-compatible rewrite would need separate parser isolation and security qualification.
+
+These source facts make a free-tier/edge-only substitution a redesign, not a cost-neutral deployment of the existing system.
+
 ### MTS
 
 MTS is designed for no persistence and remains disabled for live verification. Its current API/parser qualification stack is on non-production infrastructure and uses sandbox provider configuration. Production provider contracts, credentials, approved compute and operational evidence have not been established.
