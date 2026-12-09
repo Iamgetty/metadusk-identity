@@ -9,6 +9,13 @@ test('rejects direct and namespaced filesystem writes', () => {
   assert.ok(violations.some(value => value.includes('appendFile')));
 });
 
+test('rejects legacy fs and fs/promises namespace writes', () => {
+  const source = "import * as legacyFs from 'fs'; import * as legacyPromises from 'fs/promises'; legacyFs.promises.writeFile('/x', 'y'); legacyPromises.writeFile('/x', 'y'); const requiredFs = require('fs'); requiredFs.writeSync(fd, buffer);";
+  const violations = findPersistenceApiViolations(source, 'src/bad.ts');
+  assert.ok(violations.some(value => value.includes('descriptor write API')));
+  assert.ok(violations.some(value => value.includes('writeFile')));
+});
+
 test('rejects write-enabled open flags and stream writers', () => {
   const source = "openSync('/x', constants.O_CREAT | constants.O_WRONLY); createWriteStream('/x');";
   const violations = findPersistenceApiViolations(source, 'src/bad.ts');
