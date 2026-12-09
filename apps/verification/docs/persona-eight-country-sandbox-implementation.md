@@ -200,7 +200,7 @@ The request uses the sandbox credential, fixed Persona HTTPS origin, DNS/IP-pinn
 
 This preflight is an explicit operator/staging action; it is not run during application startup or on a production request. No API request has been made against the operator's Persona account in this implementation session, so the actual account schema remains unverified. All routes remain disabled and all country readiness states remain `not_assessed`.
 
-Automated tests were added for response normalization, malformed responses, cancellation, schema compatibility, missing fields, required fields, and shared-Transaction-Type preflight. They have not yet been executed in CI.
+Automated tests were added for response normalization, malformed responses, cancellation, schema compatibility, missing fields, required fields, and shared-Transaction-Type preflight. The full verification-service CI workflow passed on commit `6bf08cf65561532d866b8cac70c3c34909fd1f45` (Node 24 typecheck, no-persistence checks, compilation, and all service tests). This validates the implementation against synthetic/local fixtures only; it does not establish a successful request to the operator's Persona sandbox or country coverage.
 
 
 ## Webhook status handling update
