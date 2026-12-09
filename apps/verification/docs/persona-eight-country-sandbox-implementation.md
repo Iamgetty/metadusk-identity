@@ -1,5 +1,16 @@
 # Persona eight-country sandbox integration
 
+## Metadusk Identity architecture: headless and stateless
+
+**Non-negotiable platform requirement:** Metadusk Identity is headless identity infrastructure, not a customer-facing identity product. It exposes APIs and authenticated machine-to-machine interfaces only. It must not require, host, embed, or redirect customers to a Metadusk Identity frontend, dashboard, hosted verification page, or provider-branded interface.
+
+**Statelessness requirement:** Metadusk Identity must not become the system of record for customer identity profiles, verification sessions, or product-level verification decisions. It must not persist customer identity payloads, provider request/response bodies, or verification state in an application-owned database, cache, local file, or durable session store. Request-scoped memory needed to validate and transmit a request is transient and must be cleared where practical. Runtime configuration and cryptographic keys are infrastructure configuration, not customer identity state.
+
+The consuming Metadusk product remains responsible for collecting identity information, obtaining consent, retaining its own product records where appropriate, presenting progress, and deciding how to act on provider-neutral outcomes. Metadusk Identity processes an authenticated request, performs the permitted provider operation, and returns or relays a provider-neutral result. Correlation must use opaque references and self-contained authenticated/encrypted state where necessary; it must not create a hidden customer identity database or session store.
+
+This requirement also applies to Persona integration: Persona is called server-to-server as an invisible database-verification source. Persona's hosted UI, Inquiry screens, templates, SDKs, branding, and customer redirects are prohibited.
+
+
 ## Product architecture: Persona is an invisible backend provider
 
 **Non-negotiable product requirement:** Persona is never exposed to Metadusk customers. Metadusk owns the entire identity experience: screens, data collection, consent, validation, progress, errors, review state, and final customer-facing decision. Do not embed Persona UI, redirect to Persona, expose Persona branding, or require customers to interact with a Persona Inquiry or Template.
