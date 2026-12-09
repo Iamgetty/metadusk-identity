@@ -57,3 +57,31 @@ export function createPersonaEightCountryDefaultMappings(
 }
 
 export const PERSONA_DATABASE_FIELD_KEYS = PERSONA_DATABASE_FIELDS;
+
+/**
+ * National-identifier choices explicitly named in Persona's public
+ * off-the-shelf Database Verification country guides. These are UI/input
+ * descriptors only; they are not assumed to be Persona API field keys.
+ */
+export const PERSONA_DOCUMENTED_COUNTRY_IDENTIFIER_INPUTS = Object.freeze({
+  NG: Object.freeze([
+    "Driver's License Number",
+    'Voter Identification Number',
+    'Bank Verification Number (BVN)',
+    'National Identity Number (NIN)',
+    'Virtual National Identity Number (VNIN)',
+  ]),
+  KE: Object.freeze([
+    'Kitambulisho',
+    'Passport Number',
+    'Alien Card Number',
+  ]),
+  ZA: Object.freeze([
+    'South African Identification Number',
+  ]),
+  GH: Object.freeze([]),
+  EG: Object.freeze([]),
+  UG: Object.freeze([]),
+  RW: Object.freeze([]),
+  SN: Object.freeze([]),
+});
