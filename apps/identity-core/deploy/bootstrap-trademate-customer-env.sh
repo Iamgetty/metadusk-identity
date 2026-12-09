@@ -34,11 +34,11 @@ secret = json.load(sys.stdin)
 keys = ("TRADEMATE_IDENTITY_DATABASE_URL", "IDENTITY_CUSTOMER_TOTP_ENCRYPTION_KEY")
 for key in keys:
     value = secret.get(key)
-    if not isinstance(value, str) or not value or any(c in value for c in "\\r\\n\\0"):
+    if not isinstance(value, str) or not value or any(c in value for c in "\r\n\0"):
         raise SystemExit("Required TradeMate secret field is missing or malformed.")
 path = pathlib.Path("/etc/metadusk-identity/trademate-customer.env")
 temporary = path.with_suffix(".env.tmp")
-temporary.write_text("\\n".join(key + "=" + secret[key] for key in keys) + "\\n")
+temporary.write_text("\n".join(key + "=" + secret[key] for key in keys) + "\n")
 os.chown(temporary, 0, 0)
 os.chmod(temporary, 0o600)
 os.replace(temporary, path)
