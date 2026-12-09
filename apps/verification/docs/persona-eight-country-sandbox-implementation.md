@@ -178,3 +178,18 @@ The runtime can now compose the eight default country adapters without a country
 - The sandbox API key is passed to the runtime from protected secret storage as the in-memory API-key override; it is not read from a customer request or written to the country configuration.
 
 This defaults path always creates eight **disabled** adapters. It does not bypass country qualification or enable API submissions. The full owner-protected country configuration file remains available for per-country Transaction Type IDs, custom field mappings, and qualification evidence. Do not store the sandbox API key in source control or expose it in logs.
+
+
+## Implemented read-only Transaction Type preflight
+
+The sandbox API client now has a read-only retrieval path for the documented endpoint:
+
+`GET https://api.withpersona.com/api/v1/transaction-types/{transaction-type-id}`
+
+The request uses the sandbox credential, fixed Persona HTTPS origin, DNS/IP-pinned TLS transport, bounded response consumption, timeout/cancellation handling, and generic errors. It does not follow redirects or perform retries. The returned JSON:API `field-schemas` are normalized to field key, type, and required flag.
+
+`validatePersonaCountryMappingAgainstTransactionType` verifies each country map against that retrieved schema. It rejects absent fields, incompatible types, duplicate/malformed schema entries, and provider-required fields that are not mapped. `validatePersonaCountryMappingsWithRetriever` provides an explicit preflight for exactly eight country mappings and retrieves each distinct Transaction Type only once.
+
+This preflight is an explicit operator/staging action; it is not run during application startup or on a production request. No API request has been made against the operator's Persona account in this implementation session, so the actual account schema remains unverified. All routes remain disabled and all country readiness states remain `not_assessed`.
+
+Automated tests were added for response normalization, malformed responses, cancellation, schema compatibility, missing fields, required fields, and shared-Transaction-Type preflight. They have not yet been executed in CI.
