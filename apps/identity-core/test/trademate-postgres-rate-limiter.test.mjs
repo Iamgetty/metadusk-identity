@@ -18,8 +18,10 @@ test('TradeMate limiter requires verified TLS and delegates atomic limits to the
   const directory = await mkdtemp(join(tmpdir(), 'mdi-rate-limit-'));
   const caPath = join(directory, 'customer-ca.pem');
   await writeFile(caPath, '-----BEGIN CERTIFICATE-----\\nTEST\\n-----END CERTIFICATE-----\\n');
+  let poolErrorHandler;
   class FakePool {
     constructor(options) { this.options = options; this.calls = []; FakePool.instance = this; }
+    on(event, handler) { assert.equal(event, 'error'); poolErrorHandler = handler; }
     async query(sql, values) {
       this.calls.push({ sql, values });
       if (sql.includes('to_regprocedure')) return { rowCount: 1, rows: [{ available: true }] };
@@ -43,6 +45,7 @@ test('TradeMate limiter requires verified TLS and delegates atomic limits to the
     });
     assert.equal(FakePool.instance.options.ssl.rejectUnauthorized, true);
     assert.equal(FakePool.instance.options.ssl.servername, 'trademate-db.example.test');
+    assert.equal(typeof poolErrorHandler, 'function');
     let assumedRole = false;
     await FakePool.instance.options.onConnect({ query: async sql => { assumedRole = sql === 'SET ROLE trademate_identity'; } });
     assert.equal(assumedRole, true, 'each connection must explicitly assume the restricted NOINHERIT capability role');

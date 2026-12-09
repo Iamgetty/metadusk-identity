@@ -9,6 +9,46 @@ const SHARED_OIDC_PATH = '/aws-email-oidc';
 const ACCESS_ISSUER = 'https://lucky-hall-c3f1.cloudflareaccess.com';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
+function parsePreviousPublicKeys(raw, activeKid) {
+  if (raw === undefined || raw === null || raw === '') return [];
+  if (typeof raw !== 'string' || raw.length > 16 * 1024) {
+    throw new TypeError('Previous AWS workload public keys are invalid.');
+  }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch {
+    throw new TypeError('Previous AWS workload public keys are invalid.');
+  }
+  if (!Array.isArray(parsed) || parsed.length > 9) {
+    throw new TypeError('Previous AWS workload public keys must be a bounded JWK array.');
+  }
+  const seen = new Set([activeKid]);
+  return parsed.map(candidate => {
+    const allowed = ['kty', 'crv', 'x', 'y', 'use', 'alg', 'kid'];
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) ||
+        Object.keys(candidate).some(key => !allowed.includes(key)) ||
+        candidate.kty !== 'EC' || candidate.crv !== 'P-384' ||
+        candidate.alg !== 'ES384' || candidate.use !== 'sig' ||
+        typeof candidate.kid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(candidate.kid) ||
+        typeof candidate.x !== 'string' || typeof candidate.y !== 'string' ||
+        seen.has(candidate.kid)) {
+      throw new TypeError('Previous AWS workload public keys must be unique public ES384 JWKs.');
+    }
+    let publicKey;
+    try { publicKey = createPublicKey({ key: candidate, format: 'jwk' }); } catch {
+      throw new TypeError('Previous AWS workload public keys must be valid public ES384 JWKs.');
+    }
+    if (publicKey.asymmetricKeyType !== 'ec' ||
+        publicKey.asymmetricKeyDetails?.namedCurve !== 'secp384r1') {
+      throw new TypeError('Previous AWS workload public keys must use ECDSA P-384.');
+    }
+    seen.add(candidate.kid);
+    return Object.freeze({
+      kty: 'EC', crv: 'P-384', x: candidate.x, y: candidate.y,
+      use: 'sig', alg: 'ES384', kid: candidate.kid,
+    });
+  });
+}
+
 function protectedFile(path, label, { uid = typeof process.getuid === 'function' ? process.getuid() : undefined,
   allowRootReadServiceOwnedKey = false, serviceUid = 1000 } = {}) {
   if (typeof path !== 'string' || !isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
@@ -73,6 +113,7 @@ export function createAwsWorkloadOidc({
     kty: 'EC', crv: 'P-384', x: publicKey.x, y: publicKey.y,
     use: 'sig', alg: 'ES384', kid,
   });
+  const previousPublicKeys = parsePreviousPublicKeys(env.IDENTITY_AWS_WORKLOAD_PREVIOUS_PUBLIC_KEYS_JSON, kid);
   const basePath = issuerUrl.pathname.replace(/\/$/, '');
   const discoveryPath = basePath + '/.well-known/openid-configuration';
   const jwksPath = basePath + '/jwks';
@@ -233,7 +274,7 @@ export function createAwsWorkloadOidc({
         id_token_signing_alg_values_supported: ['ES384'],
       };
     },
-    jwks() { return { keys: [{ ...jwk }] }; },
+    jwks() { return { keys: [{ ...jwk }, ...previousPublicKeys.map(key => ({ ...key }))] }; },
     signRelayAssertion(purpose) {
       if (!['email_verification', 'password_reset', 'email_provider_check', 'aws_sts_check'].includes(purpose)) {
         throw new TypeError('Unsupported DII email relay purpose.');

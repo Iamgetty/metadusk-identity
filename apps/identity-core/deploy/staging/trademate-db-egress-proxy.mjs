@@ -3,12 +3,14 @@ import http from 'node:http';
 import net from 'node:net';
 import { URLSearchParams } from 'node:url';
 
+export const TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS = 120_000;
+
 const required = (value, name) => {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required.');
   return value.trim();
 };
 
-export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = globalThis.fetch, connectImpl = net.createConnection } = {}) {
   const region = required(env.AWS_REGION, 'AWS_REGION');
   const rdsHost = required(env.TRADEMATE_RDS_HOST, 'TRADEMATE_RDS_HOST');
   const rdsPort = Number(env.TRADEMATE_RDS_PORT || '5432');
@@ -42,11 +44,12 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
     throw new TypeError('DII workload issuer is invalid.');
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  if (typeof connectImpl !== 'function') throw new TypeError('A database connection implementation is required.');
 
   const databaseServer = net.createServer(client => {
-    const upstream = net.createConnection({ host: rdsHost, port: rdsPort });
-    client.setTimeout(30000);
-    upstream.setTimeout(30000);
+    const upstream = connectImpl({ host: rdsHost, port: rdsPort });
+    client.setTimeout(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
+    upstream.setTimeout(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
     client.on('timeout', () => client.destroy());
     upstream.on('timeout', () => upstream.destroy());
     client.on('error', () => upstream.destroy());
