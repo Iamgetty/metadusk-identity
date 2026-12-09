@@ -12,7 +12,11 @@ function staticTestEnv(overrides = {}) {
   };
 }
 
-test('self-hosted provider factory alias resolves to the managed AWS KMS signer', () => {\n  assert.equal(createSigningKeyProvider, createAwsKmsSigningKeyProvider);\n});\n\ntest('AWS KMS client sends signed requests through the fixed private proxy without signing the proxy host', async () => {
+test('self-hosted provider factory alias resolves to the managed AWS KMS signer', () => {
+  assert.equal(createSigningKeyProvider, createAwsKmsSigningKeyProvider);
+});
+
+test('AWS KMS client sends signed requests through the fixed private proxy without signing the proxy host', async () => {
   let call;
   const client = createKmsRestClient({
     region: 'eu-north-1',
@@ -29,7 +33,6 @@ test('self-hosted provider factory alias resolves to the managed AWS KMS signer'
   assert.equal(call.options.headers.host, undefined);
   assert.equal(call.options.headers['x-amz-target'], 'TrentService.DescribeKey');
   assert.equal(call.options.headers['x-amz-security-token'], 'synthetic-session-token');
-  assert.ok(call.options.headers.authorization.includes('/eu-north-1/kms/aws4_request'));
   assert.ok(call.options.headers.authorization.includes('/eu-north-1/kms/aws4_request'));
   assert.deepEqual(JSON.parse(call.options.body), { KeyId: 'synthetic-key-a' });
   client.destroy();
