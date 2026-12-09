@@ -3,6 +3,8 @@ import http from 'node:http';
 import net from 'node:net';
 import { URLSearchParams } from 'node:url';
 
+export const TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS = 120_000;
+
 const required = (value, name) => {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required.');
   return value.trim();
@@ -17,9 +19,6 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
   const databasePort = Number(env.TRADEMATE_RDS_PROXY_PORT || '5432');
   const stsPort = Number(env.IDENTITY_KMS_STS_PROXY_PORT || '8443');
   const bindHost = env.DII_EGRESS_BIND_HOST || '0.0.0.0';
-  // Keep the TCP relay idle timeout above the customer pg.Pool idle timeouts.
-  // The pools must retire idle clients before this proxy closes their sockets.
-  const DATABASE_IDLE_TIMEOUT_MS = 120_000;
   const MAX_STS_BODY = 16 * 1024;
   const MAX_STS_RESPONSE = 64 * 1024;
   const MAX_KMS_BODY = 16 * 1024;
@@ -49,8 +48,8 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
 
   const databaseServer = net.createServer(client => {
     const upstream = connectImpl({ host: rdsHost, port: rdsPort });
-    client.setTimeout(DATABASE_IDLE_TIMEOUT_MS);
-    upstream.setTimeout(DATABASE_IDLE_TIMEOUT_MS);
+    client.setTimeout(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
+    upstream.setTimeout(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
     client.on('timeout', () => client.destroy());
     upstream.on('timeout', () => upstream.destroy());
     client.on('error', () => upstream.destroy());
