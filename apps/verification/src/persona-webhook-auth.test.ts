@@ -25,6 +25,12 @@ test('accepts either active signature during secret rotation', () => {
   assert.equal(verifyPersonaWebhookSignature(body, header, [secretA, secretB], now).authenticated, true);
 });
 
+test('accepts rotated signatures regardless of Persona signature-set ordering', () => {
+  const header = signature(secretB) + ' ' + signature(secretA);
+  assert.equal(verifyPersonaWebhookSignature(body, header, [secretA], now).authenticated, true);
+  assert.equal(verifyPersonaWebhookSignature(body, header, [secretB], now).authenticated, true);
+});
+
 test('rejects stale and future timestamps outside the five-minute policy window', () => {
   assert.throws(() => verifyPersonaWebhookSignature(body, signature(secretA, String(now - 301)), [secretA], now), PersonaWebhookAuthenticationError);
   assert.throws(() => verifyPersonaWebhookSignature(body, signature(secretA, String(now + 301)), [secretA], now), PersonaWebhookAuthenticationError);
