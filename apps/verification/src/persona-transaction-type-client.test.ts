@@ -8,10 +8,10 @@ const schemaBody = {
     id: 'txntp_sandbox_123',
     type: 'transaction-type',
     attributes: {
-      'field-schemas': {
-        name_first: { type: 'string', config: { required: true } },
-        birthdate: { type: 'date', config: { required: false } },
-      },
+      'field-schemas': [
+        { key: 'name_first', type: 'string', config: { required: true } },
+        { key: 'birthdate', type: 'date', config: { required: false } },
+      ],
     },
   },
 };
@@ -64,13 +64,28 @@ test('rejects a response for a different Transaction Type ID', async () => {
 
 test('rejects malformed field schemas and non-success responses', async () => {
   const malformed = {
-    data: { ...schemaBody.data, attributes: { 'field-schemas': { broken: { type: 'string', config: {} } } } },
+    data: { ...schemaBody.data, attributes: { 'field-schemas': [
+      { key: 'broken', type: 'string', config: {} },
+    ] } },
+  };
+  const duplicateKeys = {
+    data: { ...schemaBody.data, attributes: { 'field-schemas': [
+      { key: 'name_first', type: 'string', config: { required: false } },
+      { key: 'name_first', type: 'string', config: { required: true } },
+    ] } },
+  };
+  const legacyObjectShape = {
+    data: { ...schemaBody.data, attributes: { 'field-schemas': {
+      name_first: { type: 'string', config: { required: true } },
+    } } },
   };
   const makeClient = (result: Response) => createPersonaTransactionTypeClientWithTransport(
     { apiKey, environment: 'sandbox' },
     { async getWithHeaders() { return result; } },
   );
   await assert.rejects(makeClient(response(malformed)).retrieve('txntp_sandbox_123'));
+  await assert.rejects(makeClient(response(duplicateKeys)).retrieve('txntp_sandbox_123'));
+  await assert.rejects(makeClient(response(legacyObjectShape)).retrieve('txntp_sandbox_123'));
   await assert.rejects(makeClient(response({ errors: [] }, 404)).retrieve('txntp_sandbox_123'));
 });
 
