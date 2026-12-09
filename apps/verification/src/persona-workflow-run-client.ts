@@ -18,6 +18,8 @@ export interface PersonaWorkflowRunInput {
   workflowId: string;
   /** Opaque, encrypted Metadusk correlation state; never a customer identifier. */
   referenceId: string;
+  /** Exact API-trigger input key configured in the published Persona workflow schema. */
+  correlationField: string;
   fields: Readonly<Record<string, string>>;
 }
 
@@ -47,7 +49,11 @@ function validateInput(input: PersonaWorkflowRunInput): void {
       !/^wfl_[A-Za-z0-9]+$/.test(input.workflowId) ||
       typeof input.referenceId !== 'string' ||
       !/^[A-Za-z0-9_-]{40,2048}$/.test(input.referenceId) ||
+      typeof input.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(input.correlationField) ||
       !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields)) {
+    throw new TypeError('Persona Workflow Run input is invalid.');
+  }
+  if (Object.prototype.hasOwnProperty.call(input.fields, input.correlationField)) {
     throw new TypeError('Persona Workflow Run input is invalid.');
   }
   const entries = Object.entries(input.fields);
@@ -146,7 +152,7 @@ export function createPersonaWorkflowRunClientWithTransport(
       const idempotencyKey = 'mts-wfr-' + createHash('sha256')
         .update('metadusk-persona-workflow-run-v1\\0')
         .update(input.workflowId).update('\\0').update(input.referenceId).digest('hex');
-      const payload = { data: { attributes: { fields: { ...input.fields } } } };
+      const payload = { data: { attributes: { fields: { ...input.fields, [input.correlationField]: input.referenceId } } } };
       const body = new TextEncoder().encode(JSON.stringify(payload));
       try {
         if (body.byteLength > MAX_REQUEST_BYTES) throw new Error('Persona Workflow Run request failed.');
