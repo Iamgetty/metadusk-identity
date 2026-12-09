@@ -75,3 +75,47 @@ PR #188 remains open, draft, and unmerged. Its current implementation still uses
 - Pull request run 79: passed.
 
 Passing CI validates the current branch's code; it does not resolve the provider architecture conflict or qualify any country.
+
+
+## Additional documentation review (9 December 2026)
+
+A second pass through Persona's current Help Center adds evidence in favor of the Workflow Run candidate, but still does not close the Database Verification-specific gap.
+
+### Stronger evidence that API-triggered workflows can create Verifications
+
+- Persona's **Run Verification step** documentation (last updated 23 November 2026) says the action creates a Verification from a selected Verification Template. The workflow trigger fields are shown as the default values passed into the action's required Verification fields; those mappings can be edited. The workflow must be saved and published. This documentation does not state that the workflow must originate from a Transaction.
+  - https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+- Persona's **Creating a Verification** documentation (last updated 5 October 2026) explicitly describes three methods: Inquiry, Workflow, and direct API creation. It says Workflow creation is available when a Verification is not included in an Inquiry Template or when a Verification Template is used independently. Direct API creation is Enterprise-only and is not recommended over Workflow or Inquiry.
+  - https://help.withpersona.com/articles/3wK7xYJEsovSTTaZTAjXuU/
+- Persona's **Workflows in Platform Connections** says a Workflow can start from an API call, a recurring schedule, or a manual run; a Workflow's direct connections include Verification Templates created by its Run Verification action.
+  - https://help.withpersona.com/articles/dTeRlmEIZVcLcGoGsRroGP/
+
+Together, these documents establish that Persona has a generic API-started Workflow capability and that Workflows can create Verifications from templates. This is stronger than the earlier endpoint-only evidence.
+
+### Why Database Verification is still not fully confirmed
+
+The Database Verification product page remains explicit that its API method is a Transaction plus a Workflow containing the Run Database Verification action. It also recommends Inquiries for collecting inputs. It does not explicitly describe API-triggered Workflow Runs as a supported alternative for this specific Verification type.
+
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
+
+The generic Run Verification documentation says the selected template determines the data being checked, and Database Verification is a Verification type/template. However, the Database Verification product's own integration instructions are more specific and may describe a product limitation or required object relationship. Generic workflow support must not be treated as proof that Database Verification works without a Transaction.
+
+### Plan and country caveats
+
+- The generic Run Verification step is listed as available on Essential, Growth, and Enterprise plans, but not the Startup Program.
+- Database Verification is listed as unavailable on Startup Program, limited on Essential, and available on Growth and Enterprise.
+- Persona's Nigeria Database Verification page describes the default off-the-shelf input set as name, birthdate, national ID, and address. This is specific to the default Nigeria solution, not proof that all custom templates or API-triggered workflows require precisely those fields.
+- The Persona coverage map is account-gated; no country among the eight target countries is qualified by public documentation alone.
+
+Relevant references:
+- https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
+- https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
+
+### Updated engineering conclusion
+
+The Workflow Run approach is now a technically plausible and documented generic mechanism for triggering a Workflow that creates Verifications from a Verification Template. It remains **unproven specifically for Database Verification without a Transaction**.
+
+The next safe step is a narrow written confirmation from Persona Support/account team, asking whether a published Workflow with a Run Verification action referencing a Database Verification template can be invoked through `POST /workflows/{workflow-id}/trigger`, with the required identity fields in the trigger payload, and complete without any Transaction, Inquiry, hosted UI, or customer-facing Persona flow. Ask them to confirm the supported webhook/result correlation contract and required plan entitlement too.
+
+Do not implement a live adapter, change the current runtime, or activate a country until that exact question is answered. The only code change in this follow-up is this research documentation update.
