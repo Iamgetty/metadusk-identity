@@ -68,17 +68,26 @@ async function parseBoundedSchemaResponse(response: Response, expectedId: string
         throw new Error('invalid');
       }
       const fieldSchemas = (resource.attributes as Record<string, unknown>)['field-schemas'];
-      if (!fieldSchemas || typeof fieldSchemas !== 'object' || Array.isArray(fieldSchemas)) throw new Error('invalid');
-      const fields = Object.entries(fieldSchemas as Record<string, unknown>).map(([key, raw]) => {
+      // Persona's documented Transaction Type response uses an array of
+      // field-schema objects; each item carries its own key.
+      if (!Array.isArray(fieldSchemas) || fieldSchemas.length < 1 || fieldSchemas.length > 256) {
+        throw new Error('invalid');
+      }
+      const seenKeys = new Set<string>();
+      const fields = fieldSchemas.map((raw: unknown) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid');
         const entry = raw as Record<string, unknown>;
         const config = entry.config;
-        if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid');
+        if (typeof entry.key !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(entry.key) ||
+            seenKeys.has(entry.key) || typeof entry.type !== 'string' || entry.type.length < 1 ||
+            entry.type.length > 64 || !config || typeof config !== 'object' || Array.isArray(config)) {
+          throw new Error('invalid');
+        }
         const required = (config as Record<string, unknown>).required;
-        if (typeof entry.type !== 'string' || typeof required !== 'boolean') throw new Error('invalid');
-        return { key, type: entry.type.toLowerCase(), required };
+        if (typeof required !== 'boolean') throw new Error('invalid');
+        seenKeys.add(entry.key);
+        return { key: entry.key, type: entry.type.toLowerCase(), required };
       });
-      if (fields.length < 1 || fields.length > 256) throw new Error('invalid');
       return { id: expectedId, fields };
     } catch {
       throw new Error('Persona Transaction Type schema request failed.');
