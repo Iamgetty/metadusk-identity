@@ -6,10 +6,6 @@ import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
 import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
-import { loadPersonaSandboxConfiguration } from './persona-sandbox-configuration.js';
-import { createPersonaTransactionClient } from './persona-transaction-client.js';
-import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
-import { createPersonaEightCountryDefaultMappings } from './persona-country-defaults.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
@@ -178,46 +174,23 @@ export function loadAsyncProviderRuntimeFromEnv(
  * activate only after all eight countries pass the qualification gate. No
  * provider request is made during configuration loading. Sandbox only.
  */
+/**
+ * Persona's former Transaction-based adapter is deliberately no longer
+ * composed into the runtime. The supported integration is API-created
+ * Inquiries plus signed Inquiry webhooks. Until the protected Inquiry Template
+ * configuration and template-specific field mappings are installed, the
+ * provider registry stays empty and fails closed.
+ *
+ * Legacy Transaction configuration is rejected rather than silently creating
+ * Transactions through the retired integration path.
+ */
 export function loadPersonaDatabaseAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
-  apiKeyOverride?: string,
+  _apiKeyOverride?: string,
 ): readonly RuntimeProviderAdapter[] {
-  const path = env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE;
-  if (path === undefined) {
-    const transactionTypeId = env.METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID;
-    if (transactionTypeId === undefined) return Object.freeze([]);
-    if (apiKeyOverride === undefined) {
-      throw new Error('Persona default sandbox routes require the sandbox API key from protected secret storage.');
-    }
-    const mappings = createPersonaEightCountryDefaultMappings(transactionTypeId);
-    const client = createPersonaTransactionClient({
-      environment: 'sandbox',
-      apiKey: apiKeyOverride,
-    });
-    return Object.freeze(mappings.map(mapping =>
-      createPersonaDatabaseAdapter({
-        countryMapping: mapping,
-        productIds: ['kyc'],
-        assuranceLevels: ['standard'],
-        adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
-        status: 'disabled',
-        submitTransaction: (input, signal) => client.submit(input, signal),
-      }),
-    ));
+  if (env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE !== undefined ||
+      env.METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID !== undefined) {
+    throw new Error('Persona Transaction configuration is retired; configure the Inquiry Template integration instead.');
   }
-  const configuration = loadPersonaSandboxConfiguration(path, apiKeyOverride);
-  const client = createPersonaTransactionClient({
-    environment: configuration.environment,
-    apiKey: configuration.apiKey,
-  });
-  return Object.freeze(configuration.countries.map(({ mapping }) =>
-    createPersonaDatabaseAdapter({
-      countryMapping: mapping,
-      productIds: ['kyc'],
-      assuranceLevels: ['standard'],
-      adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
-      status: configuration.enabled ? 'enabled' : 'disabled',
-      submitTransaction: (input, signal) => client.submit(input, signal),
-    }),
-  ));
+  return Object.freeze([]);
 }
