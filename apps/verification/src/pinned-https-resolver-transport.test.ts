@@ -40,18 +40,23 @@ test('requires an exact provisioned endpoint and never follows a caller-selected
   );
 });
 
-test('allows an exact provisioned HTTPS endpoint with a fixed query string', async () => {
+test('allows only the exact provisioned HTTPS endpoint including its query string', async () => {
   const endpoint = 'https://api.withpersona.com/api/v1/workflow-versions?filter%5Bworkflow-id%5D=wfl_TestWorkflow123';
+  let lookupCalled = false;
   const transport = new PinnedHttpsResolverTransport(
     [endpoint],
-    { lookup: async () => [{ address: '8.8.8.8', family: 4 }] },
+    { lookup: async () => {
+      lookupCalled = true;
+      throw new Error('stop before network connection');
+    } },
   );
   await assert.rejects(
     transport.getWithHeaders(new URL(endpoint + '&unexpected=1'), new AbortController().signal, {}),
-    /aborted/,
   );
+  assert.equal(lookupCalled, false, 'altered query must fail before DNS');
   await assert.rejects(
     transport.getWithHeaders(new URL(endpoint), new AbortController().signal, {}),
-    /aborted/,
+    /stop before network connection/,
   );
+  assert.equal(lookupCalled, true, 'the exact allowlisted query may proceed to DNS');
 });
