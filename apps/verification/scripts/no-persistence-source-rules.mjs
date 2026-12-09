@@ -74,7 +74,7 @@ export function findPersistenceApiViolations(source, relativePath = '<source>') 
       }
     }
   }
-  const filesystemNamespacePattern = /(?:import\s+\*\s+as\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*['"]node:fs(?:\/promises)?['"]\s*\)|import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+['"]node:fs(?:\/promises)?['"]/g;
+  const filesystemNamespacePattern = /(?:import\s+\*\s+as\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+['"](?:node:)?fs(?:\/promises)?['"]/g;
   const filesystemNamespaces = new Set();
   for (const match of source.matchAll(filesystemNamespacePattern)) {
     filesystemNamespaces.add(match[1] || match[2]);
