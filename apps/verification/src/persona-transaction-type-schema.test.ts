@@ -86,3 +86,11 @@ test('preflight stops on the first schema mismatch', async () => {
     },
   }));
 });
+
+test('preflight rejects duplicate countries even when eight mappings are supplied', async () => {
+  const mappings = createPersonaEightCountryDefaultMappings('txntp_sandbox_shared');
+  const duplicated = [...mappings.slice(0, 7), { ...mappings[0]!, countryCode: mappings[0]!.countryCode }];
+  await assert.rejects(validatePersonaCountryMappingsWithRetriever(duplicated, {
+    async retrieve() { return validSchema; },
+  }));
+});
