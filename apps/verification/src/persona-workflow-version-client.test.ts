@@ -5,7 +5,7 @@ import {
   createPersonaWorkflowVersionClientWithTransport,
 } from './persona-workflow-version-client.js';
 
-const apiKey = 'persona_sandbox_key_for_tests_123456';
+const apiKey = 'persona_sandbox_key-for-tests-123456';
 const workflowId = 'wfl_TestWorkflow123';
 const payload = {
   data: [{
