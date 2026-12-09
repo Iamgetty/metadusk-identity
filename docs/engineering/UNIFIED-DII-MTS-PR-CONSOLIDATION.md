@@ -653,3 +653,105 @@ Remaining Gate 2 work: run metadata and signing commands against actual customer
 - Commit 4af7a0324da2d5030cc01a585feabf17e0993510 passed Verification Platform CI run 47891277906 (all 12 jobs successful) and staging runtime smoke run 47891277918 (both jobs successful).
 - The additional scanner coverage was committed in fa5ce472091c96299976b63ed6d2224e51ca48e3 and fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127. At this ledger update, no workflow run or combined status had yet been returned for the latest source head fc110daea5d4c26e4c5e9f6aa2e030e4f83e8127; its CI remains unverified.
 - No independent security approval, merge, production deployment, provider activation, Cloudflare/AWS mutation, secret or IAM change occurred. PR #141 remains open and unmerged.
+
+
+## 2026-12-07 — Persona webhook integration verification checkpoint
+
+### Exact source state
+- Branch: `feat/mts-persona-sandbox-adapter`
+- Source head inspected: `326ce096262b9be3ac4be676b3b4d2cf8af6e3b4` (`test(mts): remove redundant awaits in webhook fixtures`)
+- The branch head was re-fetched from GitHub immediately before this ledger update.
+- No pull request exists for this feature branch. PR #141 remains the separate consolidation PR and remains unmerged.
+
+### Work inspected
+- Reviewed the provider-neutral tenant callback runtime, protected Persona webhook secret loader, Persona signature/event normalization, callback relay, and dedicated HTTP ingress.
+- Confirmed the Persona webhook route is fail-closed when secrets/runtime are absent and remains blocked under the production no-persistence policy.
+- Confirmed the adapter factory continues to register the eight launch-country adapters as disabled; no provider activation or provider/customer network call occurred.
+- Confirmed `apps/verification/package.json` provides a focused service test command: no-persistence checks, TypeScript build, then serial Node tests. The service requires Node.js >=24.
+- Added HTTP integration test source contains nine cases covering disabled configuration, production fail-closed behavior, method handling, signature-before-parse, signed relay, retryable delivery failure, request size limit, and malformed signed payload. These are source-level observations only.
+
+### Validation status and blocker
+- No workflow run or combined status was returned for exact source head `326ce096262b9be3ac4be676b3b4d2cf8af6e3b4`.
+- `.github/workflows/verification-platform.yml` push branch filters do not include `feat/**`; its pull-request trigger targets base branch `main`, but no PR for this branch exists. The workflow includes a service job, but also a broader multi-job verification matrix.
+- The available GitHub connector exposed workflow-run reads but no workflow-dispatch operation. No PR was opened merely to trigger CI.
+- The available local runtime reports Node.js `v22.16.0`, below the service's declared `>=24` engine. No unsupported local test/build was attempted.
+- Therefore none of the new Persona tests, TypeScript compilation, no-persistence scanner, or full service test suite is claimed as passing. No code/runtime validation was performed in this checkpoint.
+
+### Next gate
+- Obtain an exact-head Node.js 24 service test/build run without triggering unrelated infrastructure or broad matrix work; fix any compile/test failures and record exact run evidence.
+- Keep all eight country adapters disabled. After code tests pass, proceed only to a controlled, explicitly approved Persona sandbox compatibility check. Do not provision secrets, activate routes, merge, or deploy without the required authorization.
+- No infrastructure, IAM, Cloudflare, AWS, secret, database, production route, provider activation, merge, or deployment changes occurred.
+
+
+### Follow-up CI enablement — focused MTS service workflow
+- Added `.github/workflows/mts-persona-adapter-validation.yml` on this feature branch in commit `9544d428d86944296d19fbf3f4e197c84d43012f`.
+- The workflow is scoped to this feature branch and `apps/verification/**` changes; it runs one Ubuntu job with Node.js 24, locked dependency installation, the same ImageMagick/font fixture prerequisites as the existing service job, TypeScript typecheck, and `npm test` (no-persistence checks, build, and serial service tests).
+- It does not run database, container, ARM64, SDK, CLI, security matrix, cloud, provider, or deployment jobs.
+- A fresh lookup for the exact workflow commit returned no recorded push workflow run yet. This is not a test pass. Recheck the Actions run record before claiming validation.
+- No application source code, runtime configuration, secrets, IAM, Cloudflare, AWS, databases, country adapter status, PR, merge, or deployment was changed by this CI enablement.
+
+
+### Node 24 validation attempt 1 — compiler findings and corrective changes
+- Focused workflow run `47923084613` checked out exact head `9544d428d86944296d19fbf3f4e197c84d43012f`, installed locked dependencies under Node `v24.22.3`, and completed its system dependency setup.
+- TypeScript typecheck failed before tests. The compiler reported six diagnostics across five files:
+  - exact-optional-property handling in `persona-country-readiness.test.ts`;
+  - exact-optional-property handling in `persona-database-adapter.test.ts`;
+  - a required-attribute indexing type in `persona-database-fields.ts`;
+  - exact-optional-property handling in `persona-sandbox-configuration.ts`;
+  - two Fetch `BodyInit` type mismatches in `server-persona-webhook.test.ts`.
+- Applied narrow source/test fixes: omit absent optional properties rather than assigning `undefined`; explicitly type the required attribute list; narrow the optional qualification actor to a non-null type; and pass a `Uint8Array` request body in Fetch test fixtures.
+- Fix commits: `cac9ef43359f82b7ab22ac0927cfc9159e453d5d`, `127fc96487e03596e0662ee1a2e3bb665050b5b4`, `a0fbc3642ef206f92f6fdba1b7d8ef6ab25612e5`, `0a4d1eeee49961ad7b6e9b795c62e4214035940a`, `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`.
+- Validation run `47923311790` was observed in progress for intermediate head `0a4d1eeee49961ad7b6e9b795c62e4214035940a`; its job details/logs were not yet available from the GitHub API at this checkpoint.
+- A final-head run `47923323522` was recorded as pending for `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`. No post-fix compiler or test pass is claimed. The next gate is the final-head workflow result, then fix any remaining diagnostics and rerun.
+- Country adapters remain disabled; no Persona credentials, provider calls, customer callback calls outside local fake fixtures, database, IAM, Cloudflare, AWS runtime, PR, merge, or deployment changes occurred.
+
+
+### Follow-up validation queue and static consistency review — 2026-12-07
+- Runs `47923311790` (intermediate head `0a4d1eeee49961ad7b6e9b795c62e4214035940a`) remained in progress with no job steps/log URL exposed by the connector; run `47923323522` (head `dfd548b72f26d0e99a76d2dc0a2cdc7f15616a61`) was subsequently cancelled by the branch concurrency group before execution. The earlier run remained in progress at the time of this check. No post-fix test result is claimed.
+- Static review found a mismatch between the webhook configuration loader (which accepted secrets up to 512 bytes) and the signature verifier (which accepts keys up to 256 bytes). Tightened the loader limit to 256 bytes and added a regression case rejecting a 257-byte secret.
+- Fix commits: `77f625265bb2f9bdd5d43893a7fba8c88181ffca` and `a0f51d22e4a29c4b27f2d522c7aabf5495973dc7`.
+- The new source commits should trigger the focused feature workflow. Exact-head validation remains pending; check Actions for the latest head before claiming a result.
+- All eight country adapters remain disabled. No provider credential, webhook secret, provider network call, customer callback, database, IAM, Cloudflare, AWS, PR, merge, or deployment change occurred.
+
+
+### Node 24 test-stage findings and focused corrections — 2026-12-07
+- Run `47924078857` checked out exact head `a0f51d22e4a29c4b27f2d522c7aabf5495973dc7`. Node 24 TypeScript typecheck passed. The no-persistence/build/test step reached the serial test suite: 241 tests, 239 passed, 2 failed.
+- Failure 1 was a test assertion comparing a null-prototype field record directly with a normal object. The adapter intentionally uses a null-prototype record; the assertion now compares a shallow ordinary-object view while retaining the explicit null-prototype assertion in the primary mapping test.
+- Failure 2 exposed a real fail-open mapping edge: when `identifierValue` was mapped but no unique identifier matched the configured type and issuing country, the value was silently omitted if not separately listed as required. The builder now fails closed whenever an identifier field is mapped but does not resolve exactly once. Sandbox configuration now also requires a mapped identifier to appear in the explicit required-field list.
+- Added regression tests for the null-prototype assertion and required identifier mapping. Source/test commits: `ee38dced90a6f450636740ac7f4e1e719222acbd`, `4ff2bb2e44cf9fb66db46911bcf4419938914afd`, `a929a53c36bcb3793dfbec3428280b91b11ec2b6`, `3005f74bde19d0a157988db672d574770e29a984`.
+- Latest focused workflow run `47924694409` checks out exact head `3005f74bde19d0a157988db672d574770e29a984`; it was in progress when recorded. No post-fix typecheck or test pass is claimed.
+- All eight country adapters remain disabled. No Persona credential, webhook secret, provider request, customer callback, database, infrastructure, IAM, Cloudflare, AWS, PR, merge, or deployment change occurred.
+
+
+### Final-head Persona adapter validation passed — 2026-12-07
+- Focused workflow run `47924694409` completed with conclusion `success` on exact source head `3005f74bde19d0a157988db672d574770e29a984`.
+- Node 24 TypeScript typecheck passed. The no-persistence checks, compile and full verification-service test step passed. Job log confirms **242 tests, 242 passed, 0 failed, 0 cancelled, 0 skipped**.
+- This validates the branch's local code and automated tests only. It does not establish Persona sandbox credentials/entitlement, eight-country Database Verification coverage, live transaction compatibility, webhook round-trip behavior, production readiness or deployment.
+- The corrected identifier mapping now fails closed when an explicitly mapped identifier does not resolve exactly once, and sandbox config requires that mapped identifier to be listed as required.
+- All eight Persona country adapters remain hard-disabled. No provider credentials or webhook secrets were provisioned; no provider or customer callback network calls were made; no database, IAM, Cloudflare, AWS runtime, PR merge or deployment changes occurred.
+- Next gate: controlled sandbox compatibility review after explicit approval and credentials, verifying country-specific transaction types/entitlements, identifier inputs, `reference_id` compatibility, webhook signature/event shape and end-to-end callback round trip. Do not activate adapters automatically after this CI pass.
+
+
+### Post-green reference-token compatibility correction — 2026-12-07
+- A static cross-module review after the successful 242-test run found an integration-boundary mismatch not covered by the prior unit suite: the encrypted callback-state token is the Persona `reference_id`, but the field builder allowed only 1–128 characters while the transaction client and webhook parser allowed different ranges. A real generated callback token is substantially longer than the builder's former maximum, so a valid adapter submission would have failed before reaching the HTTP client.
+- Aligned the local opaque token contract to base64url characters, minimum 40 and maximum 2,048 characters across field mapping, Persona transaction client, webhook event parser, encrypted-state creation/decryption, MTS callback URL builder and HTTP callback route. This 2,048-character cap is a conservative Metadusk implementation bound, **not a Persona-documented reference_id limit**; account/sandbox acceptance remains unverified.
+- Added a long-reference mapping regression test, changed webhook oversized-reference coverage to 2,049 characters, and added transaction-client rejection for references over 2,048. Existing state-token route and Smile ID callback tests will be rerun by the focused suite.
+- Fix commits include `4770b4bcf130859d7d3060e1d33d73b5eeab8fa1`, `a8fb7741115d91ec2f4012eee460cac94a358494`, `8ba0de717b62df1aff4191acfcaf9323e28038df`, `0e6c70a1ce4c506cae5d083a15d5ec440ab9624f`, `42c4770813baac75b1af4c72c02e52b6156a8eca`, `d43714ba465f94daba4f3d2e049c24d8cb17cb63`, `94e93683424778d1b61934cf05dae8635511972f`, `53656283241b7c30f0e03161a0b292a129c720dd`, `b1d9c910fc2dc57cb415f557ba30e0d7a966ab24`, `ecb127927c4732bff84b017103b1dfb3a11b19c0`, `d69f99a9362ab757ee657d0b457a594f5274e5e7`.
+- Focused workflow run `47925549013` is validating exact head `d69f99a9362ab757ee657d0b457a594f5274e5e7`; at ledger update it is in progress. Typecheck/test results are not yet claimed.
+- All eight country adapters remain disabled. No Persona credentials, webhook secrets, provider calls, customer callback calls, database, IAM, Cloudflare, AWS runtime, PR merge or deployment changes occurred.
+
+
+### Reference-token regression diagnosis and correction — 2026-12-07
+- Focused workflow `47925549013` on `d69f99a9362ab757ee657d0b457a594f5274e5e7` completed with TypeScript typecheck success but test failure: **243 tests, 239 passed, 4 failed**.
+- All four failures shared one cause: after raising the opaque reference-token minimum to 40 characters, the adapter's validation-only synthetic reference (`validation-reference-id`) and older field-mapper test fixtures still used short human-readable IDs. This was a test/validation-fixture mismatch, not a reason to weaken the token bound.
+- Corrected the adapter's synthetic validation token to a valid 256-character base64url token and updated field-mapper fixtures to use a valid opaque token. The production reference bound remains 40–2,048 base64url characters.
+- Fix commits: `b808eeb1a391b67ec609abb51b01f7abf0277454`, `0cb853d3fecc372d4ea0f95790e64c660a67d85d`.
+- Focused workflow `47925881922` is validating exact source head `0cb853d3fecc372d4ea0f95790e64c660a67d85d`. Node 24 setup, dependency install and TypeScript typecheck have passed; the combined no-persistence/compile/test step remains in progress. Do not report this revision as green until the run concludes successfully.
+
+
+### Latest reference-token revision validation passed — 2026-12-07
+- Focused GitHub Actions run `47925881922` completed successfully on exact source head `0cb853d3fecc372d4ea0f95790e64c660a67d85d`.
+- Node 24 TypeScript typecheck passed. No-persistence checks, compilation and full verification-service test step passed. Job log confirms **243 tests passed, 0 failed, 0 cancelled, 0 skipped**.
+- The previous four failures were fixed by using valid opaque-format references in the adapter's validation-only synthetic input and field-mapper test fixtures. The 40–2,048 base64url reference bound remains enforced consistently across the MTS/Persona callback flow.
+- This is automated local-code validation only. Persona's accepted `reference_id` maximum, sandbox entitlement, country-specific transaction types, eight-country coverage, live matching behavior and actual webhook round trip remain unverified. The 2,048-character maximum is a Metadusk-side bound, not a claim about Persona's documented limit.
+- All eight country adapters remain hard-disabled. No credentials/secrets, provider calls, customer callbacks, database, infrastructure changes, merge or deployment were performed.

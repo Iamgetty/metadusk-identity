@@ -112,6 +112,22 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
   }
 
   async post(url: URL, body: Uint8Array, signal: AbortSignal): Promise<Response> {
+    return this.postWithHeaders(url, body, signal, {});
+  }
+
+  async postWithHeaders(
+    url: URL,
+    body: Uint8Array,
+    signal: AbortSignal,
+    extraHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    if (!extraHeaders || Object.entries(extraHeaders).length > 16 ||
+        Object.entries(extraHeaders).some(([name, value]) =>
+          !/^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$/i.test(name) ||
+          typeof value !== 'string' || value.length > 8192 || /[\r\n\u0000]/.test(value) ||
+          ['host','content-length','connection','transfer-encoding','cookie','set-cookie'].includes(name.toLowerCase()))) {
+      throw new Error('Resolver request headers are invalid.');
+    }
     const exactUrl = url.toString();
     if (!this.#allowedEndpoints.has(exactUrl) || url.protocol !== 'https:' || signal.aborted) {
       throw abortError();
@@ -144,6 +160,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
           accept: 'application/json',
           'content-length': String(body.byteLength),
           connection: 'close',
+          ...extraHeaders,
         },
         agent: false,
         servername: url.hostname,

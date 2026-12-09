@@ -22,9 +22,14 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
-import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
+import { CustomerCallbackDeliveryError, relayPersonaTransactionUpdate, relayProviderCallback } from './provider-callback-relay.js';
+import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
+import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
+import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
+import { loadPersonaAwsSecrets, type PersonaAwsSecrets } from './persona-aws-secrets.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
-import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
 import { PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
@@ -43,7 +48,8 @@ interface CatalogueProduct { id: string; name: string; description: string; vers
 interface ProductCatalogue { schemaVersion: number; products: CatalogueProduct[] }
 
 export interface ProviderCallbackRelayRuntime {
-  configuration: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
+  /** Present only for the legacy Smile ID callback endpoint. */
+  configuration?: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
   encryptionKey: Uint8Array;
   /** MTS-owned public HTTPS origin used only when an async adapter submits a job. */
   mtsCallbackBaseUrl?: string;
@@ -51,6 +57,8 @@ export interface ProviderCallbackRelayRuntime {
   allowedMtsCallbackHosts?: readonly string[];
   /** Test-only transport injection; production uses DNS-pinned HTTPS. */
   fetcher?: typeof fetch;
+  /** Explicitly configured Persona webhook signing secrets; absent means no Persona ingress. */
+  personaWebhookSecrets?: readonly string[];
 }
 
 export interface VerificationServerRuntime {
@@ -167,6 +175,34 @@ function requestId(): string { return crypto.randomUUID(); }
 
 class RequestBodyTooLargeError extends Error {}
 class InvalidRequestBodyError extends Error {}
+
+async function readRawJsonBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const contentType = request.headers['content-type'];
+  if (typeof contentType !== 'string' || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
+    throw new InvalidRequestBodyError();
+  }
+  const contentLength = request.headers['content-length'];
+  if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > maxBytes)) {
+    throw new RequestBodyTooLargeError();
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for await (const chunk of request) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      if (total > maxBytes) {
+        buffer.fill(0);
+        throw new RequestBodyTooLargeError();
+      }
+      chunks.push(buffer);
+    }
+    if (total === 0) throw new InvalidRequestBodyError();
+    return Buffer.concat(chunks, total);
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+  }
+}
 
 async function readJsonBody(request: IncomingMessage, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
   const contentType = request.headers['content-type'];
@@ -391,7 +427,74 @@ async function route(
   const method = request.method ?? 'GET';
   const url = new URL(request.url ?? '/', 'http://localhost');
 
-  const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,8192})$/.exec(url.pathname);
+  if (url.pathname === '/internal/persona/webhooks') {
+    if (method !== 'POST') {
+      closeRejectedRequest(request, response);
+      response.setHeader('allow', 'POST');
+      sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for webhook delivery.', requestId: id } });
+      return;
+    }
+    if (productionNoPersistence || !callbackRelay?.personaWebhookSecrets?.length) {
+      closeRejectedRequest(request, response);
+      sendError(response, 503, 'webhook_unavailable', 'Webhook delivery is not enabled for this service instance.', id);
+      return;
+    }
+    if (activeProviderCallbacks >= MAX_ACTIVE_PROVIDER_CALLBACKS) {
+      response.setHeader('retry-after', '1');
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'webhook_capacity_reached', 'Webhook processing is temporarily busy.', id);
+      return;
+    }
+    activeProviderCallbacks += 1;
+    let rawBody: Buffer | undefined;
+    const abortController = new AbortController();
+    const abortOnRequest = () => abortController.abort();
+    const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
+    request.once('aborted', abortOnRequest);
+    response.once('close', abortOnResponseClose);
+    try {
+      try {
+        rawBody = await readRawJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
+        verifyPersonaWebhookSignature(
+          rawBody,
+          request.headers['persona-signature'],
+          callbackRelay.personaWebhookSecrets,
+        );
+      } catch (error) {
+        closeRejectedRequest(request, response);
+        const tooLarge = error instanceof RequestBodyTooLargeError;
+        sendError(response, tooLarge ? 413 : 401, tooLarge ? 'webhook_too_large' : 'webhook_unauthenticated',
+          'The webhook could not be authenticated.', id);
+        return;
+      }
+      try {
+        const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody)) as unknown;
+        const update = normalizePersonaTransactionWebhook(payload);
+        await relayPersonaTransactionUpdate(callbackRelay.encryptionKey, update, {
+          signal: abortController.signal,
+          ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
+        });
+        if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
+      } catch (error) {
+        if (!response.destroyed) {
+          if (error instanceof CustomerCallbackDeliveryError) {
+            response.setHeader('retry-after', '2');
+            sendError(response, 503, 'webhook_delivery_unavailable', 'The notification destination is temporarily unavailable.', id);
+          } else {
+            sendError(response, 400, 'invalid_webhook', 'The webhook could not be processed.', id);
+          }
+        }
+      }
+    } finally {
+      rawBody?.fill(0);
+      request.removeListener('aborted', abortOnRequest);
+      response.removeListener('close', abortOnResponseClose);
+      activeProviderCallbacks -= 1;
+    }
+    return;
+  }
+
+  const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
   if (providerCallbackMatch) {
     if (method !== 'POST') {
       closeRejectedRequest(request, response);
@@ -399,7 +502,7 @@ async function route(
       sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for callback delivery.', requestId: id } });
       return;
     }
-    if (productionNoPersistence || !callbackRelay) {
+    if (productionNoPersistence || !callbackRelay || !callbackRelay.configuration) {
       closeRejectedRequest(request, response);
       sendError(response, 503, 'callback_relay_unavailable', 'Callback delivery is not enabled for this service instance.', id);
       return;
@@ -650,13 +753,28 @@ export interface ConfiguredVerificationRuntime {
 /** Compose reviewed sandbox/provider adapters from protected non-request configuration. */
 export function loadConfiguredVerificationRuntime(
   env: NodeJS.ProcessEnv = process.env,
+  personaAwsSecrets?: PersonaAwsSecrets,
 ): ConfiguredVerificationRuntime {
   const smileIdConfiguration = loadSmileIdConfiguration(env);
   if (smileIdConfiguration && smileIdConfiguration.environment !== 'sandbox') {
     throw new Error('The dedicated MTS runtime is restricted to sandbox provider credentials.');
   }
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
+  const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
+  const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env, personaAwsSecrets?.apiKey);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
+  const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
+  const personaWebhookConfiguration = personaAwsSecrets
+    ? Object.freeze({ secrets: personaAwsSecrets.webhookSecrets })
+    : personaWebhookConfigPath
+      ? loadPersonaWebhookConfiguration(personaWebhookConfigPath)
+      : undefined;
+  if (personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
+    throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
+  }
+  if (personaDatabaseAdapters.length > 0 && (!tenantCallbackRuntime || !callbackKey)) {
+    throw new Error('Persona adapter composition requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
+  }
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
   }
@@ -684,20 +802,22 @@ export function loadConfiguredVerificationRuntime(
   const providerAdapters = [
     ...(asyncProviderRuntime?.providerAdapters ?? []),
     ...(basicKycAdapter ? [basicKycAdapter] : []),
+    ...personaDatabaseAdapters,
   ];
   const runtime = loadVerificationRuntimeFromEnv(env, {
     providerAdapters,
-    ...(asyncProviderRuntime ? { tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry } : {}),
+    ...(tenantCallbackRuntime ? { tenantCallbackRegistry: tenantCallbackRuntime.tenantCallbackRegistry } : {}),
   });
-  if ((asyncProviderRuntime || basicKycEnabledValue === 'true') && !runtime) {
+  if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaDatabaseAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
-  const callbackRelay = smileIdConfiguration && callbackKey && asyncProviderRuntime
+  const callbackRelay = callbackKey && tenantCallbackRuntime
     ? {
-        configuration: smileIdConfiguration,
+        ...(smileIdConfiguration ? { configuration: smileIdConfiguration } : {}),
         encryptionKey: callbackKey,
-        mtsCallbackBaseUrl: asyncProviderRuntime.mtsCallbackBaseUrl,
-        allowedMtsCallbackHosts: asyncProviderRuntime.allowedMtsCallbackHosts,
+        mtsCallbackBaseUrl: tenantCallbackRuntime.mtsCallbackBaseUrl,
+        allowedMtsCallbackHosts: tenantCallbackRuntime.allowedMtsCallbackHosts,
+        ...(personaWebhookConfiguration ? { personaWebhookSecrets: personaWebhookConfiguration.secrets } : {}),
       }
     : undefined;
   return {
@@ -708,10 +828,32 @@ export function loadConfiguredVerificationRuntime(
 }
 
 
+/**
+ * Production-only composition path for AWS Secrets Manager. The feature flag
+ * is opt-in so merely provisioning secrets cannot alter an existing runtime.
+ * Persona adapters remain disabled by their adapter factory and production
+ * verification remains blocked by the no-persistence launch policy.
+ */
+export async function loadConfiguredVerificationRuntimeFromAws(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ConfiguredVerificationRuntime> {
+  const enabled = env.METADUSK_PERSONA_AWS_SECRETS_ENABLED ?? 'false';
+  if (enabled !== 'true' && enabled !== 'false') {
+    throw new Error('METADUSK_PERSONA_AWS_SECRETS_ENABLED must be true or false.');
+  }
+  if (enabled === 'false') return loadConfiguredVerificationRuntime(env);
+  if (env.NODE_ENV !== 'production') {
+    throw new Error('AWS production Persona secrets may only be loaded by the production runtime.');
+  }
+  const secrets = await loadPersonaAwsSecrets();
+  return loadConfiguredVerificationRuntime(env, secrets);
+}
+
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // The production entrypoint always forces production policy before loading config.
   enforceProductionLaunchPolicy();
-  const { runtime, callbackRelay, callbackKey } = loadConfiguredVerificationRuntime(process.env);
+  const { runtime, callbackRelay, callbackKey } = await loadConfiguredVerificationRuntimeFromAws(process.env);
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');

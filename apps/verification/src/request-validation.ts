@@ -2,6 +2,7 @@ import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEv
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
 import { getProductCapability } from './product-capabilities.js';
+import { validateIdentityProfile } from './identity-profile-validation.js';
 
 export class VerificationRequestValidationError extends Error {
   constructor() {
@@ -64,7 +65,6 @@ function decodedBase64Length(value: string): number | null {
   return (value.length / 4) * 3 - padding;
 }
 
-
 function hasDeclaredFileSignature(value: string, mediaType: string): boolean {
   const decodedLength = decodedBase64Length(value);
   if (decodedLength === null || decodedLength < 1 || decodedLength > MAX_EVIDENCE_BYTES) return false;
@@ -103,7 +103,7 @@ export async function validateCreateVerificationRequest(
   signal?: AbortSignal,
 ): Promise<CreateVerificationRequest> {
   if (!plainRecord(value) ||
-      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip', 'correlationId']) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip', 'correlationId', 'identityProfile']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
       (productId !== undefined && !isVerificationKindSupportedByProduct(productId, value.kind)) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
@@ -127,6 +127,16 @@ export async function validateCreateVerificationRequest(
       !Array.isArray(value.evidence) || value.evidence.length < (EVIDENCE_FREE_KINDS.has(value.kind) || value.kind === 'government_id' ? 0 : 1) ||
       value.evidence.length > MAX_EVIDENCE_ITEMS || !value.evidence.every(validEvidence)) {
     throw new VerificationRequestValidationError();
+  }
+
+  let identityProfile: CreateVerificationRequest['identityProfile'];
+  if (value.identityProfile !== undefined) {
+    if (value.subject.type !== 'individual' || value.kind !== 'government_id') throw new VerificationRequestValidationError();
+    try {
+      identityProfile = validateIdentityProfile(value.identityProfile, now);
+    } catch {
+      throw new VerificationRequestValidationError();
+    }
   }
 
   const evidence = value.evidence as VerificationEvidence[];
@@ -203,6 +213,7 @@ export async function validateCreateVerificationRequest(
       capturedAt: value.consent.capturedAt,
       noticeVersion: value.consent.noticeVersion,
     },
+    ...(identityProfile ? { identityProfile } : {}),
     evidence: evidence.map((item) => ({ type: item.type, mediaType: item.mediaType, data: item.data })),
     ...(transactionContext ? { transaction: transactionContext } : {}),
     ...(passportChip ? { passportChip } : {}),

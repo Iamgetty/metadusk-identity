@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
+import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
 const sandbox = { partnerId: 'partner-test', apiKey: 'sandbox-test-secret', environment: 'sandbox' as const };
 const adapterConfig = {
@@ -186,4 +187,78 @@ test('rejects invalid async activation flag values', () => {
       METADUSK_ASYNC_ADAPTER_ENABLED: 'yes',
     }, sandbox));
   });
+});
+
+
+test('composes eight country-specific Persona adapters but keeps every route disabled', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-runtime-'));
+  const path = join(directory, 'persona.json');
+  const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
+    countryCode,
+    transactionTypeId: 'sandbox-' + countryCode,
+    fields: { givenName: 'first_name', familyName: 'last_name', dateOfBirth: 'birthdate' },
+    required: ['givenName', 'familyName', 'dateOfBirth'],
+    qualification: { state: 'not_assessed' },
+  }));
+  try {
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: false,
+      apiKey: 'persona_sandbox_placeholder-key-0001',
+      countries,
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaDatabaseAdaptersFromEnv({
+      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
+    });
+    assert.equal(adapters.length, 8);
+    assert.deepEqual(adapters.map(adapter => adapter.countryCodes[0]), ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN']);
+    assert.deepEqual(adapters.map(adapter => adapter.status), Array(8).fill('disabled'));
+    assert.equal(new Set(adapters.map(adapter => adapter.adapterKey)).size, 8);
+    assert.equal(adapters.every(adapter => adapter.productIds.includes('kyc')), true);
+    const normalized = normalizeProviderAdapterRegistry(adapters);
+    assert.equal(normalized.length, 8);
+    assert.equal(normalized.every(adapter => adapter.status === 'disabled'), true);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('does not construct Persona adapters without an explicit protected configuration path', () => {
+  assert.deepEqual(loadPersonaDatabaseAdaptersFromEnv({}), []);
+});
+
+
+test('keeps Persona adapters disabled even when sandbox evidence qualifies all eight countries', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-qualified-runtime-'));
+  const path = join(directory, 'persona.json');
+  const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
+    countryCode,
+    transactionTypeId: 'sandbox-' + countryCode,
+    fields: { givenName: 'first_name', familyName: 'last_name', dateOfBirth: 'birthdate' },
+    required: ['givenName', 'familyName', 'dateOfBirth'],
+    qualification: {
+      state: 'sandbox_qualified',
+      evidenceRef: 'provider-coverage-evidence-' + countryCode,
+      confirmedAt: '2026-12-07T12:00:00.000Z',
+      confirmedBy: 'provider_admin',
+    },
+  }));
+  try {
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: true,
+      apiKey: 'persona_sandbox_placeholder-key-0001',
+      countries,
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaDatabaseAdaptersFromEnv({
+      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
+    });
+    assert.equal(adapters.length, 8);
+    assert.equal(adapters.every(adapter => adapter.status === 'disabled'), true);
+    assert.equal(normalizeProviderAdapterRegistry(adapters).length, 8);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

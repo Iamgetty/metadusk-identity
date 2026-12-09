@@ -1,0 +1,44 @@
+name: MTS Persona adapter validation
+# Focused branch gate for the sandbox adapter; intentionally excludes live provider and deployment jobs. Executes the full verification-service suite on adapter changes, including the Persona request-contract regression check.
+
+on:
+  push:
+    branches:
+      - feat/mts-persona-sandbox-adapter
+    paths:
+      - "apps/verification/**"
+      - ".github/workflows/mts-persona-adapter-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mts-persona-adapter-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verification-service:
+    name: Node 24 verification service typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/verification/package-lock.json
+      - name: Install synthetic-fixture system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick fonts-dejavu-core
+      - name: Install locked verification-service dependencies
+        working-directory: apps/verification
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: apps/verification
+        run: npm run typecheck
+      - name: Run no-persistence checks, compile and all service tests
+        working-directory: apps/verification
+        run: npm test

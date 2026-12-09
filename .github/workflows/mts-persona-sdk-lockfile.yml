@@ -1,0 +1,51 @@
+name: MTS Persona AWS SDK lockfile generation
+
+on:
+  push:
+    branches:
+      - feat/mts-persona-sandbox-adapter
+    paths:
+      - "apps/verification/package.json"
+      - ".github/workflows/mts-persona-sdk-lockfile.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mts-persona-sdk-lockfile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/verification/package-lock.json
+      - name: Generate lockfile from pinned manifest
+        working-directory: apps/verification
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify clean install from generated lockfile
+        working-directory: apps/verification
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Commit generated lockfile
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- apps/verification/package-lock.json; then
+            echo "Lockfile already matches the pinned manifest."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/verification/package-lock.json
+          git commit -m "build(mts): lock pinned AWS Secrets Manager SDK"
+          git fetch --no-tags origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+          git push origin HEAD:${GITHUB_REF_NAME}
