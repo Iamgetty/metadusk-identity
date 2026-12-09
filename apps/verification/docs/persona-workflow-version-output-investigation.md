@@ -51,3 +51,20 @@ The Workflow Version outputs list is therefore a schema declaration, not proof t
 ## Status
 
 Documentation research only. No provider credentials or identity data used, no live API call, no runtime switch, no country activation, no merge, and no deployment.
+
+
+## Read-only schema client added
+
+A sandbox-only read client now exists at `apps/verification/src/persona-workflow-version-client.ts`.
+
+- Calls `GET /api/v1/workflow-versions?filter[workflow-id]=...` using the fixed Persona origin and API version.
+- Validates each Workflow Version resource, its parent Workflow relationship, trigger type, environment-relative `live` flag, required input names/types, and declared output names.
+- Uses the pinned HTTPS transport and exact query URL allowlist.
+- Fails closed if Persona indicates another cursor page, rather than silently presenting a partial version inventory as complete.
+- Uses bounded response reads and generic errors; it is sandbox-only and does not load or expose identity data.
+
+Official documentation states that the endpoint is available with Sandbox API keys, but requires the Workflows API product feature and Workflow read permission. Its `live` value is relative to the API key's environment; a Production-live version can report `live: false` in Sandbox. Versions are returned newest first and cursor-paginated. See:
+https://docs.withpersona.com/2026-09-29/api-reference/workflows/list-all-workflow-versions
+https://docs.withpersona.com/2026-09-29/updates/changelog
+
+This client is not wired into runtime or the Workflow Run submission path. Its purpose is to support a later preflight that verifies the configured trigger schema. It does not retrieve Workflow Run outputs or establish Database Verification result correlation.
