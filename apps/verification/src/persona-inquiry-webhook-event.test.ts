@@ -4,7 +4,7 @@ import { normalizePersonaInquiryWebhook } from './persona-inquiry-webhook-event.
 
 const stateToken = 'opaque_state_token_'.padEnd(64, 'x');
 
-function event(name: string, status?: string): unknown {
+function event(name: string, status: string): unknown {
   return { data: {
     type: 'event',
     id: 'evt_PersonaInquiryEvent123',
@@ -14,25 +14,27 @@ function event(name: string, status?: string): unknown {
       payload: { data: {
         type: 'inquiry',
         id: 'inq_PersonaInquiry123',
-        attributes: { status: status ?? name.replace('inquiry.', ''), 'reference-id': stateToken },
+        attributes: { status, 'reference-id': stateToken },
       } },
     },
   } };
 }
 
-test('normalizes supported Persona Inquiry lifecycle events and opaque correlation', () => {
+test('normalizes documented Persona Inquiry events using the Inquiry resource status', () => {
   const cases = [
     ['inquiry.created', 'created'],
     ['inquiry.started', 'pending'],
+    ['inquiry.transitioned', 'pending'],
     ['inquiry.completed', 'completed'],
     ['inquiry.failed', 'failed'],
     ['inquiry.expired', 'expired'],
     ['inquiry.approved', 'approved'],
     ['inquiry.declined', 'declined'],
-    ['inquiry.marked-for-review', 'needs_review'],
+    ['inquiry.marked-for-review', 'pending'],
+    ['inquiry.escalated', 'pending'],
   ] as const;
   for (const [name, status] of cases) {
-    const normalized = normalizePersonaInquiryWebhook(event(name));
+    const normalized = normalizePersonaInquiryWebhook(event(name, status));
     assert.equal(normalized.status, status);
     assert.equal(normalized.inquiryId, 'inq_PersonaInquiry123');
     assert.equal(normalized.stateToken, stateToken);
@@ -41,9 +43,10 @@ test('normalizes supported Persona Inquiry lifecycle events and opaque correlati
   }
 });
 
-test('rejects non-Inquiry events, unknown event names and malformed references', () => {
-  assert.throws(() => normalizePersonaInquiryWebhook(event('transaction.status-updated')));
-  const malformed = event('inquiry.approved') as { data: { attributes: { payload: { data: { attributes: { 'reference-id': string } } } } } };
-  malformed.data.attributes.payload.data.attributes['reference-id'] = 'not-an-opaque-state-token';
+test('rejects Transaction events, unknown events and malformed references/statuses', () => {
+  assert.throws(() => normalizePersonaInquiryWebhook(event('transaction.status-updated', 'approved')));
+  assert.throws(() => normalizePersonaInquiryWebhook(event('inquiry.approved', 'needs_review')));
+  const malformed = event('inquiry.approved', 'approved') as { data: { attributes: { payload: { data: { attributes: { 'reference-id': string } } } } } };
+  malformed.data.attributes.payload.data.attributes['reference-id'] = '';
   assert.throws(() => normalizePersonaInquiryWebhook(malformed));
 });
