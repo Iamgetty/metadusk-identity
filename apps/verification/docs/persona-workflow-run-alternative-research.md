@@ -184,3 +184,40 @@ Current validation checkpoint:
 - PR #188 head at the time of this note: `cd28034814ed88e787180796cb1de7c072162b67`.
 - Pull request validation run #93: passed, including typecheck, compile, no-persistence checks, and all verification-service tests.
 - This validates repository code only; it does not establish Persona product capability or country coverage.
+
+
+## Runtime dependency audit (9 December 2026, head 229595c)
+
+A source-level audit of the current PR head confirms that the no-Transaction Workflow Run client is isolated and that the active Persona adapter path still depends on Transactions.
+
+### Confirmed code path
+
+- `async-provider-runtime.ts` reads `METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID` when no full country configuration file is supplied.
+- It constructs `createPersonaTransactionClient()` and injects `submitTransaction` into each country adapter.
+- The full configuration path also constructs `createPersonaTransactionClient()`.
+- `persona-database-adapter.ts` exposes a `submitTransaction` dependency and submits the generated object containing `transactionTypeId`, `referenceId`, and mapped fields.
+- `persona-database-fields.ts` requires `mapping.transactionTypeId` and returns it as part of the adapter input.
+- `persona-transaction-client.ts` posts to `/api/v1/transactions` and sends `transaction-type-id` and `reference-id`.
+- `persona-webhook-event.ts` accepts only `transaction.status-updated`, extracts `reference-id`, and normalizes Transaction statuses.
+- `persona-workflow-run-client.ts` is separate: it calls the generic Workflow trigger endpoint and has no Transaction ID or Transaction Type ID input, but is not wired to the adapter or runtime.
+
+### Consequence
+
+The current runtime cannot be described as transactionless, even though the Workflow Run client itself is transactionless. Merely changing the runtime submitter would be unsafe: the adapter input contract, country mapping schema, webhook event parser, and callback outcome semantics would still be Transaction-specific. In addition, the documented Workflow Run completion event does not yet establish a Database Verification result or a verified correlation route.
+
+### Safe engineering boundary
+
+Do not connect the Workflow Run client to the live adapter until the provider-specific Database Verification and webhook correlation contracts are established. When that gate is met, the implementation needs a coherent replacement across:
+1. The country mapping and input builder (remove Transaction Type ID from the mapping contract).
+2. The adapter submission interface (accept workflow configuration and trigger fields, not a Transaction object).
+3. Runtime configuration and secrets (Workflow ID and exact published trigger-schema mapping, with no Transaction Type ID).
+4. Result retrieval and webhook normalization (documented Verification outcome and correlation only; never equate Workflow Run completion with approval).
+5. Synthetic tests for the full submit → event/result → opaque callback path, with no persistent identity or verification state.
+
+### Updated CI and PR state
+
+At head `229595ceecd7f2bc337aeee45f0d9f0f1ca2689c`, both configured GitHub Actions validations passed:
+- Push validation run #94: `48411850105`.
+- Pull-request validation run #95: `48411854491`.
+
+PR #188 remains open, draft, and unmerged. These runs validate the branch's configured checks only. They do not validate a live Persona request, transactionless Database Verification support, webhook correlation, plan entitlement, or any country's coverage. No production change or activation has occurred.
