@@ -1,0 +1,110 @@
+# Persona eight-country sandbox integration
+
+## Scope
+
+Metadusk Identity owns the country routing, normalized identity profile, field mapping, request validation, callback-state correlation, webhook verification, and country readiness gates for this initial scope:
+
+| Country | ISO 3166-1 alpha-2 | Local profile state |
+|---|---|---|
+| Nigeria | NG | not_assessed |
+| Kenya | KE | not_assessed |
+| South Africa | ZA | not_assessed |
+| Ghana | GH | not_assessed |
+| Egypt | EG | not_assessed |
+| Uganda | UG | not_assessed |
+| Rwanda | RW | not_assessed |
+| Senegal | SN | not_assessed |
+
+This is an implementation scope, not evidence that Persona's Database Verification product or matching data sources support these countries. No country is qualified by being present in this list.
+
+## Persona API contract (API version 2026-09-29)
+
+Persona's Database Verification via API guide documents:
+
+- Sandbox transactions are created using the sandbox API key.
+- Create a transaction with `POST https://api.withpersona.com/api/v1/transactions`.
+- The request's `data.attributes` includes `transaction_type_id`, `reference_id`, and `fields`.
+- `reference_id` is the caller's correlation identifier.
+- The documented field names include:
+  - Required in the guide's example schema: `name_first`, `name_last`, `birthdate`, `address_street_1`, `address_city`, `address_postal_code`, `address_subdivision`, `address_country_code`, and `tax_identification_number`.
+  - Optional in the guide: `name_middle`, `address_street_2`, `document_number`, `email_address`, and `phone_number`.
+  - Sandbox-only test control: `debug`, with `passed` or `failed`.
+- Persona states that required and optional inputs depend on the configured requirements for each country. The actual country-specific set must therefore be recorded from the configured workflow/account, not inferred from this generic field list.
+- The transaction type ID is required. The API guide says the organisation must have the requisite transaction type and workflow configured and directs customers to their Persona team for support. The account's statement that dashboard transaction records do not need to be created manually does not remove the API's transaction-type requirement.
+
+Official references:
+- https://docs.withpersona.com/2026-09-29/integration-guide-database-verification-via-api
+- https://docs.withpersona.com/2026-09-29/transactions
+- https://docs.withpersona.com/2026-09-29/api-reference/transactions/
+
+## Country mapping policy
+
+The internal canonical identity attributes are provider-neutral. Each country mapping must be a reviewed translation from those attributes to the exact Persona field names accepted by the configured transaction type.
+
+For each of NG, KE, ZA, GH, EG, UG, RW, and SN, record these values only after verifying them against the sandbox account's configured workflow or a successful synthetic API response:
+
+1. Exact transaction type ID for the Database Verification workflow.
+2. Exact required fields for that country.
+3. Optional fields accepted by that country's workflow.
+4. Whether a national identifier is required, its exact Persona field name, and the verified identifier type/format.
+5. Address/subdivision requirements and accepted formats.
+6. Synthetic sandbox test fixture instructions and expected outcomes.
+7. Whether the country uses database matching, a fallback inquiry, or both.
+
+Do not use national identifiers such as NIN, BVN, Ghana Card, Kenyan ID, or other country-specific identifiers as assumptions. The identifier mapping must be based on Persona's country-specific workflow requirements. Do not put real identity data in tests, logs, or the evidence register.
+
+The protected runtime configuration must contain exactly one country mapping per country, a real transaction type ID, and the exact reviewed field mapping. Keep `enabled: false` and each qualification at `not_assessed` until the evidence gate is met. Placeholder IDs or guessed field mappings are not deployable configuration.
+
+## Webhook contract
+
+Persona recommends the `transaction.status-updated` event for determining the transaction outcome. The documented status values include:
+
+- `created`
+- `approved`
+- `declined`
+- `needs_review`
+- `errored`
+
+A configured fallback inquiry may additionally use `pending_fallback_inquiry` and populate `fallback_inquiry_id`.
+
+Webhook processing must:
+
+- Verify `Persona-Signature` against the raw request body using HMAC-SHA256 and the webhook secret.
+- Parse every space-separated signature set and accept a matching `v1` signature from any currently active secret during rotation.
+- Validate the timestamp and apply a bounded replay window.
+- Be idempotent because Persona may redeliver events.
+- Not assume event delivery order; use the event's `created-at` value where ordering matters.
+- Return a successful 2xx response quickly and move longer processing to the asynchronous callback path.
+
+Official references:
+- https://docs.withpersona.com/webhooks
+- https://docs.withpersona.com/webhooks-best-practices
+
+## Implementation note
+
+The Persona Transactions API examples use snake_case request attributes `transaction_type_id` and `reference_id`. The `Key-Inflection` header controls response key formatting; it does not change the documented request field names. The API client and its regression test must preserve the request names shown in Persona's Database Verification guide.
+
+## Qualification states
+
+The existing readiness state machine remains authoritative:
+
+- `not_assessed`: no account-specific evidence.
+- `coverage_confirmed`: product, country, transaction type, field requirements, and sandbox availability are evidenced for that country.
+- `sandbox_qualified`: a synthetic transaction and authenticated webhook have passed the complete staging test sequence for that country.
+- `production_approved`: separate production legal, privacy, security, provider-contract, and operational approvals are complete.
+
+A generic Persona API key or webhook menu does not qualify a country. Sandbox qualification for all eight countries is required before the existing all-country sandbox activation gate can open. Production remains a separate approval decision.
+
+## No manual dashboard record prerequisite
+
+The application can create transaction instances through the Transactions API. Metadusk does not need an operator to manually create a transaction record for each user in the dashboard. However, the API still requires a configured transaction type and associated workflow. The absence of dashboard transaction records is not a blocker; the absence of the configured transaction type/workflow is.
+
+## Current state
+
+- Sandbox API and webhook dashboard access: operator-reported available.
+- Eight-country internal scope: defined.
+- Country-specific Persona workflow IDs and matching requirements: not verified.
+- Country-specific field mappings: not yet approved.
+- Country qualification: all eight remain `not_assessed`.
+- Sandbox activation: disabled.
+- Production activation/deployment: not authorized.
