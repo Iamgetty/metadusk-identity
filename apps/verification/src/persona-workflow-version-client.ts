@@ -39,8 +39,17 @@ function parseVersions(value: unknown, workflowId: string): readonly PersonaWork
   if (!value || typeof value !== 'object' || Array.isArray(value) || !('data' in value)) {
     throw new Error('invalid');
   }
-  const data = (value as { data?: unknown }).data;
-  if (!Array.isArray(data) || data.length > 100) throw new Error('invalid');
+  const root = value as { data?: unknown; links?: unknown };
+  const data = root.data;
+  if (!Array.isArray(data) || data.length > 100 ||
+      (root.links !== undefined && (!root.links || typeof root.links !== 'object' ||
+        Array.isArray(root.links) || !('next' in root.links) ||
+        ((root.links as Record<string, unknown>).next !== null &&
+         (root.links as Record<string, unknown>).next !== undefined))) {
+    // Do not silently return a partial schema inventory. Cursor pagination
+    // must be handled explicitly before a multi-page workflow can be trusted.
+    throw new Error('invalid');
+  }
   const versions = data.map((raw): PersonaWorkflowVersion => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid');
     const resource = raw as Record<string, unknown>;
