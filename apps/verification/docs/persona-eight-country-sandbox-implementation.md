@@ -200,3 +200,22 @@ Automated tests were added for response normalization, malformed responses, canc
 ## Webhook status handling update
 
 The event normalizer now accepts Persona's documented `pending_fallback_inquiry` status in addition to the five core transaction statuses. The customer-facing callback maps this hand-off to `processing` with outcome `pending`, without forwarding Persona's fallback inquiry ID. Tests cover normalization and status mapping. This is a conservative pending state only; a later fallback inquiry completion needs its own verified event mapping before it can resolve the verification.
+
+
+## Webhook retry budget and persistence boundary
+
+Persona's current webhook quickstart documents a five-second acknowledgement window and up to seven additional delivery attempts with exponential backoff when a 2xx response is not received. The current ingress keeps its customer relay timeout below that acknowledgement budget and returns a retryable 503 when the customer destination is unavailable. It must not return 2xx before the synchronous relay succeeds because this runtime has no durable queue to take ownership of later delivery.
+
+Persona also explicitly warns that deliveries can arrive out of creation order. The event's `data.attributes.created-at` is the provider ordering timestamp; the signature timestamp is only the request-authentication/replay-window timestamp and must not be used as event ordering data.
+
+**Current no-persistence boundary:** the service validates event age and emits a stable opaque event ID, but it cannot persist a processed-event ledger, a last-applied timestamp, or a retry/outbox record. Therefore:
+- duplicate deliveries may cause repeated customer callbacks;
+- an older but still fresh event may be relayed after a newer event;
+- customer consumers must deduplicate using `x-metadusk-event-id`;
+- this service must not claim exactly-once delivery, durable retry, or monotonic transaction state.
+
+**Required design before durable production webhooks:** obtain an explicit privacy/security/product approval for a narrowly scoped persistence exception, then implement an encrypted durable inbox/outbox with a unique constraint on Persona event ID, transaction correlation key, provider `created-at`, and a transactional delivery lease. The state transition must atomically reject duplicate event IDs and prevent an event with an older `created-at` from overwriting a newer accepted state. Outbound callback attempts must be retried from the outbox with bounded exponential backoff and a dead-letter/alert path. Retention, encryption keys, deletion propagation, data minimization, and access controls must be approved before choosing a storage service. Until that approval exists, the no-persistence policy wins and the webhook integration remains disabled in production.
+
+Persona references:
+- https://docs.withpersona.com/2026-09-29/quickstart-webhooks
+- https://docs.withpersona.com/2026-09-29/webhooks-best-practices
