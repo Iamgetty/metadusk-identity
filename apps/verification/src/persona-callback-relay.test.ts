@@ -44,6 +44,7 @@ test('decrypts Persona callback state and relays only the Metadusk event contrac
 test('maps all Persona statuses conservatively', async () => {
   const expected = [
     ['created', 'processing', 'pending'],
+    ['pending_fallback_inquiry', 'processing', 'pending'],
     ['approved', 'completed', 'approved'],
     ['declined', 'completed', 'rejected'],
     ['needs_review', 'completed', 'review_required'],
