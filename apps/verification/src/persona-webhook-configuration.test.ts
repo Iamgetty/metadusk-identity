@@ -54,3 +54,20 @@ test('rejects world-readable files and non-absolute paths', () => {
   }, 0o644);
   assert.throws(() => loadPersonaWebhookConfiguration('relative/webhook.json'));
 });
+
+import { loadPersonaWebhookConfigurationFromSecretString } from './persona-webhook-configuration.js';
+
+test('parses the deployed AWS Persona webhook secret envelope', () => {
+  const secret = 'persona-webhook-secret-value'.padEnd(43, 'x');
+  assert.deepEqual(
+    loadPersonaWebhookConfigurationFromSecretString(JSON.stringify({ PERSONA_WEBHOOK_SECRET: secret })).secrets,
+    [secret],
+  );
+});
+
+test('rejects ambiguous or extra fields in the deployed webhook secret envelope', () => {
+  assert.throws(() => loadPersonaWebhookConfigurationFromSecretString(JSON.stringify({
+    PERSONA_WEBHOOK_SECRET: 'x'.repeat(48),
+    currentSecret: 'y'.repeat(48),
+  })));
+});
