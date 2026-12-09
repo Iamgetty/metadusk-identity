@@ -127,10 +127,18 @@ async function readAcceptedResponse(response: Response): Promise<PersonaWorkflow
  */
 export function createPersonaWorkflowRunClient(options: PersonaWorkflowRunClientOptions) {
   validateOptions(options);
-  const transport = new PinnedHttpsResolverTransport(
-    [API_ORIGIN], options.lookup ? { lookup: options.lookup } : {},
-  );
-  return createPersonaWorkflowRunClientWithTransport(options, transport);
+  // The pinned transport allowlists complete URLs, not origins. Build it only
+  // after validating the workflow ID so the exact trigger path is allowlisted.
+  return Object.freeze({
+    async trigger(input: PersonaWorkflowRunInput, parentSignal?: AbortSignal): Promise<PersonaWorkflowRunAccepted> {
+      validateInput(input);
+      const endpoint = new URL('/api/v1/workflows/' + encodeURIComponent(input.workflowId) + '/trigger', API_ORIGIN);
+      const transport = new PinnedHttpsResolverTransport(
+        [endpoint.toString()], options.lookup ? { lookup: options.lookup } : {},
+      );
+      return createPersonaWorkflowRunClientWithTransport(options, transport).trigger(input, parentSignal);
+    },
+  });
 }
 
 /** @internal Test seam; never exposed through the package entrypoint. */
