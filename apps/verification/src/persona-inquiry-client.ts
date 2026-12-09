@@ -137,8 +137,8 @@ export function createPersonaInquiryClientWithTransport(
       parentSignal?.addEventListener('abort', abort, { once: true });
       const timeout = setTimeout(abort, options.timeoutMs ?? 3500);
       const idempotencyKey = 'mts-' + createHash('sha256')
-        .update('metadusk-persona-inquiry-v1\\0').update(input.inquiryTemplateId)
-        .update('\\0').update(input.referenceId).digest('hex');
+        .update('metadusk-persona-inquiry-v1\0').update(input.inquiryTemplateId)
+        .update('\0').update(input.referenceId).digest('hex');
       const payload = { data: { attributes: {
         'inquiry-template-id': input.inquiryTemplateId,
         'reference-id': input.referenceId,
