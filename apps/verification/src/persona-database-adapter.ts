@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { CreateVerificationRequest, VerificationKind } from './contracts.js';
 import type { ProviderAdapter, ProviderAdapterCheckResult, ProviderAsyncSubmissionContext, ProviderVerificationContext } from './provider-adapter.js';
 import { buildPersonaDatabaseVerificationInput, type PersonaCountryFieldMapping } from './persona-database-fields.js';
@@ -7,7 +8,7 @@ import { clearSensitiveMemory } from './sensitive-memory.js';
 import { isMtsInitialLaunchCountry, type MtsInitialLaunchCountryCode } from './mts-launch-countries.js';
 
 export interface PersonaDatabaseTransactionSubmitter {
-  (input: { transactionTypeId: string; referenceId: string; fields: Record<string, string> }, signal?: AbortSignal): Promise<void>;
+  (input: { transactionTypeId: string; referenceId: string; fields: Record<string, string>; idempotencyKey?: string }, signal?: AbortSignal): Promise<void>;
 }
 
 export interface PersonaDatabaseAdapterOptions {
@@ -116,6 +117,14 @@ export function createPersonaDatabaseAdapter(options: PersonaDatabaseAdapterOpti
         stateToken,
         mapping,
       );
+      // Repeated submissions for the same tenant/correlation and Transaction
+      // Type reuse one Persona idempotency key even though a fresh encrypted
+      // callback-state token is generated for each attempt.
+      transaction.idempotencyKey = 'mts-' + createHash('sha256')
+        .update('metadusk-persona-verification-v1\\0')
+        .update(context.tenantId).update('\\0')
+        .update(context.callback.correlationId).update('\\0')
+        .update(mapping.transactionTypeId).digest('hex');
       try {
         await options.submitTransaction(transaction, signal);
       } finally {
