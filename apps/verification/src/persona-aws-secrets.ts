@@ -1,5 +1,5 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
-import { fromInstanceMetadata } from '@aws-sdk/credential-provider-imds';
+import { fromInstanceMetadata } from '@smithy/credential-provider-imds';
 import { loadPersonaWebhookConfigurationFromSecretString } from './persona-webhook-configuration.js';
 
 export const PERSONA_AWS_REGION = 'eu-north-1';
