@@ -6,6 +6,7 @@ const apiKey = 'persona_sandbox_key_for_tests_123456';
 const input = {
   workflowId: 'wfl_TestWorkflow123',
   referenceId: 'A'.repeat(96),
+  correlationField: 'mts_callback_state',
   fields: { name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
 };
 
@@ -47,7 +48,7 @@ test('triggers the fixed API Workflow Run endpoint without transaction identifie
   assert.equal(headers?.['persona-version'], '2026-09-29');
   assert.match(headers?.['idempotency-key'] ?? '', /^mts-wfr-[a-f0-9]{64}$/);
   const parsed = JSON.parse(new TextDecoder().decode(snapshot!)) as { data: { attributes: { fields: Record<string, string> } } };
-  assert.deepEqual(parsed.data.attributes.fields, input.fields);
+  assert.deepEqual(parsed.data.attributes.fields, { ...input.fields, mts_callback_state: input.referenceId });
   assert.equal('transaction_type_id' in parsed.data.attributes, false);
   assert.equal('reference_id' in parsed.data.attributes, false);
   assert.ok(body?.every(byte => byte === 0), 'request buffer is cleared');
