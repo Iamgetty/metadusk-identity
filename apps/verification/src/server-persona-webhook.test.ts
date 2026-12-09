@@ -250,3 +250,57 @@ test('AWS Persona Secrets Manager feature flag rejects invalid values', async ()
     /must be true or false/,
   );
 });
+
+
+test('Persona webhook route accepts the active signing key during two-key rotation', async () => {
+  let relayCalls = 0;
+  const previousSecret = 'persona-webhook-previous-secret-'.padEnd(48, 'p');
+  const relay: ProviderCallbackRelayRuntime = {
+    encryptionKey,
+    personaWebhookSecrets: [previousSecret, webhookSecret],
+    fetcher: async () => {
+      relayCalls += 1;
+      return new Response(null, { status: 204 });
+    },
+  };
+  const now = Date.now();
+  const stateToken = createMtsCallbackStateToken(encryptionKey, {
+    callbackUrl: 'https://tenant-callback.example.test/events',
+    callbackSecret,
+    correlationId: 'rotation-correlation',
+    allowedCustomerCallbackHosts: ['tenant-callback.example.test'],
+    expiresAt: now + 60 * 60 * 1000,
+  }, now);
+  const signed = signedPayload(stateToken);
+  await withServer(relay, async baseUrl => {
+    const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'persona-signature': signed.signature },
+      body: new Uint8Array(signed.body),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, 'accepted');
+  });
+  assert.equal(relayCalls, 1);
+});
+
+test('Persona webhook route rejects a correctly shaped signature outside the five-minute freshness window', async () => {
+  let relayCalls = 0;
+  const relay = callbackRuntime(async () => {
+    relayCalls += 1;
+    return new Response(null, { status: 204 });
+  });
+  const timestamp = String(Math.floor(Date.now() / 1000) - 301);
+  const body = Buffer.from(JSON.stringify({ data: { type: 'event' } }));
+  const digest = createHmac('sha256', webhookSecret).update(timestamp).update('.').update(body).digest('hex');
+  await withServer(relay, async baseUrl => {
+    const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'persona-signature': `t=${timestamp},v1=${digest}` },
+      body,
+    });
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error.code, 'webhook_unauthenticated');
+    assert.equal(relayCalls, 0);
+  });
+});
