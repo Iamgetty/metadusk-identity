@@ -68,8 +68,6 @@ export interface PersonaTransactionInput {
   transactionTypeId: string;
   referenceId: string;
   fields: Record<string, string>;
-  /** Stable key for retrying one logical MTS verification attempt. */
-  idempotencyKey?: string;
 }
 
 /**
