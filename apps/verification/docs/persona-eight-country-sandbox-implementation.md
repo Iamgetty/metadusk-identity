@@ -82,7 +82,7 @@ Official references:
 
 ## Implementation note
 
-The Persona Transactions API examples use snake_case request attributes `transaction_type_id` and `reference_id`. The `Key-Inflection` header controls response key formatting; it does not change the documented request field names. The API client and its regression test must preserve the request names shown in Persona's Database Verification guide.
+The current versioned Create a Transaction API reference uses kebab-case top-level attributes `transaction-type-id` and `reference-id`. The Database Verification integration guide shows snake_case in its example, so the documentation is inconsistent on this point. The implementation follows the endpoint-specific Create a Transaction reference for the top-level JSON:API attributes; the keys inside `fields` remain the exact configured custom field names (the Database Verification guide illustrates snake_case field names). The `Key-Inflection` header controls response casing.
 
 ## Qualification states
 
