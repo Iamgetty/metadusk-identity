@@ -78,17 +78,22 @@ export function loadPersonaWebhookConfigurationFromSecretString(secretValue: str
       throw new Error('Persona webhook signing secret is invalid.');
     }
     record = parsed as Record<string, unknown>;
-    if (Object.keys(record).some(key => key !== 'currentSecret' && key !== 'previousSecret')) {
+    if (Object.keys(record).some(key =>
+      !['currentSecret', 'previousSecret', 'PERSONA_WEBHOOK_SECRET'].includes(key))) {
       throw new Error('Persona webhook signing secret is invalid.');
     }
   } else {
     record = { currentSecret: secretValue };
   }
-  if (typeof record.currentSecret !== 'string' ||
+  if ((record.PERSONA_WEBHOOK_SECRET !== undefined &&
+        (Object.keys(record).length !== 1 || typeof record.PERSONA_WEBHOOK_SECRET !== 'string')) ||
+      (record.PERSONA_WEBHOOK_SECRET === undefined && typeof record.currentSecret !== 'string') ||
       (record.previousSecret !== undefined && typeof record.previousSecret !== 'string')) {
     throw new Error('Persona webhook signing secret is invalid.');
   }
-  const secrets = [record.currentSecret, record.previousSecret].filter((value): value is string => typeof value === 'string');
+  const secrets = record.PERSONA_WEBHOOK_SECRET !== undefined
+    ? [record.PERSONA_WEBHOOK_SECRET as string]
+    : [record.currentSecret, record.previousSecret].filter((value): value is string => typeof value === 'string');
   if (secrets.some(secret => Buffer.byteLength(secret) < 32 || Buffer.byteLength(secret) > 256 ||
       /[\u0000-\u001f\u007f]/.test(secret)) ||
       new Set(secrets).size !== secrets.length) {
