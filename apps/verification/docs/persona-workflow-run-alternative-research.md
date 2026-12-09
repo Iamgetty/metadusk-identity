@@ -503,3 +503,46 @@ Do not wire runtime or enable countries until Persona confirms:
 The latest PR validation run #135 failed one test after TypeScript typecheck passed and 299 of 300 tests passed. The failing Workflow Version transport test never reached its injected DNS lookup because the shared test API-key fixture contained underscores in the suffix, while the client correctly rejects characters outside its configured sandbox-key syntax. This was a fixture error, not a DNS transport failure.
 
 The fixture was corrected in commit `8695fa84ba4c91249a568dce4ad2f64b4cd12b7f` to use a syntactically valid test-only sandbox key. A new PR validation run is required; do not report CI as passing until that run completes.
+
+
+## Country-level public evidence review (9 December 2026)
+
+Persona's Help Center provides explicit Database Verification country pages for three of the eight requested markets:
+
+| Country | Public Persona evidence | Published default input outline | Published plan gate |
+|---|---|---|---|
+| Nigeria (NG) | Country-specific Database Verification page exists | Name, birthdate, one supported national ID (including BVN, NIN, Voter ID, Driver's License, or vNIN), and address | Growth or Enterprise; not Startup Program or Essential |
+| Kenya (KE) | Country-specific Database Verification page exists | Name, birthdate, one of Kitambulisho / Passport Number / Alien Card Number, and address | Growth or Enterprise; not Startup Program or Essential |
+| South Africa (ZA) | Country-specific Database Verification page exists | Name, birthdate, South African ID number, and address | Growth or Enterprise; not Startup Program or Essential |
+| Ghana (GH) | No country-specific Database Verification page found in this public search | Not established | Not established |
+| Egypt (EG) | No country-specific Database Verification page found in this public search | Not established | Not established |
+| Uganda (UG) | No country-specific Database Verification page found in this public search | Not established | Not established |
+| Rwanda (RW) | No country-specific Database Verification page found in this public search | Not established | Not established |
+| Senegal (SN) | No country-specific Database Verification page found in this public search | Not established | Not established |
+
+Public country pages:
+- Nigeria: https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
+- Kenya: https://help.withpersona.com/articles/2gTrt2bnoBlFumtloD1c6s/
+- South Africa: https://help.withpersona.com/articles/qQoTTJj7lgX8nJD9YHck5/
+
+**Important:** A public country page confirms that Persona documents an off-the-shelf solution for that market; it does not prove this account's entitlement, available data-source depth, custom template configuration, or API-triggered Workflow compatibility. The public country pages describe their default inputs as being collected through an Inquiry flow. Their existence does not remove the need to confirm the independent Workflow path.
+
+Persona says the complete Database Verification coverage map is account-gated and accessible to customers with an active plan/program. It lists supported countries and verifiable attributes (name, address, birthdate, national ID, phone, email). Therefore public search cannot reliably qualify the other five countries or verify the account's complete coverage.
+
+- https://help.withpersona.com/articles/2e5oF5LSDBKT0ZsYaj45in/
+- https://help.withpersona.com/articles/kXgdUdfFqp6RlznUp3Y1f/
+
+Persona also states that African residents may be verified using SmileID as a third-party provider. This is an additional provider/data-processing detail that must be included in any privacy, subprocessor, and contractual review; it does not establish the exact country coverage or the no-Transaction Workflow API contract.
+
+- https://help.withpersona.com/articles/64ypmBDSnUmmIq1GYBesRd/
+
+### Country qualification decision
+
+Do not mark NG, KE, or ZA as ready solely because public pages exist. Keep all eight countries at `not_assessed` until Persona confirms:
+- the active account's country/attribute matrix from its Coverage Map;
+- the actual national identifier and address inputs accepted by the configured Database Verification template;
+- the data-source provider(s), including any SmileID processing;
+- the plan and International Database Verification add-on entitlements;
+- transactionless API-triggered Workflow execution and signed result callback for each market.
+
+For GH, EG, UG, RW, and SN, no public country-specific Persona Database Verification evidence was found in this search. Treat these as unverified, not as unsupported or supported.
