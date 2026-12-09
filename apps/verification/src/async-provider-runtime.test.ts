@@ -229,7 +229,7 @@ test('does not construct Persona adapters without an explicit protected configur
 });
 
 
-test('keeps Persona adapters disabled even when sandbox evidence qualifies all eight countries', () => {
+test('enables all eight Persona sandbox routes when every country is sandbox-qualified and enabled', () => {
   const directory = mkdtempSync(join(tmpdir(), 'mts-persona-qualified-runtime-'));
   const path = join(directory, 'persona.json');
   const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
@@ -256,8 +256,10 @@ test('keeps Persona adapters disabled even when sandbox evidence qualifies all e
       METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
     });
     assert.equal(adapters.length, 8);
-    assert.equal(adapters.every(adapter => adapter.status === 'disabled'), true);
-    assert.equal(normalizeProviderAdapterRegistry(adapters).length, 8);
+    assert.equal(adapters.every(adapter => adapter.status === 'enabled'), true);
+    const normalized = normalizeProviderAdapterRegistry(adapters);
+    assert.equal(normalized.length, 8);
+    assert.equal(normalized.every(adapter => adapter.status === 'enabled'), true);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
