@@ -102,7 +102,7 @@ function readCountry(value: unknown): PersonaSandboxCountryConfiguration {
  * uses the same owner-only 0400/0600 file model as the existing MTS async
  * runtime; it does not fetch secrets, make provider calls, or register routes.
  */
-export function loadPersonaSandboxConfiguration(path: string): PersonaSandboxConfiguration {
+export function loadPersonaSandboxConfiguration(path: string, apiKeyOverride?: string): PersonaSandboxConfiguration {
   if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
     throw new Error('Persona sandbox configuration path is invalid.');
   }
@@ -128,9 +128,11 @@ export function loadPersonaSandboxConfiguration(path: string): PersonaSandboxCon
   }
 
   const root = record(parsed, ['environment', 'enabled', 'apiKey', 'countries'], 'Persona sandbox configuration');
-  if (root.environment !== 'sandbox' || typeof root.enabled !== 'boolean' ||
-      typeof root.apiKey !== 'string' || root.apiKey.length < 24 || root.apiKey.length > 4096 ||
-      !/^persona_sandbox_[A-Za-z0-9._~-]+$/.test(root.apiKey) ||
+  const apiKey = apiKeyOverride ?? root.apiKey;
+  if ((apiKeyOverride !== undefined && root.apiKey !== undefined) ||
+      root.environment !== 'sandbox' || typeof root.enabled !== 'boolean' ||
+      typeof apiKey !== 'string' || apiKey.length < 24 || apiKey.length > 4096 ||
+      !/^persona_sandbox_[A-Za-z0-9._~-]+$/.test(apiKey) ||
       !Array.isArray(root.countries) || root.countries.length !== MTS_INITIAL_LAUNCH_COUNTRIES.length) {
     throw new Error('Persona sandbox configuration is invalid.');
   }
@@ -148,7 +150,7 @@ export function loadPersonaSandboxConfiguration(path: string): PersonaSandboxCon
   return Object.freeze({
     environment: 'sandbox',
     enabled: root.enabled,
-    apiKey: root.apiKey,
+    apiKey,
     countries: Object.freeze(countries),
     readiness,
   });
