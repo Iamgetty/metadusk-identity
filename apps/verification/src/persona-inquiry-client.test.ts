@@ -13,13 +13,13 @@ function successResponse(overrides: Record<string, unknown> = {}) {
   }), { status: 201, headers: { 'content-type': 'application/json' } });
 }
 
-test('Persona Inquiry client requires sandbox credentials and an actual Dynamic Flow template ID', () => {
+test('Persona Inquiry client requires sandbox credentials and an actual Dynamic Flow template ID', async () => {
   assert.throws(() => createPersonaInquiryClient({ apiKey: 'short', environment: 'sandbox' }));
   assert.throws(() => createPersonaInquiryClient({ apiKey, environment: 'production' as 'sandbox' }));
   const client = createPersonaInquiryClient({ apiKey, environment: 'sandbox',
     lookup: async () => { throw new Error('DNS must not be reached'); } });
-  assert.rejects(client.create({ inquiryTemplateId: 'tmpl_legacy', referenceId: input.referenceId }));
-  assert.rejects(client.create({ inquiryTemplateId: 'itmpl_TestTemplate123', referenceId: 'raw-user-id' }));
+  await assert.rejects(client.create({ inquiryTemplateId: 'tmpl_legacy', referenceId: input.referenceId }));
+  await assert.rejects(client.create({ inquiryTemplateId: 'itmpl_TestTemplate123', referenceId: 'raw-user-id' }));
 });
 
 test('creates an Inquiry through the fixed JSON:API endpoint without pre-filling identity fields', async () => {
