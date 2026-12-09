@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVerificationServer, type ProviderCallbackRelayRuntime } from './server.js';
 import { createMtsCallbackStateToken } from './provider-callback-relay.js';
+import { loadConfiguredVerificationRuntimeFromAws } from './server.js';
 
 const webhookSecret = 'persona-webhook-test-secret-'.padEnd(48, 'x');
 const callbackSecret = 'customer-callback-test-secret-'.padEnd(48, 'y');
@@ -221,4 +222,31 @@ test('signed malformed JSON is rejected after signature verification without rel
     assert.equal((await response.json()).error.code, 'invalid_webhook');
     assert.equal(relayCalls, 0);
   });
+});
+
+
+test('AWS Persona Secrets Manager integration is opt-in and does not change default composition', async () => {
+  const configured = await loadConfiguredVerificationRuntimeFromAws({ NODE_ENV: 'test' } as NodeJS.ProcessEnv);
+  assert.equal(configured.runtime, undefined);
+  assert.equal(configured.callbackRelay, undefined);
+});
+
+test('AWS production Persona secrets cannot be loaded outside production mode', async () => {
+  await assert.rejects(
+    loadConfiguredVerificationRuntimeFromAws({
+      NODE_ENV: 'test',
+      METADUSK_PERSONA_AWS_SECRETS_ENABLED: 'true',
+    } as NodeJS.ProcessEnv),
+    /only be loaded by the production runtime/,
+  );
+});
+
+test('AWS Persona Secrets Manager feature flag rejects invalid values', async () => {
+  await assert.rejects(
+    loadConfiguredVerificationRuntimeFromAws({
+      NODE_ENV: 'production',
+      METADUSK_PERSONA_AWS_SECRETS_ENABLED: 'yes',
+    } as NodeJS.ProcessEnv),
+    /must be true or false/,
+  );
 });
