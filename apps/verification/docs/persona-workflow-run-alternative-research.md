@@ -546,3 +546,20 @@ Do not mark NG, KE, or ZA as ready solely because public pages exist. Keep all e
 - transactionless API-triggered Workflow execution and signed result callback for each market.
 
 For GH, EG, UG, RW, and SN, no public country-specific Persona Database Verification evidence was found in this search. Treat these as unverified, not as unsupported or supported.
+
+
+## Superseding correction: Make HTTPS Request plan availability (9 December 2026)
+
+A fresh open of Persona's current Help Center article, last updated 23 November 2026, shows that **Make HTTPS Request is available on Growth and Enterprise**, and unavailable on Startup Program and Essential. Earlier statements in this research document that described it as Enterprise-only are incorrect and are superseded by this correction.
+
+The currently documented plan gates are therefore:
+- Run Verification: Essential, Growth, Enterprise.
+- Make HTTPS Request: Growth, Enterprise.
+- Database Verification (general): Growth, Enterprise; Essential is limited.
+- Database Verification country pages for NG, KE, ZA: Growth, Enterprise; unavailable on Startup Program and Essential.
+- Direct API creation of Verifications: Enterprise-only, according to the Creating a Verification Help Center article; this direct route remains without a published create contract in the current OpenAPI spec.
+
+Thus the public documentation suggests **Growth is the lowest plan tier that could satisfy the generic Workflow + Make HTTPS Request + NG/KE/ZA Database Verification combination**, subject to the International Database Verification add-on and account-specific country coverage. This is a documented plan comparison, not confirmation that the specific transactionless Database Verification workflow works for the account.
+
+Source:
+- https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/ (last updated 23 November 2026)
