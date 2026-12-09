@@ -15,6 +15,20 @@ test('Workflow Run client is sandbox-only and rejects malformed configuration', 
   assert.throws(() => createPersonaWorkflowRunClient({ apiKey, environment: 'production' as 'sandbox' }));
 });
 
+test('production composition allowlists the exact dynamic Workflow trigger path', async () => {
+  let lookupCalled = false;
+  const client = createPersonaWorkflowRunClient({
+    apiKey,
+    environment: 'sandbox',
+    lookup: async () => {
+      lookupCalled = true;
+      throw new Error('stop before network connection');
+    },
+  });
+  await assert.rejects(client.trigger(input));
+  assert.equal(lookupCalled, true, 'the exact trigger URL must pass the transport allowlist before DNS lookup');
+});
+
 test('Workflow Run client validates input before network access', async () => {
   const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox', lookup: async () => {
     throw new Error('network must not be reached');
