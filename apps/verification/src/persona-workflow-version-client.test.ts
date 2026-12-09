@@ -85,3 +85,14 @@ test('production composition allowlists exact query endpoint before DNS', async 
   await assert.rejects(client.list(workflowId));
   assert.equal(lookupCalled, true);
 });
+
+test('fails closed when Persona indicates another Workflow Version page exists', async () => {
+  const client = createPersonaWorkflowVersionClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async getWithHeaders() {
+      return new Response(JSON.stringify({ ...payload, links: { next: 'opaque-cursor', prev: null } }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  await assert.rejects(client.list(workflowId), /Persona Workflow Version request failed/);
+});
