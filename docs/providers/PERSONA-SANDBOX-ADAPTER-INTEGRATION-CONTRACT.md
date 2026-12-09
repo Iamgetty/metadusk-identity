@@ -551,3 +551,36 @@ Accordingly:
 - no provider activation, production deployment, route change or traffic change has occurred.
 
 The next code milestone is to add the AWS Secrets Manager retrieval path using a reviewed, pinned dependency and the EC2 instance role, validate the secret schemas in memory, and inject the values into the existing Persona configuration composition without writing credentials to disk or logging them. This must be validated in CI before any controlled sandbox qualification.
+
+
+### AWS Secrets Manager runtime bridge (9 December 2026)
+
+The verification service now includes an opt-in AWS Secrets Manager runtime path.
+It uses the AWS SDK v3 default credential provider chain and the fixed
+eu-north-1 region. On the production EC2 instance this resolves through the
+dedicated instance role; no static AWS access keys are accepted by this code.
+
+The exact secret identifiers are:
+- metadusk/production/persona/api: SecretString containing the sandbox API
+  key as a raw value beginning with persona_sandbox_.
+- metadusk/production/persona/webhook: SecretString containing either the
+  raw current signing secret (at least 32 bytes) or a JSON object with
+  currentSecret and optional previousSecret values for rotation.
+
+Set METADUSK_PERSONA_AWS_SECRETS_ENABLED=true only after the protected
+non-secret country configuration and tenant callback prerequisites are
+provisioned. The feature flag defaults to false and is rejected outside
+production mode. With the flag enabled, the API key is injected into the
+existing country configuration validator in memory; the local country
+configuration must omit its apiKey field. The webhook secret is validated
+in memory and supplied to the existing signature verifier. No credential file
+is written, and AWS SDK error details or secret values are not returned in
+application errors.
+
+The API adapter factory still hard-registers all eight country adapters as
+disabled. This secret-loading flag does not enable a provider route. The
+production no-persistence launch policy continues to reject verification
+execution and webhook ingress. No secret values have been read as part of
+repository implementation or CI; CI exercises the reader with synthetic
+fixtures only. A controlled instance-role retrieval check and provider
+qualification remain separate operational gates.
