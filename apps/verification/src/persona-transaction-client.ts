@@ -156,8 +156,8 @@ export function createPersonaTransactionClientWithTransport(
       const payload = {
         data: {
           attributes: {
-            transaction_type_id: input.transactionTypeId,
-            reference_id: input.referenceId,
+            'transaction-type-id': input.transactionTypeId,
+            'reference-id': input.referenceId,
             fields: { ...input.fields },
           },
         },
