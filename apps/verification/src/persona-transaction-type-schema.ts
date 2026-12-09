@@ -93,6 +93,10 @@ export async function validatePersonaCountryMappingsWithRetriever(
   if (!Array.isArray(mappings) || mappings.length !== 8) {
     throw new Error('Persona sandbox preflight requires exactly eight country mappings.');
   }
+  const countryCodes = mappings.map(mapping => mapping.countryCode);
+  if (new Set(countryCodes).size !== 8 || countryCodes.some(code => !['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].includes(code))) {
+    throw new Error('Persona sandbox preflight requires one mapping for each launch country.');
+  }
   const schemas = new Map<string, PersonaTransactionTypeSchema>();
   for (const mapping of mappings) {
     if (signal?.aborted) throw new Error('Persona sandbox preflight was cancelled.');
