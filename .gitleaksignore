@@ -18,5 +18,5 @@ dd73d04eec9f3d92e4ceb56bdda58a195fa84fc7:apps/identity-core/test/managed-provide
 dedb4afcd5fca69cfb2e51569dd371d5d66ac2f3:apps/identity-core/test/managed-provider-adapters.test.mjs:generic-api-key:225
 dedb4afcd5fca69cfb2e51569dd371d5d66ac2f3:apps/identity-core/test/managed-provider-adapters.test.mjs:generic-api-key:226
 
-# Exact reviewed documentation false positive: prose describing current/previous webhook-secret test cases; no credential value is present.
+# Exact reviewed documentation false positive: prose describing webhook-secret test cases; no credential value is present.
 b9a569a826e1e120b6638008e5cf354f84284cd0:docs/providers/PERSONA-SANDBOX-ADAPTER-INTEGRATION-CONTRACT.md:generic-api-key:318
