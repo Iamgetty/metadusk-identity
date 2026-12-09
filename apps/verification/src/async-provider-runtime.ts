@@ -9,6 +9,7 @@ import type { AfricanCountryCode } from './country-coverage.js';
 import { loadPersonaSandboxConfiguration } from './persona-sandbox-configuration.js';
 import { createPersonaTransactionClient } from './persona-transaction-client.js';
 import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
+import { createPersonaEightCountryDefaultMappings } from './persona-country-defaults.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
@@ -181,7 +182,28 @@ export function loadPersonaDatabaseAdaptersFromEnv(
   apiKeyOverride?: string,
 ): readonly RuntimeProviderAdapter[] {
   const path = env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE;
-  if (path === undefined) return Object.freeze([]);
+  if (path === undefined) {
+    const transactionTypeId = env.METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID;
+    if (transactionTypeId === undefined) return Object.freeze([]);
+    if (apiKeyOverride === undefined) {
+      throw new Error('Persona default sandbox routes require the sandbox API key from protected secret storage.');
+    }
+    const mappings = createPersonaEightCountryDefaultMappings(transactionTypeId);
+    const client = createPersonaTransactionClient({
+      environment: 'sandbox',
+      apiKey: apiKeyOverride,
+    });
+    return Object.freeze(mappings.map(mapping =>
+      createPersonaDatabaseAdapter({
+        countryMapping: mapping,
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+        adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
+        status: 'disabled',
+        submitTransaction: (input, signal) => client.submit(input, signal),
+      }),
+    ));
+  }
   const configuration = loadPersonaSandboxConfiguration(path, apiKeyOverride);
   const client = createPersonaTransactionClient({
     environment: configuration.environment,
