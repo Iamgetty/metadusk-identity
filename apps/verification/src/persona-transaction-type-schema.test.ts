@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPersonaEightCountryDefaultMappings } from './persona-country-defaults.js';
-import { validatePersonaCountryMappingAgainstTransactionType } from './persona-transaction-type-schema.js';
+import { validatePersonaCountryMappingAgainstTransactionType, validatePersonaCountryMappingsWithRetriever } from './persona-transaction-type-schema.js';
 
 const mapping = createPersonaEightCountryDefaultMappings('txntp_sandbox_shared')[0]!;
 
@@ -55,5 +55,34 @@ test('rejects any required provider field not mapped locally', () => {
 test('rejects duplicate or malformed provider schema entries', () => {
   assert.throws(() => validatePersonaCountryMappingAgainstTransactionType(mapping, {
     id: validSchema.id, fields: [...validSchema.fields, validSchema.fields[0]!],
+  }));
+});
+
+test('preflights all eight country mappings and fetches a shared schema only once', async () => {
+  const mappings = createPersonaEightCountryDefaultMappings('txntp_sandbox_shared');
+  let calls = 0;
+  const result = await validatePersonaCountryMappingsWithRetriever(mappings, {
+    async retrieve(id) {
+      calls += 1;
+      assert.equal(id, 'txntp_sandbox_shared');
+      return validSchema;
+    },
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result, { countryMappingsValidated: 8, transactionTypesValidated: 1 });
+});
+
+test('preflight rejects an incomplete country set', async () => {
+  await assert.rejects(validatePersonaCountryMappingsWithRetriever([mapping], {
+    async retrieve() { return validSchema; },
+  }));
+});
+
+test('preflight stops on the first schema mismatch', async () => {
+  const mappings = createPersonaEightCountryDefaultMappings('txntp_sandbox_shared');
+  await assert.rejects(validatePersonaCountryMappingsWithRetriever(mappings, {
+    async retrieve() {
+      return { ...validSchema, fields: validSchema.fields.filter(field => field.key !== 'name_first') };
+    },
   }));
 });
