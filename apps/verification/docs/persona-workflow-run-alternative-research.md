@@ -230,3 +230,15 @@ The documentation and PR metadata update at commit `bbb52a4526ad1bcfd24d7c66342c
 - Pull-request validation run #97: `48413487229`.
 
 This confirms the repository checks pass for the runtime dependency audit and PR description update. The implementation boundary is unchanged: the Workflow Run client remains isolated, the active Persona Database Verification adapter remains Transaction-based, and no transactionless Database Verification outcome/correlation contract has been confirmed. No provider request, country activation, merge, or deployment was performed.
+
+
+## Latest repository validation checkpoint (9 December 2026)
+
+The current PR head `66293831cd90a19411c639c7c3526add1e32a9e7` completed both configured GitHub Actions validations:
+
+- Push validation run #98 (`48414244094`): passed.
+- Pull-request validation run #99 (`48414255594`): passed.
+
+Each run completed the Node 24 verification-service job, including dependency installation, TypeScript typecheck, no-persistence checks, compilation, and the full verification-service test suite. This is repository-level validation only. It does not qualify Persona's transactionless Database Verification capability, result correlation, account entitlements, or country coverage.
+
+PR #188 remains open and draft. The Workflow Run client remains isolated; the active Persona Database Verification adapter and webhook event parser remain Transaction-based. No runtime switch, live Persona request, merge, deployment, or production activation was performed.
