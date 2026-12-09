@@ -228,6 +228,23 @@ test('does not construct Persona adapters without an explicit protected configur
   assert.deepEqual(loadPersonaDatabaseAdaptersFromEnv({}), []);
 });
 
+test('builds eight disabled Persona sandbox adapters from protected API transaction-type configuration', () => {
+  const adapters = loadPersonaDatabaseAdaptersFromEnv({
+    METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID: 'txntp_sandbox_shared_workflow',
+  }, 'persona_sandbox_test-key-123456789');
+  assert.equal(adapters.length, 8);
+  assert.deepEqual(adapters.map(adapter => adapter.countryCodes[0]), ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN']);
+  assert.deepEqual(adapters.map(adapter => adapter.status), Array(8).fill('disabled'));
+  assert.equal(new Set(adapters.map(adapter => adapter.adapterKey)).size, 8);
+});
+
+test('requires the sandbox API key from protected secret storage for default Persona routes', () => {
+  assert.throws(() => loadPersonaDatabaseAdaptersFromEnv({
+    METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID: 'txntp_sandbox_shared_workflow',
+  }), /protected secret storage/);
+});
+
+
 
 test('enables all eight Persona sandbox routes when every country is sandbox-qualified and enabled', () => {
   const directory = mkdtempSync(join(tmpdir(), 'mts-persona-qualified-runtime-'));
