@@ -1,10 +1,17 @@
 name: MTS Persona adapter validation
-# Focused branch gate for the sandbox adapter; intentionally excludes live provider and deployment jobs. Executes the full verification-service suite on adapter changes, including the Persona request-contract regression check.
+# Focused branch gate for the sandbox adapter; intentionally excludes live provider and deployment jobs.
+# Runs the complete verification-service checks for the active implementation branch and its PR.
 
 on:
+  pull_request:
+    branches:
+      - feat/persona-enable-qualified-sandbox-routes
+    paths:
+      - "apps/verification/**"
+      - ".github/workflows/mts-persona-adapter-validation.yml"
   push:
     branches:
-      - feat/mts-persona-sandbox-adapter
+      - feat/persona-eight-country-api-contract
     paths:
       - "apps/verification/**"
       - ".github/workflows/mts-persona-adapter-validation.yml"
