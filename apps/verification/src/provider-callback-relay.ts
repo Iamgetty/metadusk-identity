@@ -388,7 +388,7 @@ export async function relayPersonaTransactionUpdate(
   if (!Number.isSafeInteger(currentTime) || !update ||
       !/^[a-f0-9]{64}$/.test(update.eventId) ||
       !Number.isFinite(Date.parse(update.occurredAt)) ||
-      !['created', 'approved', 'declined', 'needs_review', 'errored'].includes(update.status)) {
+      !['created', 'pending_fallback_inquiry', 'approved', 'declined', 'needs_review', 'errored'].includes(update.status)) {
     throw new ProviderCallbackRelayError();
   }
   const eventTime = Date.parse(update.occurredAt);
@@ -400,7 +400,7 @@ export async function relayPersonaTransactionUpdate(
   let body: Buffer | undefined;
   try {
     const outcome: MtsVerificationEvent['verification']['outcome'] =
-      update.status === 'created' ? 'pending' :
+      update.status === 'created' || update.status === 'pending_fallback_inquiry' ? 'pending' :
       update.status === 'approved' ? 'approved' :
       update.status === 'declined' ? 'rejected' :
       update.status === 'needs_review' ? 'review_required' : 'inconclusive';
@@ -411,7 +411,7 @@ export async function relayPersonaTransactionUpdate(
       occurredAt: new Date(eventTime).toISOString(),
       correlationId: state.correlationId,
       verification: Object.freeze({
-        status: update.status === 'created' ? 'processing' : 'completed',
+        status: update.status === 'created' || update.status === 'pending_fallback_inquiry' ? 'processing' : 'completed',
         outcome,
         checks: Object.freeze([]),
       }),
