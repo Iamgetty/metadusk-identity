@@ -99,7 +99,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
     const normalized = new Set<string>();
     for (const value of allowedEndpoints) {
       const url = new URL(value);
-      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
           !url.hostname || url.port && url.port !== '443' ||
           /^\d+(?:\.\d+){3}$/.test(url.hostname) || url.hostname.startsWith('[') ||
           url.hostname === 'localhost' || url.hostname.endsWith('.')) {
