@@ -130,3 +130,78 @@ test('self-hosted preflight rejects provider modules not owned by root or truste
   const result = validateSelfHostedEnvironment(validEnvironment(), '24.0.0', trustedOwnerUid + 1);
   assert.ok(result.errors.some(error => error.includes('owned by root or the trusted deployment account')));
 });
+
+const firstPartySigning = resolve(root, 'deploy/staging/signing-key-provider.mjs');
+const firstPartyLimiter = resolve(root, 'deploy/staging/account-security-rate-limiter.mjs');
+const firstPartyEmail = resolve(root, 'src/cloudflare-email-delivery-provider.mjs');
+
+function validMetaduskEnvironment(overrides = {}) {
+  return {
+    NODE_ENV: 'staging',
+    PORT: '8788',
+    HOST: '0.0.0.0',
+    IDENTITY_SELF_HOSTED_NETWORK_MODE: 'container',
+    IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'true',
+    IDENTITY_AUTHORITY: 'metadusk',
+    IDENTITY_ISSUER: 'https://identity.staging.example',
+    IDENTITY_TOKEN_AUDIENCES: 'metadusk-platform',
+    IDENTITY_PERSISTENCE: 'postgres',
+    IDENTITY_AUTO_MIGRATE: 'true',
+    IDENTITY_DATABASE_OWNER: 'metadusk',
+    DATABASE_URL: 'postgresql://dii_staging:synthetic@identity-db:5432/metadusk_identity',
+    IDENTITY_MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
+    IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE: '/var/lib/metadusk-identity/signing-key.pem',
+    IDENTITY_SIGNING_KEY_PROVIDER_MODULE: firstPartySigning,
+    IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: firstPartyLimiter,
+    IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: firstPartyEmail,
+    ...overrides,
+  };
+}
+
+test('first-party Metadusk staging preflight accepts its own PostgreSQL runtime profile', () => {
+  assert.deepEqual(validate(validMetaduskEnvironment(), '24.0.0'), { ok: true, errors: [] });
+});
+
+test('first-party Metadusk staging preflight rejects unsafe migration and local secret configuration', () => {
+  const result = validate(validMetaduskEnvironment({
+    IDENTITY_AUTO_MIGRATE: 'false',
+    IDENTITY_MFA_ENCRYPTION_KEY: 'not-a-key',
+    IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE: 'relative/key.pem',
+  }), '24.0.0');
+  assert.ok(result.errors.some(error => error.includes('IDENTITY_AUTO_MIGRATE')));
+  assert.ok(result.errors.some(error => error.includes('canonical 32-byte base64url')));
+  assert.ok(result.errors.some(error => error.includes('absolute protected file path')));
+});
+
+test('first-party durable Metadusk staging preflight delegates to the durable configuration validator', () => {
+  const result = validate({
+    NODE_ENV: 'staging',
+    PORT: '8788',
+    HOST: '0.0.0.0',
+    IDENTITY_SELF_HOSTED_NETWORK_MODE: 'container',
+    IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK: 'true',
+    IDENTITY_AUTHORITY: 'metadusk',
+    IDENTITY_ISSUER: 'https://identity.staging.example',
+    IDENTITY_TOKEN_AUDIENCES: 'metadusk-platform',
+    IDENTITY_STAGING_DURABLE: 'true',
+    IDENTITY_PERSISTENCE: 'postgres',
+    IDENTITY_DATABASE_OWNER: 'customer',
+    IDENTITY_CUSTOMER_DATABASE_URL: 'postgresql://dii_runtime:synthetic@db.customer.test:5432/dii_identity',
+    IDENTITY_AUTO_MIGRATE: 'false',
+    IDENTITY_SIGNING_KEY_PROVIDER_MODULE: 'builtin:aws-kms',
+    IDENTITY_KMS_TENANT_ID: 'metadusk-dii-staging',
+    AWS_REGION: 'eu-north-1',
+    IDENTITY_KMS_KEY_NAMESPACE: 'dii-staging',
+    IDENTITY_KMS_ACTIVE_KEY_ID: 'key-active',
+    IDENTITY_KMS_VERIFY_KEY_IDS: 'key-active,key-previous',
+    IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: 'builtin:postgres',
+    IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE: 'builtin:cloudflare-relay',
+    IDENTITY_EMAIL_RELAY_URL: 'https://relay.example.test/send',
+    IDENTITY_AWS_WORKLOAD_ISSUER: 'https://identity.example.test/aws-email-oidc',
+    IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: '/run/secrets/aws-workload-signing-key.pem',
+    IDENTITY_AWS_WORKLOAD_ACCESS_AUD: Buffer.alloc(32, 9).toString('hex'),
+    IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://identity.example.test/aws-email-oidc/token',
+    IDENTITY_MFA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
+  }, '24.0.0');
+  assert.deepEqual(result, { ok: true, errors: [] });
+});

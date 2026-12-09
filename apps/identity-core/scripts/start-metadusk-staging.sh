@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-if [ "${NODE_ENV:-}" = "staging" ]; then
+if [ "${NODE_ENV:-}" = "staging" ] && [ "${IDENTITY_STAGING_DURABLE:-false}" != "true" ]; then
   secret_dir=/var/lib/metadusk-identity
   test -r "$secret_dir/db-password"
   test -r "$secret_dir/mfa-encryption-key"

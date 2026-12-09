@@ -141,3 +141,13 @@ test('first-party DII staging image includes PostgreSQL and publishes no private
   assert.ok(compose.includes('POSTGRES_PASSWORD_FILE: /run/metadusk-secrets/db-password'));
   assert.ok(compose.includes('service_completed_successfully'));
 });
+
+const firstPartyStartupPath = fileURLToPath(new URL('../scripts/start-metadusk-staging.sh', import.meta.url));
+
+test('first-party durable staging does not load legacy local database or MFA secrets', async () => {
+  const startup = await readFile(firstPartyStartupPath, 'utf8');
+  assert.ok(startup.includes('IDENTITY_STAGING_DURABLE:-false'));
+  assert.ok(startup.includes('!= "true"'));
+  assert.ok(startup.includes('node scripts/self-hosted-preflight.mjs'));
+  assert.ok(startup.includes('exec node src/index.mjs'));
+});
