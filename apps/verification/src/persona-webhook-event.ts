@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 const STATE_TOKEN = /^[A-Za-z0-9_-]{40,2048}$/;
 
-export type PersonaTransactionStatus = 'created' | 'approved' | 'declined' | 'needs_review' | 'errored';
+export type PersonaTransactionStatus = 'created' | 'pending_fallback_inquiry' | 'approved' | 'declined' | 'needs_review' | 'errored';
 
 export interface PersonaTransactionUpdate {
   eventId: string;
@@ -10,7 +10,7 @@ export interface PersonaTransactionUpdate {
   stateToken: string;
   status: PersonaTransactionStatus;
 }
-const STATUSES = new Set(['created', 'approved', 'declined', 'needs_review', 'errored']);
+const STATUSES = new Set(['created', 'pending_fallback_inquiry', 'approved', 'declined', 'needs_review', 'errored']);
 
 export class PersonaWebhookEventError extends Error {
   constructor() {
