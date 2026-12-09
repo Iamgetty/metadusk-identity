@@ -417,3 +417,89 @@ The safest no-Transaction experiment is now precisely defined:
 6. If the picker does not expose the result, do not send a success-like callback. Use a supported Verification event plus a documented correlation mechanism only if Persona confirms one; otherwise the transactionless route remains blocked.
 
 No live request, runtime wiring, country activation, merge, or deployment has occurred.
+
+
+## Full public-contract cross-check (9 December 2026)
+
+This pass checked Persona's current Help Center, versioned developer documentation, event catalog, and the published 2026-09-29 OpenAPI specification.
+
+### Standalone Verification capability: newly confirmed at the generic product level
+
+Persona's current **Creating a Verification** article explicitly identifies three creation methods:
+1. As part of an Inquiry.
+2. Within a Workflow, for a Verification not included in an Inquiry Template or when a Verification Template is used independently.
+3. Directly through Verification API endpoints (Enterprise-only; Persona says this is not its recommended path).
+
+This is stronger evidence that Persona Workflows can create Verifications independently of an Inquiry. The Run Verification action uses a Verification Template and accepts values mapped from the Workflow trigger fields.
+
+References:
+- https://help.withpersona.com/articles/3wK7xYJEsovSTTaZTAjXuU/
+- https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+
+### Important distinction: generic Run Verification vs Database Verification API guide
+
+The generic Workflow documentation describes **Run Verification** as a Workflow action that creates a Verification from a Verification Template. The Database Verification-specific API guide still documents the Transaction-based path and tells integrators to create a Transaction with a configured Transaction Type and Workflow. It does not explicitly state that a transactionless API-triggered Workflow can execute a Database Verification template.
+
+Therefore the updated evidence supports "Workflow can create standalone Verifications" but does not conclusively establish "API-triggered Workflow can run this account's Database Verification product without a Transaction". Persona must confirm that exact product combination.
+
+References:
+- https://help.withpersona.com/articles/3wK7xYJEsovSTTaZTAjXuU/
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
+- https://docs.withpersona.com/2026-09-29/integration-guide-database-verification-via-api
+
+### Direct API creation: Enterprise-only statement, but no usable public create contract
+
+The Help Center says direct Verification API creation is Enterprise-only and not recommended over Workflow or Inquiry. However, the public 2026-09-29 OpenAPI specification lists the generic Verification resource as GET retrieval, redaction, and PDF operations; the Database Verification-specific resource path is also retrieval-only. It does not define a general POST create operation for `/verifications` or `/verification/databases`.
+
+This means the Enterprise-only statement is not enough to implement a direct-create client. Do not infer an undocumented URL, request body, template field, or permission scope. Ask Persona for the exact API endpoint and schema if this route is proposed.
+
+References:
+- https://help.withpersona.com/articles/3wK7xYJEsovSTTaZTAjXuU/
+- https://github.com/persona-id/persona-openapi/blob/main/2026-09-29/openapi.yaml
+- https://docs.withpersona.com/2026-09-29/api-reference/verifications/
+
+### Event payload and correlation
+
+The current `verification.passed` webhook example confirms a real Database Verification result can be represented as:
+- resource type `verification/database`
+- final `status: passed`
+- a `checks` array with individual comparison results
+- a Verification ID
+
+The example's relationships include an Inquiry and a Verification Template; its Transaction relationship is null. It does not include a Workflow Run ID or caller-provided API-trigger reference. This example is not proof of the exact relationship shape for a standalone Workflow-created Database Verification.
+
+Persona's Method Chains guide confirms that Workflow action steps use the `trigger` root and that API trigger inputs can be read from that root. It does not document the exact method-chain expression for the output of a preceding standalone Run Verification action. The field picker in the actual Workflow editor or written support confirmation is still required.
+
+References:
+- https://docs.withpersona.com/2026-09-29/api-reference/webhooks/verification-events/webhook-verification-passed
+- https://help.withpersona.com/articles/6ADlpksU5PGtbzlxiT6KEh/
+- https://docs.withpersona.com/2026-09-29/events
+
+### Correct plan gates
+
+- Run Verification: Essential, Growth, Enterprise; not Startup Program.
+- Make HTTPS Request: Enterprise only.
+- Direct Verification API creation: Enterprise only, and not recommended by Persona.
+- Database Verification: product-specific plan and international add-on requirements still need account-side confirmation.
+
+References:
+- https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+- https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/
+- https://help.withpersona.com/articles/3wK7xYJEsovSTTaZTAjXuU/
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
+
+### Engineering conclusion
+
+The best candidate remains an API-triggered Workflow that creates a standalone Database Verification through Run Verification, then uses a signed Make HTTPS Request action to return the actual result and original opaque trigger reference. This is now supported by generic product documentation, but the specific Database Verification no-Transaction path and the method-chain binding for the created Verification output remain unconfirmed.
+
+Do not wire runtime or enable countries until Persona confirms:
+1. The Database Verification template can be executed from an API trigger with no Transaction or Inquiry.
+2. The exact supported method-chain/output binding for Verification ID, type, final status, and checks in a later Make HTTPS Request action.
+3. The callback can include the original opaque trigger reference and is signed using the configured Persona Secret.
+4. The actual account plan and country coverage/add-on support the target countries.
+
+### CI root cause identified
+
+The latest PR validation run #135 failed one test after TypeScript typecheck passed and 299 of 300 tests passed. The failing Workflow Version transport test never reached its injected DNS lookup because the shared test API-key fixture contained underscores in the suffix, while the client correctly rejects characters outside its configured sandbox-key syntax. This was a fixture error, not a DNS transport failure.
+
+The fixture was corrected in commit `8695fa84ba4c91249a568dce4ad2f64b4cd12b7f` to use a syntactically valid test-only sandbox key. A new PR validation run is required; do not report CI as passing until that run completes.
