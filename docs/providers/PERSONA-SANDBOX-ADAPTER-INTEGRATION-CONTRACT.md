@@ -537,3 +537,17 @@ No country is qualified by the passing CI run. All eight runtime adapters remain
 hard-disabled. No Persona credentials or webhook secrets have been provisioned;
 no provider calls, customer callbacks, data stores, infrastructure changes,
 merges or deployments have occurred.
+
+### Production secret provisioning checkpoint (9 December 2026)
+
+Dedicated production Persona API and webhook secret entries have now been created in AWS Secrets Manager, and the production EC2 role has narrowly scoped read permissions for those entries. Secret values have not been retrieved, inspected, copied into this repository, or disclosed. Creation of the entries and IAM permission does not establish that the application can retrieve them.
+
+The current MTS runtime still uses the protected local-file loaders for Persona API configuration and webhook signing configuration. No AWS Secrets Manager runtime bridge is implemented, and no runtime retrieval test has been performed. The secret value schemas also remain to be confirmed through the approved operator configuration process without exposing the values.
+
+Accordingly:
+- all eight Persona country adapters remain hard-disabled;
+- the production no-persistence launch policy remains unchanged and blocks verification execution and webhook processing;
+- no Persona sandbox request or webhook round trip has been performed;
+- no provider activation, production deployment, route change or traffic change has occurred.
+
+The next code milestone is to add the AWS Secrets Manager retrieval path using a reviewed, pinned dependency and the EC2 instance role, validate the secret schemas in memory, and inject the values into the existing Persona configuration composition without writing credentials to disk or logging them. This must be validated in CI before any controlled sandbox qualification.
