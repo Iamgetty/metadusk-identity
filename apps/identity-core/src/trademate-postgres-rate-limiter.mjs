@@ -63,6 +63,12 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
     application_name: 'metadusk-identity-rate-limiter',
     onConnect: async client => { await client.query('SET ROLE trademate_identity'); },
   });
+  // pg.Pool emits "error" for idle clients that lose their socket. Handle it
+  // so a transient disconnect does not crash the identity process.
+  pool.on?.('error', error => {
+    const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'UNKNOWN';
+    process.stderr.write(JSON.stringify({ event: 'trademate_identity_rate_limiter_pool_error', code }) + '\n');
+  });
 
   const limiter = async ({ action, subject, requestContext } = {}) => {
     if (!ACTIONS.has(action)) return false;
