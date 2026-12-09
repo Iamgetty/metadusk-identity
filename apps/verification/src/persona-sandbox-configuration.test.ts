@@ -95,3 +95,24 @@ test('rejects world-readable configuration files', () => {
     assert.throws(() => loadPersonaSandboxConfiguration(path), /permissions or metadata/);
   });
 });
+
+
+test('injects an AWS-provided API key in memory when the protected country file contains no credential', () => {
+  const { apiKey: _fileApiKey, ...nonSecretConfiguration } = baseConfig;
+  const injectedApiKey = 'persona_sandbox_injected-key-value-123456';
+  withConfig(nonSecretConfiguration, configPath => {
+    const config = loadPersonaSandboxConfiguration(configPath, injectedApiKey);
+    assert.equal(config.apiKey, injectedApiKey);
+    assert.equal(config.countries.length, 8);
+    assert.equal(config.enabled, false);
+  });
+});
+
+test('rejects duplicate API credentials in the country file when an in-memory AWS key is supplied', () => {
+  withConfig(baseConfig, configPath => {
+    assert.throws(
+      () => loadPersonaSandboxConfiguration(configPath, 'persona_sandbox_injected-key-value-123456'),
+      /invalid/,
+    );
+  });
+});
