@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { clearSensitiveMemory } from './sensitive-memory.js';
 import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-https-resolver-transport.js';
 
@@ -27,6 +27,8 @@ export interface PersonaTransactionInput {
   transactionTypeId: string;
   referenceId: string;
   fields: Record<string, string>;
+  /** Stable across retries of the same logical MTS verification attempt. */
+  idempotencyKey?: string;
 }
 
 function validateOptions(options: PersonaTransactionClientOptions): void {
@@ -45,6 +47,10 @@ function validateInput(input: PersonaTransactionInput): void {
       typeof input.referenceId !== 'string' || input.referenceId.length < 40 ||
       input.referenceId.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(input.referenceId) ||
       !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields)) {
+    throw new TypeError('Persona transaction input is invalid.');
+  }
+  if (input.idempotencyKey !== undefined &&
+      (typeof input.idempotencyKey !== 'string' || !/^mts-[a-f0-9]{64}$/.test(input.idempotencyKey))) {
     throw new TypeError('Persona transaction input is invalid.');
   }
   const entries = Object.entries(input.fields);
@@ -152,7 +158,12 @@ export function createPersonaTransactionClientWithTransport(
       const abort = () => controller.abort();
       parentSignal?.addEventListener('abort', abort, { once: true });
       const timeout = setTimeout(abort, timeoutMs);
-      const idempotencyKey = randomUUID();
+      // The adapter supplies a key derived from the stable MTS verification
+      // correlation. The fallback is stable for callers that replay identical
+      // transaction input directly.
+      const idempotencyKey = input.idempotencyKey ?? 'mts-' + createHash('sha256')
+        .update('metadusk-persona-transaction-v1\\0')
+        .update(input.transactionTypeId).update('\\0').update(input.referenceId).digest('hex');
       const payload = {
         data: {
           attributes: {
