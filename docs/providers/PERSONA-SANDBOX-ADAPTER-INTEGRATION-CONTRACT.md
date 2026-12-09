@@ -53,8 +53,8 @@ Current evidence for the eight-country MTS scope:
 | MTS launch country | Public Persona Database Verification evidence | MTS decision |
 |---|---|---|
 | Nigeria (NG) | Public country-specific guide exists. Default configuration lists name, birthdate, one supported national ID (including BVN, NIN, vNIN, driver's licence or voter ID) and address. | Candidate only; account entitlement and exact transaction configuration still unverified. |
-| Kenya (KE) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
-| South Africa (ZA) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
+| Kenya (KE) | Public country-specific guide exists. Default configuration lists name, birthdate, one supported national ID (Kitambulisho, passport number or Alien Card number) and address. | Candidate only; account entitlement, API-only transaction configuration and exact field mapping still unverified. |
+| South Africa (ZA) | Public country-specific guide exists. Default configuration lists name, birthdate, South African Identification Number and address. | Candidate only; account entitlement, API-only transaction configuration and exact field mapping still unverified. |
 | Ghana (GH) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
 | Egypt (EG) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
 | Uganda (UG) | No country-specific Persona guide or account coverage evidence established in this research checkpoint. | Coverage confirmation required. |
@@ -73,7 +73,9 @@ API-only Transactions entitlement.
 Official sources checked:
 - https://help.withpersona.com/articles/2e5oF5LSDBKT0ZsYaj45in/
 - https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
-- https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
+- https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/ (Nigeria)
+- https://help.withpersona.com/articles/2gTrt2bnoBlFumtloD1c6s/ (Kenya)
+- https://help.withpersona.com/articles/qQoTTJj7lgX8nJD9YHck5/ (South Africa)
 - https://docs.withpersona.com/api-reference/verifications/database-verifications
 
 ### Eight-country qualification gate
@@ -584,3 +586,57 @@ execution and webhook ingress. No secret values have been read as part of
 repository implementation or CI; CI exercises the reader with synthetic
 fixtures only. A controlled instance-role retrieval check and provider
 qualification remain separate operational gates.
+
+
+### Updated public-coverage research (9 December 2026)
+
+A fresh check of Persona's public Help Center located country-specific Database
+Verification guides for **Kenya** and **South Africa**, in addition to the
+previously documented Nigeria guide. The earlier checkpoint table above has
+been corrected. The newly located guides state these default input groups:
+
+| Country | Publicly documented default inputs | Evidence boundary |
+|---|---|---|
+| Kenya (KE) | Name, birthdate, one of Kitambulisho / passport number / Alien Card number, and address details. | The public guide describes the default Inquiry collection flow. It does not prove this MTS account's API-only Transactions entitlement or exact transaction field configuration. |
+| South Africa (ZA) | Name, birthdate, South African Identification Number, and address details. | The public guide describes the default Inquiry collection flow. It does not prove this MTS account's API-only Transactions entitlement or exact transaction field configuration. |
+| Nigeria (NG) | Name, birthdate, one of Driver's Licence / Voter ID / BVN / NIN / Virtual NIN, and address details. | Public guide exists; account entitlement and API-only transaction configuration remain unverified. |
+
+A current public Help Center index lists 40 pre-configured verification
+templates and includes Kenya, Nigeria and South Africa among the Database
+Verification country guides. The search performed for this checkpoint did not
+locate equivalent public Database Verification guides for Ghana, Egypt,
+Uganda, Rwanda or Senegal. This absence is not proof of non-coverage; the
+Persona account Coverage Map and written account-specific confirmation remain
+authoritative for this project.
+
+Official sources:
+- Kenya: https://help.withpersona.com/articles/2gTrt2bnoBlFumtloD1c6s/
+- South Africa: https://help.withpersona.com/articles/qQoTTJj7lgX8nJD9YHck5/
+- Nigeria: https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
+- Country-guide index: https://help.withpersona.com/verifications/features/pre-configured-templates/
+
+**Important integration distinction:** the country guides describe the default
+customer Inquiry flow, while MTS requires the separate silent Database
+Verification via API transaction flow. Do not enable an Inquiry fallback or
+assume the country guide's field names map directly to the configured API
+transaction. Obtain the account's exact transaction type, fields, required
+attributes, identifier acceptance and matching rules from Persona before
+creating country configuration.
+
+### Full CI completion (9 December 2026)
+
+The reconciled PR head
+`f0336c97b762b0bf1566bedfbd1c1f4fa3a96280` completed full verification-platform
+workflow run
+https://github.com/Iamgetty/metadusk-identity/actions/runs/48359818555
+with **all 12 jobs successful**. This includes service typecheck and tests,
+PostgreSQL identity-core integration, SDK build/tests, CLI tests, both
+x86_64 and aarch64 seccomp checks, container/Compose validation, production
+image isolated-runtime qualification, secret/dependency/SBOM scanning, and the
+production-release gate.
+
+This validates the code and its release guardrails only. It does not establish
+Persona account entitlement, country coverage, provider behavior, or production
+readiness. The branch remains a draft; all eight adapters remain disabled; no
+Persona secret value has been retrieved; and production verification and
+webhook ingress remain blocked by the no-persistence policy.
