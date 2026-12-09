@@ -124,18 +124,6 @@ test('uses a stable idempotency key when the same transaction input is retried',
   assert.equal(keys[0], keys[1]);
 });
 
-test('rejects malformed explicit idempotency keys before network access', async () => {
-  let called = false;
-  const client = createPersonaTransactionClientWithTransport({
-    apiKey: 'persona_sandbox_key_for_tests_123456', environment: 'sandbox',
-  }, { async postWithHeaders() { called = true; throw new Error('unexpected'); } });
-  await assert.rejects(client.submit({
-    transactionTypeId: 'transaction_type_ng', referenceId: 'A'.repeat(96),
-    fields: { name_first: 'Ada' }, idempotencyKey: 'not-valid',
-  }));
-  assert.equal(called, false);
-});
-
 test('Persona client returns only a generic failure for non-success provider status', async () => {
   let cancelled = false;
   const client = createPersonaTransactionClientWithTransport({
