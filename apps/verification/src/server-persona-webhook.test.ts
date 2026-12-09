@@ -335,3 +335,75 @@ test('duplicate Persona delivery preserves the stable customer event ID but is n
   assert.ok(deliveredEventIds[0]!.length > 20);
   assert.equal(deliveredEventIds[0], deliveredEventIds[1]);
 });
+
+
+function signedInquiryPayload(
+  stateToken: string,
+  eventName = 'inquiry.approved',
+  verificationStatuses: readonly ('passed' | 'failed' | 'canceled')[] = ['passed', 'passed'],
+): { body: Buffer; signature: string } {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const ids = ['ver_GovernmentId123', 'ver_Selfie123'];
+  const types = ['verification/government-id', 'verification/selfie'];
+  const body = Buffer.from(JSON.stringify({
+    data: {
+      type: 'event',
+      id: 'evt_MtsPersonaInquiryWebhook1',
+      attributes: {
+        name: eventName,
+        'created-at': new Date().toISOString(),
+        payload: {
+          data: {
+            type: 'inquiry',
+            id: 'inq_MtsPersonaInquiry123',
+            attributes: {
+              status: eventName === 'inquiry.declined' ? 'declined' :
+                eventName === 'inquiry.marked-for-review' ? 'pending' : 'approved',
+              'reference-id': stateToken,
+            },
+            relationships: { verifications: { data: ids.map((id, index) => ({ id, type: types[index] })) } },
+          },
+          included: ids.slice(0, verificationStatuses.length).map((id, index) => ({
+            id,
+            type: types[index],
+            attributes: { status: verificationStatuses[index] },
+          })),
+        },
+      },
+    },
+  }));
+  const digest = createHmac('sha256', webhookSecret).update(timestamp).update('.').update(body).digest('hex');
+  return { body, signature: `t=${timestamp},v1=${digest}` };
+}
+
+test('Persona webhook route processes Inquiry events and requires linked Verification evidence for approval', async () => {
+  const now = Date.now();
+  const stateToken = createMtsCallbackStateToken(encryptionKey, {
+    callbackUrl: 'https://tenant-callback.example.test/events',
+    callbackSecret,
+    correlationId: 'inquiry-correlation-01',
+    allowedCustomerCallbackHosts: ['tenant-callback.example.test'],
+    expiresAt: now + 60 * 60 * 1000,
+  }, now);
+  for (const [statuses, expected] of [
+    [['passed', 'passed'], 'approved'],
+    [['passed'], 'inconclusive'],
+    [['passed', 'failed'], 'inconclusive'],
+  ] as const) {
+    let deliveredBody = '';
+    const signed = signedInquiryPayload(stateToken, 'inquiry.approved', statuses);
+    await withServer(callbackRuntime(async (_input, init) => {
+      deliveredBody = String(init?.body);
+      return new Response(null, { status: 204 });
+    }), async baseUrl => {
+      const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'persona-signature': signed.signature },
+        body: new Uint8Array(signed.body),
+      });
+      assert.equal(response.status, 200);
+    });
+    const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
+    assert.equal(event.verification.outcome, expected);
+  }
+});
