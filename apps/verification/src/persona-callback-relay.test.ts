@@ -73,3 +73,34 @@ test('does not acknowledge customer callback delivery failures', async () => {
     }),
   );
 });
+
+test('rejects webhook events outside the bounded provider event-age policy', async () => {
+  const base = update('approved');
+  await assert.rejects(relayPersonaTransactionUpdate(key, {
+    ...base,
+    occurredAt: new Date(now + 5 * 60 * 1000 + 1).toISOString(),
+  }, { now: () => now, fetcher: async () => new Response(null, { status: 204 }) }));
+
+  await assert.rejects(relayPersonaTransactionUpdate(key, {
+    ...base,
+    occurredAt: new Date(now - 24 * 60 * 60 * 1000 - 1).toISOString(),
+  }, { now: () => now, fetcher: async () => new Response(null, { status: 204 }) }));
+});
+
+test('accepts event timestamps exactly at the documented local policy boundaries', async () => {
+  for (const occurredAt of [
+    new Date(now + 5 * 60 * 1000).toISOString(),
+    new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+  ]) {
+    let delivered = false;
+    await relayPersonaTransactionUpdate(key, { ...update('created'), occurredAt }, {
+      now: () => now,
+      fetcher: async () => {
+        delivered = true;
+        return new Response(null, { status: 204 });
+      },
+    });
+    assert.equal(delivered, true);
+  }
+});
+
