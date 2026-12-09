@@ -75,3 +75,36 @@ export function validatePersonaCountryMappingAgainstTransactionType(
     }
   }
 }
+
+export interface PersonaSchemaRetriever {
+  retrieve(transactionTypeId: string, signal?: AbortSignal): Promise<PersonaTransactionTypeSchema>;
+}
+
+/**
+ * Explicit sandbox preflight. Retrieves each distinct configured Transaction
+ * Type once, then validates every country mapping that uses it. This is never
+ * called implicitly during application startup or production traffic.
+ */
+export async function validatePersonaCountryMappingsWithRetriever(
+  mappings: readonly PersonaCountryFieldMapping[],
+  retriever: PersonaSchemaRetriever,
+  signal?: AbortSignal,
+): Promise<{ countryMappingsValidated: number; transactionTypesValidated: number }> {
+  if (!Array.isArray(mappings) || mappings.length !== 8) {
+    throw new Error('Persona sandbox preflight requires exactly eight country mappings.');
+  }
+  const schemas = new Map<string, PersonaTransactionTypeSchema>();
+  for (const mapping of mappings) {
+    if (signal?.aborted) throw new Error('Persona sandbox preflight was cancelled.');
+    let schema = schemas.get(mapping.transactionTypeId);
+    if (!schema) {
+      schema = await retriever.retrieve(mapping.transactionTypeId, signal);
+      schemas.set(mapping.transactionTypeId, schema);
+    }
+    validatePersonaCountryMappingAgainstTransactionType(mapping, schema);
+  }
+  return {
+    countryMappingsValidated: mappings.length,
+    transactionTypesValidated: schemas.size,
+  };
+}
