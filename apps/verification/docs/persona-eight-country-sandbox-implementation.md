@@ -1,5 +1,23 @@
 # Persona eight-country sandbox integration
 
+## Product architecture: Persona is an invisible backend provider
+
+**Non-negotiable product requirement:** Persona is never exposed to Metadusk customers. Metadusk owns the entire identity experience: screens, data collection, consent, validation, progress, errors, review state, and final customer-facing decision. Do not embed Persona UI, redirect to Persona, expose Persona branding, or require customers to interact with a Persona Inquiry or Template.
+
+The selected integration is Persona's **Transactions API with Database Verification**:
+1. Collect identity details in Metadusk's own UI and backend.
+2. Submit the minimum required identity attributes server-to-server to Persona's Transactions API.
+3. Persona runs the configured Database Verification workflow against the authoritative data sources available for the submitted country.
+4. Receive the signed `transaction.status-updated` webhook (or use a controlled API read/reconciliation path).
+5. Translate the provider result into Metadusk's provider-neutral verification state and make the customer-facing decision inside Metadusk.
+
+Persona's Transaction API is the backend-only integration method; it is not a customer-facing transaction screen. The Transaction Type ID is provider-side workflow/schema configuration, not a customer template and not a transaction record that must be manually created per customer. Each actual verification attempt is created by Metadusk through the API. The configured Transaction Type and Workflow must exist in the Persona organisation before the API can run the database checks.
+
+**Explicitly out of scope:** Persona Inquiries, Inquiry Templates, hosted/embedded flows, Persona mobile SDKs, Persona-hosted collection screens, and any Persona customer redirect. Do not implement or merge the separate Dynamic Flow experiment.
+
+This integration verifies submitted identity attributes against Persona's configured authoritative database sources. It is not a general-purpose unrestricted query into every national identity registry. Available sources, fields, matching thresholds, and supported countries are determined by Persona's contracted coverage and configured workflow.
+
+
 ## Scope
 
 Metadusk Identity owns the country routing, normalized identity profile, field mapping, request validation, callback-state correlation, webhook verification, and country readiness gates for this initial scope:
