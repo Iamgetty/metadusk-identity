@@ -108,3 +108,63 @@ The application can create transaction instances through the Transactions API. M
 - Country qualification: all eight remain `not_assessed`.
 - Sandbox activation: disabled.
 - Production activation/deployment: not authorized.
+
+
+## Implemented internal eight-country defaults
+
+The source module `src/persona-country-defaults.ts` now provides a typed, isolated mapping for all eight MTS launch countries from the organisation's configured Persona Transaction Type ID. It uses the field keys documented in Persona's Database Verification API guide:
+
+| Internal attribute | Persona field |
+|---|---|
+| givenName | `name_first` |
+| middleName | `name_middle` |
+| familyName | `name_last` |
+| dateOfBirth | `birthdate` |
+| addressLine1 | `address_street_1` |
+| addressLine2 | `address_street_2` |
+| addressCity | `address_city` |
+| addressRegion | `address_subdivision` |
+| addressPostalCode | `address_postal_code` |
+| addressCountryCode | `address_country_code` |
+
+The baseline required set is given name, family name, date of birth, and address country code. Address components are mapped when present. Persona's guide says requiredness is controlled by the country-specific configured workflow; this baseline is a software mapping default, not a claim that Persona accepts or can verify every field in every country.
+
+The defaults intentionally do not map a national identifier to `tax_identification_number` or `document_number` without a matching Transaction Type field schema. This prevents semantically incorrect identifiers from being submitted.
+
+## Country-specific public documentation found
+
+Persona publishes off-the-shelf Database Verification input guidance for these initial launch countries:
+
+| Country | Published default input groups |
+|---|---|
+| Nigeria (NG) | Name, birthdate, national ID (Driver's License, Voter Identification Number, BVN, NIN, or VNIN), address |
+| Kenya (KE) | Name, birthdate, national ID (Kitambulisho, Passport Number, or Alien Card Number), address |
+| South Africa (ZA) | Name, birthdate, South African Identification Number, address |
+
+For Ghana (GH), Egypt (EG), Uganda (UG), Rwanda (RW), and Senegal (SN), this implementation does not invent country-specific national identifier rules. The same provider-neutral profile and documented common API field mapping is prepared, while national identifier mapping remains absent until the actual Transaction Type field schema and the Persona account's coverage details identify the accepted provider field and identifier types.
+
+Public country references:
+- Nigeria: https://help.withpersona.com/articles/4mqz5Maigq6eNmOmyK6JGT/
+- Kenya: https://help.withpersona.com/articles/2gTrt2bnoBlFumtloD1c6s/
+- South Africa: https://help.withpersona.com/articles/qQoTTJj7lgX8nJD9YHck5/
+
+The general Persona Database Verification guide says the absolute minimum is two of full name, national ID (where available), birthdate, address, phone, and email. Country-specific minimums and match requirements vary. The default country articles above describe four input groups for their respective off-the-shelf templates.
+
+## API-driven transaction type schema
+
+Persona's Retrieve a Transaction Type endpoint returns the configured Transaction Type ID and its `field-schemas`, including each field's key, type, and required flag. This is the authoritative way to validate the organisation's configured field keys before sending transactions:
+
+`GET https://api.withpersona.com/api/v1/transaction-types/{transaction-type-id}`
+
+The current public API reference documents retrieval by known ID; it does not document a list-all-transaction-types endpoint. The integration therefore accepts the real organisation-specific Transaction Type ID through protected configuration and must validate its returned schema before enabling submissions. No sample/documentation ID is used as a real credential.
+
+Official reference:
+- https://docs.withpersona.com/2026-09-29/api-reference/transaction-types/retrieve-a-transaction-type
+
+## Current implementation boundary
+
+- Eight internal country route mappings are now defined in code using Persona's documented common field vocabulary.
+- A shared configured Transaction Type ID can be used when its schema and Workflow support country routing; separate IDs remain possible in protected per-country configuration.
+- No national identifier field is guessed.
+- All country qualification states remain `not_assessed`.
+- Sandbox activation remains disabled until each country passes synthetic transaction and signed webhook qualification.
