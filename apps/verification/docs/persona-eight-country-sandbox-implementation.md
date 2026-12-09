@@ -72,13 +72,14 @@ Implemented on PR #188:
 - Related Verification resource correlation using the Inquiry relationship and webhook `included` resources.
 - Signed webhook ingress dispatch to the Inquiry normalizer and provider-neutral callback relay.
 - Approval gating requiring complete, passing linked Verification resources.
-- Synthetic tests for parser behavior, outcome mapping, and signed webhook dispatch.
+- A provider adapter that builds API Inquiry input from explicitly configured `itmpl_` template IDs and template-specific field names; it is disabled by default and has synthetic field-mapping and request-validation tests.
+- Persona Transaction adapter composition has been removed from the active runtime loader. Legacy Transaction configuration is rejected rather than creating Transactions.
 
 Still required:
 
-- Connect the Inquiry client to an authenticated verification execution route and define the consuming product request contract. The client exists, but the live verification request path does not yet create an Inquiry.
+- Connect the Inquiry adapter and client to protected runtime configuration and the authenticated verification execution route. The new adapter exists, but it is not yet composed into runtime and the live verification request path does not yet create an Inquiry.
 - Add an end-to-end synthetic test covering authenticated request → Inquiry creation transport → signed webhook → provider-neutral callback.
-- Complete documentation cleanup of superseded Transaction and Workflow research notes.
+- Remove or clearly archive obsolete Transaction implementation modules and update any remaining Transaction-specific preflight workflow so it cannot be mistaken for the selected integration.
 - Review callback retry and event-order limitations against the no-persistence policy before production use.
 
 ## Release gates
