@@ -556,9 +556,9 @@ The next code milestone is to add the AWS Secrets Manager retrieval path using a
 ### AWS Secrets Manager runtime bridge (9 December 2026)
 
 The verification service now includes an opt-in AWS Secrets Manager runtime path.
-It uses the AWS SDK v3 default credential provider chain and the fixed
-eu-north-1 region. On the production EC2 instance this resolves through the
-dedicated instance role; no static AWS access keys are accepted by this code.
+It uses the AWS SDK v3 EC2 instance-metadata credential provider and the fixed
+eu-north-1 region. It therefore requires the dedicated EC2 instance profile
+and does not fall back to environment variables or shared AWS credential files.
 
 The exact secret identifiers are:
 - metadusk/production/persona/api: SecretString containing the sandbox API
