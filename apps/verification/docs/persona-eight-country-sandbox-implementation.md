@@ -64,16 +64,18 @@ Persona recommends the `transaction.status-updated` event for determining the tr
 - `declined`
 - `needs_review`
 - `errored`
+- `pending_fallback_inquiry` when the configured workflow hands off to a fallback inquiry (the event may also contain `fallback_inquiry_id`; Metadusk does not expose that provider identifier to tenants).
 
-A configured fallback inquiry may additionally use `pending_fallback_inquiry` and populate `fallback_inquiry_id`.
+The current relay normalizes `pending_fallback_inquiry` to `processing` / `pending`; it does not treat a fallback hand-off as approval or rejection.
 
 Webhook processing must:
 
 - Verify `Persona-Signature` against the raw request body using HMAC-SHA256 and the webhook secret.
 - Parse every space-separated signature set and accept a matching `v1` signature from any currently active secret during rotation.
 - Validate the timestamp and apply a bounded replay window.
-- Be idempotent because Persona may redeliver events.
-- Not assume event delivery order; use the event's `created-at` value where ordering matters.
+- Preserve a stable opaque event ID so downstream consumers can deduplicate redeliveries.
+- The current verification service is deliberately no-persistence and has no durable webhook inbox/replay ledger. It therefore does **not** claim exactly-once processing or durable internal deduplication; customer callback consumers must deduplicate on `x-metadusk-event-id`. A durable inbox/outbox and per-transaction event ordering gate are required before enabling production webhook delivery.
+- Not assume event delivery order; use the event's `created-at` value where ordering matters. The current relay validates event age but does not persist a last-seen timestamp, so it does not yet reject older-but-valid events after a newer event.
 - Return a successful 2xx response quickly and move longer processing to the asynchronous callback path.
 
 Official references:
@@ -193,3 +195,8 @@ The request uses the sandbox credential, fixed Persona HTTPS origin, DNS/IP-pinn
 This preflight is an explicit operator/staging action; it is not run during application startup or on a production request. No API request has been made against the operator's Persona account in this implementation session, so the actual account schema remains unverified. All routes remain disabled and all country readiness states remain `not_assessed`.
 
 Automated tests were added for response normalization, malformed responses, cancellation, schema compatibility, missing fields, required fields, and shared-Transaction-Type preflight. They have not yet been executed in CI.
+
+
+## Webhook status handling update
+
+The event normalizer now accepts Persona's documented `pending_fallback_inquiry` status in addition to the five core transaction statuses. The customer-facing callback maps this hand-off to `processing` with outcome `pending`, without forwarding Persona's fallback inquiry ID. Tests cover normalization and status mapping. This is a conservative pending state only; a later fallback inquiry completion needs its own verified event mapping before it can resolve the verification.
