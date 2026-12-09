@@ -9,6 +9,8 @@ services:
         required: true
       - path: /etc/metadusk-identity/trademate-customer.env
         required: true
+      - path: /etc/metadusk-identity/workload-oidc.env
+        required: true
     environment:
       NODE_ENV: staging
       HOST: 0.0.0.0
