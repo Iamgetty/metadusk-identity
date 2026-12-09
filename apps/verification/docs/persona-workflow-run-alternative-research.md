@@ -138,3 +138,49 @@ Important limits:
 - Therefore no Persona Workflow Run country route is enabled, no live provider call has been made, and no sandbox/production qualification is claimed.
 
 Next gate: obtain Persona's written confirmation of the transactionless Database Verification action and result correlation contract. Once confirmed, implement the Workflow Run webhook/result adapter using only documented payload fields and retrieval APIs; then add synthetic end-to-end tests. Keep the existing Transaction adapter and its Transaction Type ID preflight out of the selected route.
+
+
+## Focused webhook and Database Verification contract check (9 December 2026)
+
+A focused review of Persona's current versioned API/webhook documentation confirms the implementation boundary:
+
+### Workflow Run completion is not a verification outcome
+
+Persona's documented `workflow-run.completed` webhook example contains:
+- The Workflow Run resource ID (`wfr_...`) and `status: completed`.
+- Workflow and Workflow Version relationships.
+- A creator Event relationship and an `included` creator event object.
+
+The example does not contain a Verification ID, a Verification status, the Workflow trigger input fields, or a Database Verification result. The included creator event in the published example is `inquiry.completed`, which is not a suitable correlation mechanism for this headless Database Verification requirement.
+
+Reference:
+- https://docs.withpersona.com/2026-09-29/api-reference/webhooks/workflow-run-events/webhook-workflow-run-completed
+
+Persona's Events reference separately documents verification events such as `verification.created`, `verification.submitted`, `verification.passed`, and `verification.failed`. Their existence does not, by itself, prove how a verification created by a transactionless API-triggered Workflow Run is correlated to that Workflow Run or to the opaque Metadusk callback state.
+
+Reference:
+- https://docs.withpersona.com/2026-09-29/events
+
+### Database Verification's documented API route remains Transaction-based
+
+The current Database Verification Help Center page says its API method is to run a Database Verification via a Transaction with an accompanying Workflow containing the Run Database Verification action. It does not document the generic API-triggered Workflow Run as an alternative for Database Verification.
+
+It also documents the high-level Verification result as `passed` or `failed`; this is a Verification outcome, not the Workflow Run's `completed` lifecycle state.
+
+Reference:
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/
+
+### Engineering decision
+
+Do not implement or enable Workflow Run webhook correlation by guessing that trigger inputs are echoed, that a creator event contains the verification result, or that a completed Workflow Run means a passed Database Verification. Do not add a durable event ledger to solve correlation; that would violate the stateless service boundary.
+
+The Workflow Run trigger client remains a tested, isolated API client only. Runtime composition and webhook changes are blocked pending Persona's written confirmation of:
+1. Database Verification support in an API-triggered Workflow Run without a Transaction or Inquiry.
+2. The exact Verification event/resource relationship to the Workflow Run.
+3. A supported way to correlate the resulting Verification to the opaque trigger reference.
+4. Whether the relevant API-trigger, Verification, and Database Verification features are included in the account plan.
+
+Current validation checkpoint:
+- PR #188 head at the time of this note: `cd28034814ed88e787180796cb1de7c072162b67`.
+- Pull request validation run #93: passed, including typecheck, compile, no-persistence checks, and all verification-service tests.
+- This validates repository code only; it does not establish Persona product capability or country coverage.
