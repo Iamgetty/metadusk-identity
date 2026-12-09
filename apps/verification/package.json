@@ -27,6 +27,7 @@
     "asn1js": "4.1.0",
     "pkijs": "4.0.1",
     "@jsquash/jpeg": "1.6.0",
-    "@aws-sdk/client-secrets-manager": "3.1187.0"
+    "@aws-sdk/client-secrets-manager": "3.1187.0",
+    "@aws-sdk/credential-provider-imds": "4.6.0"
   }
 }
