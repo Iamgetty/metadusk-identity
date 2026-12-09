@@ -307,3 +307,35 @@ The next provider contract must answer these exact points for the actual Persona
 4. Which plan/add-on and country-specific data-source entitlements are active for the target account and each intended country?
 
 Until those points are documented, keep all Persona country routes disabled. Do not equate `workflow-run.completed` with `verification.passed`, and do not change the existing Transaction adapter into a nominally transactionless but unverified implementation.
+
+
+## First approach selected: API-triggered Workflow + Run Verification (9 December 2026)
+
+The selected experiment is the generic API-triggered Workflow path with a Run Verification action. This remains transactionless at the API trigger boundary; it must not be silently converted to a Transaction or Inquiry flow.
+
+### New positive evidence
+
+- Persona's current Run Verification step guide says a Workflow can create a Verification from a selected Verification Template. The Workflow trigger fields can be mapped into the Verification's required fields. The step is available on Essential, Growth, and Enterprise plans (not Startup Program).
+  - https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/
+- Persona's documented `verification.passed` webhook example explicitly shows resource type `verification/database`, a final `status`, and individual database comparison checks. This proves that the Verification event contract can represent a database verification result.
+  - https://docs.withpersona.com/2026-09-29/api-reference/webhooks/verification-events/webhook-verification-passed
+- Persona's event catalog lists `verification.created`, `verification.submitted`, `verification.passed`, `verification.failed`, and the Workflow Run lifecycle events.
+  - https://docs.withpersona.com/2026-09-29/events
+
+### Correlation gap found in the published payloads
+
+The documented `verification.passed` example exposes the Verification resource and its `inquiry`, `template`, and `inquiry-template-version` relationships. It does not expose a Workflow Run ID, the API trigger fields, or a caller-provided reference field. The documented `GET /workflow-runs/{workflow-run-id}` response exposes the Workflow Run status, timestamps, Workflow and Workflow Version relationships; it does not expose Workflow outputs or a Verification relationship.
+
+References:
+- https://docs.withpersona.com/2026-09-29/api-reference/webhooks/verification-events/webhook-verification-passed
+- https://docs.withpersona.com/2026-09-29/api-reference/workflows/retrieve-a-workflow-run
+
+Therefore:
+1. A `verification.passed` event with `type=verification/database` is a genuine verification result, unlike `workflow-run.completed`.
+2. The documented event and Workflow Run retrieval contracts do not, by themselves, correlate that result to the opaque Metadusk callback state supplied to the API trigger.
+3. Do not correlate by timestamp, submitted identity fields, customer data, or guessing which run produced the event.
+4. Do not relay a result until a supported correlation channel is proven. Investigate whether a published Workflow can securely call a Metadusk server-to-server callback carrying both the trigger's opaque state and the completed Verification outcome, or whether Persona exposes another documented relationship/API for this purpose. Any callback must meet the project's signed/authenticated server-to-server requirement and must not create an Inquiry or Transaction dependency.
+
+### Current implementation decision
+
+Keep the existing Workflow Run client and its tests. Do not wire it into the provider runtime yet: the API trigger is implemented, but the Workflow's database-verification capability for this no-Transaction path and the result-to-callback correlation contract are not yet demonstrated end-to-end. Keep every Persona route disabled. The next engineering task is to validate the secure Workflow-to-Metadusk result callback path and then add a separate Workflow Run result adapter plus synthetic end-to-end tests. No live credentials, real identity data, merge, deployment, or production activation is authorized by this experiment.
