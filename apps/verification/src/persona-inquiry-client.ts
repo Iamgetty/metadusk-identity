@@ -5,7 +5,7 @@ import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-h
 const ENDPOINT = 'https://api.withpersona.com/api/v1/inquiries';
 const MAX_REQUEST_BYTES = 16 * 1024;
 const MAX_RESPONSE_BYTES = 128 * 1024;
-const HOSTED_FLOW_HOSTS = new Set(['withpersona.com', 'www.withpersona.com', 'go.perso.na']);
+function isPersonaHostedFlowHost(hostname: string): boolean {\n  const host = hostname.toLowerCase();\n  return host === 'withpersona.com' || host.endsWith('.withpersona.com') || host === 'go.perso.na';\n}
 
 export interface PersonaInquiryClientOptions {
   apiKey: string;
@@ -101,7 +101,7 @@ async function readCreatedInquiry(response: Response): Promise<PersonaInquiryCre
           typeof link !== 'string' || link.length > 2048) return fail();
       const hosted = new URL(link);
       if (hosted.protocol !== 'https:' || hosted.username || hosted.password ||
-          hosted.port || !HOSTED_FLOW_HOSTS.has(hosted.hostname.toLowerCase()) ||
+          hosted.port || !isPersonaHostedFlowHost(hosted.hostname) ||
           hosted.search.length > 1024 || hosted.hash) return fail();
       return Object.freeze({ inquiryId: resource.id, status, hostedFlowUrl: hosted.toString() });
     } catch {
