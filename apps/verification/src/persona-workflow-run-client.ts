@@ -1,0 +1,171 @@
+import { createHash } from 'node:crypto';
+import { clearSensitiveMemory } from './sensitive-memory.js';
+import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-https-resolver-transport.js';
+
+const API_ORIGIN = 'https://api.withpersona.com';
+const API_VERSION = '2026-09-29';
+const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_RESPONSE_BYTES = 256 * 1024;
+
+export interface PersonaWorkflowRunClientOptions {
+  apiKey: string;
+  environment: 'sandbox';
+  lookup?: ResolverDnsLookup;
+  timeoutMs?: number;
+}
+
+export interface PersonaWorkflowRunInput {
+  workflowId: string;
+  /** Opaque, encrypted Metadusk correlation state; never a customer identifier. */
+  referenceId: string;
+  fields: Readonly<Record<string, string>>;
+}
+
+export interface PersonaWorkflowRunAccepted {
+  workflowRunId: string;
+  status: 'in_progress';
+}
+
+interface WorkflowRunTransport {
+  postWithHeaders(url: URL, body: Uint8Array, signal: AbortSignal,
+    extraHeaders: Readonly<Record<string, string>>): Promise<Response>;
+}
+
+function validateOptions(options: PersonaWorkflowRunClientOptions): void {
+  if (!options || options.environment !== 'sandbox' ||
+      typeof options.apiKey !== 'string' || options.apiKey.length < 24 ||
+      options.apiKey.length > 4096 ||
+      !/^persona_sandbox_[A-Za-z0-9._~-]+$/.test(options.apiKey) ||
+      (options.timeoutMs !== undefined &&
+        (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 500 || options.timeoutMs > 4000))) {
+    throw new TypeError('Persona Workflow Run client configuration is invalid.');
+  }
+}
+
+function validateInput(input: PersonaWorkflowRunInput): void {
+  if (!input || typeof input.workflowId !== 'string' ||
+      !/^wfl_[A-Za-z0-9]+$/.test(input.workflowId) ||
+      typeof input.referenceId !== 'string' ||
+      !/^[A-Za-z0-9_-]{40,2048}$/.test(input.referenceId) ||
+      !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields)) {
+    throw new TypeError('Persona Workflow Run input is invalid.');
+  }
+  const entries = Object.entries(input.fields);
+  if (entries.length < 1 || entries.length > 32 ||
+      entries.some(([key, value]) =>
+        !/^[a-z][a-z0-9_]{0,63}$/.test(key) ||
+        typeof value !== 'string' || value.length < 1 || value.length > 2048 ||
+        /[\\u0000-\\u001f\\u007f]/.test(value))) {
+    throw new TypeError('Persona Workflow Run input is invalid.');
+  }
+}
+
+async function readAcceptedResponse(response: Response): Promise<PersonaWorkflowRunAccepted> {
+  const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (response.status < 200 || response.status >= 300 ||
+      !contentType || (contentType !== 'application/json' && !contentType.endsWith('+json')) ||
+      !response.body) {
+    try { await response.body?.cancel(); } catch { /* best effort */ }
+    throw new Error('Persona Workflow Run request failed.');
+  }
+  const length = response.headers.get('content-length');
+  if (length && /^\\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
+    try { await response.body.cancel(); } catch { /* best effort */ }
+    throw new Error('Persona Workflow Run request failed.');
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        value.fill(0);
+        try { await reader.cancel(); } catch { /* best effort */ }
+        throw new Error('Persona Workflow Run request failed.');
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; chunk.fill(0); }
+    try {
+      const root = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+      if (!root || typeof root !== 'object' || Array.isArray(root) || !('data' in root)) throw new Error('invalid');
+      const data = (root as { data?: unknown }).data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid');
+      const resource = data as Record<string, unknown>;
+      const attributes = resource.attributes;
+      if (resource.type !== 'workflow-run' || typeof resource.id !== 'string' ||
+          !/^wfr_[A-Za-z0-9]+$/.test(resource.id) ||
+          !attributes || typeof attributes !== 'object' || Array.isArray(attributes) ||
+          (attributes as Record<string, unknown>).status !== 'in_progress') throw new Error('invalid');
+      return Object.freeze({ workflowRunId: resource.id, status: 'in_progress' });
+    } catch {
+      throw new Error('Persona Workflow Run request failed.');
+    } finally {
+      bytes.fill(0);
+    }
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+    try { reader.releaseLock(); } catch { /* best effort */ }
+  }
+}
+
+/**
+ * Server-only API-triggered Workflow Run client. Uses a fixed Persona origin,
+ * pinned HTTPS transport, bounded payloads, no redirects or automatic retries.
+ * It deliberately has no Transaction or Transaction Type ID input.
+ */
+export function createPersonaWorkflowRunClient(options: PersonaWorkflowRunClientOptions) {
+  validateOptions(options);
+  const transport = new PinnedHttpsResolverTransport(
+    [API_ORIGIN], options.lookup ? { lookup: options.lookup } : {},
+  );
+  return createPersonaWorkflowRunClientWithTransport(options, transport);
+}
+
+/** @internal Test seam; never exposed through the package entrypoint. */
+export function createPersonaWorkflowRunClientWithTransport(
+  options: PersonaWorkflowRunClientOptions,
+  transport: WorkflowRunTransport,
+) {
+  validateOptions(options);
+  const timeoutMs = options.timeoutMs ?? 3500;
+  return Object.freeze({
+    async trigger(input: PersonaWorkflowRunInput, parentSignal?: AbortSignal): Promise<PersonaWorkflowRunAccepted> {
+      validateInput(input);
+      if (parentSignal?.aborted) throw new Error('Persona Workflow Run request failed.');
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      parentSignal?.addEventListener('abort', abort, { once: true });
+      const timeout = setTimeout(abort, timeoutMs);
+      const endpoint = new URL('/api/v1/workflows/' + encodeURIComponent(input.workflowId) + '/trigger', API_ORIGIN);
+      const idempotencyKey = 'mts-wfr-' + createHash('sha256')
+        .update('metadusk-persona-workflow-run-v1\\0')
+        .update(input.workflowId).update('\\0').update(input.referenceId).digest('hex');
+      const payload = { data: { attributes: { fields: { ...input.fields } } } };
+      const body = new TextEncoder().encode(JSON.stringify(payload));
+      try {
+        if (body.byteLength > MAX_REQUEST_BYTES) throw new Error('Persona Workflow Run request failed.');
+        const response = await transport.postWithHeaders(endpoint, body, controller.signal, {
+          authorization: 'Bearer ' + options.apiKey,
+          accept: 'application/vnd.api+json',
+          'content-type': 'application/vnd.api+json',
+          'idempotency-key': idempotencyKey,
+          'persona-version': API_VERSION,
+        });
+        return await readAcceptedResponse(response);
+      } catch {
+        throw new Error('Persona Workflow Run request failed.');
+      } finally {
+        clearTimeout(timeout);
+        parentSignal?.removeEventListener('abort', abort);
+        body.fill(0);
+        clearSensitiveMemory(payload);
+      }
+    },
+  });
+}
