@@ -27,7 +27,7 @@ Required host files (never commit or print their contents):
 - `/etc/metadusk-identity/certs/rds-global-bundle.pem`
 - `/var/lib/metadusk-identity/aws-workload-signing-key.pem`
 
-Keep environment files root-owned and mode 0600. Keep the workload signing key service-owned and mode 0400. The RDS CA bundle is public material and may be mode 0644.
+Keep environment files root-owned and mode 0600. Keep the workload signing key service-owned and mode 0400. The RDS CA bundle is public material and may be mode 0644.\n\nFor destination-side configuration, run `deploy/bootstrap-trademate-customer-env.sh` as root on the TradeMate backend. It retrieves only `trademate/staging/dii-identity` through the instance role, writes secret values directly to the protected local env file, installs the public RDS CA bundle, and prints file metadata only. The instance role requires `secretsmanager:GetSecretValue` on that one secret. Never run the script with shell tracing (`set -x`) or redirect secret streams to logs.
 
 ## Cutover sequence
 
