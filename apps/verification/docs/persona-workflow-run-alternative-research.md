@@ -119,3 +119,22 @@ The Workflow Run approach is now a technically plausible and documented generic 
 The next safe step is a narrow written confirmation from Persona Support/account team, asking whether a published Workflow with a Run Verification action referencing a Database Verification template can be invoked through `POST /workflows/{workflow-id}/trigger`, with the required identity fields in the trigger payload, and complete without any Transaction, Inquiry, hosted UI, or customer-facing Persona flow. Ask them to confirm the supported webhook/result correlation contract and required plan entitlement too.
 
 Do not implement a live adapter, change the current runtime, or activate a country until that exact question is answered. The only code change in this follow-up is this research documentation update.
+
+
+## Implementation checkpoint (9 December 2026)
+
+A sandbox-only API client has now been added at `apps/verification/src/persona-workflow-run-client.ts`, with contract tests in `persona-workflow-run-client.test.ts`. It calls the documented Workflow trigger endpoint, accepts the published workflow ID and trigger fields, adds an opaque encrypted callback-state value under a configured trigger-schema field, and validates the returned Workflow Run resource. It does not accept or send a Transaction ID or Transaction Type ID. The client has bounded payloads, a fixed Persona HTTPS origin, pinned transport, a timeout, and an idempotency key.
+
+Validation:
+- Commit: `44efe7c39b9084a4e41284db2edb6e76872310ba`.
+- Pull request validation run #91: passed (typecheck, compile, no-persistence checks, full verification-service tests).
+- The earlier failing Workflow Run client tests were corrected by fixing the control-character validation expression.
+
+Important limits:
+- The client is not yet composed into `async-provider-runtime.ts` or the server runtime.
+- The existing Persona runtime and webhook parser remain Transaction-based.
+- The current Workflow Run webhook payload has not yet been mapped to a documented Verification result/correlation contract. A Workflow Run's `completed` status alone must never be treated as a passed identity check.
+- The Database Verification-specific transactionless workflow capability remains unconfirmed by Persona.
+- Therefore no Persona Workflow Run country route is enabled, no live provider call has been made, and no sandbox/production qualification is claimed.
+
+Next gate: obtain Persona's written confirmation of the transactionless Database Verification action and result correlation contract. Once confirmed, implement the Workflow Run webhook/result adapter using only documented payload fields and retrieval APIs; then add synthetic end-to-end tests. Keep the existing Transaction adapter and its Transaction Type ID preflight out of the selected route.
