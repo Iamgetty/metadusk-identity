@@ -304,3 +304,34 @@ test('Persona webhook route rejects a correctly shaped signature outside the fiv
     assert.equal(relayCalls, 0);
   });
 });
+
+
+test('duplicate Persona delivery preserves the stable customer event ID but is not internally deduplicated', async () => {
+  const deliveredEventIds: string[] = [];
+  const relay = callbackRuntime(async (_input, init) => {
+    deliveredEventIds.push(new Headers(init?.headers).get('x-metadusk-event-id') ?? '');
+    return new Response(null, { status: 204 });
+  });
+  const now = Date.now();
+  const stateToken = createMtsCallbackStateToken(encryptionKey, {
+    callbackUrl: 'https://tenant-callback.example.test/events',
+    callbackSecret,
+    correlationId: 'duplicate-delivery-correlation',
+    allowedCustomerCallbackHosts: ['tenant-callback.example.test'],
+    expiresAt: now + 60 * 60 * 1000,
+  }, now);
+  const signed = signedPayload(stateToken);
+  await withServer(relay, async baseUrl => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'persona-signature': signed.signature },
+        body: new Uint8Array(signed.body),
+      });
+      assert.equal(response.status, 200);
+    }
+  });
+  assert.equal(deliveredEventIds.length, 2);
+  assert.ok(deliveredEventIds[0]!.length > 20);
+  assert.equal(deliveredEventIds[0], deliveredEventIds[1]);
+});
