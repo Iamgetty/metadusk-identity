@@ -171,11 +171,12 @@ export function loadAsyncProviderRuntimeFromEnv(
 
 
 /**
- * Constructs eight country-isolated Persona adapter instances from the
- * operator-protected sandbox file. The file's enabled flag activates all eight
- * routes only after loadPersonaSandboxConfiguration has validated complete
- * sandbox qualification for every launch country. No provider request is made
- * during configuration loading. This remains sandbox-only.
+ * Constructs eight country-isolated Persona adapter instances. Operators may
+ * supply either the full owner-protected country configuration file or a
+ * protected shared Transaction Type ID plus an in-memory sandbox API key.
+ * The defaults path always composes disabled routes; the full file path can
+ * activate only after all eight countries pass the qualification gate. No
+ * provider request is made during configuration loading. Sandbox only.
  */
 export function loadPersonaDatabaseAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
