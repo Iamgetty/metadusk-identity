@@ -563,3 +563,23 @@ Thus the public documentation suggests **Growth is the lowest plan tier that cou
 
 Source:
 - https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/ (last updated 23 November 2026)
+
+
+## Superseding correction: current Make HTTPS Request plan table (9 December 2026)
+
+The current Persona Help Center page was reopened directly and its plan table checked. It states:
+
+- Run Verification: Essential, Growth, Enterprise; unavailable on Startup Program.
+- Make HTTPS Request: **Enterprise only**; unavailable on Startup Program, Essential, and Growth.
+- Database Verification: Growth and Enterprise available; Essential limited; unavailable on Startup Program.
+- Direct API creation of Verifications: Enterprise-only per the Creating a Verification article, but the currently published 2026-09-29 OpenAPI specification still does not provide a general POST create-Verification operation or a documented Database Verification create payload.
+
+This section supersedes the immediately preceding note that incorrectly stated Make HTTPS Request was available on Growth. The Growth plan is not sufficient for the documented signed callback action. The minimum publicly documented plan tier for the proposed Workflow + Run Verification + Make HTTPS Request callback combination is Enterprise, subject to Database Verification add-on and account/country coverage.
+
+Current official source pages, checked directly on 9 December 2026:
+- https://help.withpersona.com/articles/5og9iSBjuzRbdpjHPwMUBH/ (Run Verification plan table)
+- https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/ (Make HTTPS Request plan table)
+- https://help.withpersona.com/articles/7dcdaIsMttmPUZ2ZelRbZD/ (Database Verification plan table and API integration method)
+- https://help.withpersona.com/articles/3wK7xYJEsovSTTaZTAjXuU/ (Creating a Verification; direct API Enterprise-only)
+
+The Database Verification page still describes API execution via a Transaction with a Workflow containing the **Run Database Verification** action. The generic Run Verification step supports Verification Templates and accepts trigger fields, but public docs do not explicitly say this action is equivalent to Run Database Verification or that it works from an API-triggered Workflow without a Transaction. This is the primary provider-side blocker.
