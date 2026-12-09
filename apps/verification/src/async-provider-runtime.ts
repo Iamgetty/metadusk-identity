@@ -171,9 +171,10 @@ export function loadAsyncProviderRuntimeFromEnv(
 
 /**
  * Constructs eight country-isolated Persona adapter instances from the
- * operator-protected sandbox file. They are always registered disabled:
- * qualification evidence is necessary but not sufficient for route activation.
- * No provider request is made during configuration loading.
+ * operator-protected sandbox file. The file's enabled flag activates all eight
+ * routes only after loadPersonaSandboxConfiguration has validated complete
+ * sandbox qualification for every launch country. No provider request is made
+ * during configuration loading. This remains sandbox-only.
  */
 export function loadPersonaDatabaseAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
@@ -192,7 +193,7 @@ export function loadPersonaDatabaseAdaptersFromEnv(
       productIds: ['kyc'],
       assuranceLevels: ['standard'],
       adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
-      status: 'disabled',
+      status: configuration.enabled ? 'enabled' : 'disabled',
       submitTransaction: (input, signal) => client.submit(input, signal),
     }),
   ));
