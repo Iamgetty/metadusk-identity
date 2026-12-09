@@ -60,7 +60,9 @@ test('lists published Workflow Version input/output schema with exact filter and
 test('rejects mismatched workflow relationship and malformed schema', async () => {
   const client = createPersonaWorkflowVersionClientWithTransport({ apiKey, environment: 'sandbox' }, {
     async getWithHeaders() {
-      const invalid = structuredClone(payload);
+      const invalid = JSON.parse(JSON.stringify(payload)) as {
+        data: Array<{ relationships: { workflow: { data: { id: string } } } }>;
+      };
       invalid.data[0]!.relationships.workflow.data.id = 'wfl_OtherWorkflow';
       return new Response(JSON.stringify(invalid), {
         status: 200, headers: { 'content-type': 'application/json' },
