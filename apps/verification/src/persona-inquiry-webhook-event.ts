@@ -17,6 +17,7 @@ export type PersonaVerificationStatus = 'passed' | 'failed' | 'canceled';
 
 export interface PersonaInquiryUpdate {
   eventId: string;
+  eventName: string;
   occurredAt: string;
   inquiryId: string;
   stateToken: string;
@@ -118,6 +119,7 @@ export function normalizePersonaInquiryWebhook(payload: unknown): PersonaInquiry
 
   return Object.freeze({
     eventId: createHash('sha256').update('persona-inquiry-event:').update(eventId).digest('hex'),
+    eventName: eventName as string,
     occurredAt: new Date(createdAt).toISOString(),
     inquiryId,
     stateToken: referenceId,
