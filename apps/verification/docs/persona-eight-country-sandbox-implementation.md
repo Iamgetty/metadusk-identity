@@ -103,6 +103,24 @@ The existing readiness state machine remains authoritative:
 
 A generic Persona API key or webhook menu does not qualify a country. Sandbox qualification for all eight countries is required before the existing all-country sandbox activation gate can open. Production remains a separate approval decision.
 
+## API-only integration mode and identifier distinction
+
+Persona documents an API-only integration mode for Enterprise plans. It does not require Metadusk to create or maintain a Persona-hosted Inquiry UI flow. The recommended backend flow is to submit a Transaction through the Transactions API and consume the transaction status webhook (or poll the API).
+
+There are two different identifiers and they must not be conflated:
+
+- A **Transaction record ID** (returned by Persona after a successful create request) identifies one verification attempt. Metadusk does not need to pre-create this record in the Dashboard; Persona creates it in response to the API request.
+- A **Transaction Type ID** identifies the configured verification workflow/schema used by the create request. Persona's documented Create a Transaction contract requires this value in `data.attributes.transaction-type-id`. It is configuration metadata, not a pre-existing transaction record.
+
+Therefore, the integration is API-driven and does not depend on manually creating transaction records. The current client correctly creates the transaction record through the API. It still accepts the configured Transaction Type ID as protected runtime configuration because the published API contract requires it. No Transaction Type ID is hardcoded or fabricated.
+
+Persona's API introduction states that API-only integration is available on Enterprise plans and recommends Transactions to trigger subsequent verifications/reports through Workflows. This implementation remains on the documented Transactions API path for the Database Verification product. It does not silently substitute an Inquiry Template ID or an undocumented direct-verification endpoint.
+
+Official references:
+- https://docs.withpersona.com/2026-09-29/api-introduction
+- https://docs.withpersona.com/2026-09-29/api-reference/transactions/create-a-transaction
+- https://docs.withpersona.com/2026-09-29/integration-guide-database-verification-via-api
+
 ## No manual dashboard record prerequisite
 
 The application can create transaction instances through the Transactions API. Metadusk does not need an operator to manually create a transaction record for each user in the dashboard. However, the API still requires a configured transaction type and associated workflow. The absence of dashboard transaction records is not a blocker; the absence of the configured transaction type/workflow is.
