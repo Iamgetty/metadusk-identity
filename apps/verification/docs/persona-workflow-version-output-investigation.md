@@ -2,7 +2,7 @@
 
 **Status: reopened by the project owner on 2026-12-10; relevant to the selected Workflow integration.**
 
-The Workflow Version client is used read-only to retrieve the published sandbox API-trigger input/output schema for the configured Workflow ID. The runtime requires a live published `trigger-api` version and rejects missing required fields or unknown mapped fields before it submits evidence.
+The Workflow Version client is used read-only to retrieve the published sandbox API-trigger schema for the configured Workflow ID. The confirmed version exposes one required top-level `fields` object. The runtime requires the exact version to be live, published and `trigger-api`, then validates the configured attempt Reference ID inside the nested fields payload before submitting evidence.
 
 Declared output names alone are not verification outcomes. The integration does not infer approval from Workflow Run lifecycle status or from an output's existence. The current Retrieve Workflow Run API documents lifecycle status only. MTS polls that resource and treats a completed run without a separately documented machine-readable decision as `not_verified`; output-field names or lifecycle completion are never approval.
 
@@ -41,7 +41,7 @@ The read-only GitHub Actions preflight queried the identifiers supplied for this
 
 Persona returned the exact version as `published` and `live`, but its `trigger-type` is `trigger-event`, not `trigger-api`. Its input schema contains only the required `trigger` object, not the separate stable Account Reference and per-attempt Inquiry-note inputs required by the MTS implementation. The preflight correctly fails on this version. Run: https://github.com/Iamgetty/metadusk-identity/actions/runs/48592649280
 
-**Consequence:** the old event-trigger version cannot be submitted through Persona's API-trigger Workflow endpoint and remains incompatible. A separate Workflow and version were later supplied. The read-only preflight for that exact new version passed: it is published, live in Sandbox, and uses `trigger-api`. The confirmed action graph is API Trigger → Find or Create Account → Create Inquiry → Output. The current implementation therefore uses one per-attempt Account Reference input and does not require an Inquiry note or Update Object action.
+**Consequence:** the old event-trigger version cannot be submitted through Persona's API-trigger Workflow endpoint and remains incompatible. A separate Workflow and version were later supplied. The read-only preflight for that exact new version passed: it is published, live in Sandbox, uses `trigger-api`, and exposes a single required top-level `fields` object. The confirmed action graph is API Trigger → Find or Create Account → Create Inquiry → Output. The current implementation sends one per-attempt Account Reference value nested inside `fields` and does not require an Inquiry note or Update Object action.
 
 ### Pollable Inquiry decision: per-attempt Account Reference ID
 
@@ -70,7 +70,7 @@ Official references:
 
 ### Required next qualification
 
-1. Confirm the exact published version schema includes the configured Account Reference input and all mapped profile/document fields. The runtime rejects unknown or missing required fields before submission.
+1. The exact published version schema has been confirmed as one required top-level `fields` object. The actual nested Account Reference and profile/document field mapping still requires a synthetic Workflow Run to prove it matches the Dashboard configuration.
 2. Run one explicitly approved synthetic Sandbox Workflow Run to prove the Account Reference is applied to Find or Create Account, Create Inquiry attaches to that Account, and List Inquiries returns exactly one Inquiry with the same Reference ID and expected template.
 3. Exercise zero results, duplicates, pagination, delayed Inquiry creation, terminal statuses and cross-tenant handle rejection using synthetic test fixtures.
 4. Keep the adapter disabled and the route fail-closed until the above qualification and the per-attempt Persona Account trade-off are accepted.
