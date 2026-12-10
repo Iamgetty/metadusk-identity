@@ -89,11 +89,42 @@ jobs:
           unset inquiry_response
 
           # Probe the backend-only Transactions API without creating or changing data.
-          transaction_api_status="$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
+          transaction_response="$(curl --silent --show-error --fail --max-time 20 \
             -H "Authorization: Bearer ${PERSONA_SANDBOX_API_KEY}" \
             -H "Persona-Version: 2026-09-29" \
-            "https://api.withpersona.com/api/v1/transactions")"
-          echo "Persona Transactions API read-only endpoint HTTP status: ${transaction_api_status}"
+            -H "Key-Inflection: kebab" \
+            "https://api.withpersona.com/api/v1/transactions?include=transaction-type")"
+          printf '%s' "${transaction_response}" | python3 -c '
+          import json, sys
+          try:
+              root = json.load(sys.stdin)
+              data = root.get("data")
+              if not isinstance(data, list):
+                  raise ValueError("invalid transactions collection")
+              ids = set()
+              for item in data:
+                  if not isinstance(item, dict):
+                      continue
+                  relationships = item.get("relationships") or {}
+                  relation = relationships.get("transaction-type") or {}
+                  resource = relation.get("data") or {}
+                  if isinstance(resource, dict) and isinstance(resource.get("id"), str):
+                      ids.add(resource["id"])
+              included = root.get("included") or []
+              if isinstance(included, list):
+                  ids.update(item["id"] for item in included
+                             if isinstance(item, dict) and item.get("type") == "transaction-type"
+                             and isinstance(item.get("id"), str))
+          except Exception:
+              print("::error::Persona Transactions API read-only discovery failed.")
+              sys.exit(1)
+          print("Persona Transactions API: authenticated read succeeded.")
+          print("Existing sandbox transaction records:", len(data))
+          print("Transaction types discoverable from existing records:", len(ids))
+          if ids:
+              print("Existing transaction type IDs:", ", ".join(sorted(ids)))
+          '
+          unset transaction_response
 
           echo "Persona sandbox secret presence and identifier-format checks passed."
           echo "API credential: present (value withheld)"
