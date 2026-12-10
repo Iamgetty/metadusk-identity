@@ -19,6 +19,8 @@ export interface PersonaWorkflowRunFile { readonly filename: string; readonly da
 
 export interface PersonaWorkflowRunInput {
   workflowId: string;
+  /** Exact published Workflow Version selected by the operator. */
+  workflowVersionId: string;
   /** Opaque, encrypted Metadusk correlation state; never a customer identifier. */
   referenceId: string;
   /** Exact API-trigger input key configured in the published Persona workflow schema. */
@@ -56,6 +58,7 @@ function validateOptions(options: PersonaWorkflowRunClientOptions): void {
 function validateInput(input: PersonaWorkflowRunInput): void {
   if (!input || typeof input.workflowId !== 'string' ||
       !/^wfl_[A-Za-z0-9]+$/.test(input.workflowId) ||
+      typeof input.workflowVersionId !== 'string' || !/^wfv_[A-Za-z0-9]+$/.test(input.workflowVersionId) ||
       typeof input.referenceId !== 'string' ||
       !/^[A-Za-z0-9_-]{40,2048}$/.test(input.referenceId) ||
       typeof input.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(input.correlationField) ||
