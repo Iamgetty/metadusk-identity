@@ -98,7 +98,7 @@ test('Persona Workflow fails closed before provider submission when polling-ID e
   await assert.rejects(executeStatelessVerification({
     tenantId: 'tenant-persona-test',
     productId: 'kyc',
-    request,
+    request: makeRequest(),
     registry,
     adapters: [adapter],
     now: () => new Date(now),
