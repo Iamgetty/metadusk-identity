@@ -135,18 +135,22 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
         imageBase64: item.data,
       }));
       let prepared: unknown;
+      const callback = context.callback;
+      if (!callback?.mtsCallbackBaseUrl || !callback.allowedMtsCallbackHosts || !callback.tenantCallbackRegistry) {
+        throw new Error('Smile ID callback configuration is unavailable.');
+      }
       try {
         prepared = await submitSmileIdWebApiJobWithCustomerCallback(
           options.configuration,
-          context.callback.stateEncryptionKey,
+          context.stateEncryptionKey,
           {
             jobType: options.jobType,
-            mtsCallbackBaseUrl: context.callback.mtsCallbackBaseUrl,
-            allowedMtsCallbackHosts: context.callback.allowedMtsCallbackHosts,
+            mtsCallbackBaseUrl: callback.mtsCallbackBaseUrl,
+            allowedMtsCallbackHosts: callback.allowedMtsCallbackHosts,
             tenantId: context.tenantId,
-            tenantCallbackRegistry: context.callback.tenantCallbackRegistry,
-            correlationId: context.callback.correlationId,
-            callbackExpiresAt: context.callback.expiresAt,
+            tenantCallbackRegistry: callback.tenantCallbackRegistry,
+            correlationId: context.correlationId,
+            callbackExpiresAt: context.expiresAt,
             ...(options.jobType === 2 ? { userReference: context.verificationId } : {}),
           },
           images,

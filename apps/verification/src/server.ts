@@ -14,7 +14,7 @@ import { EvidenceParserUnavailableError, isTrustedParserSocket } from './evidenc
 import { CoverageUnavailableError, isCoverageReviewCurrent, validateCoverageRegistry, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
-import { AsyncCallbackUnavailableError, ProviderExecutionError } from './provider-execution.js';
+import { AsyncCallbackUnavailableError, AsyncVerificationStateUnavailableError, ProviderExecutionError } from './provider-execution.js';
 import { ProviderEvidenceValidationError, type ProviderAdapter } from './provider-adapter.js';
 import { StatelessTenantRateLimiter } from './stateless-rate-limiter.js';
 import { StatelessTenantConcurrencyLimiter } from './stateless-concurrency-limiter.js';
@@ -24,7 +24,8 @@ import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
 import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
-import { loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaWorkflowAdaptersFromEnv, loadPersonaWorkflowSecretsFromEnv } from './async-provider-runtime.js';
+import { readPersonaVerificationId } from './persona-verification-id.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
 import { PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
@@ -153,6 +154,36 @@ function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buff
   }
 }
 
+function loadVerificationIdKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
+  const path = env.METADUSK_VERIFICATION_ID_KEY_FILE;
+  if (path === undefined) return undefined;
+  if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
+    throw new Error('METADUSK_VERIFICATION_ID_KEY_FILE must be an absolute path.');
+  }
+  let descriptor: number | undefined;
+  let bytes: Buffer | undefined;
+  try {
+    descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    const metadata = fstatSync(descriptor);
+    const processUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+    if (!metadata.isFile() || metadata.size !== 44 || !([0o400, 0o600].includes(metadata.mode & 0o777)) ||
+        (processUid !== undefined && metadata.uid !== processUid)) {
+      throw new Error('The verification-ID key file permissions or metadata are invalid.');
+    }
+    bytes = readFileSync(descriptor);
+    const text = bytes.toString('utf8');
+    const key = Buffer.from(text, 'base64');
+    if (bytes.length !== 44 || key.length !== 32 || key.toString('base64') !== text) {
+      key.fill(0);
+      throw new Error('The verification-ID key file must contain canonical base64 for a 32-byte key.');
+    }
+    return key;
+  } finally {
+    bytes?.fill(0);
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
 async function parserSocketReadiness(): Promise<'ok' | 'not_configured' | 'unavailable'> {
   const socketPath = process.env.METADUSK_PARSER_SOCKET;
   if (typeof socketPath !== 'string' || !socketPath.startsWith('/') ||
@@ -218,6 +249,7 @@ async function createVerification(
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
   productionNoPersistence: boolean,
   callbackRelay?: ProviderCallbackRelayRuntime,
+  verificationIdEncryptionKey?: Uint8Array,
 ): Promise<void> {
   // Strict no-persistence decision: production verification stays disabled,
   // whether or not runtime configuration or a test-only shared-control object exists.
@@ -329,6 +361,10 @@ async function createVerification(
       adapters: runtime.providerAdapters,
       ...(runtime.nativeVerificationStages ? { nativeVerificationStages: runtime.nativeVerificationStages } : {}),
       ...(runtime.nativeEngineQualifications ? { nativeEngineQualifications: runtime.nativeEngineQualifications } : {}),
+      ...(verificationIdEncryptionKey ? { asyncVerificationIdEncryption: {
+        stateEncryptionKey: verificationIdEncryptionKey,
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      } } : {}),
       ...(callbackRelay?.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts?.length && runtime.tenantCallbackRegistry ? {
         asyncCallback: {
           stateEncryptionKey: callbackRelay.encryptionKey,
@@ -359,6 +395,10 @@ async function createVerification(
       sendError(response, 400, 'invalid_evidence', error.message, id);
       return;
     }
+    if (error instanceof AsyncVerificationStateUnavailableError) {
+      sendError(response, 503, 'async_verification_unavailable', 'Asynchronous verification is not configured for this service instance.', id);
+      return;
+    }
     if (error instanceof AsyncCallbackUnavailableError) {
       sendError(response, 503, 'async_callback_unavailable', 'Asynchronous verification is not configured for this service instance.', id);
       return;
@@ -386,6 +426,7 @@ async function route(
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
   productionNoPersistence: boolean,
   callbackRelay?: ProviderCallbackRelayRuntime,
+  verificationIdEncryptionKey?: Uint8Array,
 ): Promise<void> {
   const id = requestId();
   const method = request.method ?? 'GET';
@@ -459,12 +500,92 @@ async function route(
   const verificationMatch = /^\/v1\/products\/([a-z][a-z0-9-]{1,63})\/verifications$/.exec(url.pathname);
   if (verificationMatch) {
     if (method === 'POST') {
-      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay);
+      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay, verificationIdEncryptionKey);
       return;
     }
     closeRejectedRequest(request, response);
     response.setHeader('allow', 'POST');
     sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for verification requests.', requestId: id } });
+    return;
+  }
+
+  const personaVerificationMatch = /^\/v1\/verifications\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
+  if (personaVerificationMatch && (method === 'GET' || method === 'HEAD')) {
+    const key = verificationIdEncryptionKey ?? callbackRelay?.encryptionKey;
+    if (productionNoPersistence || !runtime || !key) {
+      closeRejectedRequest(request, response);
+      sendError(response, 503, 'verification_polling_unavailable', 'Verification polling is not configured for this service instance.', id);
+      return;
+    }
+    let tenantId: string | undefined;
+    let identity: ValidatedOidcIdentity | undefined;
+    let authorization: ReturnType<typeof authorizeStatelessVerification> | undefined;
+    try {
+      const validatedIdentity = await runtime.oidcValidator.validate(readBearerToken(request));
+      identity = {
+        issuer: validatedIdentity.issuer,
+        subject: validatedIdentity.subject,
+        audience: validatedIdentity.audience,
+        issuedAt: validatedIdentity.issuedAt,
+        expiresAt: validatedIdentity.expiresAt,
+        ...(validatedIdentity.tenantId === undefined ? {} : { tenantId: validatedIdentity.tenantId }),
+        ...(validatedIdentity.productIds === undefined ? {} : { productIds: [...validatedIdentity.productIds] }),
+        ...(validatedIdentity.scopes === undefined ? {} : { scopes: [...validatedIdentity.scopes] }),
+      };
+      if (runtime.oidcValidator instanceof OidcTokenValidator) clearSensitiveMemory(validatedIdentity);
+      authorization = authorizeStatelessVerification(identity, 'kyc', requiredScopeForProduct('kyc'));
+      tenantId = authorization.tenantId;
+    } catch {
+      closeRejectedRequest(request, response);
+      response.setHeader('www-authenticate', 'Bearer realm="metadusk-identity"');
+      sendError(response, 401, 'unauthorized', 'A valid tenant bearer token is required.', id);
+      return;
+    } finally {
+      if (identity) clearSensitiveMemory(identity);
+      if (authorization) clearSensitiveMemory(authorization);
+    }
+    if (!tenantId) throw new Error('Validated tenant context is unavailable.');
+    const rateLimit = rateLimiter.consume(tenantId);
+    if (!rateLimit.allowed) {
+      response.setHeader('retry-after', String(rateLimit.retryAfterSeconds));
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'rate_limit_exceeded', 'The tenant request limit has been reached. Retry after the indicated interval.', id);
+      return;
+    }
+    const releaseConcurrency = concurrencyLimiter.acquire(tenantId);
+    if (!releaseConcurrency) {
+      response.setHeader('retry-after', '1');
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'concurrency_limit_exceeded', 'The tenant or service concurrency limit has been reached. Retry shortly.', id);
+      return;
+    }
+    try {
+      const state = readPersonaVerificationId(key, personaVerificationMatch[1]!, tenantId);
+      const adapter = runtime.providerAdapters.find(candidate => candidate.adapterKey === state.adapterKey);
+      if (!adapter || typeof adapter.pollAsync !== 'function') throw new Error('poll unavailable');
+      const controller = new AbortController();
+      const abortOnRequest = () => controller.abort();
+      const abortOnResponseClose = () => { if (!response.writableEnded) controller.abort(); };
+      request.once('aborted', abortOnRequest);
+      response.once('close', abortOnResponseClose);
+      try {
+        const result = await adapter.pollAsync(state.workflowRunId, controller.signal, state.inquiryReferenceId);
+        const verification = {
+          id: personaVerificationMatch[1]!,
+          status: result.status,
+          ...(result.status === 'completed' ? { outcome: result.outcome ?? 'not_verified' as const } : {}),
+        };
+        sendJson(response, 200, { apiVersion: API_VERSION, verification, requestId: id }, method === 'HEAD');
+      } finally {
+        request.removeListener('aborted', abortOnRequest);
+        response.removeListener('close', abortOnResponseClose);
+      }
+    } catch {
+      closeRejectedRequest(request, response);
+      sendError(response, 404, 'verification_not_found', 'The verification ID is invalid, expired, unavailable or not owned by this tenant.', id);
+    } finally {
+      releaseConcurrency();
+    }
     return;
   }
 
@@ -592,7 +713,7 @@ export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.e
 }
 
 
-export function createVerificationServer(runtime?: VerificationServerRuntime, callbackRelay?: ProviderCallbackRelayRuntime): Server {
+export function createVerificationServer(runtime?: VerificationServerRuntime, callbackRelay?: ProviderCallbackRelayRuntime, verificationIdEncryptionKey?: Uint8Array): Server {
   // Process-local controls are defense-in-depth only and make no fleet-wide
   // quota, cross-instance concurrency or durable replay-prevention guarantee.
   if (runtime?.abuseControlMode !== undefined && runtime.abuseControlMode !== 'process-local-single-instance') {
@@ -624,7 +745,7 @@ export function createVerificationServer(runtime?: VerificationServerRuntime, ca
   const rateLimiter = new StatelessTenantRateLimiter();
   const concurrencyLimiter = effectiveRuntime?.concurrencyLimiter ?? new StatelessTenantConcurrencyLimiter();
   const server = createNodeServer((request, response) => {
-    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay).catch(() => {
+    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay, verificationIdEncryptionKey).catch(() => {
       if (request.aborted || response.destroyed) return;
       closeRejectedRequest(request, response);
       if (!response.headersSent) {
@@ -645,6 +766,7 @@ export interface ConfiguredVerificationRuntime {
   runtime?: VerificationServerRuntime;
   callbackRelay?: ProviderCallbackRelayRuntime;
   callbackKey?: Buffer;
+  verificationIdKey?: Buffer;
 }
 
 /** Compose reviewed sandbox/provider adapters from protected non-request configuration. */
@@ -657,6 +779,12 @@ export function loadConfiguredVerificationRuntime(
   }
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
+  const verificationIdKey = loadVerificationIdKeyFromEnv(env) ?? callbackKey;
+  const personaSecrets = loadPersonaWorkflowSecretsFromEnv(env);
+  const personaWorkflowAdapters = loadPersonaWorkflowAdaptersFromEnv(env, personaSecrets?.apiKey, personaSecrets?.inquiryTemplateId);
+  if (personaWorkflowAdapters.length > 0 && !verificationIdKey) {
+    throw new Error('METADUSK_VERIFICATION_ID_KEY_FILE is required when Persona Workflow configuration is present.');
+  }
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
   }
@@ -684,12 +812,13 @@ export function loadConfiguredVerificationRuntime(
   const providerAdapters = [
     ...(asyncProviderRuntime?.providerAdapters ?? []),
     ...(basicKycAdapter ? [basicKycAdapter] : []),
+    ...personaWorkflowAdapters,
   ];
   const runtime = loadVerificationRuntimeFromEnv(env, {
     providerAdapters,
     ...(asyncProviderRuntime ? { tenantCallbackRegistry: asyncProviderRuntime.tenantCallbackRegistry } : {}),
   });
-  if ((asyncProviderRuntime || basicKycEnabledValue === 'true') && !runtime) {
+  if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaWorkflowAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
   const callbackRelay = smileIdConfiguration && callbackKey && asyncProviderRuntime
@@ -704,6 +833,7 @@ export function loadConfiguredVerificationRuntime(
     ...(runtime ? { runtime } : {}),
     ...(callbackRelay ? { callbackRelay } : {}),
     ...(callbackKey ? { callbackKey } : {}),
+    ...(verificationIdKey ? { verificationIdKey } : {}),
   };
 }
 
@@ -711,14 +841,15 @@ export function loadConfiguredVerificationRuntime(
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // The production entrypoint always forces production policy before loading config.
   enforceProductionLaunchPolicy();
-  const { runtime, callbackRelay, callbackKey } = loadConfiguredVerificationRuntime(process.env);
+  const { runtime, callbackRelay, callbackKey, verificationIdKey } = loadConfiguredVerificationRuntime(process.env);
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
-  const server = createVerificationServer(runtime, callbackRelay);
+  const server = createVerificationServer(runtime, callbackRelay, verificationIdKey);
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity service listening on ${host}:${port}\\n`));
   const shutdown = () => server.close(() => {
     callbackKey?.fill(0);
+    if (verificationIdKey && verificationIdKey !== callbackKey) verificationIdKey.fill(0);
     process.exit(0);
   });
   process.on('SIGTERM', shutdown);
