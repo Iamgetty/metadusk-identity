@@ -11,7 +11,7 @@ const evidence: VerificationEvidence[] = [{
   type: 'government_id_front', mediaType: 'image/jpeg', data: Buffer.from('synthetic-id-front').toString('base64'),
 }, ...(['government_id_back','selfie_center','selfie_left','selfie_right'] as const).map(type => ({ type, mediaType: 'image/jpeg' as const, data: Buffer.from('synthetic-' + type).toString('base64') }))];
 const mapping: PersonaWorkflowCountryFieldMapping = {
-  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', workflowVersionId: 'wfv_SyntheticVersion123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', accountReferenceField: 'mts_account_reference',
+  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', workflowVersionId: 'wfv_SyntheticVersion123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', accountReferenceField: 'mts_account_reference', countryCodeField: 'country_code', idClassField: 'selected_id_class', supportedIdClasses: ['NIN', 'PASSPORT'],
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName','familyName','dateOfBirth'],
   evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
@@ -42,7 +42,7 @@ test('rejects missing required documents, unmapped evidence and malformed countr
   assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'B'.repeat(43), mapping, 'NIN'));
   assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), {
     ...mapping, workflowId: 'txntp_NotAWorkflow',
-  }));
+  }, 'NIN'));
 });
 
 test('Persona Workflow adapter is disabled by default and supports government-ID evidence', async () => {
@@ -72,7 +72,7 @@ test('Persona Workflow adapter exposes status polling without enabling submissio
   await assert.rejects(adapter.submitAsync({
     kind: 'government_id', countryCode: 'NG', subject: { reference: 's', type: 'individual' },
     consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
-    identityProfile: profile, evidence,
+    identityProfile: profile, selectedIdClass: 'NIN', evidence,
   } as never, {
     tenantId: 'tenant-123', verificationId: 'v', policyVersion: 'p', requestedAt: new Date().toISOString(),
     correlationId: 'c', stateEncryptionKey: Buffer.alloc(32), expiresAt: Date.now() + 1000,
