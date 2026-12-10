@@ -3,13 +3,13 @@ import test from 'node:test';
 import { createPersonaInquiryPollClientWithTransport } from './persona-inquiry-poll-client.js';
 
 const apiKey = 'persona_sandbox_' + 'A'.repeat(32);
-const note = 'N'.repeat(43);
+const referenceId = 'N'.repeat(43);
 const templateId = 'itmpl_SyntheticTemplate123';
-const inquiry = (status: string, noteValue = note, template = templateId) => ({
+const inquiry = (status: string, referenceValue = referenceId, template = templateId) => ({
   data: [{
     type: 'inquiry',
     id: 'inq_Synthetic123',
-    attributes: { status, note: noteValue },
+    attributes: { status, 'reference-id': referenceValue },
     relationships: {
       'inquiry-template': { data: { type: 'inquiry-template', id: template } },
     },
@@ -29,14 +29,14 @@ function clientFor(payload: unknown, inspect?: (url: URL, headers: Readonly<Reco
   );
 }
 
-test('polls with exact note as the only filter and validates the template before approving', async () => {
+test('polls with exact Reference ID as the only filter and validates the template before approving', async () => {
   const client = clientFor(inquiry('approved'), (url, headers) => {
     assert.equal(url.pathname, '/api/v1/inquiries');
-    assert.deepEqual([...url.searchParams.keys()], ['filter[note]']);
-    assert.equal(url.searchParams.get('filter[note]'), note);
+    assert.deepEqual([...url.searchParams.keys()], ['filter[reference-id]']);
+    assert.equal(url.searchParams.get('filter[reference-id]'), referenceId);
     assert.equal(headers.authorization, 'Bearer ' + apiKey);
   });
-  assert.deepEqual(await client.poll(note, templateId), { found: true, status: 'completed', outcome: 'verified' });
+  assert.deepEqual(await client.poll(referenceId, templateId), { found: true, status: 'completed', outcome: 'verified' });
 });
 
 test('maps non-terminal and negative Inquiry decisions conservatively', async () => {
@@ -52,7 +52,7 @@ test('zero matching inquiries remains processing while duplicates and pagination
   await assert.rejects(clientFor({ ...inquiry('approved'), links: { prev: null, next: '/api/v1/inquiries?page[after]=inq_next' } }).poll(note, templateId));
 });
 
-test('mismatched note, wrong template and unknown status never verify', async () => {
+test('mismatched Reference ID, wrong template and unknown status never verify', async () => {
   await assert.rejects(clientFor(inquiry('approved', 'X'.repeat(43))).poll(note, templateId));
   await assert.rejects(clientFor(inquiry('approved', note, 'itmpl_WrongTemplate')).poll(note, templateId));
   await assert.rejects(clientFor(inquiry('new_future_status')).poll(note, templateId));
