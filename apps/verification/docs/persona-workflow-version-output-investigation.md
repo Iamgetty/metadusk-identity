@@ -33,24 +33,26 @@ Sources:
 
 
 
-### Pollable Inquiry decision: documented non-Transaction candidate
+### Pollable Inquiry decision: native resource is viable, correlation remains unproven
 
-The Persona API exposes a native Inquiry resource with machine-readable statuses including `created`, `pending`, `completed`, `needs_review`, `approved`, `declined`, `expired`, and `failed`. The Retrieve Inquiry and List Inquiries APIs expose this resource; the List Inquiries endpoint supports filters for `reference-id`, `account-id`, `inquiry-template-id`, and `status`.
+Persona's native Inquiry resource exposes machine-readable statuses including `created`, `pending`, `completed`, `needs_review`, `approved`, `declined`, `expired`, and `failed`. List Inquiries supports filters for `reference-id`, `account-id`, `inquiry-template-id`, and `status`. This is a promising non-Transaction polling source.
 
-Persona documents the following Workflow building blocks:
-- **Find or Create Account** can use an identifier assembled from workflow data, including values supplied to the Workflow.
-- **Create Inquiry** creates an Inquiry from a selected template and can attach it to an Account.
+Persona documents two relevant Workflow actions:
+- **Find or Create Account** resolves or creates an Account using an identifier assembled from Workflow data. Persona explicitly recommends a stable identifier that uniquely represents the user in the integrator's system. Accounts are intended to consolidate that user's inquiries and verification history.
+- **Create Inquiry** creates an Inquiry from a selected template and can optionally attach it to an Account. The documented Workflow-step configuration describes template selection and optional Account attachment; it does not document a per-attempt Inquiry reference ID or note input.
 
-Together these establish a plausible poll-only, non-Transaction correlation design:
-1. MTS generates a cryptographically random, per-verification-attempt reference token. It contains no PII and is distinct across attempts.
-2. The API-triggered Workflow receives that token as an input.
-3. A Find or Create Account step uses the token as the Account Reference ID; a Create Inquiry step attaches the new Inquiry to that Account.
-4. MTS polls Persona's List Inquiries API using `filter[reference-id]` (and the configured Inquiry Template ID) or `filter[account-id]`, then validates exactly one matching Inquiry before mapping its status.
-5. MTS retains the existing encrypted tenant-bound verification handle; no Persona Transaction, callback, HTTPS Request action, or webhook is involved.
+The earlier per-attempt Account proposal is technically plausible but should **not** be the default design. It conflicts with Persona's documented recommendation to use a stable user-level Account Reference ID and would fragment a user's Persona history into separate Accounts for each attempt.
 
-**Important qualification still required:** this is a documented composition of separate API/Workflow capabilities, not yet a proven behavior of the user's configured Workflow Version. The Workflow builder must demonstrably bind the API-trigger input into Find or Create Account, attach that exact Account in Create Inquiry, and create exactly one Inquiry for the attempt. The use of a per-attempt Reference ID also creates a separate Persona Account per attempt; confirm that this data model is acceptable for the Persona organization and its retention/reconciliation needs. If not, a supported unique per-attempt identifier/filter is needed without conflating multiple inquiries for one user.
+The API-level Create Inquiry schema does expose a legacy `reference-id` request attribute (deprecated in favor of `meta.auto-create-account-reference-id`), while List Inquiries still documents `filter[reference-id]`. However, the public Workflow Create Inquiry action guide does not establish that this per-Inquiry field can be set from Workflow trigger data. The API schema alone does not prove that the Workflow action supports it.
 
-The Inquiry schema marks the response attribute `reference-id` as deprecated in favor of `meta.auto-create-account-reference-id`, but the current List Inquiries API still documents `filter[reference-id]` and the Accounts List API documents `filter[reference-id]`. The implementation must follow the current API version's query contract and verify actual sandbox behavior; do not rely on a deprecated response attribute as the only correlation proof.
+Current candidate evaluation:
+1. **Preferred if Persona Workflow supports it:** use the stable user-level Account Reference ID, attach each Inquiry to that Account, and set a distinct per-attempt Inquiry reference or another documented, filterable attempt key. Poll by that unique key plus the template ID and require exactly one match.
+2. **Not yet qualified:** use the stable Account ID plus template filter. This can return multiple Inquiries for the same user, so it cannot safely identify the current attempt when retries or concurrent attempts exist. Do not select the newest record as a substitute for exact correlation.
+3. **Fallback only with explicit architecture approval:** use a per-attempt Account Reference ID if Persona confirms the account model and the business accepts fragmented Account histories. Do not silently adopt this workaround.
+
+A unique note is not currently a proven answer: List Inquiries documents the `note` filter as exclusive (it must be the only filter), and the documented Workflow Create Inquiry step guide does not establish that it can set a note from trigger input. Tags are not documented as List Inquiries filters. Do not rely on either without confirming the actual API/Workflow behavior.
+
+**Required proof:** inspect the exact configured Workflow Version and its action configuration to establish whether it can carry a stable user Account identifier and a distinct attempt correlation value into the created Inquiry. Then run a synthetic sandbox test covering repeated attempts for one Account, concurrent attempts, pagination, delayed Inquiry creation, duplicates, and exact-one-match enforcement. If the action cannot set a supported unique attempt key, this polling design remains unqualified and the route must stay fail-closed.
 
 Official references:
 - https://docs.withpersona.com/2026-09-29/api-reference/inquiries/list-all-inquiries
@@ -59,6 +61,8 @@ Official references:
 - https://docs.withpersona.com/2026-09-29/reference-ids
 - https://help.withpersona.com/articles/66GC6EDZ4qysMQLD77WPIQ/
 - https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/
+- https://help.withpersona.com/articles/6Iz6sufWpRG5uVSEwoOPJT/
+
 
 
 ### Required next qualification
