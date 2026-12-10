@@ -85,7 +85,7 @@ export function normalizeProviderAdapterRegistry(
         submitAsync: (request: CreateVerificationRequest, context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<string | void> => adapter.submitAsync!(request, context, signal),
       } : {}),
       ...(typeof candidate.pollAsync === 'function' ? {
-        pollAsync: (providerRunId: string, signal?: AbortSignal) => adapter.pollAsync!(providerRunId, signal),
+        pollAsync: (providerRunId: string, signal?: AbortSignal, correlationToken?: string) => adapter.pollAsync!(providerRunId, signal, correlationToken),
       } : {}),
     }));
   }
