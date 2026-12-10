@@ -1,0 +1,172 @@
+name: MTS Persona synthetic Workflow qualification
+
+# One controlled Sandbox-only qualification run. The path filter prevents this
+# test from rerunning on ordinary application commits.
+on:
+  push:
+    branches:
+      - feat/persona-eight-country-api-contract
+    paths:
+      - .github/workflows/mts-persona-workflow-synthetic-qualification.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mts-persona-synthetic-qualification
+  cancel-in-progress: false
+
+jobs:
+  synthetic-workflow-to-inquiry:
+    name: Trigger Workflow and verify synthetic Inquiry correlation
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PERSONA_SANDBOX_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
+      PERSONA_SANDBOX_TEMPLATE_ID: ${{ secrets.persona_sandbox_template_id }}
+      PERSONA_WORKFLOW_ID: wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd
+      PERSONA_WORKFLOW_VERSION_ID: wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7
+      PERSONA_API_VERSION: "2026-09-29"
+    steps:
+      - name: Validate protected Sandbox configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${PERSONA_SANDBOX_API_KEY:-}" =~ ^persona_sandbox_[A-Za-z0-9._~-]{8,}$ ]] || {
+            echo "::error::Persona Sandbox API key is missing or has an unexpected format."
+            exit 1
+          }
+          [[ "${PERSONA_SANDBOX_TEMPLATE_ID:-}" =~ ^itmpl_[A-Za-z0-9]+$ ]] || {
+            echo "::error::Persona Sandbox Inquiry Template ID is missing or has an unexpected format."
+            exit 1
+          }
+          echo "Protected Sandbox credentials and template identifier are present."
+
+      - name: Trigger exactly one synthetic Workflow Run
+        id: trigger
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No names, birthdates, documents, images, or customer records are sent.
+          # The reference is unique to this GitHub run and is the only trigger field.
+          reference_id="$(python3 - <<'PY'
+          import hashlib, os
+          seed = f"metadusk-persona-synthetic:{os.environ['GITHUB_RUN_ID']}:{os.environ['GITHUB_RUN_ATTEMPT']}"
+          print(hashlib.sha256(seed.encode()).hexdigest())
+          PY
+          )"
+          printf '%s' "$reference_id" > "$RUNNER_TEMP/persona-reference-id"
+
+          payload="$(jq -n --arg reference "$reference_id" '{
+            data: { attributes: { fields: { mts_account_reference: $reference } } }
+          }')"
+          response="$RUNNER_TEMP/persona-workflow-run.json"
+          http_status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+            --request POST \
+            --header "Authorization: Bearer $PERSONA_SANDBOX_API_KEY" \
+            --header "Persona-Version: $PERSONA_API_VERSION" \
+            --header 'Content-Type: application/json' \
+            --header "Idempotency-Key: mts-synthetic-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --data "$payload" \
+            "https://api.withpersona.com/api/v1/workflows/$PERSONA_WORKFLOW_ID/trigger")"
+
+          if [[ "$http_status" != "200" ]]; then
+            echo "::error::Persona Workflow trigger returned HTTP $http_status. Response body is withheld."
+            exit 1
+          fi
+
+          workflow_run_id="$(jq -er '.data.id | select(startswith("wfr_"))' "$response")"
+          returned_workflow="$(jq -r '.data.relationships.workflow.data.id // empty' "$response")"
+          returned_version="$(jq -r '.data.relationships["workflow-version"].data.id // empty' "$response")"
+          if [[ "$returned_workflow" != "$PERSONA_WORKFLOW_ID" || "$returned_version" != "$PERSONA_WORKFLOW_VERSION_ID" ]]; then
+            echo "::error::Persona accepted the trigger but returned a different Workflow or Workflow Version."
+            exit 1
+          fi
+
+          echo "workflow_run_id=$workflow_run_id" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Synthetic Persona Sandbox qualification"
+            echo ""
+            echo "- Workflow trigger: accepted"
+            echo "- Exact Workflow Version: confirmed"
+            echo "- Workflow Run ID: `$workflow_run_id`"
+            echo "- Trigger fields: synthetic Account Reference only"
+            echo "- Identity/customer data: none sent"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Poll List Inquiries for the exact synthetic Account Reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          reference_id="$(cat "$RUNNER_TEMP/persona-reference-id")"
+          response="$RUNNER_TEMP/persona-inquiries.json"
+          matched=0
+
+          for attempt in $(seq 1 36); do
+            http_status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+              --get \
+              --header "Authorization: Bearer $PERSONA_SANDBOX_API_KEY" \
+              --header "Persona-Version: $PERSONA_API_VERSION" \
+              --data-urlencode "filter[reference-id]=$reference_id" \
+              --data-urlencode 'page[size]=10' \
+              "https://api.withpersona.com/api/v1/inquiries")"
+
+            if [[ "$http_status" != "200" ]]; then
+              echo "::error::Persona List Inquiries returned HTTP $http_status. Response body is withheld."
+              exit 1
+            fi
+
+            count="$(jq -er '.data | length' "$response")"
+            if [[ "$count" -gt 1 ]]; then
+              echo "::error::More than one Inquiry matched the synthetic Account Reference; refusing ambiguous correlation."
+              exit 1
+            fi
+            if [[ "$count" -eq 1 ]]; then
+              matched=1
+              break
+            fi
+            sleep 5
+          done
+
+          if [[ "$matched" -ne 1 ]]; then
+            echo "::error::No Inquiry appeared for the synthetic Account Reference within the polling window."
+            exit 1
+          fi
+
+          # Validate exact reference, configured template, and a readable status.
+          jq -e --arg reference "$reference_id" --arg template "$PERSONA_SANDBOX_TEMPLATE_ID" '
+            (.data | length) == 1
+            and .links.next == null
+            and .data[0].type == "inquiry"
+            and .data[0].attributes["reference-id"] == $reference
+            and (
+              .data[0].relationships["inquiry-template"].data.id == $template
+              or .data[0].relationships.template.data.id == $template
+            )
+            and (.data[0].attributes.status | type == "string" and length > 0)
+          ' "$response" >/dev/null || {
+            echo "::error::Inquiry was found but reference, template, uniqueness, pagination, or status validation failed."
+            exit 1
+          }
+
+          inquiry_id="$(jq -r '.data[0].id' "$response")"
+          inquiry_status="$(jq -r '.data[0].attributes.status' "$response")"
+          {
+            echo "### Inquiry correlation"
+            echo ""
+            echo "- Inquiry found: yes"
+            echo "- Inquiry ID: `$inquiry_id`"
+            echo "- Account Reference match: exact"
+            echo "- Inquiry Template match: exact"
+            echo "- Unique result / no next page: confirmed"
+            echo "- Persona Inquiry status: `$inquiry_status`"
+            echo "- Decision: not inferred from Workflow Run completion"
+            echo ""
+            echo "This qualification used no real customer data and did not approve or decline the Inquiry."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary correlation material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/persona-reference-id" "$RUNNER_TEMP/persona-workflow-run.json" "$RUNNER_TEMP/persona-inquiries.json"
