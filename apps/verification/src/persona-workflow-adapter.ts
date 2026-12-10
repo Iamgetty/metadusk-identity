@@ -27,12 +27,14 @@ export interface PersonaWorkflowCountryFieldMapping {
   identifierType?: string;
 }
 
-export type PersonaWorkflowSubmitter = (input: PersonaWorkflowRunInput, signal?: AbortSignal) => Promise<void>;
+export type PersonaWorkflowSubmitter = (input: PersonaWorkflowRunInput, signal?: AbortSignal) => Promise<string>;
+export type PersonaWorkflowPoller = (workflowRunId: string, signal?: AbortSignal) => Promise<{ status: 'processing' | 'completed'; outcome?: 'not_verified' }>;
 export interface PersonaWorkflowAdapterOptions {
   countryMapping: PersonaWorkflowCountryFieldMapping;
   productIds: readonly string[];
   assuranceLevels: readonly string[];
   submitWorkflow: PersonaWorkflowSubmitter;
+  pollWorkflow: PersonaWorkflowPoller;
   status?: 'enabled' | 'disabled';
   adapterKey?: string;
 }
@@ -166,7 +168,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
       !Array.isArray(options.assuranceLevels) || options.assuranceLevels.length < 1 || options.assuranceLevels.length > 16 ||
       options.assuranceLevels.some(value => typeof value !== 'string' || !ASSURANCE.test(value)) ||
       new Set(options.assuranceLevels).size !== options.assuranceLevels.length ||
-      typeof options.submitWorkflow !== 'function' ||
+      typeof options.submitWorkflow !== 'function' || typeof options.pollWorkflow !== 'function' ||
       (options.adapterKey !== undefined && (typeof options.adapterKey !== 'string' || !ADAPTER_KEY.test(options.adapterKey))) ||
       (options.status !== undefined && options.status !== 'enabled' && options.status !== 'disabled')) {
     throw new TypeError('The internal Persona Workflow adapter configuration is invalid.');
@@ -211,7 +213,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
       });
       const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, stateToken, mapping);
       try {
-        await options.submitWorkflow(workflowInput, signal);
+        return await options.submitWorkflow(workflowInput, signal);
       } finally {
         clearSensitiveMemory(workflowInput);
       }
