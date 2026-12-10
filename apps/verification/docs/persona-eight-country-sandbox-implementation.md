@@ -20,7 +20,7 @@ Official references:
 
 1. The consuming Metadusk product presents its own consent, identity, document and progress screens.
 2. Metadusk Identity validates the request, consent, country and evidence before any provider request.
-3. MTS derives a unique opaque Inquiry-note correlation token from the internal verification-attempt ID and supplies it in the configured Workflow trigger input. It does not contain customer data or callback credentials.
+3. MTS derives a stable tenant-scoped Account Reference ID from the tenant and subject reference, plus a unique opaque Inquiry-note token from the internal verification-attempt ID. Both are supplied in distinct configured Workflow trigger inputs. It does not contain customer data or callback credentials.
 4. The service maps profile attributes and evidence to the exact input names in the published Persona Workflow Version schema.
 5. Before submission, the server reads the Workflow's published sandbox versions and confirms there is a live `trigger-api` version whose required input names match the configured mapping. It then calls Persona's API-trigger endpoint with the Workflow ID and mapped fields. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
 6. Persona executes the published Workflow. MTS receives the `wfr_...` run ID and returns a separate AES-256-GCM encrypted verification ID containing the tenant ID, adapter key, run ID and expiry. The token is opaque to the customer and requires the same tenant's authenticated bearer token to poll.
