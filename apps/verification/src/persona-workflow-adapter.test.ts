@@ -9,31 +9,37 @@ import {
 const profile: IdentityProfile = { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' };
 const evidence: VerificationEvidence[] = [{
   type: 'government_id_front', mediaType: 'image/jpeg', data: Buffer.from('synthetic-id-front').toString('base64'),
-}];
+}, ...(['government_id_back','selfie_center','selfie_left','selfie_right'] as const).map(type => ({ type, mediaType: 'image/jpeg' as const, data: Buffer.from('synthetic-' + type).toString('base64') }))];
 const mapping: PersonaWorkflowCountryFieldMapping = {
   countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', workflowVersionId: 'wfv_SyntheticVersion123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', accountReferenceField: 'mts_account_reference',
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName','familyName','dateOfBirth'],
-  evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
-  requiredEvidence: ['government_id_front'],
+  evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
+  requiredEvidence: ['government_id_front','government_id_back','selfie_center','selfie_left','selfie_right'],
 };
 
 test('maps profile fields and document bytes into API-trigger Workflow fields', () => {
-  const input = buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping);
+  const input = buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'NIN');
   assert.equal(input.workflowId, mapping.workflowId);
   assert.equal(input.accountReferenceId, 'B'.repeat(43));
   assert.equal(input.fields.mts_account_reference, 'B'.repeat(43));
   assert.deepEqual({ ...input.fields }, {
     name_first: 'Ada', name_last: 'Okafor', birthdate: '1990-04-12',
-    id_front_photo: { filename: 'government-id-front.jpg', data: evidence[0]!.data },
+    front_photo: { filename: 'government-id-front.jpg', data: evidence[0]!.data },
+    back_photo: { filename: 'government-id-back.jpg', data: evidence[1]!.data },
+    center_photo: { filename: 'selfie-center.jpg', data: evidence[2]!.data },
+    left_photo: { filename: 'selfie-left.jpg', data: evidence[3]!.data },
+    right_photo: { filename: 'selfie-right.jpg', data: evidence[4]!.data },
+    country_code: 'NG', selected_id_class: 'NIN',
     mts_callback_state: createHash('sha256').update('metadusk-persona-no-callback-state-v1\0').update('B'.repeat(43)).digest('hex'),
     mts_account_reference: 'B'.repeat(43),
   });
 });
 
 test('rejects missing required documents, unmapped evidence and malformed country mappings', () => {
-  assert.throws(() => buildPersonaWorkflowInput(profile, [], 'B'.repeat(43), mapping));
-  assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'B'.repeat(43), mapping));
+  assert.throws(() => buildPersonaWorkflowInput(profile, [], 'B'.repeat(43), mapping, 'NIN'));
+  assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'DRIVERS_LICENSE'));
+  assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'B'.repeat(43), mapping, 'NIN'));
   assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), {
     ...mapping, workflowId: 'txntp_NotAWorkflow',
   }));
@@ -49,7 +55,7 @@ test('Persona Workflow adapter is disabled by default and supports government-ID
     kind: 'government_id', countryCode: 'NG',
     subject: { reference: 'subject-1', type: 'individual' },
     consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
-    identityProfile: profile, evidence,
+    identityProfile: profile, selectedIdClass: 'NIN', evidence,
   });
 });
 
