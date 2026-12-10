@@ -47,7 +47,7 @@ test('maps only the seven product-owner-confirmed Persona template fields withou
     fields: {},
     required: [],
   };
-  const input = buildPersonaWorkflowInput({}, evidence, 'B'.repeat(43), confirmedMapping, 'National ID');
+  const input = buildPersonaWorkflowInput({} as IdentityProfile, evidence, 'B'.repeat(43), confirmedMapping, 'National ID');
   assert.deepEqual(Object.keys(input.fields).sort(), [
     'back_photo', 'center_photo', 'country_code', 'front_photo', 'left_photo',
     'mts_account_reference', 'mts_callback_state', 'right_photo', 'selected_id_class',
