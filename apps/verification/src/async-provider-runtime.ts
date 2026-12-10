@@ -227,19 +227,39 @@ export function loadPersonaInquiryAdaptersFromEnv(
     const item = exactRecord(raw,
       ['countryCode','inquiryTemplateId','fields','required','identifierType','productIds','assuranceLevels'],
       'Persona Inquiry country configuration');
+    const attributes = ['givenName','middleName','familyName','dateOfBirth','addressLine1',
+      'addressLine2','addressCity','addressRegion','addressPostalCode','addressCountryCode','identifierValue'] as const;
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) ||
-        item.inquiryTemplateId !== inquiryTemplateId || seen.has(item.countryCode) || !Array.isArray(item.productIds) ||
-        !Array.isArray(item.assuranceLevels) || !Array.isArray(item.required)) {
+        item.inquiryTemplateId !== inquiryTemplateId || seen.has(item.countryCode) ||
+        !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
+        !Array.isArray(item.required) || !item.fields || typeof item.fields !== 'object' ||
+        Array.isArray(item.fields) ||
+        (item.identifierType !== undefined && (typeof item.identifierType !== 'string' ||
+          !/^[A-Z][A-Z0-9_-]{1,31}$/.test(item.identifierType)))) {
+      throw new Error('Persona Inquiry country configuration is invalid.');
+    }
+    const rawFields = item.fields as Record<string, unknown>;
+    const fields: Partial<Record<(typeof attributes)[number], string>> = {};
+    for (const [attribute, providerField] of Object.entries(rawFields)) {
+      if (!(attributes as readonly string[]).includes(attribute) ||
+          typeof providerField !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(providerField)) {
+        throw new Error('Persona Inquiry country configuration is invalid.');
+      }
+      fields[attribute as (typeof attributes)[number]] = providerField;
+    }
+    if (item.required.some(value => typeof value !== 'string' ||
+        !(attributes as readonly string[]).includes(value)) ||
+        (Object.prototype.hasOwnProperty.call(fields, 'identifierValue') !== (item.identifierType !== undefined))) {
       throw new Error('Persona Inquiry country configuration is invalid.');
     }
     seen.add(item.countryCode);
-    const mapping = {
-      countryCode: item.countryCode,
-      inquiryTemplateId: item.inquiryTemplateId,
-      fields: item.fields,
-      required: item.required,
-      ...(item.identifierType !== undefined ? { identifierType: item.identifierType } : {}),
-    } as PersonaInquiryCountryFieldMapping;
+    const mapping: PersonaInquiryCountryFieldMapping = {
+      countryCode: item.countryCode as PersonaInquiryCountryFieldMapping['countryCode'],
+      inquiryTemplateId,
+      fields,
+      required: item.required as PersonaInquiryCountryFieldMapping['required'],
+      ...(typeof item.identifierType === 'string' ? { identifierType: item.identifierType } : {}),
+    };
     const adapter = createPersonaInquiryAdapter({
       countryMapping: mapping,
       productIds: item.productIds as string[],
