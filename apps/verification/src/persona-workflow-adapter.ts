@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createPersonaInquiryAttemptNote } from './persona-verification-id.js';
 import type {
   CreateVerificationRequest, IdentityProfile, VerificationEvidence,
   VerificationEvidenceType, VerificationKind,
@@ -27,7 +27,7 @@ export interface PersonaWorkflowCountryFieldMapping {
 }
 
 export type PersonaWorkflowSubmitter = (input: PersonaWorkflowRunInput, signal?: AbortSignal) => Promise<string>;
-export type PersonaWorkflowPoller = (workflowRunId: string, signal?: AbortSignal) => Promise<{ status: 'processing' | 'completed'; outcome?: 'not_verified' }>;
+export type PersonaWorkflowPoller = (workflowRunId: string, inquiryNote: string, signal?: AbortSignal) => Promise<{ status: 'processing' | 'completed'; outcome?: 'verified' | 'not_verified' }>;
 export interface PersonaWorkflowAdapterOptions {
   countryMapping: PersonaWorkflowCountryFieldMapping;
   productIds: readonly string[];
@@ -197,10 +197,10 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
     async verify(_request: CreateVerificationRequest, _context: ProviderVerificationContext): Promise<ProviderAdapterCheckResult> {
       throw new Error('Persona Workflow verification requires asynchronous submission.');
     },
-    async submitAsync(request: CreateVerificationRequest, _context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<string> {
+    async submitAsync(request: CreateVerificationRequest, context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<string> {
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
-      const opaqueReference = randomBytes(32).toString('base64url');
+      const opaqueReference = createPersonaInquiryAttemptNote(context.correlationId);
       const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, opaqueReference, mapping);
       try {
         return await options.submitWorkflow(workflowInput, signal);
