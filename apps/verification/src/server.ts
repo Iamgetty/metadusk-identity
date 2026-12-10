@@ -866,7 +866,7 @@ export function loadConfiguredVerificationRuntime(
     : personaWebhookConfigPath
       ? loadPersonaWebhookConfiguration(personaWebhookConfigPath)
       : undefined;
-  if (personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
+  if (personaInquiryAdapters.length > 0 && personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
     throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
   }
   if (personaAdapters.length > 0 && !callbackKey) {
@@ -916,7 +916,7 @@ export function loadConfiguredVerificationRuntime(
           mtsCallbackBaseUrl: tenantCallbackRuntime.mtsCallbackBaseUrl,
           allowedMtsCallbackHosts: tenantCallbackRuntime.allowedMtsCallbackHosts,
         } : {}),
-        ...(personaWebhookConfiguration ? { personaWebhookSecrets: personaWebhookConfiguration.secrets } : {}),
+        ...(personaWebhookConfiguration && tenantCallbackRuntime ? { personaWebhookSecrets: personaWebhookConfiguration.secrets } : {}),
       }
     : undefined;
   return {
