@@ -93,7 +93,7 @@ jobs:
             -H "Authorization: Bearer ${PERSONA_SANDBOX_API_KEY}" \
             -H "Persona-Version: 2026-09-29" \
             -H "Key-Inflection: kebab" \
-            "https://api.withpersona.com/api/v1/transactions?include=transaction-type")"
+            "https://api.withpersona.com/api/v1/transactions")"
           printf '%s' "${transaction_response}" | python3 -c '
           import json, sys
           try:
