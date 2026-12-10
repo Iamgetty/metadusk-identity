@@ -550,18 +550,3 @@ export async function relayPersonaInquiryUpdate(
     state.callbackUrl = '';
   }
 }
-
-
-export interface PersonaWorkflowCallbackPayload {
-  outcome: 'pending' | 'approved' | 'rejected' | 'review_required' | 'inconclusive';
-  checks?: ReadonlyArray<{
-    type: 'document' | 'liveness' | 'face_match' | 'selfie_registration' | 'manual_review';
-    status: 'passed' | 'failed' | 'pending' | 'inconclusive';
-  }>;
-}
-
-/**
- * Accepts the final result posted by a Persona Workflow "Make HTTPS Request"
- * action. The expiring encrypted callback token is supplied as a bearer token;
- * no transaction, inquiry, or durable correlation store is required.
- */
