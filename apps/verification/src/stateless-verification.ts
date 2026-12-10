@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateVerificationRequest, VerificationResult } from './contracts.js';
 import { CoverageUnavailableError, resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
-import { AsyncCallbackUnavailableError, executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
+import { AsyncCallbackUnavailableError, ProviderExecutionError, executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
 import type { ProviderAdapter, ProviderAsyncSubmissionContext } from './provider-adapter.js';
 import { validateCreateVerificationRequest, VerificationRequestValidationError } from './request-validation.js';
 import { aggregateNativeOutcome, executeNativeVerificationPipeline, type NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertEngineQualificationScope, assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
+import { createPersonaVerificationId } from './persona-verification-id.js';
 
 export interface StatelessVerificationOptions {
   /** Must come from a separately validated, trusted authorization context. */
@@ -141,12 +142,21 @@ export async function executeStatelessVerification(
     if (adapter.submitAsync) {
       if (!request.correlationId) throw new VerificationRequestValidationError();
       if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
-      await executeAsyncProviderSubmission(adapter, request, {
+      const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
         ...providerContext,
         callback: { ...options.asyncCallback, correlationId: request.correlationId },
       }, undefined, options.signal);
+      if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
+        throw new ProviderExecutionError();
+      }
+      const opaqueVerificationId = createPersonaVerificationId(options.asyncCallback.stateEncryptionKey, {
+        tenantId,
+        adapterKey: adapter.key,
+        workflowRunId: providerRunId,
+        expiresAt: options.asyncCallback.expiresAt,
+      }, createdAt.getTime());
       return {
-        id: verificationId,
+        id: opaqueVerificationId,
         status: 'accepted',
         countryCode: request.countryCode,
         policyVersion: providerContext.policyVersion,
