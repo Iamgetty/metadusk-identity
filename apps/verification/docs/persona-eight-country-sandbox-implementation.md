@@ -20,14 +20,14 @@ Official references:
 
 1. The consuming Metadusk product presents its own consent, identity, document and progress screens.
 2. Metadusk Identity validates the request, consent, country and evidence before any provider request.
-3. The service creates a short-lived encrypted callback-state token containing the tenant's approved callback destination and correlation ID.
-4. The service maps profile attributes and evidence to the exact input names in the published Persona Workflow Version schema. The encrypted callback token is added to the configured correlation field.
+3. MTS creates a random opaque correlation reference for the Persona Workflow input. It does not contain customer data or callback credentials.
+4. The service maps profile attributes and evidence to the exact input names in the published Persona Workflow Version schema.
 5. Before submission, the server reads the Workflow's published sandbox versions and confirms there is a live `trigger-api` version whose required input names match the configured mapping. It then calls Persona's API-trigger endpoint with the Workflow ID and mapped fields. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
-6. Persona executes the published Workflow. Its configured verification steps determine the provider-side outcome.
-7. A final Persona Workflow **Make HTTPS Request** action posts the mapped outcome and check statuses to `POST /internal/persona/workflow-callback`. It supplies the encrypted callback token as a Bearer token in the Authorization header.
-8. Metadusk Identity validates the callback token and result schema, normalizes the result to `verification.updated`, and signs the event for the tenant callback.
+6. Persona executes the published Workflow. MTS receives the `wfr_...` run ID and returns a separate AES-256-GCM encrypted verification ID containing the tenant ID, adapter key, run ID and expiry. The token is opaque to the customer and requires the same tenant's authenticated bearer token to poll.
+7. The customer polls `GET /v1/verifications/{verification-id}`. MTS decrypts and validates the token in memory, checks tenant ownership and expiry, then calls Persona `GET /api/v1/workflow-runs/{id}`. No run ID or tenant state is stored in a database, cache or file.
+8. MTS returns `processing` while Persona reports `in_progress`. A completed Workflow Run is not itself an identity decision. If the retrieved resource has no recognized decision, MTS returns `completed` with `not_verified`.
 
-Persona's `workflow-run.completed` webhook is not sufficient by itself to correlate the run to a customer request: the documented Workflow Run resource contains its run ID, status and relationships, but not the trigger input fields. The configured Make HTTPS Request action is therefore the result-delivery step for this stateless design. Do not treat a Workflow Run being created or completed as proof of approval.
+The documented Persona Retrieve Workflow Run resource exposes lifecycle attributes such as `status` and `completed-at`; it does not document a verification decision field. Therefore this adapter deliberately never infers approval from `completed`. A verified outcome requires a separately documented, machine-readable decision source before this route can return `verified`.
 
 ## Workflow action callback contract
 
@@ -69,7 +69,7 @@ Implemented on PR #188:
 - Document evidence support using Persona's documented JSON file-value shape (`filename` plus base64 `data`), with bounded size, base64 validation, safe filenames, and buffer clearing.
 - Country-mapped Workflow adapter for identity profile fields and required evidence; it remains disabled by default.
 - Protected Workflow configuration loader using `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE`; routes are composed into the authenticated async provider registry but forced disabled.
-- A provider-neutral Workflow result callback endpoint authenticated by the short-lived encrypted callback token, plus tests for callback normalization and tenant relay.
+- Persona Workflow Run retrieval through `GET /api/v1/workflow-runs/{id}` and customer polling through `GET /v1/verifications/{verification-id}`; the verification ID is AES-256-GCM encrypted, expiring and tenant-bound. Missing decisions map to `not_verified`.
 - Existing Inquiry and Transaction clients/adapters remain disabled legacy/test paths and are not the chosen integration path.
 
 ## Protected Workflow configuration
@@ -96,9 +96,9 @@ The AWS API and webhook secret loading remains server-side. The existing Inquiry
 ## Current release gates
 
 - Confirm the actual sandbox Workflow ID and published trigger input schema in Persona; configure the protected country mapping with those exact values.
-- Ensure the published Workflow includes the required verification steps and a final Make HTTPS Request action that posts the outcome to the MTS callback endpoint using the encrypted callback token.
-- Run a synthetic end-to-end sandbox test with synthetic evidence only: Metadusk request → API-triggered Workflow Run → configured verification steps → Make HTTPS Request callback → provider-neutral tenant callback.
-- Confirm the final callback maps every relevant workflow outcome and check status without treating a missing/unknown result as approval.
+- Confirm which documented Persona API resource exposes the final verification decision. The current Retrieve Workflow Run contract exposes lifecycle status only; until a decision field or supported result resource is confirmed, completed runs remain `not_verified`.
+- Run a synthetic end-to-end sandbox test with synthetic evidence only: Metadusk request → API-triggered Workflow Run → configured verification steps → encrypted verification ID → authenticated MTS poll → Persona Workflow Run retrieval.
+- Verify tenant mismatch, expiry, malformed/tampered IDs, provider errors, in-progress runs and completed runs with missing decisions all fail closed.
 - Keep all country adapters disabled until country-specific coverage, legal, privacy, security and operational qualification is complete.
 
 No live customer data, real document uploads, production activation, merge, or deployment is authorized by this PR. PR #188 remains draft and unmerged.
