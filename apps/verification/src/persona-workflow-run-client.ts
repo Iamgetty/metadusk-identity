@@ -4,7 +4,7 @@ import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-h
 
 const API_ORIGIN = 'https://api.withpersona.com';
 const API_VERSION = '2026-09-29';
-const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
