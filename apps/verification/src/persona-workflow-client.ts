@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { clearSensitiveMemory } from './sensitive-memory.js';
 import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-https-resolver-transport.js';
 
-const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const API_VERSION = '2026-09-29';
 
@@ -14,7 +15,8 @@ export interface PersonaWorkflowClientOptions {
   timeoutMs?: number;
 }
 
-export type PersonaWorkflowField = string | number | boolean;
+export interface PersonaWorkflowFile { readonly filename: string; readonly data: string; }
+export type PersonaWorkflowField = string | number | boolean | PersonaWorkflowFile;
 export interface PersonaWorkflowInput {
   /** Stable, opaque MTS correlation value; used only to derive idempotency. */
   referenceId: string;
