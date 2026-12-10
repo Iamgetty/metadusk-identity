@@ -248,7 +248,7 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
     workflowVersionId: 'wfv_SyntheticVersion123',
     accountReferenceField: 'mts_account_reference',
     accountReferenceId: 'B'.repeat(43),
-    fields: { mts_account_reference: 'B'.repeat(43), name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
+    fields: { mts_account_reference: 'B'.repeat(43), mts_callback_state: 'a'.repeat(64), name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
   };
   const versions = [{
     id: 'wfv_SyntheticVersion123',
@@ -273,6 +273,15 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
   }, versions));
   assert.throws(() => assertPersonaWorkflowTriggerFields({
     ...input, fields: { ...input.fields, mts_account_reference: 'different-reference' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_callback_state: undefined as never },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_callback_state: 'not-a-hash' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, accountReferenceField: 'other_reference',
   }, versions));
   assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
     ...versions[0]!, inputs: [],
