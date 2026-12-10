@@ -249,7 +249,7 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
     workflowVersionId: 'wfv_SyntheticVersion123',
     referenceId: 'A'.repeat(96),
     correlationField: 'mts_callback_state',
-    fields: { name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
+    fields: { mts_account_reference: 'B'.repeat(43), name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
   };
   const versions = [{
     id: 'wfv_SyntheticVersion123',
@@ -260,6 +260,7 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
       { name: 'name_first', type: 'string', required: true },
       { name: 'id_front_photo', type: 'file', required: true },
       { name: 'mts_callback_state', type: 'string', required: true },
+      { name: 'mts_account_reference', type: 'string', required: true },
     ],
     outputs: [],
   }];
