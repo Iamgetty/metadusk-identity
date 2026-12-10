@@ -119,6 +119,7 @@ export function buildPersonaWorkflowInput(
       evidenceEntries.length < 1 || evidenceEntries.some(([key, field]) =>
         !EVIDENCE_TYPES.includes(key) || !FIELD.test(field)) ||
       new Set([...allFields.map(([, field]) => field), mapping.accountReferenceField, mapping.countryCodeField, mapping.idClassField]).size !== allFields.length + 3 ||
+      [...allFields.map(([, field]) => field), mapping.accountReferenceField, mapping.countryCodeField, mapping.idClassField].includes('mts_callback_state') ||
       mapping.required.some(key => !Object.prototype.hasOwnProperty.call(mapping.fields, key)) ||
       mapping.requiredEvidence.some(key => !Object.prototype.hasOwnProperty.call(mapping.evidenceFields, key))) {
     throw new Error('The configured Persona Workflow fields are unavailable.');
