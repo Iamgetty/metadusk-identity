@@ -401,8 +401,16 @@ export function loadPersonaWorkflowAdaptersFromEnv(
         assertPersonaWorkflowTriggerFields(input, versions);
         return (await client.trigger(input, signal)).workflowRunId;
       },
-      pollWorkflow: (_workflowRunId, inquiryNote, signal) =>
-        inquiryPollClient.poll(inquiryNote, mapping.inquiryTemplateId, signal),
+      pollWorkflow: async (workflowRunId, inquiryNote, signal) => {
+        const inquiry = await inquiryPollClient.poll(inquiryNote, mapping.inquiryTemplateId, signal);
+        if (inquiry.found) return {
+          status: inquiry.status,
+          ...(inquiry.status === 'completed' ? { outcome: inquiry.outcome ?? 'not_verified' as const } : {}),
+        };
+        // If the workflow itself ended without creating the correlated Inquiry,
+        // stop waiting and fail closed. A pending Inquiry remains processing.
+        return client.retrieve(workflowRunId, signal);
+      },
     }));
   }
   return Object.freeze(adapters);
