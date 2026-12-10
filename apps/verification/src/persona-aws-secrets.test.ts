@@ -42,21 +42,26 @@ test('supports the explicit two-secret webhook rotation envelope', async () => {
   assert.deepEqual(secrets.webhookSecrets, [webhookSecret, previousSecret]);
 });
 
-test('fails closed when either AWS secret is unavailable', async () => {
-  await assert.rejects(
-    loadPersonaAwsSecretsWithReader(async id => {
-      if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
-      if (id === PERSONA_WEBHOOK_SECRET_ID) return JSON.stringify({ PERSONA_WEBHOOK_SECRET: webhookSecret });
-      if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId });
-      if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId });
-      throw new Error('sensitive AWS error content');
-    }),
-    error => error instanceof Error &&
-      error.message === 'Persona production secrets are unavailable or invalid.' &&
-      !error.message.includes('sensitive'),
-  );
+test('fails closed when any of the four AWS secrets is unavailable', async () => {
+  for (const missingId of [
+    PERSONA_API_SECRET_ID, PERSONA_WEBHOOK_SECRET_ID,
+    PERSONA_TEMPLATE_SECRET_ID, PERSONA_INQUIRY_SECRET_ID,
+  ]) {
+    await assert.rejects(
+      loadPersonaAwsSecretsWithReader(async id => {
+        if (id === missingId) throw new Error('sensitive AWS error content');
+        if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
+        if (id === PERSONA_WEBHOOK_SECRET_ID) return JSON.stringify({ PERSONA_WEBHOOK_SECRET: webhookSecret });
+        if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId });
+        if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId });
+        throw new Error('unexpected secret identifier');
+      }),
+      error => error instanceof Error &&
+        error.message === 'Persona production secrets are unavailable or invalid.' &&
+        !error.message.includes('sensitive'),
+    );
+  }
 });
-
 test('rejects raw, malformed, or non-sandbox API credentials without leaking them', async () => {
   for (const apiValue of [
     apiKey,
