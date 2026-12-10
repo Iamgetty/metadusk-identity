@@ -975,6 +975,15 @@ test('Persona Workflow remains invisible in Metadusk customer API submission and
     assert.deepEqual(Object.keys(polledBody.verification).sort(), ['id', 'status']);
     assert.equal(polledBody.verification.status, 'processing');
 
+    // Submission plus 59 polls consume the same per-tenant request budget.
+    for (let attempt = 0; attempt < 58; attempt += 1) {
+      const repeated = await fetch(`${base}/v1/verifications/${encodeURIComponent(submittedBody.verification.id)}`, { headers });
+      assert.equal(repeated.status, 200);
+    }
+    const rateLimited = await fetch(`${base}/v1/verifications/${encodeURIComponent(submittedBody.verification.id)}`, { headers });
+    assert.equal(rateLimited.status, 429);
+    assert.equal((await rateLimited.json()).error.code, 'rate_limit_exceeded');
+
     const publicPayload = JSON.stringify({ submittedBody, polledBody });
     for (const internalValue of [
       'Persona', 'persona', 'wfl_SyntheticWorkflow123', 'wfv_SyntheticVersion123',
