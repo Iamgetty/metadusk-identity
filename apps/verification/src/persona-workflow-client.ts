@@ -49,11 +49,22 @@ function validateInput(input: PersonaWorkflowInput): void {
     throw new TypeError('Persona Workflow input is invalid.');
   }
   const entries = Object.entries(input.fields);
-  if (entries.length < 1 || entries.length > 64 || entries.some(([key, value]) =>
-    !/^[a-z][a-z0-9-]{0,63}$/.test(key) ||
-    !(['string', 'number', 'boolean'].includes(typeof value)) ||
-    (typeof value === 'string' && (value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value))) ||
-    (typeof value === 'number' && !Number.isFinite(value)))) {
+  if (entries.length < 1 || entries.length > 64 || entries.some(([key, value]) => {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(key)) return true;
+    if (typeof value === 'string') return value.length > 2048 || /[\\u0000-\\u001f\\u007f]/.test(value);
+    if (typeof value === 'number') return !Number.isFinite(value);
+    if (typeof value === 'boolean') return false;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
+    const file = value as Record<string, unknown>;
+    if (Object.keys(file).length !== 2 || typeof file.filename !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(file.filename) ||
+        typeof file.data !== 'string' ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.data)) return true;
+    const decoded = Buffer.from(file.data, 'base64');
+    const valid = decoded.length > 0 && decoded.length <= MAX_FILE_BYTES && decoded.toString('base64') === file.data;
+    decoded.fill(0);
+    return !valid;
+  })) {
     throw new TypeError('Persona Workflow input is invalid.');
   }
 }
@@ -108,7 +119,7 @@ async function readCreatedWorkflowRun(response: Response): Promise<PersonaWorkfl
   }
 }
 
-/** Server-only API-triggered Workflow client. It never creates an Inquiry or Transaction directly. */
+/** Server-only API-triggered Workflow client; supports Persona file values for custom-UI evidence. */
 export function createPersonaWorkflowClient(options: PersonaWorkflowClientOptions) {
   validateOptions(options);
   const endpoint = new URL(`https://api.withpersona.com/api/v1/workflows/${options.workflowId}/trigger`);
