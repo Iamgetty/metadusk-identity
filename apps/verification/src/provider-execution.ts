@@ -198,9 +198,9 @@ export async function executeProviderCheck(
 
 
 /**
- * Submit an asynchronous provider job without exposing upstream job identifiers.
- * The callback target and signing secret are resolved from trusted tenant runtime
- * configuration; the customer request contributes only its opaque correlation ID.
+ * Submit an asynchronous provider job. Provider run identifiers remain internal;
+ * the caller receives only an encrypted tenant-bound verification ID. Callback
+ * material is optional and is used only by adapters that still deliver webhooks.
  */
 export async function executeAsyncProviderSubmission(
   adapter: ProviderAdapter,
