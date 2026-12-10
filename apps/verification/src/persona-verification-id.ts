@@ -19,7 +19,7 @@ export function createPersonaAttemptAccountReferenceId(
     .update(tenantId)
     .update('\0')
     .update(subjectReference)
-    .update('\\0')
+    .update('\0')
     .update(verificationId)
     .digest('base64url');
 }
