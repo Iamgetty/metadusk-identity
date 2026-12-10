@@ -15,7 +15,7 @@ const mapping: PersonaWorkflowCountryFieldMapping = {
   evidenceFields: { government_id_front: 'id_front_photo' },
   requiredEvidence: ['government_id_front'],
 };
-const request = {
+function makeRequest() { return {
   kind: 'government_id' as const,
   countryCode: 'NG',
   subject: { type: 'individual' as const, reference: 'synthetic-subject-001' },
@@ -26,7 +26,7 @@ const request = {
     mediaType: 'image/png' as const,
     data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
   }],
-};
+}; }
 const registry = {
   version: 'persona-test-v1',
   entries: [{
@@ -64,7 +64,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
   const result = await executeStatelessVerification({
     tenantId: 'tenant-persona-test',
     productId: 'kyc',
-    request,
+    request: makeRequest(),
     registry,
     adapters: [adapter],
     asyncVerificationIdEncryption: { stateEncryptionKey: key, expiresAt: now.getTime() + 60 * 60 * 1000 },
