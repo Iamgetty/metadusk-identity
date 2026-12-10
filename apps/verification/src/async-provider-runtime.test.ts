@@ -268,10 +268,13 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
   assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
     ...versions[0]!, live: false,
   }]));
-  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
-    ...versions[0]!, inputs: versions[0]!.inputs.filter(field => field.name !== 'id_front_photo'),
-  }]));
   assert.throws(() => assertPersonaWorkflowTriggerFields({
-    ...input, fields: { ...input.fields, unknown_input: 'value' },
+    ...input, fields: undefined as never,
   }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_account_reference: 'different-reference' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: [],
+  }]));
 });
