@@ -10,7 +10,7 @@ const evidence: VerificationEvidence[] = [{
   type: 'government_id_front', mediaType: 'image/jpeg', data: Buffer.from('synthetic-id-front').toString('base64'),
 }];
 const mapping: PersonaWorkflowCountryFieldMapping = {
-  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', correlationField: 'mts_callback_state',
+  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', workflowVersionId: 'wfv_SyntheticVersion123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', correlationField: 'mts_callback_state',
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName','familyName','dateOfBirth'],
   evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
