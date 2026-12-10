@@ -550,7 +550,7 @@ async function route(
       request.once('aborted', abortOnRequest);
       response.once('close', abortOnResponseClose);
       try {
-        const result = await adapter.pollAsync(state.workflowRunId, controller.signal, state.inquiryNote);
+        const result = await adapter.pollAsync(state.workflowRunId, controller.signal, state.inquiryReferenceId);
         const verification = {
           id: personaVerificationMatch[1]!,
           status: result.status,
