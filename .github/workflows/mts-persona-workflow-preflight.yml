@@ -7,6 +7,10 @@ on:
         description: "Persona Workflow ID (wfl_...) — not a Workflow Version ID"
         required: true
         type: string
+      workflow_version_id:
+        description: "Exact Persona Workflow Version ID to verify (wfv_...)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,23 +21,29 @@ concurrency:
 
 jobs:
   preflight:
-    name: Inspect published Persona Workflow version (read-only)
+    name: Inspect Persona Workflow version (read-only)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Validate input
         env:
           WORKFLOW_ID: ${{ inputs.workflow_id }}
+          WORKFLOW_VERSION_ID: ${{ inputs.workflow_version_id }}
         run: |
           if [[ ! "$WORKFLOW_ID" =~ ^wfl_[A-Za-z0-9]+$ ]]; then
-            echo "::error::workflow_id must be a Persona Workflow ID beginning with wfl_ (do not provide wfv_)."
+            echo "::error::workflow_id must be a Persona Workflow ID beginning with wfl_."
+            exit 1
+          fi
+          if [[ ! "$WORKFLOW_VERSION_ID" =~ ^wfv_[A-Za-z0-9]+$ ]]; then
+            echo "::error::workflow_version_id must be a Persona Workflow Version ID beginning with wfv_."
             exit 1
           fi
 
-      - name: Retrieve Workflow Versions
+      - name: Retrieve and diagnose Workflow Versions
         env:
           PERSONA_SANDBOX_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
           WORKFLOW_ID: ${{ inputs.workflow_id }}
+          WORKFLOW_VERSION_ID: ${{ inputs.workflow_version_id }}
         run: |
           set -euo pipefail
           if [[ -z "${PERSONA_SANDBOX_API_KEY:-}" ]]; then
@@ -42,49 +52,81 @@ jobs:
           fi
 
           response="$(mktemp)"
-          trap 'rm -f "$response"' EXIT
+          versions="$(mktemp)"
+          trap 'rm -f "$response" "$versions"' EXIT
           status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
             --get 'https://api.withpersona.com/api/v1/workflow-versions' \
             --data-urlencode "filter[workflow-id]=$WORKFLOW_ID" \
+            --data-urlencode 'page[size]=100' \
             --header "Authorization: Bearer $PERSONA_SANDBOX_API_KEY" \
             --header 'Persona-Version: 2023-01-05' \
             --header 'Accept: application/json')"
 
           if [[ "$status" != "200" ]]; then
-            echo "::error::Persona API returned HTTP $status."
-            cat "$response"
+            echo "::error::Persona API returned HTTP $status. Response body is withheld from logs; inspect the Persona request in the sandbox dashboard."
             exit 1
           fi
 
-          jq -e --arg workflow_id "$WORKFLOW_ID" '
-            (.data // []) as $versions
-            | [$versions[]?
+          if ! jq -e '(.data | type) == "array"' "$response" >/dev/null; then
+            echo "::error::Persona returned HTTP 200 but the response did not contain a JSON:API data array."
+            exit 1
+          fi
+
+          jq --arg workflow_id "$WORKFLOW_ID" '
+            [.data[]?
               | select(.type == "workflow-version")
-              | select(.relationships.workflow.data.id == $workflow_id)
-              | select(.attributes.status == "published")
-              | select(.attributes.live == true)
-              | select(.attributes["trigger-type"] == "trigger-api")]
-            | if length == 0 then
-                error("No published, live, trigger-api Workflow Version was found for this Workflow ID.")
-              else . end
-          ' "$response" > matching-versions.json
+              | select(.relationships.workflow.data.id == $workflow_id)]
+          ' "$response" > "$versions"
 
           {
-            echo "## Persona Workflow preflight"
-            echo "Workflow ID: `$WORKFLOW_ID`"
+            echo "## Persona Workflow preflight diagnostics"
             echo ""
+            echo "- Workflow ID: `$WORKFLOW_ID`"
+            echo "- Requested Workflow Version ID: `$WORKFLOW_VERSION_ID`"
+            echo ""
+            echo "### Versions returned for this Workflow"
             jq -r '
-              .[] |
-              "### Workflow Version: " + .id,
-              "- Status: " + (.attributes.status // "unknown"),
-              "- Live: " + ((.attributes.live // false) | tostring),
-              "- Trigger type: " + (.attributes["trigger-type"] // "unknown"),
+              if length == 0 then
+                "- No Workflow Version resources were returned for this Workflow ID."
+              else
+                .[] |
+                "- `" + (.id // "missing-id") + "`: status=`" + (.attributes.status // "unknown") +
+                "`, live=`" + ((.attributes.live // false) | tostring) +
+                "`, trigger-type=`" + (.attributes["trigger-type"] // "unknown") + "`"
+              end
+            ' "$versions"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if ! jq -e --arg version_id "$WORKFLOW_VERSION_ID" '
+            [.[] | select(.id == $version_id)] as $target
+            | if ($target | length) == 0 then
+                error("The requested Workflow Version ID was not returned for this Workflow ID.")
+              elif $target[0].attributes.status != "published" then
+                error("The requested Workflow Version is not published.")
+              elif $target[0].attributes.live != true then
+                error("The requested Workflow Version is not live.")
+              elif $target[0].attributes["trigger-type"] != "trigger-api" then
+                error("The requested Workflow Version trigger-type is not trigger-api.")
+              else $target end
+          ' "$versions" > "$response"; then
+            echo "::error::The requested Persona Workflow Version did not pass preflight. See the step summary for the returned version metadata."
+            exit 1
+          fi
+
+          {
+            echo "### Requested version input/output fields"
+            jq -r '
+              .[0] |
+              "- Verified Workflow Version: `" + .id + "`",
+              "- Status: `" + .attributes.status + "`",
+              "- Live: `" + (.attributes.live | tostring) + "`",
+              "- Trigger type: `" + .attributes["trigger-type"] + "`",
               "- Inputs:",
-              ((.attributes["input-fields"] // []) | if length == 0 then "- none reported" else map("  - " + (.name // "unnamed") + " (type: " + (.type // "unknown") + ", required: " + ((.required // false) | tostring) + ")") | .[] end),
+              ((.attributes["input-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed") + " (type: " + (.type // "unknown") + ", required: " + ((.required // false) | tostring) + ")") | .[] end),
               "- Outputs:",
-              ((.attributes["output-fields"] // []) | if length == 0 then "- none reported" else map("  - " + (.name // "unnamed")) | .[] end),
-              ""
-            ' matching-versions.json
+              ((.attributes["output-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed")) | .[] end)
+            ' "$response"
           } >> "$GITHUB_STEP_SUMMARY"
 
           echo "Preflight passed. This workflow reads Workflow Version metadata only; it does not create a Workflow Run or Transaction."
