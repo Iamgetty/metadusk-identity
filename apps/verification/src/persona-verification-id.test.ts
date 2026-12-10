@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersonaVerificationId, readPersonaVerificationId } from './persona-verification-id.js';
+import { createPersonaAccountReferenceId, createPersonaInquiryAttemptNote, createPersonaVerificationId, readPersonaVerificationId } from './persona-verification-id.js';
 
 const key = Buffer.alloc(32, 7);
 const state = {
@@ -32,4 +32,16 @@ test('rejects cross-tenant, expired, tampered and malformed verification IDs', (
 test('rejects verification IDs with excessive expiry or invalid tenant scope', () => {
   assert.throws(() => createPersonaVerificationId(key, { ...state, expiresAt: 1_000_000 + 25 * 60 * 60 * 1000 }, 1_000_000));
   assert.throws(() => createPersonaVerificationId(key, { ...state, tenantId: 'bad tenant' }, 1_000_000));
+});
+
+
+test('derives a stable tenant-scoped Account reference and distinct per-attempt Inquiry notes', () => {
+  const accountA = createPersonaAccountReferenceId('tenant-a', 'subject-123');
+  assert.equal(accountA, createPersonaAccountReferenceId('tenant-a', 'subject-123'));
+  assert.notEqual(accountA, createPersonaAccountReferenceId('tenant-b', 'subject-123'));
+  assert.match(accountA, /^[A-Za-z0-9_-]{43}$/);
+  const noteA = createPersonaInquiryAttemptNote('verification-attempt-a');
+  const noteB = createPersonaInquiryAttemptNote('verification-attempt-b');
+  assert.notEqual(noteA, noteB);
+  assert.match(noteA, /^[A-Za-z0-9_-]{43}$/);
 });
