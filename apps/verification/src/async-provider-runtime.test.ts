@@ -290,6 +290,7 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
       countries: [{
         countryCode: 'NG',
         workflowId: 'wfl_SyntheticWorkflow123',
+        inquiryTemplateId: 'itmpl_SyntheticTemplate123',
         correlationField: 'mts_callback_state',
         fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
         required: ['givenName','familyName','dateOfBirth'],
