@@ -6,11 +6,6 @@ import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
 import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
-import { loadPersonaSandboxConfiguration } from './persona-sandbox-configuration.js';
-import { createPersonaTransactionClient } from './persona-transaction-client.js';
-import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
-import { createPersonaInquiryAdapter, type PersonaInquiryCountryFieldMapping } from './persona-inquiry-adapter.js';
-import { createPersonaInquiryClient } from './persona-inquiry-client.js';
 import { createPersonaInquiryPollClient } from './persona-inquiry-poll-client.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
 import { createPersonaWorkflowRunClient, type PersonaWorkflowRunInput } from './persona-workflow-run-client.js';
@@ -188,51 +183,6 @@ export function loadAsyncProviderRuntimeFromEnv(
     mtsCallbackBaseUrl: callback.baseUrl,
     allowedMtsCallbackHosts: callback.allowedHosts,
   });
-}
-
-
-/**
- * Constructs eight country-isolated Persona adapter instances. Operators may
- * supply either the full owner-protected country configuration file or a
- * protected shared Transaction Type ID plus an in-memory sandbox API key.
- * The defaults path always composes disabled routes; the full file path can
- * activate only after all eight countries pass the qualification gate. No
- * provider request is made during configuration loading. Sandbox only.
- */
-/**
- * Persona's former Transaction-based adapter is deliberately no longer
- * composed into the runtime. The supported integration is API-created
- * Inquiries plus signed Inquiry webhooks. Until the protected Inquiry Template
- * configuration and template-specific field mappings are installed, the
- * provider registry stays empty and fails closed.
- *
- * Legacy Transaction configuration is rejected rather than silently creating
- * Transactions through the retired integration path.
- */
-export function loadPersonaDatabaseAdaptersFromEnv(
-  env: NodeJS.ProcessEnv,
-  apiKeyOverride?: string,
-): readonly RuntimeProviderAdapter[] {
-  if (env.METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID !== undefined) {
-    throw new Error('Unstructured Persona Transaction configuration is not supported; use the protected eight-country configuration file.');
-  }
-  const path = env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE;
-  if (path === undefined) return Object.freeze([]);
-  const configuration = loadPersonaSandboxConfiguration(path, apiKeyOverride);
-  const client = createPersonaTransactionClient({
-    environment: configuration.environment,
-    apiKey: configuration.apiKey,
-  });
-  return Object.freeze(configuration.countries.map(({ mapping }) =>
-    createPersonaDatabaseAdapter({
-      countryMapping: mapping,
-      productIds: ['kyc'],
-      assuranceLevels: ['standard'],
-      adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
-      status: configuration.enabled ? 'enabled' : 'disabled',
-      submitTransaction: (input, signal) => client.submit(input, signal),
-    }),
-  ));
 }
 
 
