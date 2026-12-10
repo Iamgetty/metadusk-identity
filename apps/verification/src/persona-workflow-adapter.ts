@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type {
   CreateVerificationRequest, IdentityProfile, VerificationEvidence,
   VerificationEvidenceType, VerificationKind,
@@ -197,7 +198,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
     async verify(_request: CreateVerificationRequest, _context: ProviderVerificationContext): Promise<ProviderAdapterCheckResult> {
       throw new Error('Persona Workflow verification requires asynchronous submission.');
     },
-    async submitAsync(request: CreateVerificationRequest, context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<void> {
+    async submitAsync(request: CreateVerificationRequest, _context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<string> {
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
       const opaqueReference = randomBytes(32).toString('base64url');
@@ -207,6 +208,9 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
       } finally {
         clearSensitiveMemory(workflowInput);
       }
+    },
+    async pollAsync(providerRunId: string, signal?: AbortSignal) {
+      return options.pollWorkflow(providerRunId, signal);
     },
   };
   return Object.freeze(adapter);
