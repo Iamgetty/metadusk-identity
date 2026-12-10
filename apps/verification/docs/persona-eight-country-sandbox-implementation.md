@@ -95,3 +95,15 @@ The Persona API key remains server-side in AWS Secrets Manager. Inquiry Template
 - Keep all country adapters disabled until country-specific coverage, legal, privacy, security and operational qualification is complete.
 
 No live customer data, real document uploads, production activation, merge, or deployment is authorized by this PR. PR #188 remains draft and unmerged.
+
+## Stateless verification-ID key configuration
+
+Persona Workflow submission and polling use a dedicated encryption key, independent of customer callback delivery:
+
+- Set `METADUSK_VERIFICATION_ID_KEY_FILE` to an absolute path containing canonical base64 for a 32-byte AES-256 key (44 bytes including the newline-free base64 representation).
+- The key file must be a regular file owned by the service process user with mode `0400` or `0600`; symlinks are rejected.
+- The key is loaded in memory and used only to encrypt/decrypt the opaque, tenant-bound verification ID. Polling does not require a callback relay, customer callback URL, callback host allowlist, or tenant callback registry.
+- For compatibility during migration, if the dedicated variable is absent, the runtime falls back to `METADUSK_CALLBACK_STATE_KEY_FILE`. New deployments should configure the dedicated variable and reserve the legacy variable for callback-state encryption only.
+- Persona Inquiry webhooks and other callback-based adapters continue to use `METADUSK_CALLBACK_STATE_KEY_FILE` and their own callback-delivery configuration.
+
+The Workflow adapter remains disabled until its sandbox configuration and qualification gates are explicitly satisfied.
