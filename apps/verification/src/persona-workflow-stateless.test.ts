@@ -85,7 +85,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
   assert.equal(state.adapterKey, 'persona-workflow-ng');
   assert.equal(state.workflowRunId, 'wfr_SyntheticRun123');
   assert.equal(state.inquiryNote, submittedReferenceId);
-  assert.deepEqual(await adapter.pollAsync?.(state.workflowRunId), { status: 'processing' });
+  assert.deepEqual(await adapter.pollAsync?.(state.workflowRunId, undefined, state.inquiryNote), { status: 'processing' });
   assert.throws(() => readPersonaVerificationId(key, result.id, 'another-tenant', now.getTime() + 1));
 });
 
