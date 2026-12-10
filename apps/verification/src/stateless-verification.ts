@@ -142,22 +142,35 @@ export async function executeStatelessVerification(
     };
 
     if (adapter.submitAsync) {
-      if (!options.asyncVerificationIdEncryption) throw new AsyncCallbackUnavailableError();
-      const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
-        ...providerContext,
-        ...(options.asyncCallback ? { callback: { ...options.asyncCallback, correlationId: request.correlationId ?? verificationId } } : {}),
-      }, undefined, options.signal);
-      if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
-        throw new ProviderExecutionError();
+      if (adapter.pollAsync) {
+        if (!options.asyncVerificationIdEncryption) throw new AsyncCallbackUnavailableError();
+        const providerRunId = await executeAsyncProviderSubmission(adapter, request, providerContext, undefined, options.signal);
+        if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
+          throw new ProviderExecutionError();
+        }
+        const opaqueVerificationId = createPersonaVerificationId(options.asyncVerificationIdEncryption.stateEncryptionKey, {
+          tenantId,
+          adapterKey: adapter.key,
+          workflowRunId: providerRunId,
+          expiresAt: options.asyncVerificationIdEncryption.expiresAt,
+        }, createdAt.getTime());
+        return {
+          id: opaqueVerificationId,
+          status: 'accepted',
+          countryCode: request.countryCode,
+          policyVersion: providerContext.policyVersion,
+          createdAt: createdAt.toISOString(),
+          updatedAt: createdAt.toISOString(),
+          checks: [],
+        };
       }
-      const opaqueVerificationId = createPersonaVerificationId(options.asyncVerificationIdEncryption.stateEncryptionKey, {
-        tenantId,
-        adapterKey: adapter.key,
-        workflowRunId: providerRunId,
-        expiresAt: options.asyncVerificationIdEncryption.expiresAt,
-      }, createdAt.getTime());
+      if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
+      await executeAsyncProviderSubmission(adapter, request, {
+        ...providerContext,
+        callback: { ...options.asyncCallback, correlationId: request.correlationId ?? verificationId },
+      }, undefined, options.signal);
       return {
-        id: opaqueVerificationId,
+        id: verificationId,
         status: 'accepted',
         countryCode: request.countryCode,
         policyVersion: providerContext.policyVersion,
