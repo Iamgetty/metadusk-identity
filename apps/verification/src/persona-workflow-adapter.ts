@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createPersonaAttemptAccountReferenceId } from './persona-verification-id.js';
 import type {
   CreateVerificationRequest, IdentityProfile, VerificationEvidence,
@@ -137,6 +138,11 @@ export function buildPersonaWorkflowInput(
   if (profile.address && (!mapping.fields.addressCountryCode || profile.address.countryCode !== mapping.countryCode)) {
     throw new Error('The configured Persona Workflow fields are unavailable.');
   }
+  // Required by the published trigger schema; opaque and inert, with no callback delivery.
+  fields.mts_callback_state = createHash('sha256')
+    .update('metadusk-persona-no-callback-state-v1\0')
+    .update(accountReferenceId)
+    .digest('hex');
   fields[mapping.accountReferenceField] = accountReferenceId;
   for (const item of evidence) {
     const field = mapping.evidenceFields[item.type as VerificationEvidenceType]!;
