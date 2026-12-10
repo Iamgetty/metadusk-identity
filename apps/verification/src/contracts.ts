@@ -34,6 +34,9 @@ export type VerificationEvidenceType =
   | 'government_id_front'
   | 'government_id_back'
   | 'selfie'
+  | 'selfie_center'
+  | 'selfie_left'
+  | 'selfie_right'
   | 'business_registration';
 
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
@@ -99,6 +102,8 @@ export interface CreateVerificationRequest {
   kind: VerificationKind;
   /** Customer-generated opaque reference used only for asynchronous callback correlation. */
   correlationId?: string;
+  /** Exact country-specific government ID class selected by the user; validated against provider configuration. */
+  selectedIdClass?: string;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
