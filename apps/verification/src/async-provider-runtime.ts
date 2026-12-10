@@ -207,10 +207,13 @@ export function loadPersonaDatabaseAdaptersFromEnv(
 export function loadPersonaInquiryAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
   apiKey?: string,
+  inquiryTemplateId?: string,
 ): readonly RuntimeProviderAdapter[] {
   const path = env.METADUSK_PERSONA_INQUIRY_CONFIG_FILE;
   if (path === undefined) return Object.freeze([]);
-  if (!apiKey) throw new Error('Persona Inquiry configuration requires the protected sandbox API credential.');
+  if (!apiKey || !inquiryTemplateId || !/^itmpl_[A-Za-z0-9]+$/.test(inquiryTemplateId)) {
+    throw new Error('Persona Inquiry configuration requires the protected sandbox API credential and Inquiry Template ID.');
+  }
   const root = exactRecord(readProtectedJsonFile(path, 'Persona Inquiry configuration'),
     ['environment', 'enabled', 'countries'], 'Persona Inquiry configuration');
   if (root.environment !== 'sandbox' || root.enabled !== false ||
@@ -225,7 +228,7 @@ export function loadPersonaInquiryAdaptersFromEnv(
       ['countryCode','inquiryTemplateId','fields','required','identifierType','productIds','assuranceLevels'],
       'Persona Inquiry country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) ||
-        seen.has(item.countryCode) || !Array.isArray(item.productIds) ||
+        item.inquiryTemplateId !== inquiryTemplateId || seen.has(item.countryCode) || !Array.isArray(item.productIds) ||
         !Array.isArray(item.assuranceLevels) || !Array.isArray(item.required)) {
       throw new Error('Persona Inquiry country configuration is invalid.');
     }
