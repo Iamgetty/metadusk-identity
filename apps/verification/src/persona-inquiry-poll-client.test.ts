@@ -36,18 +36,18 @@ test('polls with exact note as the only filter and validates the template before
     assert.equal(url.searchParams.get('filter[note]'), note);
     assert.equal(headers.authorization, 'Bearer ' + apiKey);
   });
-  assert.deepEqual(await client.poll(note, templateId), { status: 'completed', outcome: 'verified' });
+  assert.deepEqual(await client.poll(note, templateId), { found: true, status: 'completed', outcome: 'verified' });
 });
 
 test('maps non-terminal and negative Inquiry decisions conservatively', async () => {
-  assert.deepEqual(await clientFor(inquiry('pending')).poll(note, templateId), { status: 'processing' });
+  assert.deepEqual(await clientFor(inquiry('pending')).poll(note, templateId), { found: true, status: 'processing' });
   assert.deepEqual(await clientFor(inquiry('needs_review')).poll(note, templateId), { status: 'processing' });
-  assert.deepEqual(await clientFor(inquiry('declined')).poll(note, templateId), { status: 'completed', outcome: 'not_verified' });
+  assert.deepEqual(await clientFor(inquiry('declined')).poll(note, templateId), { found: true, status: 'completed', outcome: 'not_verified' });
   assert.deepEqual(await clientFor(inquiry('completed')).poll(note, templateId), { status: 'completed', outcome: 'not_verified' });
 });
 
 test('zero matching inquiries remains processing while duplicates and pagination fail closed', async () => {
-  assert.deepEqual(await clientFor({ data: [], links: { prev: null, next: null } }).poll(note, templateId), { status: 'processing' });
+  assert.deepEqual(await clientFor({ data: [], links: { prev: null, next: null } }).poll(note, templateId), { found: false, status: 'processing' });
   await assert.rejects(clientFor({ data: [inquiry('approved').data[0], inquiry('approved').data[0]], links: { prev: null, next: null } }).poll(note, templateId));
   await assert.rejects(clientFor({ ...inquiry('approved'), links: { prev: null, next: '/api/v1/inquiries?page[after]=inq_next' } }).poll(note, templateId));
 });
