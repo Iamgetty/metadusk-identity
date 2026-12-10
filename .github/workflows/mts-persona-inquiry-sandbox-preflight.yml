@@ -4,6 +4,9 @@ name: MTS Persona Inquiry sandbox preflight
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/persona-eight-country-api-contract
 
 permissions:
   contents: read
