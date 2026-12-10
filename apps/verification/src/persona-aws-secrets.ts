@@ -4,15 +4,13 @@ import { fromInstanceMetadata } from '@smithy/credential-provider-imds';
 export const PERSONA_AWS_REGION = 'eu-north-1';
 export const PERSONA_API_SECRET_ID = 'metadusk/production/persona/api';
 export const PERSONA_TEMPLATE_SECRET_ID = 'metadusk/production/persona/templateid';
-export const PERSONA_INQUIRY_SECRET_ID = 'metadusk/production/persona/inquiryid';
 
 export interface PersonaAwsSecrets {
   readonly apiKey: string;
   readonly inquiryTemplateId: string;
-  readonly existingInquiryId: string;
 }
 
-function readPersonaIdentifierSecret(secretValue: string, key: 'PERSONA_SANDBOX_TEMPLATE_ID' | 'PERSONA_SANDBOX_INQUIRY_ID',
+function readPersonaIdentifierSecret(secretValue: string, key: 'PERSONA_SANDBOX_TEMPLATE_ID',
   pattern: RegExp): string {
   if (typeof secretValue !== 'string' || secretValue.length < 2 || secretValue.length > 64 * 1024) {
     throw new Error('Persona identifier secret is invalid.');
@@ -58,15 +56,13 @@ export async function loadPersonaAwsSecretsWithReader(
   readSecretString: PersonaSecretStringReader,
 ): Promise<PersonaAwsSecrets> {
   try {
-    const [apiValue, templateValue, inquiryValue] = await Promise.all([
+    const [apiValue, templateValue] = await Promise.all([
       readSecretString(PERSONA_API_SECRET_ID),
       readSecretString(PERSONA_TEMPLATE_SECRET_ID),
-      readSecretString(PERSONA_INQUIRY_SECRET_ID),
     ]);
     const apiKey = readApiKeySecret(apiValue);
     const inquiryTemplateId = readPersonaIdentifierSecret(templateValue, 'PERSONA_SANDBOX_TEMPLATE_ID', /^itmpl_[A-Za-z0-9]+$/);
-    const existingInquiryId = readPersonaIdentifierSecret(inquiryValue, 'PERSONA_SANDBOX_INQUIRY_ID', /^inq_[A-Za-z0-9]+$/);
-    return Object.freeze({ apiKey, inquiryTemplateId, existingInquiryId });
+    return Object.freeze({ apiKey, inquiryTemplateId });
   } catch {
     throw new Error('Persona production secrets are unavailable or invalid.');
   }
