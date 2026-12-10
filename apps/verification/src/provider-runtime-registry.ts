@@ -84,7 +84,10 @@ export function normalizeProviderAdapterRegistry(
       ...(typeof candidate.submitAsync === 'function' ? {
         submitAsync: (request: CreateVerificationRequest, context: ProviderVerificationContext & { callback: import('./provider-adapter.js').ProviderAsyncSubmissionContext['callback'] }, signal?: AbortSignal): Promise<string | void> => adapter.submitAsync!(request, context, signal),
       } : {}),
-      ...(typeof candidate.pollAsync === 'function' ? {\n        pollAsync: (providerRunId: string, signal?: AbortSignal) => adapter.pollAsync!(providerRunId, signal),\n      } : {}),\n    }));
+      ...(typeof candidate.pollAsync === 'function' ? {
+        pollAsync: (providerRunId: string, signal?: AbortSignal) => adapter.pollAsync!(providerRunId, signal),
+      } : {}),
+    }));
   }
 
   return Object.freeze(normalized);
