@@ -208,16 +208,16 @@ export async function executeAsyncProviderSubmission(
   context: ProviderAsyncSubmissionContext,
   timeoutMs = 60_000,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string | void> {
   assertAdapterSupports(adapter, request.countryCode, request.kind);
   if (typeof adapter.submitAsync !== 'function') throw new ProviderExecutionError();
 
   try {
-    await runWithTimeout(async (operationSignal) => {
+    return await runWithTimeout(async (operationSignal) => {
       if (operationSignal.aborted) throw new OperationAbortedError();
       await adapter.validateEvidence(request, operationSignal);
       if (operationSignal.aborted) throw new OperationAbortedError();
-      await adapter.submitAsync!(request, context, operationSignal);
+      return await adapter.submitAsync!(request, context, operationSignal);
     }, timeoutMs, undefined, signal);
   } catch (error) {
     if (error instanceof OperationAbortedError || error instanceof ProviderEvidenceValidationError) throw error;
