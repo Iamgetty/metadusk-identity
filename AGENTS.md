@@ -23,12 +23,13 @@ Before making any change in this repository, read these canonical records in thi
 
 ## Pull request consolidation
 
-- PR #141 is the single draft consolidation PR for the DII/MTS workstream: https://github.com/Iamgetty/metadusk-identity/pull/141
-- Keep the original PRs open until #141 has completed independent review and is merged.
+- PR #141 completed the original DII/MTS consolidation and merged to `main` on 2026-12-07 (merge commit `5cdceb7b36d0ef583d8b5f5d9df504f1229d120a`). It is no longer draft or open.
+- Follow-up capability work must be integrated by reviewed capability through focused PRs. The post-consolidation `integration/dii-mts-unified-pr` branch is not automatically safe to merge wholesale into `main`; re-check its divergence and reconcile main-only changes first.
+- Keep source PRs open until the relevant consolidation has been accepted and merged. Do not close source PRs without checking the current consolidation state and preserving provenance.
 - Read the consolidation ledger before proposing to reopen, recreate or repeat work from an existing PR.
 - Preserve source PR numbers, exact source head SHAs, review comments, inline threads, test results and the reason for every integration or exclusion.
 - Do not merge stale feature branches wholesale. Integrate by reviewed capability.
-- Do not close original PRs, merge #141, bypass branch protection or deploy without explicit owner approval.
+- Do not close source PRs before the relevant consolidation is accepted and merged; after that, close only when superseded and provenance is recorded. PR #141 is already merged; do not attempt to merge it again. Preserve branch protection and require explicit owner approval for deployments.
 
 ## Operational restrictions
 
