@@ -65,6 +65,6 @@ test('Persona Workflow adapter exposes status polling without enabling submissio
     identityProfile: profile, evidence,
   } as never, {
     tenantId: 'tenant-123', verificationId: 'v', policyVersion: 'p', requestedAt: new Date().toISOString(),
-    callback: { correlationId: 'c', stateEncryptionKey: Buffer.alloc(32), expiresAt: Date.now() + 1000 },
+    correlationId: 'c', stateEncryptionKey: Buffer.alloc(32), expiresAt: Date.now() + 1000,
   }), /unavailable/);
 });
