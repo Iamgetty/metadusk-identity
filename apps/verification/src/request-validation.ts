@@ -85,7 +85,7 @@ function validEvidence(value: unknown): value is VerificationEvidence {
       typeof value.type !== 'string' || !EVIDENCE_TYPES.has(value.type) ||
       typeof value.mediaType !== 'string' || !MEDIA_TYPES.has(value.mediaType) ||
       typeof value.data !== 'string') return false;
-  if (value.type === 'selfie' && value.mediaType === 'application/pdf') return false;
+  if ((value.type === 'selfie' || value.type === 'selfie_center' || value.type === 'selfie_left' || value.type === 'selfie_right') && value.mediaType === 'application/pdf') return false;
   if (!hasDeclaredFileSignature(value.data, value.mediaType)) return false;
   return true;
 }
