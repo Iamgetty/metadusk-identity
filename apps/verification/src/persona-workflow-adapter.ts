@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { randomBytes } from 'node:crypto';
 import type {
   CreateVerificationRequest, IdentityProfile, VerificationEvidence,
   VerificationEvidenceType, VerificationKind,
