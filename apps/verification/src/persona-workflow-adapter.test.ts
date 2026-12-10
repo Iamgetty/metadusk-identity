@@ -76,7 +76,7 @@ test('Persona Workflow adapter exposes status polling without enabling submissio
   await assert.rejects(adapter.submitAsync({
     kind: 'government_id', countryCode: 'NG', subject: { reference: 's', type: 'individual' },
     consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
-    identityProfile: profile, selectedIdClass: 'NIN', evidence,
+    identityProfile: profile, selectedIdClass: 'National ID', evidence,
   } as never, {
     tenantId: 'tenant-123', verificationId: 'v', policyVersion: 'p', requestedAt: new Date().toISOString(),
     correlationId: 'c', stateEncryptionKey: Buffer.alloc(32), expiresAt: Date.now() + 1000,
