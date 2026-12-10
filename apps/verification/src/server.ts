@@ -664,7 +664,7 @@ async function route(
         const verification = {
           id: personaVerificationMatch[1]!,
           status: result.status,
-          ...(result.status === 'completed' ? { outcome: 'not_verified' as const } : {}),
+          ...(result.status === 'completed' ? { outcome: result.outcome ?? 'not_verified' as const } : {}),
         };
         sendJson(response, 200, { apiVersion: API_VERSION, verification, requestId: id }, method === 'HEAD');
       } finally {
