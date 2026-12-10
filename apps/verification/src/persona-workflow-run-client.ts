@@ -243,9 +243,13 @@ export function createPersonaWorkflowRunClientWithTransport(
           const attrs = resource.attributes && typeof resource.attributes === 'object' && !Array.isArray(resource.attributes)
             ? resource.attributes as Record<string, unknown> : {};
           // The documented Workflow Run resource exposes lifecycle status, not a verification decision.
-          // A completed run without a separately documented decision is explicitly not verified.
+          // Accept only the two lifecycle values currently covered by the provider contract.
+          // Unknown or missing values are provider-contract errors, never terminal completion.
           if (attrs.status === 'in_progress') return Object.freeze({ status: 'processing' as const });
-          return Object.freeze({ status: 'completed' as const, outcome: 'not_verified' as const });
+          if (attrs.status === 'completed') {
+            return Object.freeze({ status: 'completed' as const, outcome: 'not_verified' as const });
+          }
+          throw new Error('invalid workflow lifecycle status');
         } finally { bytes.fill(0); }
       } catch {
         throw new Error('Persona Workflow Run request failed.');
