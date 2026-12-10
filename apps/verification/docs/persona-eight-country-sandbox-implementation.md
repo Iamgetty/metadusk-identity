@@ -20,7 +20,7 @@ Official references:
 
 1. The consuming Metadusk product presents its own consent, identity, document and progress screens.
 2. Metadusk Identity validates the request, consent, country and evidence before any provider request.
-3. MTS derives a stable tenant-scoped Account Reference ID from the tenant and subject reference, plus a unique opaque Inquiry-note token from the internal verification-attempt ID. Both are supplied in distinct configured Workflow trigger inputs. It does not contain customer data or callback credentials.
+3. MTS derives a unique pseudonymous Account Reference ID from the tenant, subject reference and verification-attempt ID. It is deterministic for retries of the same attempt, differs across attempts and tenants, and contains no customer data or callback credentials.
 4. The service maps profile attributes and evidence to the exact input names in the published Persona Workflow Version schema.
 5. Before submission, the server reads the Workflow's published sandbox versions and confirms there is a live `trigger-api` version whose required input names match the configured mapping. It then calls Persona's API-trigger endpoint with the Workflow ID and mapped fields. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
 6. Persona executes the published Workflow. MTS receives the `wfr_...` run ID and returns a separate AES-256-GCM encrypted verification ID containing the tenant ID, adapter key, run ID and expiry. The token is opaque to the customer and requires the same tenant's authenticated bearer token to poll.
@@ -33,7 +33,7 @@ The documented Persona Retrieve Workflow Run resource exposes lifecycle attribut
 
 - The customer polls `GET /v1/verifications/{verification-id}` with its authenticated tenant bearer token.
 - MTS decrypts the opaque verification ID in memory, checks its expiry and tenant binding, and retrieves the Persona run through `GET /api/v1/workflow-runs/{id}`.
-- No callback URL, callback secret, or durable correlation record is required for the Workflow route. The configured Workflow must use Update Object to set the created Inquiry's note from the trigger input.
+- No callback URL, callback secret, Update Object action or durable correlation record is required. The API-trigger Account Reference field is mapped into Find or Create Account; Create Inquiry attaches to that Account.
 - `in_progress` maps to MTS `processing`. The documented Workflow Run resource does not expose a decision; a completed run with no explicit decision maps to `not_verified`.
 - Never expose the Persona Workflow Run ID to the customer, and never infer approval from run creation or completion.
 
@@ -63,7 +63,7 @@ Implemented on PR #188:
 - Country-mapped Workflow adapter for identity profile fields and required evidence; it remains disabled by default.
 - Protected Workflow configuration loader using `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE`; routes are composed into the authenticated async provider registry but forced disabled.
 - Persona Workflow Run retrieval through `GET /api/v1/workflow-runs/{id}` and customer polling through `GET /v1/verifications/{verification-id}`; the verification ID is AES-256-GCM encrypted, expiring and tenant-bound. Missing decisions map to `not_verified`.
-- The Workflow creates and attaches its native Inquiry as the provider-side verification record. MTS polls List Inquiries by the unique per-attempt note, requires exactly one result and validates the expected Inquiry Template relationship; there is no separate server-created Inquiry adapter.
+- The Workflow creates and attaches its native Inquiry as the provider-side verification record. MTS polls List Inquiries by the unique per-attempt Account Reference ID, requires exactly one result and validates the reference and Inquiry Template relationship; there is no separate server-created Inquiry adapter.
 
 ## Protected Workflow configuration
 
@@ -75,7 +75,7 @@ Implemented on PR #188:
 Each country entry contains:
 - `countryCode`: one of the configured launch cohort country codes.
 - `workflowId`: the actual `wfl_...` ID copied from the Persona dashboard.
-- `correlationField`: exact required trigger input field name used for the random opaque MTS correlation reference.
+- `accountReferenceField`: exact required trigger input field name mapped to Find or Create Account's Reference ID identifier.
 - `fields`: Metadusk profile attribute to exact Persona trigger input field mappings.
 - `required`: required profile attributes for this country.
 - `evidenceFields`: evidence type to exact Persona file input field mappings.
@@ -83,9 +83,9 @@ Each country entry contains:
 - `productIds` and `assuranceLevels`: MTS product/assurance scopes.
 
 Field names must match the published API-trigger Workflow Version exactly. The API key and Inquiry Template ID are loaded from protected AWS Secrets Manager values; never place credentials in this file. The currently supplied sandbox identifiers are Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` and Version `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg`; use these exact values in the protected mapping for the selected route. They are identifiers, not credentials. Each country mapping must include both the Workflow ID (`wfl_...`) and the exact Workflow Version ID (`wfv_...`). Runtime preflight validates that exact version is published, live and `trigger-api`; it does not silently select another live version. The Workflow ID and field mapping are configuration, not API credentials.
-The exact supplied version has now been checked through the read-only Persona API preflight. It is `published` and `live` but has trigger type `trigger-event`, with only a required `trigger` object input. It is not compatible with the API-triggered route and the MTS adapter remains disabled. A new published `trigger-api` version with distinct Account Reference and Inquiry-note inputs is required before sandbox end-to-end testing.
+The exact supplied version has now been checked through the read-only Persona API preflight. It is `published` and `live` but has trigger type `trigger-event`, with only a required `trigger` object input. It is not compatible with the API-triggered route and the MTS adapter remains disabled. A new published `trigger-api` version with the configured Account Reference input is required before sandbox end-to-end testing.
 
-The Persona API key remains server-side in AWS Secrets Manager. The protected Inquiry Template ID is used by MTS to validate the Inquiry returned by note-filtered polling. No Persona webhook secret is loaded or used. The Workflow path does not require tenant callback URLs or callback secrets.
+The Persona API key remains server-side in AWS Secrets Manager. The protected Inquiry Template ID is used by MTS to validate the Inquiry returned by Reference-ID-filtered polling. No Persona webhook secret is loaded or used. The Workflow path does not require tenant callback URLs or callback secrets.
 
 ## Current release gates
 
