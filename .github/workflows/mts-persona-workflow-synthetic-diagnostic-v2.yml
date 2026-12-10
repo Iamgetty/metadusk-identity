@@ -58,7 +58,7 @@ jobs:
           printf '%s' "$reference_id" > "$RUNNER_TEMP/persona-reference-id"
 
           payload="$(jq -n --arg reference "$reference_id" '{
-            data: { attributes: { fields: { mts_account_reference: $reference } } }
+            data: { attributes: { fields: { fields: { mts_account_reference: $reference } } } }
           }')"
           response="$RUNNER_TEMP/persona-workflow-run.json"
           http_status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
