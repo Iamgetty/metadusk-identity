@@ -178,8 +178,8 @@ export function createPersonaWorkflowRunClientWithTransport(
         if (body.byteLength > MAX_REQUEST_BYTES) throw new Error('Persona Workflow Run request failed.');
         const response = await transport.postWithHeaders(endpoint, body, controller.signal, {
           authorization: 'Bearer ' + options.apiKey,
-          accept: 'application/vnd.api+json',
-          'content-type': 'application/vnd.api+json',
+          accept: 'application/json',
+          'content-type': 'application/json',
           'idempotency-key': idempotencyKey,
           'persona-version': API_VERSION,
         });
