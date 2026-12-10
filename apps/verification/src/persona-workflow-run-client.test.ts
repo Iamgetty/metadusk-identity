@@ -85,8 +85,8 @@ test('sends customer-uploaded documents through Persona Workflow file values', a
   await client.trigger({ ...makeInput(), fields: {
     ...makeInput().fields, id_front_photo: { filename: 'government-id-front.jpg', data: encoded },
   } });
-  const parsed = JSON.parse(new TextDecoder().decode(sent!)) as { data: { attributes: { fields: { fields: Record<string, unknown> } } } };
-  assert.deepEqual(parsed.data.attributes.fields.fields.id_front_photo, {
+  const parsed = JSON.parse(new TextDecoder().decode(sent!)) as { data: { attributes: { fields: Record<string, unknown> } } };
+  assert.deepEqual(parsed.data.attributes.fields.id_front_photo, {
     filename: 'government-id-front.jpg', data: encoded,
   });
   assert.equal(syntheticBytes.toString(), 'synthetic-government-id-image');
