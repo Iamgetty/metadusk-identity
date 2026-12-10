@@ -21,8 +21,8 @@ Official references:
 1. The consuming Metadusk product presents its own consent, identity, document and progress screens.
 2. Metadusk Identity validates the request, consent, country and evidence before any provider request.
 3. MTS derives a unique pseudonymous Account Reference ID from the tenant, subject reference and verification-attempt ID. It is deterministic for retries of the same attempt, differs across attempts and tenants, and contains no customer data or callback credentials.
-4. The service maps profile attributes and evidence to the exact input names in the published Persona Workflow Version schema.
-5. Before submission, the server reads the Workflow's published sandbox versions and confirms there is a live `trigger-api` version whose required input names match the configured mapping. It then calls Persona's API-trigger endpoint with the Workflow ID and mapped fields. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
+4. The service maps profile attributes and evidence to the configured custom field names nested inside Persona's top-level API-trigger `fields` object.
+5. Before submission, the server reads the Workflow's published sandbox versions and confirms the exact version is live, published and `trigger-api` with one required top-level `fields` object. It then calls Persona's API-trigger endpoint with the Workflow ID and mapped fields nested under that object. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
 6. Persona executes the published Workflow. MTS receives the `wfr_...` run ID and returns a separate AES-256-GCM encrypted verification ID containing the tenant ID, adapter key, run ID and expiry. The token is opaque to the customer and requires the same tenant's authenticated bearer token to poll.
 7. The customer polls `GET /v1/verifications/{verification-id}`. MTS decrypts and validates the token in memory, checks tenant ownership and expiry, then calls Persona `GET /api/v1/workflow-runs/{id}`. No run ID or tenant state is stored in a database, cache or file.
 8. MTS returns `processing` while Persona reports `in_progress`. A completed Workflow Run is not itself an identity decision. If the retrieved resource has no recognized decision, MTS returns `completed` with `not_verified`.
@@ -58,7 +58,7 @@ The initial engineering cohort is Nigeria (NG), Kenya (KE), South Africa (ZA), G
 
 Implemented on PR #188:
 - Sandbox-only API-triggered Workflow Run client with a fixed Persona origin, pinned HTTPS transport, bounded request/response handling, deterministic idempotency, and strict Workflow Run response validation.
-- Read-only Workflow Version schema validation before each submission; the service requires a live published API-trigger version and rejects unknown or missing required trigger fields.
+- Read-only Workflow Version schema validation before each submission; the service requires the exact live published API-trigger version and its required top-level `fields` object. The configured nested custom field names are validated by the MTS mapping and the attempt Reference ID is checked before submission.
 - Document evidence support using Persona's documented JSON file-value shape (`filename` plus base64 `data`), with bounded size, base64 validation, safe filenames, and buffer clearing.
 - Country-mapped Workflow adapter for identity profile fields and required evidence; it remains disabled by default.
 - Protected Workflow configuration loader using `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE`; routes are composed into the authenticated async provider registry but forced disabled.
@@ -83,13 +83,13 @@ Each country entry contains:
 - `productIds` and `assuranceLevels`: MTS product/assurance scopes.
 
 Field names must match the published API-trigger Workflow Version exactly. The API key and Inquiry Template ID are loaded from protected AWS Secrets Manager values; never place credentials in this file. The currently supplied sandbox identifiers are Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` and Version `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg`; use these exact values in the protected mapping for the selected route. They are identifiers, not credentials. Each country mapping must include both the Workflow ID (`wfl_...`) and the exact Workflow Version ID (`wfv_...`). Runtime preflight validates that exact version is published, live and `trigger-api`; it does not silently select another live version. The Workflow ID and field mapping are configuration, not API credentials.
-The exact supplied version has now been checked through the read-only Persona API preflight. It is `published` and `live` but has trigger type `trigger-event`, with only a required `trigger` object input. It is not compatible with the API-triggered route and the MTS adapter remains disabled. A new published `trigger-api` version with the configured Account Reference input is required before sandbox end-to-end testing.
+The original supplied Workflow version was `trigger-event` and incompatible. The separate new Workflow version is now confirmed by read-only preflight as `published`, `live` and `trigger-api`, with one required top-level `fields` object. The adapter remains disabled pending synthetic end-to-end qualification.
 
 The Persona API key remains server-side in AWS Secrets Manager. The protected Inquiry Template ID is used by MTS to validate the Inquiry returned by Reference-ID-filtered polling. No Persona webhook secret is loaded or used. The Workflow path does not require tenant callback URLs or callback secrets.
 
 ## Current release gates
 
-- Confirm the actual sandbox Workflow ID and published trigger input schema in Persona; configure the protected country mapping with those exact values.
+- Confirm the exact nested custom field names in the Persona Workflow graph and protected MTS mapping; the top-level API-trigger schema reports only the `fields` object.
 - Confirm which documented Persona API resource exposes the final verification decision. The current Retrieve Workflow Run contract exposes lifecycle status only; until a decision field or supported result resource is confirmed, completed runs remain `not_verified`.
 - Run a synthetic end-to-end sandbox test with synthetic evidence only: Metadusk request → API-triggered Workflow Run → configured verification steps → encrypted verification ID → authenticated MTS poll → Persona Workflow Run retrieval.
 - Verify tenant mismatch, expiry, malformed/tampered IDs, provider errors, in-progress runs and completed runs with missing decisions all fail closed.
