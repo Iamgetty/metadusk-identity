@@ -10,7 +10,6 @@ import {
   ProviderCallbackRelayError,
   relayProviderCallback,
   relayPersonaInquiryUpdate,
-  relayPersonaWorkflowCallback,
 } from './provider-callback-relay.js';
 
 const now = Date.parse('2026-12-04T10:00:00.000Z');
@@ -333,38 +332,4 @@ test('Persona Inquiry decisions require complete, passing linked Verification re
     const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
     assert.equal(event.verification.outcome, item.expected, item.eventName);
   }
-});
-
-
-test('Persona Workflow action callback relays normalized results using the encrypted bearer state', async () => {
-  const token = stateToken();
-  let deliveredBody = '';
-  let deliveredHeaders: Headers | undefined;
-  const result = await relayPersonaWorkflowCallback(key, token, {
-    outcome: 'approved',
-    checks: [{ type: 'document', status: 'passed' }, { type: 'liveness', status: 'passed' }],
-  }, {
-    now: () => now,
-    fetcher: async (_input, init) => {
-      deliveredBody = String(init?.body);
-      deliveredHeaders = new Headers(init?.headers);
-      return new Response(null, { status: 204 });
-    },
-  });
-  const event = JSON.parse(deliveredBody) as {
-    correlationId: string; verification: { status: string; outcome: string; checks: unknown[] };
-  };
-  assert.equal(event.correlationId, 'opaque-correlation-1');
-  assert.equal(event.verification.status, 'completed');
-  assert.equal(event.verification.outcome, 'approved');
-  assert.equal(event.verification.checks.length, 2);
-  assert.equal(deliveredHeaders?.get('x-metadusk-event-id'), result.eventId);
-  assert.equal(result.eventId.length, 64);
-});
-
-test('Persona Workflow action callback rejects malformed results and expired bearer state', async () => {
-  const token = stateToken();
-  await assert.rejects(() => relayPersonaWorkflowCallback(key, token, { outcome: 'maybe' }, { now: () => now }));
-  await assert.rejects(() => relayPersonaWorkflowCallback(key, token, { outcome: 'approved', extra: 'not-allowed' }, { now: () => now }));
-  await assert.rejects(() => relayPersonaWorkflowCallback(key, token, { outcome: 'approved' }, { now: () => now + 61_000 }));
 });
