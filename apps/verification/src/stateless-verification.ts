@@ -22,7 +22,7 @@ export interface StatelessVerificationOptions {
   /** Encryption material for opaque asynchronous verification IDs; independent of callback delivery. */
   asyncVerificationIdEncryption?: { stateEncryptionKey: Uint8Array; expiresAt: number };
   /** Present only for providers that deliver results through a callback. */
-  asyncCallback?: NonNullable<ProviderAsyncSubmissionContext['callback']>;
+  asyncCallback?: { stateEncryptionKey: Uint8Array; expiresAt: number } & NonNullable<ProviderAsyncSubmissionContext['callback']>;
   now?: () => Date;
   signal?: AbortSignal;
 }
