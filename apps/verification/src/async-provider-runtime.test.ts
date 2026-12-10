@@ -256,14 +256,15 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
     triggerType: 'trigger-api',
     live: true,
     inputs: [
-      { name: 'name_first', type: 'string', required: true },
-      { name: 'id_front_photo', type: 'file', required: true },
-      { name: 'mts_account_reference', type: 'string', required: true },
+      { name: 'fields', type: 'object', required: true },
     ],
     outputs: [],
   }];
   assert.doesNotThrow(() => assertPersonaWorkflowTriggerFields(input, versions));
   assert.throws(() => assertPersonaWorkflowTriggerFields({ ...input, workflowVersionId: 'wfv_DifferentVersion123' }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: [{ name: 'fields', type: 'string', required: true }],
+  }]));
   assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
     ...versions[0]!, live: false,
   }]));
