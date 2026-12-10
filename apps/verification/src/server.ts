@@ -22,7 +22,7 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
-import { CustomerCallbackDeliveryError, relayPersonaInquiryUpdate, relayPersonaTransactionUpdate, relayProviderCallback } from './provider-callback-relay.js';
+import { CustomerCallbackDeliveryError, relayPersonaInquiryUpdate, relayPersonaTransactionUpdate, relayPersonaWorkflowCallback, relayProviderCallback } from './provider-callback-relay.js';
 import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
 import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
 import { normalizePersonaInquiryWebhook } from './persona-inquiry-webhook-event.js';
@@ -506,6 +506,76 @@ async function route(
       rawBody?.fill(0);
       request.removeListener('aborted', abortOnRequest);
       response.removeListener('close', abortOnResponseClose);
+      activeProviderCallbacks -= 1;
+    }
+    return;
+  }
+
+  if (url.pathname === '/internal/persona/workflow-callback') {
+    if (method !== 'POST') {
+      closeRejectedRequest(request, response);
+      response.setHeader('allow', 'POST');
+      sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for workflow callback delivery.', requestId: id } });
+      return;
+    }
+    if (productionNoPersistence || !callbackRelay) {
+      closeRejectedRequest(request, response);
+      sendError(response, 503, 'workflow_callback_unavailable', 'Workflow callback delivery is not enabled for this service instance.', id);
+      return;
+    }
+    const authorization = request.headers.authorization;
+    const tokenMatch = typeof authorization === 'string'
+      ? /^Bearer ([A-Za-z0-9_-]{40,2048})$/.exec(authorization)
+      : null;
+    if (!tokenMatch) {
+      closeRejectedRequest(request, response);
+      sendError(response, 401, 'workflow_callback_unauthenticated', 'The workflow callback could not be authenticated.', id);
+      return;
+    }
+    if (activeProviderCallbacks >= MAX_ACTIVE_PROVIDER_CALLBACKS) {
+      response.setHeader('retry-after', '1');
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'workflow_callback_capacity_reached', 'Workflow callback processing is temporarily busy.', id);
+      return;
+    }
+    activeProviderCallbacks += 1;
+    try {
+      let body: unknown;
+      try {
+        body = await readJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
+      } catch (error) {
+        closeRejectedRequest(request, response);
+        const tooLarge = error instanceof RequestBodyTooLargeError;
+        sendError(response, tooLarge ? 413 : 400, tooLarge ? 'workflow_callback_too_large' : 'invalid_workflow_callback',
+          'The workflow callback could not be accepted.', id);
+        return;
+      }
+      const abortController = new AbortController();
+      const abortOnRequest = () => abortController.abort();
+      const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
+      request.once('aborted', abortOnRequest);
+      response.once('close', abortOnResponseClose);
+      try {
+        await relayPersonaWorkflowCallback(callbackRelay.encryptionKey, tokenMatch[1]!, body, {
+          signal: abortController.signal,
+          ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
+        });
+        if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
+      } catch (error) {
+        if (!response.destroyed) {
+          if (error instanceof CustomerCallbackDeliveryError) {
+            response.setHeader('retry-after', '2');
+            sendError(response, 503, 'workflow_callback_delivery_unavailable', 'The notification destination is temporarily unavailable.', id);
+          } else {
+            sendError(response, 400, 'invalid_workflow_callback', 'The workflow callback could not be accepted.', id);
+          }
+        }
+      } finally {
+        request.removeListener('aborted', abortOnRequest);
+        response.removeListener('close', abortOnResponseClose);
+        clearSensitiveRequest(body);
+      }
+    } finally {
       activeProviderCallbacks -= 1;
     }
     return;
