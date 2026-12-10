@@ -41,7 +41,7 @@ The read-only GitHub Actions preflight queried the identifiers supplied for this
 
 Persona returned the exact version as `published` and `live`, but its `trigger-type` is `trigger-event`, not `trigger-api`. Its input schema contains only the required `trigger` object, not the separate stable Account Reference and per-attempt Inquiry-note inputs required by the MTS implementation. The preflight correctly fails on this version. Run: https://github.com/Iamgetty/metadusk-identity/actions/runs/48592649280
 
-**Consequence:** this exact version cannot be submitted through Persona's API-trigger Workflow endpoint. Do not try it, do not infer that the trigger type is interchangeable, and do not enable the adapter. Persona must publish a compatible `trigger-api` Workflow Version with both correlation inputs and the internal Find/Create Account → Create Inquiry → Update Object(note) action graph. Once a new version is supplied, update the protected country mapping and rerun the exact-version preflight plus synthetic sandbox qualification.
+**Consequence:** the old event-trigger version cannot be submitted through Persona's API-trigger Workflow endpoint and remains incompatible. A separate Workflow and version were later supplied. The read-only preflight for that exact new version passed: it is published, live in Sandbox, and uses `trigger-api`. The confirmed action graph is API Trigger → Find or Create Account → Create Inquiry → Output. The current implementation therefore uses one per-attempt Account Reference input and does not require an Inquiry note or Update Object action.
 
 ### Pollable Inquiry decision: per-attempt Account Reference ID
 
@@ -70,10 +70,10 @@ Official references:
 
 ### Required next qualification
 
-1. Inspect the configured sandbox Workflow Version's trigger schema and action graph to confirm the trigger input can feed Find or Create Account and that Create Inquiry can attach that exact Account.
-2. Confirm whether a per-attempt Reference ID and resulting per-attempt Account are acceptable. If not, establish a supported unique per-attempt correlation key without mixing multiple inquiries for one user.
-3. Prove with synthetic sandbox data that List Inquiries returns exactly one matching Inquiry by the chosen filter, including pagination, duplicate/ambiguous results, delayed creation, terminal status mapping, and tenant isolation.
-4. If any part of the correlation cannot be proven, keep the route fail-closed and do not return `verified`.
+1. Confirm the exact published version schema includes the configured Account Reference input and all mapped profile/document fields. The runtime rejects unknown or missing required fields before submission.
+2. Run one explicitly approved synthetic Sandbox Workflow Run to prove the Account Reference is applied to Find or Create Account, Create Inquiry attaches to that Account, and List Inquiries returns exactly one Inquiry with the same Reference ID and expected template.
+3. Exercise zero results, duplicates, pagination, delayed Inquiry creation, terminal statuses and cross-tenant handle rejection using synthetic test fixtures.
+4. Keep the adapter disabled and the route fail-closed until the above qualification and the per-attempt Persona Account trade-off are accepted.
 
 Current fail-closed behavior remains mandatory:
 - `in_progress` → `processing`.
