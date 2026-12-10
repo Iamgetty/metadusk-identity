@@ -1,0 +1,38 @@
+name: MTS Persona Workflow trigger schema detail
+
+on:
+  push:
+    branches:
+      - feat/persona-eight-country-api-contract
+    paths:
+      - .github/workflows/mts-persona-workflow-trigger-schema-detail.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read exact Workflow Version trigger schema (read-only)
+        shell: bash
+        env:
+          PERSONA_SANDBOX_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
+          WORKFLOW_ID: wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd
+          WORKFLOW_VERSION_ID: wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7
+        run: |
+          set -euo pipefail
+          response="$RUNNER_TEMP/persona-versions.json"
+          status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+            --get 'https://api.withpersona.com/api/v1/workflow-versions' \
+            --data-urlencode "filter[workflow-id]=$WORKFLOW_ID" \
+            --data-urlencode 'page[size]=100' \
+            --header "Authorization: Bearer $PERSONA_SANDBOX_API_KEY" \
+            --header 'Persona-Version: 2026-09-29')"
+          [[ "$status" == "200" ]] || { echo "::error::Persona metadata request returned HTTP $status."; exit 1; }
+          schema="$(jq -c --arg id "$WORKFLOW_VERSION_ID" '.data[] | select(.id == $id) | .attributes.inputs' "$response")"
+          [[ -n "$schema" && "$schema" != "null" ]] || { echo "::error::No input schema returned."; exit 1; }
+          echo "Persona trigger input schema: $schema"
+          echo "No Workflow Run, Account, or Inquiry was created."
+          rm -f "$response"
