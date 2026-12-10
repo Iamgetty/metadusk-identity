@@ -51,7 +51,7 @@ test('rejects raw, malformed, or non-sandbox API credentials without leaking the
       loadPersonaAwsSecretsWithReader(async id => id === PERSONA_API_SECRET_ID
         ? apiValue
         : JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })),
-      /Persona production secrets are unavailable or invalid/,
+      /Persona sandbox provider secrets are unavailable or invalid/,
     );
   }
 });
