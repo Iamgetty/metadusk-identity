@@ -1,4 +1,4 @@
-import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidence } from './contracts.js';
+import { GOVERNMENT_ID_CLASSES, VERIFICATION_KINDS, type CreateVerificationRequest, type GovernmentIdClass, type VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
 import { getProductCapability } from './product-capabilities.js';
@@ -30,7 +30,7 @@ export function isVerificationKindSupportedByProduct(productId: string, kind: st
   return getProductCapability(productId)?.supportedVerificationKinds.includes(kind) ?? false;
 }
 
-function plainRecord(value: unknown): value is Record<string, unknown> {
+function isGovernmentIdClass(value: unknown): value is GovernmentIdClass {\n  return typeof value === 'string' && (GOVERNMENT_ID_CLASSES as readonly string[]).includes(value);\n}\n\nfunction plainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
@@ -108,7 +108,7 @@ export async function validateCreateVerificationRequest(
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
       (productId !== undefined && !isVerificationKindSupportedByProduct(productId, value.kind)) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
-      (value.selectedIdClass !== undefined && (typeof value.selectedIdClass !== 'string' || !/^[A-Z0-9][A-Z0-9_-]{1,63}$/.test(value.selectedIdClass))) ||
+      (value.selectedIdClass !== undefined && !isGovernmentIdClass(value.selectedIdClass)) ||
       (value.correlationId !== undefined && (typeof value.correlationId !== 'string' ||
         !/^[A-Za-z0-9._:-]{1,128}$/.test(value.correlationId))) ||
       !plainRecord(value.subject) ||
@@ -209,7 +209,7 @@ export async function validateCreateVerificationRequest(
   return {
     kind: value.kind as CreateVerificationRequest['kind'],
     ...(typeof value.correlationId === 'string' ? { correlationId: value.correlationId } : {}),
-    ...(typeof value.selectedIdClass === 'string' ? { selectedIdClass: value.selectedIdClass } : {}),
+    ...(isGovernmentIdClass(value.selectedIdClass) ? { selectedIdClass: value.selectedIdClass } : {}),
     countryCode: value.countryCode,
     subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' | 'transaction' },
     consent: {
