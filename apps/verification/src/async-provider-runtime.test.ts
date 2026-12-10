@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv, loadPersonaInquiryAdaptersFromEnv, loadPersonaWorkflowAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv, loadPersonaInquiryAdaptersFromEnv, loadPersonaWorkflowAdaptersFromEnv, assertPersonaWorkflowTriggerFields } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
@@ -328,4 +328,36 @@ test('rejects missing Workflow credentials and any attempt to activate an unqual
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+
+test('Persona Workflow trigger schema gate requires a live published API-trigger version and exact fields', () => {
+  const input = {
+    workflowId: 'wfl_SyntheticWorkflow123',
+    referenceId: 'A'.repeat(96),
+    correlationField: 'mts_callback_state',
+    fields: { name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
+  };
+  const versions = [{
+    id: 'wfv_SyntheticVersion123',
+    status: 'published' as const,
+    triggerType: 'trigger-api',
+    live: true,
+    inputs: [
+      { name: 'name_first', type: 'string', required: true },
+      { name: 'id_front_photo', type: 'file', required: true },
+      { name: 'mts_callback_state', type: 'string', required: true },
+    ],
+    outputs: [],
+  }];
+  assert.doesNotThrow(() => assertPersonaWorkflowTriggerFields(input, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, live: false,
+  }]));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: versions[0]!.inputs.filter(field => field.name !== 'id_front_photo'),
+  }]));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, unknown_input: 'value' },
+  }, versions));
 });
