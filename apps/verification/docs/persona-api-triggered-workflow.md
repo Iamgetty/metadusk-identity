@@ -13,6 +13,30 @@
 
 The older Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` / version `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg` is historical and incompatible: it is event-triggered, not API-triggered. Do not configure it.
 
+## Confirmed Inquiry Template field inventory
+
+The project owner previously supplied a Persona Dashboard screenshot for the selected template, **KYC + AML: GovID + Selfie**. Preserve these exact field keys; do not ask the owner to resend the screenshot:
+
+| Persona field key | Intended source |
+| --- | --- |
+| `country_code` | Verification request country code |
+| `selected_id_class` | Explicitly selected government-ID class |
+| `front_photo` | Government ID front evidence |
+| `back_photo` | Government ID back evidence |
+| `center_photo` | Center selfie capture |
+| `left_photo` | Left-angle selfie capture |
+| `right_photo` | Right-angle selfie capture |
+
+This is a recovered field-name inventory, not proof that every field is required or that the configured Workflow currently accepts each value. The selected ID class must use an exact option value accepted by the template; do not infer that value from a display label.
+
+### Implementation compatibility finding
+
+The current MTS request contract supports only one `selfie` evidence item. The Persona adapter also maps one evidence type to one Persona field. Consequently, it cannot faithfully populate all three distinct selfie-angle fields (`center_photo`, `left_photo`, `right_photo`) from the current request contract. Do not duplicate one selfie image into three fields or treat a single capture as three-angle liveness evidence.
+
+The adapter's profile mapper also has no direct mapping for the request country code or the selected ID-class value as standalone Persona fields. These need explicit, validated mapping support. Until that request-contract and adapter work is completed and tested with synthetic fixtures, the selected template mapping is **not implementation-complete** and the Persona adapter must remain disabled.
+
+The project owner has confirmed that the security, privacy, legal and operational reviews are approved. This confirmation does not itself activate the adapter, qualify the template's accepted ID-class option values, authorize production credentials, or authorize deployment.
+
 ## Request and result flow
 
 1. The consuming product owns consent, profile collection, evidence capture, progress and customer-facing decisions.
@@ -66,7 +90,7 @@ Set `METADUSK_VERIFICATION_ID_KEY_FILE` to an absolute path containing canonical
 - The focused test now additionally asserts that the outgoing API Trigger `fields.mts_account_reference` equals the exact Account Reference ID mapped in Persona.
 - Synthetic Sandbox trigger-to-Inquiry qualification passed in GitHub Actions run [48629959791](https://github.com/Iamgetty/metadusk-identity/actions/runs/48629959791): Persona accepted the exact API-triggered Workflow, created the synthetic Account/Inquiry path, and List Inquiries returned exactly one Inquiry with the expected Account Reference and configured template. The test sent no identity details or documents and did not approve or decline the Inquiry.
 - Latest focused Persona adapter validation [48633457855](https://github.com/Iamgetty/metadusk-identity/actions/runs/48633457855) and full Verification Platform CI [48633457966](https://github.com/Iamgetty/metadusk-identity/actions/runs/48633457966) passed.
-- Remaining release qualification: validate the actual per-country field mappings against the selected Inquiry Template using synthetic fixtures; complete independent security/privacy/operations/legal/provider-contract review; provision production credentials only after approval. Unit and HTTP tests already cover approval/decline mapping, unknown states, retry/idempotency, tenant mismatch, expiry, malformed handles, ambiguous/paginated Inquiry results, provider failures, rate limits and customer-response privacy. The one synthetic Sandbox run did not submit identity details/documents or produce an approval/decline decision.
+- Remaining release qualification: implement and validate the screenshot-confirmed template fields against synthetic fixtures, including three distinct selfie-angle captures and explicit ID-class values. The project owner confirmed the security, privacy, legal and operational reviews are approved. Production credentials remain a separate, later gate and must not be provisioned for template-field discovery. Unit and HTTP tests already cover approval/decline mapping, unknown states, retry/idempotency, tenant mismatch, expiry, malformed handles, ambiguous/paginated Inquiry results, provider failures, rate limits and customer-response privacy. The one synthetic Sandbox run did not submit identity details/documents or produce an approval/decline decision.
 - No real customer evidence, production activation or deployment is authorized. Merging this backend implementation does not enable Persona routes or permit production use; adapter activation remains a separate approval and release gate.
 
 
