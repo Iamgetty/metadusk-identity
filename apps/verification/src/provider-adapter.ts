@@ -67,7 +67,7 @@ export interface ProviderAdapter {
   ): Promise<string | void>;
 
   /** Retrieves a provider run without retaining verification state in MTS. */
-  pollAsync?(providerRunId: string, signal?: AbortSignal): Promise<{ status: 'processing' | 'completed'; outcome?: 'not_verified' }>;
+  pollAsync?(providerRunId: string, signal?: AbortSignal): Promise<{ status: 'processing' | 'completed'; outcome?: 'verified' | 'not_verified' }>;
 }
 
 /**
