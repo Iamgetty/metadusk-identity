@@ -779,7 +779,7 @@ export function loadConfiguredVerificationRuntime(
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
   const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
   const personaDatabaseAdapters = loadPersonaDatabaseAdaptersFromEnv(env, personaAwsSecrets?.apiKey);
-  const personaInquiryAdapters = loadPersonaInquiryAdaptersFromEnv(env, personaAwsSecrets?.apiKey);
+  const personaInquiryAdapters = loadPersonaInquiryAdaptersFromEnv(env, personaAwsSecrets?.apiKey, personaAwsSecrets?.inquiryTemplateId);
   const callbackKey = loadCallbackStateKeyFromEnv(env);
   const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
   const personaWebhookConfiguration = personaAwsSecrets
