@@ -95,32 +95,44 @@ jobs:
             echo "::error::Persona Workflow Version lookup failed (HTTP $status)."
             exit 1
           }
-          jq -e --arg workflow "$WORKFLOW_ID" --arg version "$WORKFLOW_VERSION_ID" \
-            --arg accountField "$ACCOUNT_REFERENCE_FIELD" --arg noteField "$INQUIRY_NOTE_FIELD" '
-            (.data | type == "array") and
-            ([.data[] | select(
-              .type == "workflow-version" and
-              .id == $version and
-              .relationships.workflow.data.id == $workflow and
-              .attributes.status == "published" and
-              .attributes.live == true and
-              .attributes["trigger-type"] == "trigger-api"
-            )] | length == 1) and
-            ([.data[] | select(.id == $version) | .attributes.inputs[]?.name] as $names |
-              ($names | index($accountField)) != null and
-              ($names | index($noteField)) != null)
-          ' "$response" >/dev/null || {
-            echo "::error::The exact Workflow Version is missing, unpublished, non-live, not API-triggered, or lacks one of the required Account Reference / Inquiry note inputs."
+          match_count="$(jq --arg version "$WORKFLOW_VERSION_ID" '[.data[]? | select(.id == $version)] | length' "$response")"
+          if [[ "$match_count" != "1" ]]; then
+            echo "::error::The exact requested Workflow Version was not returned for the configured Workflow ID."
+            echo "Requested Workflow ID: $WORKFLOW_ID"
+            echo "Requested Workflow Version ID: $WORKFLOW_VERSION_ID"
+            echo "Versions returned for this Workflow:"
+            jq -r --arg workflow "$WORKFLOW_ID" '
+              .data[]? | select(.relationships.workflow.data.id == $workflow) |
+              {workflow_version_id: .id, status: .attributes.status, live: .attributes.live,
+               trigger_type: .attributes["trigger-type"]}
+            ' "$response"
             exit 1
-          }
-          echo "Exact published Workflow Version and both correlation inputs validated:"
+          fi
+          echo "Exact Workflow Version metadata and input names:"
           jq -r --arg version "$WORKFLOW_VERSION_ID" '
             .data[] | select(.id == $version) |
             {
               workflow_version_id: .id,
+              workflow_id: .relationships.workflow.data.id,
               status: .attributes.status,
               live: .attributes.live,
               trigger_type: .attributes["trigger-type"],
               inputs: [.attributes.inputs[]? | {name, type, required}]
             }
           ' "$response"
+          jq -e --arg workflow "$WORKFLOW_ID" --arg version "$WORKFLOW_VERSION_ID" \
+            --arg accountField "$ACCOUNT_REFERENCE_FIELD" --arg noteField "$INQUIRY_NOTE_FIELD" '
+            [.data[] | select(.id == $version)] as $matches |
+            ($matches | length == 1) and
+            ($matches[0].relationships.workflow.data.id == $workflow) and
+            ($matches[0].attributes.status == "published") and
+            ($matches[0].attributes.live == true) and
+            ($matches[0].attributes["trigger-type"] == "trigger-api") and
+            ([$matches[0].attributes.inputs[]?.name] as $names |
+              ($names | index($accountField)) != null and
+              ($names | index($noteField)) != null)
+          ' "$response" >/dev/null || {
+            echo "::error::The exact Workflow Version is not published/live/API-triggered or lacks one of the required input fields."
+            exit 1
+          }
+          echo "Exact Workflow Version and required correlation inputs validated."
