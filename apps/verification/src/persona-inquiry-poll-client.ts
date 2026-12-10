@@ -114,9 +114,21 @@ async function readDecision(response: Response, note: string, templateId: string
 /** Read-only sandbox polling by the unique per-attempt Inquiry note. */
 export function createPersonaInquiryPollClient(options: PersonaInquiryPollClientOptions) {
   validateOptions(options);
-  return createPersonaInquiryPollClientWithTransport(options, new PinnedHttpsResolverTransport(
-    [API_ORIGIN + '/api/v1/inquiries'], options.lookup ? { lookup: options.lookup } : {},
-  ));
+  return Object.freeze({
+    async poll(note: string, templateId: string, parentSignal?: AbortSignal): Promise<PersonaInquiryDecision> {
+      if (typeof note !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(note) ||
+          typeof templateId !== 'string' || !/^itmpl_[A-Za-z0-9]+$/.test(templateId) ||
+          parentSignal?.aborted) throw new Error('Persona Inquiry poll request failed.');
+      const endpoint = new URL('/api/v1/inquiries', API_ORIGIN);
+      endpoint.searchParams.set('filter[note]', note);
+      // The transport allowlists complete URLs. Bind this request to the exact
+      // note-filtered URL so no other query or resource can be reached.
+      const transport = new PinnedHttpsResolverTransport(
+        [endpoint.toString()], options.lookup ? { lookup: options.lookup } : {},
+      );
+      return createPersonaInquiryPollClientWithTransport(options, transport).poll(note, templateId, parentSignal);
+    },
+  });
 }
 /** @internal Test seam; never exported from the package entrypoint. */
 export function createPersonaInquiryPollClientWithTransport(
