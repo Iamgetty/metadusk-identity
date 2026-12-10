@@ -213,7 +213,7 @@ test('composes eight-country Persona Transactions API adapters disabled by defau
     chmodSync(path, 0o600);
     const adapters = loadPersonaDatabaseAdaptersFromEnv({
       METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
+    }, 'persona_sandbox_' + 'x'.repeat(40));
     assert.equal(adapters.length, 8);
     assert.ok(adapters.every(adapter => adapter.status === 'disabled'));
     assert.deepEqual(adapters.map(adapter => adapter.adapterKey), [
@@ -289,7 +289,6 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
       countries: [{
         countryCode: 'NG',
         workflowId: 'wfl_SyntheticWorkflow123',
-        inquiryTemplateId: 'itmpl_SyntheticTemplate123',
         correlationField: 'mts_callback_state',
         fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
         required: ['givenName','familyName','dateOfBirth'],
@@ -302,7 +301,7 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
     chmodSync(path, 0o600);
     const adapters = loadPersonaWorkflowAdaptersFromEnv({
       METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40));
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
     assert.equal(adapters.length, 1);
     assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
     assert.equal(adapters[0]?.status, 'disabled');
