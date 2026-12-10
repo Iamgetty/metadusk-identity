@@ -11,6 +11,8 @@ import { createPersonaTransactionClient } from './persona-transaction-client.js'
 import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
 import { createPersonaInquiryAdapter, type PersonaInquiryCountryFieldMapping } from './persona-inquiry-adapter.js';
 import { createPersonaInquiryClient } from './persona-inquiry-client.js';
+import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
+import { createPersonaWorkflowRunClient } from './persona-workflow-run-client.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
@@ -287,6 +289,93 @@ export function loadPersonaInquiryAdaptersFromEnv(
       submitInquiry: async (input, signal) => { await client.create(input, signal); },
     });
     adapters.push(adapter);
+  }
+  return Object.freeze(adapters);
+}
+
+
+/**
+ * Composes custom-UI Persona API-triggered Workflow adapters from an
+ * owner-protected file. The file contains the actual Workflow ID and the
+ * published trigger-field mapping; routes remain disabled by default.
+ */
+export function loadPersonaWorkflowAdaptersFromEnv(
+  env: NodeJS.ProcessEnv,
+  apiKey?: string,
+): readonly RuntimeProviderAdapter[] {
+  const path = env.METADUSK_PERSONA_WORKFLOW_CONFIG_FILE;
+  if (path === undefined) return Object.freeze([]);
+  if (!apiKey || !/^persona_sandbox_[A-Za-z0-9._~-]{8,}$/.test(apiKey)) {
+    throw new Error('Persona Workflow configuration requires the protected sandbox API credential.');
+  }
+  const root = exactRecord(readProtectedJsonFile(path, 'Persona Workflow configuration'),
+    ['environment', 'enabled', 'countries'], 'Persona Workflow configuration');
+  if (root.environment !== 'sandbox' || root.enabled !== false ||
+      !Array.isArray(root.countries) || root.countries.length < 1 || root.countries.length > 8) {
+    throw new Error('Persona Workflow configuration is invalid or attempts to activate an unqualified route.');
+  }
+  const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox' });
+  const seen = new Set<string>();
+  const adapters: RuntimeProviderAdapter[] = [];
+  const attributes = ['givenName','middleName','familyName','dateOfBirth','addressLine1',
+    'addressLine2','addressCity','addressRegion','addressPostalCode','addressCountryCode','identifierValue'] as const;
+  const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
+  for (const raw of root.countries) {
+    const item = exactRecord(raw,
+      ['countryCode','workflowId','correlationField','fields','required','evidenceFields','requiredEvidence',
+        'identifierType','productIds','assuranceLevels'],
+      'Persona Workflow country configuration');
+    if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
+        typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
+        typeof item.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.correlationField) ||
+        !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
+        !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
+        !item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields) ||
+        !item.evidenceFields || typeof item.evidenceFields !== 'object' || Array.isArray(item.evidenceFields) ||
+        (item.identifierType !== undefined && (typeof item.identifierType !== 'string' ||
+          !/^[A-Z][A-Z0-9_-]{1,31}$/.test(item.identifierType)))) {
+      throw new Error('Persona Workflow country configuration is invalid.');
+    }
+    const fields: Partial<Record<(typeof attributes)[number], string>> = {};
+    for (const [attribute, providerField] of Object.entries(item.fields as Record<string, unknown>)) {
+      if (!(attributes as readonly string[]).includes(attribute) ||
+          typeof providerField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(providerField)) {
+        throw new Error('Persona Workflow country configuration is invalid.');
+      }
+      fields[attribute as (typeof attributes)[number]] = providerField;
+    }
+    const evidenceFields: Partial<Record<(typeof evidenceTypes)[number], string>> = {};
+    for (const [evidenceType, providerField] of Object.entries(item.evidenceFields as Record<string, unknown>)) {
+      if (!(evidenceTypes as readonly string[]).includes(evidenceType) ||
+          typeof providerField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(providerField)) {
+        throw new Error('Persona Workflow country configuration is invalid.');
+      }
+      evidenceFields[evidenceType as (typeof evidenceTypes)[number]] = providerField;
+    }
+    if (item.required.some(value => typeof value !== 'string' || !(attributes as readonly string[]).includes(value)) ||
+        item.requiredEvidence.some(value => typeof value !== 'string' || !(evidenceTypes as readonly string[]).includes(value)) ||
+        (Object.prototype.hasOwnProperty.call(fields, 'identifierValue') !== (item.identifierType !== undefined))) {
+      throw new Error('Persona Workflow country configuration is invalid.');
+    }
+    seen.add(item.countryCode);
+    const mapping: PersonaWorkflowCountryFieldMapping = {
+      countryCode: item.countryCode as PersonaWorkflowCountryFieldMapping['countryCode'],
+      workflowId: item.workflowId,
+      correlationField: item.correlationField,
+      fields,
+      required: item.required as PersonaWorkflowCountryFieldMapping['required'],
+      evidenceFields,
+      requiredEvidence: item.requiredEvidence as PersonaWorkflowCountryFieldMapping['requiredEvidence'],
+      ...(typeof item.identifierType === 'string' ? { identifierType: item.identifierType } : {}),
+    };
+    adapters.push(createPersonaWorkflowAdapter({
+      countryMapping: mapping,
+      productIds: item.productIds as string[],
+      assuranceLevels: item.assuranceLevels as string[],
+      status: 'disabled',
+      adapterKey: 'persona-workflow-' + item.countryCode.toLowerCase(),
+      submitWorkflow: async (input, signal) => { await client.trigger(input, signal); },
+    }));
   }
   return Object.freeze(adapters);
 }
