@@ -53,6 +53,30 @@ function signedPayload(stateToken: string): { body: Buffer; signature: string } 
   return { body, signature: `t=${timestamp},v1=${digest}` };
 }
 
+
+function signedWorkflowRunPayload(): { body: Buffer; signature: string } {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const body = Buffer.from(JSON.stringify({
+    data: {
+      type: 'event',
+      id: 'evt_MtsPersonaWorkflowRun1',
+      attributes: {
+        name: 'workflow-run.completed',
+        'created-at': new Date().toISOString(),
+        payload: {
+          data: {
+            type: 'workflow-run',
+            id: 'wfr_MtsPersonaWorkflowRun1',
+            attributes: { status: 'completed' },
+          },
+        },
+      },
+    },
+  }));
+  const digest = createHmac('sha256', webhookSecret).update(timestamp).update('.').update(body).digest('hex');
+  return { body, signature: `t=${timestamp},v1=${digest}` };
+}
+
 function callbackRuntime(fetcher: typeof fetch): ProviderCallbackRelayRuntime {
   return {
     encryptionKey,
@@ -406,4 +430,24 @@ test('Persona webhook route processes Inquiry events and requires linked Verific
     const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
     assert.equal(event.verification.outcome, expected);
   }
+});
+
+
+test('Persona Workflow lifecycle webhooks are authenticated and acknowledged without pretending they are final results', async () => {
+  let tenantRelayCalls = 0;
+  const relay = callbackRuntime(async () => {
+    tenantRelayCalls += 1;
+    return new Response(null, { status: 204 });
+  });
+  const signed = signedWorkflowRunPayload();
+  await withServer(relay, async baseUrl => {
+    const response = await fetch(`${baseUrl}/internal/persona/webhooks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'persona-signature': signed.signature },
+      body: new Uint8Array(signed.body),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, 'accepted');
+  });
+  assert.equal(tenantRelayCalls, 0);
 });
