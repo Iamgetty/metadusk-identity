@@ -223,7 +223,7 @@ test('composes protected Persona Inquiry templates into disabled authenticated p
     chmodSync(path, 0o600);
     const adapters = loadPersonaInquiryAdaptersFromEnv({
       METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40));
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
     assert.equal(adapters.length, 1);
     assert.equal(adapters[0]?.adapterKey, 'persona-inquiry-ng');
     assert.equal(adapters[0]?.status, 'disabled');
