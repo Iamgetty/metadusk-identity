@@ -509,7 +509,7 @@ async function route(
     return;
   }
 
-  const personaVerificationMatch = /^\\/v1\\/verifications\\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
+  const personaVerificationMatch = /^\/v1\/verifications\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
   if (personaVerificationMatch && (method === 'GET' || method === 'HEAD')) {
     const key = verificationIdEncryptionKey ?? callbackRelay?.encryptionKey;
     if (productionNoPersistence || !runtime || !key) {
