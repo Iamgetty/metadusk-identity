@@ -32,27 +32,41 @@ Sources:
 **Finding:** the published version exposes output-name metadata, but the current documented API contract does not provide a supported way to read the completed run's output values through Create/Retrieve Workflow Run or its completion webhook. Do not invent an `outputs` response field or rely on undocumented behavior. Persona must confirm whether another supported result-delivery mechanism exists.
 
 
-### Inquiry resource: a possible non-Transaction result source, not yet qualified for this route
 
-Persona documents a separate Inquiry resource with machine-readable statuses, including `approved` and `declined`, and Retrieve/List Inquiry APIs. The List Inquiries API supports filtering by `reference-id`. Persona's Workflow documentation also lists Create Inquiry, Approve Inquiry, and Decline Inquiry action steps.
+### Pollable Inquiry decision: documented non-Transaction candidate
 
-This is a possible non-Transaction decision source, but it is **not yet proven** to correlate safely with this API-triggered Workflow:
-- The documented Create Inquiry Workflow action requires an Inquiry Template and optionally an Account; its public configuration guide does not establish a dynamic per-run correlation field or expose the created Inquiry ID through the Workflow Run API.
-- The Inquiry API's legacy `reference-id` attribute is deprecated in favor of account-reference metadata. The exact supported mapping from API-trigger input to an Inquiry or Account reference must be verified.
-- A completed Inquiry or an Inquiry status must not be attributed to a Workflow Run unless a unique, documented correlation path is proven.
+The Persona API exposes a native Inquiry resource with machine-readable statuses including `created`, `pending`, `completed`, `needs_review`, `approved`, `declined`, `expired`, and `failed`. The Retrieve Inquiry and List Inquiries APIs expose this resource; the List Inquiries endpoint supports filters for `reference-id`, `account-id`, `inquiry-template-id`, and `status`.
 
-Relevant official references:
-- https://docs.withpersona.com/2026-09-29/api-reference/inquiries/retrieve-an-inquiry
+Persona documents the following Workflow building blocks:
+- **Find or Create Account** can use an identifier assembled from workflow data, including values supplied to the Workflow.
+- **Create Inquiry** creates an Inquiry from a selected template and can attach it to an Account.
+
+Together these establish a plausible poll-only, non-Transaction correlation design:
+1. MTS generates a cryptographically random, per-verification-attempt reference token. It contains no PII and is distinct across attempts.
+2. The API-triggered Workflow receives that token as an input.
+3. A Find or Create Account step uses the token as the Account Reference ID; a Create Inquiry step attaches the new Inquiry to that Account.
+4. MTS polls Persona's List Inquiries API using `filter[reference-id]` (and the configured Inquiry Template ID) or `filter[account-id]`, then validates exactly one matching Inquiry before mapping its status.
+5. MTS retains the existing encrypted tenant-bound verification handle; no Persona Transaction, callback, HTTPS Request action, or webhook is involved.
+
+**Important qualification still required:** this is a documented composition of separate API/Workflow capabilities, not yet a proven behavior of the user's configured Workflow Version. The Workflow builder must demonstrably bind the API-trigger input into Find or Create Account, attach that exact Account in Create Inquiry, and create exactly one Inquiry for the attempt. The use of a per-attempt Reference ID also creates a separate Persona Account per attempt; confirm that this data model is acceptable for the Persona organization and its retention/reconciliation needs. If not, a supported unique per-attempt identifier/filter is needed without conflating multiple inquiries for one user.
+
+The Inquiry schema marks the response attribute `reference-id` as deprecated in favor of `meta.auto-create-account-reference-id`, but the current List Inquiries API still documents `filter[reference-id]` and the Accounts List API documents `filter[reference-id]`. The implementation must follow the current API version's query contract and verify actual sandbox behavior; do not rely on a deprecated response attribute as the only correlation proof.
+
+Official references:
 - https://docs.withpersona.com/2026-09-29/api-reference/inquiries/list-all-inquiries
-- https://docs.withpersona.com/2026-09-29/workflows
+- https://docs.withpersona.com/2026-09-29/api-reference/inquiries/retrieve-an-inquiry
+- https://docs.withpersona.com/2026-09-29/api-reference/accounts/list-all-accounts
+- https://docs.withpersona.com/2026-09-29/reference-ids
+- https://help.withpersona.com/articles/66GC6EDZ4qysMQLD77WPIQ/
 - https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/
-- https://github.com/persona-id/persona-openapi/blob/main/2026-09-29/paths/inquiries.yaml
+
 
 ### Required next qualification
 
-1. Ask Persona to confirm the supported way to retrieve API-triggered Workflow output values, if one exists, or the supported pattern for correlating an Inquiry created/decisioned by a Workflow to its originating Workflow Run without Transaction resources.
-2. If Persona confirms the Inquiry path, prove the exact correlation using synthetic sandbox data, including unique reference binding, duplicate/ambiguous result handling, terminal status mapping, and tenant isolation.
-3. If no supported non-Transaction correlation/result path exists, keep this route fail-closed and do not return `verified`.
+1. Inspect the configured sandbox Workflow Version's trigger schema and action graph to confirm the trigger input can feed Find or Create Account and that Create Inquiry can attach that exact Account.
+2. Confirm whether a per-attempt Reference ID and resulting per-attempt Account are acceptable. If not, establish a supported unique per-attempt correlation key without mixing multiple inquiries for one user.
+3. Prove with synthetic sandbox data that List Inquiries returns exactly one matching Inquiry by the chosen filter, including pagination, duplicate/ambiguous results, delayed creation, terminal status mapping, and tenant isolation.
+4. If any part of the correlation cannot be proven, keep the route fail-closed and do not return `verified`.
 
 Current fail-closed behavior remains mandatory:
 - `in_progress` → `processing`.
