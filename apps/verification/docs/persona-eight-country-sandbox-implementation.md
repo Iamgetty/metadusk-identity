@@ -82,7 +82,7 @@ Each country entry contains:
 - `requiredEvidence`: evidence types required for this country.
 - `productIds` and `assuranceLevels`: MTS product/assurance scopes.
 
-Field names must match the published API-trigger Workflow Version exactly. The API key and Inquiry Template ID are loaded from protected AWS Secrets Manager values; never place credentials in this file. Each country mapping must include both the Workflow ID (`wfl_...`) and the exact Workflow Version ID (`wfv_...`). Runtime preflight validates that exact version is published, live and `trigger-api`; it does not silently select another live version. The Workflow ID and field mapping are configuration, not API credentials.
+Field names must match the published API-trigger Workflow Version exactly. The API key and Inquiry Template ID are loaded from protected AWS Secrets Manager values; never place credentials in this file. The currently supplied sandbox identifiers are Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` and Version `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg`; use these exact values in the protected mapping for the selected route. They are identifiers, not credentials. Each country mapping must include both the Workflow ID (`wfl_...`) and the exact Workflow Version ID (`wfv_...`). Runtime preflight validates that exact version is published, live and `trigger-api`; it does not silently select another live version. The Workflow ID and field mapping are configuration, not API credentials.
 
 The Persona API key remains server-side in AWS Secrets Manager. The protected Inquiry Template ID is used by MTS to validate the Inquiry returned by note-filtered polling. No Persona webhook secret is loaded or used. The Workflow path does not require tenant callback URLs or callback secrets.
 
