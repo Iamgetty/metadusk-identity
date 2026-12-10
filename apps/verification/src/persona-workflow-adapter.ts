@@ -95,7 +95,7 @@ export function buildPersonaWorkflowInput(
       !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
       !FIELD.test(mapping.accountReferenceField) || !FIELD.test(mapping.countryCodeField) || !FIELD.test(mapping.idClassField) ||
       !Array.isArray(mapping.supportedIdClasses) || mapping.supportedIdClasses.length < 1 || mapping.supportedIdClasses.length > 32 ||
-      mapping.supportedIdClasses.some(value => typeof value !== 'string' || !/^[A-Z0-9][A-Z0-9_-]{1,63}$/.test(value)) ||
+      mapping.supportedIdClasses.some(value => typeof value !== 'string' || value.length < 2 || value.length > 64) ||
       new Set(mapping.supportedIdClasses).size !== mapping.supportedIdClasses.length ||
       typeof selectedIdClass !== 'string' || !mapping.supportedIdClasses.includes(selectedIdClass) ||
       !/^[A-Za-z0-9_-]{40,128}$/.test(accountReferenceId) ||
