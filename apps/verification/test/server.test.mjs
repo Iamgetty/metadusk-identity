@@ -936,6 +936,18 @@ test('Persona Workflow remains invisible in Metadusk customer API submission and
     },
     providerAdapters: [adapter],
   });
+  const requestPayload = JSON.stringify({
+    kind: 'government_id',
+    countryCode: 'NG',
+    subject: { reference: 'synthetic-subject-001', type: 'individual' },
+    consent: { captured: true, capturedAt: new Date(Date.now() - 1_000).toISOString(), noticeVersion: 'notice-v1' },
+    identityProfile: { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' },
+    evidence: [{
+      type: 'government_id_front',
+      mediaType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+    }],
+  });
   const server = createVerificationServer(runtime, undefined, key);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -949,18 +961,7 @@ test('Persona Workflow remains invisible in Metadusk customer API submission and
     const submitted = await fetch(`${base}/v1/products/kyc/verifications`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        kind: 'government_id',
-        countryCode: 'NG',
-        subject: { reference: 'synthetic-subject-001', type: 'individual' },
-        consent: { captured: true, capturedAt: new Date(Date.now() - 1_000).toISOString(), noticeVersion: 'notice-v1' },
-        identityProfile: { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' },
-        evidence: [{
-          type: 'government_id_front',
-          mediaType: 'image/png',
-          data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
-        }],
-      }),
+      body: requestPayload,
     });
     assert.equal(submitted.status, 202);
     const submittedBody = await submitted.json();
@@ -981,6 +982,22 @@ test('Persona Workflow remains invisible in Metadusk customer API submission and
       'mts_account_reference', 'mts_callback_state',
     ]) {
       assert.equal(publicPayload.includes(internalValue), false, `customer API leaked internal provider value: ${internalValue}`);
+    }
+
+    const unconfiguredServer = createVerificationServer(runtime);
+    await new Promise(resolve => unconfiguredServer.listen(0, '127.0.0.1', resolve));
+    const unconfiguredAddress = unconfiguredServer.address();
+    if (!unconfiguredAddress || typeof unconfiguredAddress === 'string') throw new Error('Unconfigured test server did not bind a TCP port.');
+    try {
+      const unavailable = await fetch(`http://127.0.0.1:${unconfiguredAddress.port}/v1/products/kyc/verifications`, {
+        method: 'POST', headers, body: requestPayload,
+      });
+      assert.equal(unavailable.status, 503);
+      const unavailableBody = await unavailable.json();
+      assert.equal(unavailableBody.error.code, 'async_verification_unavailable');
+      assert.doesNotMatch(JSON.stringify(unavailableBody), /persona|callback|workflow/i);
+    } finally {
+      await new Promise((resolve, reject) => unconfiguredServer.close(error => error ? reject(error) : resolve()));
     }
   } finally {
     key.fill(0);
