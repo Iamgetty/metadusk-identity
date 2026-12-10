@@ -1,10 +1,10 @@
-# Persona Inquiry route (used when the Workflow "Make HTTPS Request" action is unavailable)
+# Persona Inquiry route (separate database-only fallback)
 
 **Status: sandbox only. All adapters are constructed disabled. Draft; not approved for merge or activation.**
 
 ## Why this route exists
 
-The API-triggered Workflow route returns its final result through a Workflow **Make HTTPS Request** action. When that action is not available on the Persona plan, MTS has no safe way to correlate a finished Workflow Run to a customer request (the run object and the `workflow-run.completed` webhook do not carry the trigger inputs). The Inquiry route needs no outbound Persona action: results arrive on Persona's built-in signed Inquiry webhooks.
+This is a separate database-only fallback, not a replacement for the API-triggered Workflow route. Workflow Run status is retrieved by authenticated polling; the documented Workflow Run resource does not expose a verification decision, so completed runs without a documented decision remain `not_verified`. Inquiry results arrive on Persona's built-in signed Inquiry webhooks and are correlated through the encrypted Inquiry reference token.
 
 ## Flow (no Persona UI is ever shown)
 
@@ -16,7 +16,7 @@ The API-triggered Workflow route returns its final result through a Workflow **M
 
 ## Limits
 
-- Profile/database checks only: no document or selfie evidence. A document + selfie flow that stays hidden still requires the Workflow route (HTTPS Request action) or another approved design.
+- Profile/database checks only: no document or selfie evidence. A document + selfie flow that stays hidden still requires the API-triggered Workflow route or another approved design.
 - The Inquiry template must contain only server-completable steps (database verification). A template with a capture step would wait for a customer who is never shown it and would never finish.
 
 ## Configuration
