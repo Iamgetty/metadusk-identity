@@ -1,9 +1,9 @@
-# Archived: Persona Workflow Version output investigation
+# Persona Workflow Version output investigation
 
-**Status: superseded; not part of the selected integration.**
+**Status: reopened by the project owner on 2026-12-10; relevant to the selected Workflow integration.**
 
-This document records an earlier read-only investigation of Persona Workflow Version input/output metadata. The active Persona integration decision is API-created Inquiries plus signed webhooks.
+The Workflow Version client is used read-only to retrieve the published sandbox API-trigger input/output schema for the configured Workflow ID. The runtime requires a live published `trigger-api` version and rejects missing required fields or unknown mapped fields before it submits evidence.
 
-Do not extend or wire the Workflow Version client into the active verification route. Do not infer verification outcomes from Workflow Run lifecycle statuses or declared output names.
+Declared output names alone are not verification outcomes. The integration does not infer approval from Workflow Run lifecycle status or from an output's existence. The final result must be explicitly mapped by the Persona Workflow's Make HTTPS Request action and sent to the MTS callback endpoint with the encrypted callback token.
 
-The active implementation and remaining work are tracked in [persona-eight-country-sandbox-implementation.md](./persona-eight-country-sandbox-implementation.md). This archive is retained for traceability only and does not authorize provider requests, country activation, merge, or deployment.
+This investigation does not qualify any country or authorize production use. All adapters remain disabled until a synthetic end-to-end sandbox test passes.
