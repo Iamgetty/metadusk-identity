@@ -64,7 +64,7 @@ function validateInput(input: PersonaWorkflowRunInput): void {
     if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) return true;
     if (typeof value === 'string') return value.length < 1 || value.length > 2048 || /[\\u0000-\\u001f\\u007f]/.test(value);
     if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
-    const file = value as Record<string, unknown>;
+    const file = value as unknown as Record<string, unknown>;
     if (Object.keys(file).length !== 2 || typeof file.filename !== 'string' ||
         !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(file.filename) ||
         typeof file.data !== 'string' ||
