@@ -263,6 +263,7 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
     outputs: [],
   }];
   assert.doesNotThrow(() => assertPersonaWorkflowTriggerFields(input, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({ ...input, workflowVersionId: 'wfv_DifferentVersion123' }, versions));
   assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
     ...versions[0]!, live: false,
   }]));
