@@ -529,17 +529,47 @@ async function route(
       sendError(response, 503, 'verification_polling_unavailable', 'Verification polling is not configured for this service instance.', id);
       return;
     }
-    let tenantId: string;
+    let tenantId: string | undefined;
+    let identity: ValidatedOidcIdentity | undefined;
+    let authorization: ReturnType<typeof authorizeStatelessVerification> | undefined;
     try {
-      const identity = await runtime.oidcValidator.validate(readBearerToken(request));
-      const authorization = authorizeStatelessVerification(identity, 'kyc', requiredScopeForProduct('kyc'));
+      const validatedIdentity = await runtime.oidcValidator.validate(readBearerToken(request));
+      identity = {
+        issuer: validatedIdentity.issuer,
+        subject: validatedIdentity.subject,
+        audience: validatedIdentity.audience,
+        issuedAt: validatedIdentity.issuedAt,
+        expiresAt: validatedIdentity.expiresAt,
+        ...(validatedIdentity.tenantId === undefined ? {} : { tenantId: validatedIdentity.tenantId }),
+        ...(validatedIdentity.productIds === undefined ? {} : { productIds: [...validatedIdentity.productIds] }),
+        ...(validatedIdentity.scopes === undefined ? {} : { scopes: [...validatedIdentity.scopes] }),
+      };
+      if (runtime.oidcValidator instanceof OidcTokenValidator) clearSensitiveRequest(validatedIdentity);
+      authorization = authorizeStatelessVerification(identity, 'kyc', requiredScopeForProduct('kyc'));
       tenantId = authorization.tenantId;
-      clearSensitiveRequest(identity);
-      clearSensitiveRequest(authorization);
     } catch {
       closeRejectedRequest(request, response);
       response.setHeader('www-authenticate', 'Bearer realm="metadusk-identity"');
       sendError(response, 401, 'unauthorized', 'A valid tenant bearer token is required.', id);
+      return;
+    } finally {
+      if (identity) clearSensitiveRequest(identity);
+      if (authorization) clearSensitiveRequest(authorization);
+    }
+    if (!tenantId) throw new Error('Validated tenant context is unavailable.');
+
+    const rateLimit = rateLimiter.consume(tenantId);
+    if (!rateLimit.allowed) {
+      response.setHeader('retry-after', String(rateLimit.retryAfterSeconds));
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'rate_limit_exceeded', 'The tenant request limit has been reached. Retry after the indicated interval.', id);
+      return;
+    }
+    const releaseConcurrency = concurrencyLimiter.acquire(tenantId);
+    if (!releaseConcurrency) {
+      response.setHeader('retry-after', '1');
+      closeRejectedRequest(request, response);
+      sendError(response, 429, 'concurrency_limit_exceeded', 'The tenant or service concurrency limit has been reached. Retry shortly.', id);
       return;
     }
     try {
@@ -568,6 +598,8 @@ async function route(
     } catch {
       closeRejectedRequest(request, response);
       sendError(response, 404, 'verification_not_found', 'The verification ID is invalid, expired, unavailable or not owned by this tenant.', id);
+    } finally {
+      releaseConcurrency();
     }
     return;
   }
