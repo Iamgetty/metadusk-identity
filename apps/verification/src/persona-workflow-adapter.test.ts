@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import type { IdentityProfile, VerificationEvidence } from './contracts.js';
+import { GOVERNMENT_ID_CLASSES, type IdentityProfile, type VerificationEvidence } from './contracts.js';
 import {
   buildPersonaWorkflowInput, createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping,
 } from './persona-workflow-adapter.js';
@@ -11,15 +11,19 @@ const evidence: VerificationEvidence[] = [{
   type: 'government_id_front', mediaType: 'image/jpeg', data: Buffer.from('synthetic-id-front').toString('base64'),
 }, ...(['government_id_back','selfie_center','selfie_left','selfie_right'] as const).map(type => ({ type, mediaType: 'image/jpeg' as const, data: Buffer.from('synthetic-' + type).toString('base64') }))];
 const mapping: PersonaWorkflowCountryFieldMapping = {
-  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', workflowVersionId: 'wfv_SyntheticVersion123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', accountReferenceField: 'mts_account_reference', countryCodeField: 'country_code', idClassField: 'selected_id_class', supportedIdClasses: ['NIN', 'PASSPORT'],
+  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', workflowVersionId: 'wfv_SyntheticVersion123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', accountReferenceField: 'mts_account_reference', countryCodeField: 'country_code', idClassField: 'selected_id_class', supportedIdClasses: [...GOVERNMENT_ID_CLASSES],
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName','familyName','dateOfBirth'],
   evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
   requiredEvidence: ['government_id_front','government_id_back','selfie_center','selfie_left','selfie_right'],
 };
 
+test('exports all nine canonical government ID classes', () => {
+  assert.deepEqual(GOVERNMENT_ID_CLASSES, ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit']);
+});
+
 test('maps profile fields and document bytes into API-trigger Workflow fields', () => {
-  const input = buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'NIN');
+  const input = buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'National ID');
   assert.equal(input.workflowId, mapping.workflowId);
   assert.equal(input.accountReferenceId, 'B'.repeat(43));
   assert.equal(input.fields.mts_account_reference, 'B'.repeat(43));
@@ -37,12 +41,12 @@ test('maps profile fields and document bytes into API-trigger Workflow fields', 
 });
 
 test('rejects missing required documents, unmapped evidence and malformed country mappings', () => {
-  assert.throws(() => buildPersonaWorkflowInput(profile, [], 'B'.repeat(43), mapping, 'NIN'));
-  assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'DRIVERS_LICENSE'));
-  assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'B'.repeat(43), mapping, 'NIN'));
+  assert.throws(() => buildPersonaWorkflowInput(profile, [], 'B'.repeat(43), mapping, 'National ID'));
+  assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'Unknown ID'));
+  assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'B'.repeat(43), mapping, 'National ID'));
   assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), {
     ...mapping, workflowId: 'txntp_NotAWorkflow',
-  }, 'NIN'));
+  }, 'National ID'));
 });
 
 test('Persona Workflow adapter is disabled by default and supports government-ID evidence', async () => {
@@ -55,7 +59,7 @@ test('Persona Workflow adapter is disabled by default and supports government-ID
     kind: 'government_id', countryCode: 'NG',
     subject: { reference: 'subject-1', type: 'individual' },
     consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
-    identityProfile: profile, selectedIdClass: 'NIN', evidence,
+    identityProfile: profile, selectedIdClass: 'National ID', evidence,
   });
 });
 
