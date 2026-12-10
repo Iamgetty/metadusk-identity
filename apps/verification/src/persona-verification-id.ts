@@ -15,9 +15,9 @@ export function createPersonaAttemptAccountReferenceId(
   // Inquiry a unique, filterable reference-id without relying on an unconfigured
   // Inquiry note or an undocumented Workflow Run output value.
   return createHash('sha256')
-    .update('metadusk-persona-attempt-account-reference-v1\\0')
+    .update('metadusk-persona-attempt-account-reference-v1\0')
     .update(tenantId)
-    .update('\\0')
+    .update('\0')
     .update(subjectReference)
     .update('\\0')
     .update(verificationId)
@@ -93,7 +93,7 @@ export function readPersonaVerificationId(
       tenantId: state.tenantId as string,
       adapterKey: state.adapterKey,
       workflowRunId: state.workflowRunId,
-      inquiryNote: state.inquiryNote,
+      inquiryReferenceId: state.inquiryReferenceId as string,
       expiresAt: state.expiresAt as number,
     });
   } catch {
