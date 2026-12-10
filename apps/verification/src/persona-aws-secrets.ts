@@ -64,7 +64,7 @@ export async function loadPersonaAwsSecretsWithReader(
     const inquiryTemplateId = readPersonaIdentifierSecret(templateValue, 'PERSONA_SANDBOX_TEMPLATE_ID', /^itmpl_[A-Za-z0-9]+$/);
     return Object.freeze({ apiKey, inquiryTemplateId });
   } catch {
-    throw new Error('Persona production secrets are unavailable or invalid.');
+    throw new Error('Persona sandbox provider secrets are unavailable or invalid.');
   }
 }
 
