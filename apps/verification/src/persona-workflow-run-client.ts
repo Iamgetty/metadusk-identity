@@ -31,7 +31,13 @@ export interface PersonaWorkflowRunAccepted {
   status: 'in_progress';
 }
 
+export interface PersonaWorkflowRunStatus {
+  status: 'processing' | 'completed';
+  outcome?: 'not_verified';
+}
+
 interface WorkflowRunTransport {
+  getWithHeaders(url: URL, signal: AbortSignal, extraHeaders: Readonly<Record<string, string>>): Promise<Response>;
   postWithHeaders(url: URL, body: Uint8Array, signal: AbortSignal,
     extraHeaders: Readonly<Record<string, string>>): Promise<Response>;
 }
@@ -142,6 +148,16 @@ export function createPersonaWorkflowRunClient(options: PersonaWorkflowRunClient
   // The pinned transport allowlists complete URLs, not origins. Build it only
   // after validating the workflow ID so the exact trigger path is allowlisted.
   return Object.freeze({
+    async retrieve(workflowRunId: string, parentSignal?: AbortSignal): Promise<PersonaWorkflowRunStatus> {
+      if (typeof workflowRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(workflowRunId) || parentSignal?.aborted) {
+        throw new Error('Persona Workflow Run request failed.');
+      }
+      const endpoint = new URL('/api/v1/workflow-runs/' + encodeURIComponent(workflowRunId), API_ORIGIN);
+      const transport = new PinnedHttpsResolverTransport(
+        [endpoint.toString()], options.lookup ? { lookup: options.lookup } : {},
+      );
+      return createPersonaWorkflowRunClientWithTransport(options, transport).retrieve(workflowRunId, parentSignal);
+    },
     async trigger(input: PersonaWorkflowRunInput, parentSignal?: AbortSignal): Promise<PersonaWorkflowRunAccepted> {
       validateInput(input);
       const endpoint = new URL('/api/v1/workflows/' + encodeURIComponent(input.workflowId) + '/trigger', API_ORIGIN);
@@ -161,6 +177,56 @@ export function createPersonaWorkflowRunClientWithTransport(
   validateOptions(options);
   const timeoutMs = options.timeoutMs ?? 3500;
   return Object.freeze({
+    async retrieve(workflowRunId: string, parentSignal?: AbortSignal): Promise<PersonaWorkflowRunStatus> {
+      if (typeof workflowRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(workflowRunId) || parentSignal?.aborted) {
+        throw new Error('Persona Workflow Run request failed.');
+      }
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      parentSignal?.addEventListener('abort', abort, { once: true });
+      const timeout = setTimeout(abort, timeoutMs);
+      const endpoint = new URL('/api/v1/workflow-runs/' + encodeURIComponent(workflowRunId), API_ORIGIN);
+      try {
+        const response = await transport.getWithHeaders(endpoint, controller.signal, {
+          authorization: 'Bearer ' + options.apiKey,
+          accept: 'application/vnd.api+json',
+          'persona-version': API_VERSION,
+          'key-inflection': 'kebab',
+        });
+        const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+        if (response.status < 200 || response.status >= 300 ||
+            !contentType || (contentType !== 'application/json' && !contentType.endsWith('+json')) || !response.body) {
+          try { await response.body?.cancel(); } catch { /* best effort */ }
+          throw new Error('Persona Workflow Run request failed.');
+        }
+        const length = response.headers.get('content-length');
+        if (length && /^\d+$/.test(length) && Number(length) > MAX_RESPONSE_BYTES) {
+          try { await response.body.cancel(); } catch { /* best effort */ }
+          throw new Error('Persona Workflow Run request failed.');
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        try {
+          if (bytes.byteLength > MAX_RESPONSE_BYTES) throw new Error('invalid');
+          const root = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+          const data = root && typeof root === 'object' && !Array.isArray(root) && 'data' in root
+            ? (root as { data?: unknown }).data : undefined;
+          if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid');
+          const resource = data as Record<string, unknown>;
+          if (resource.id !== workflowRunId || resource.type !== 'workflow-run') throw new Error('invalid');
+          const attrs = resource.attributes && typeof resource.attributes === 'object' && !Array.isArray(resource.attributes)
+            ? resource.attributes as Record<string, unknown> : {};
+          // The documented Workflow Run resource exposes lifecycle status, not a verification decision.
+          // A completed run without a separately documented decision is explicitly not verified.
+          if (attrs.status === 'in_progress') return Object.freeze({ status: 'processing' as const });
+          return Object.freeze({ status: 'completed' as const, outcome: 'not_verified' as const });
+        } finally { bytes.fill(0); }
+      } catch {
+        throw new Error('Persona Workflow Run request failed.');
+      } finally {
+        clearTimeout(timeout);
+        parentSignal?.removeEventListener('abort', abort);
+      }
+    },
     async trigger(input: PersonaWorkflowRunInput, parentSignal?: AbortSignal): Promise<PersonaWorkflowRunAccepted> {
       validateInput(input);
       if (parentSignal?.aborted) throw new Error('Persona Workflow Run request failed.');
