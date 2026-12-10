@@ -3,7 +3,6 @@ import type {
   VerificationCheckResult,
   VerificationKind,
 } from './contracts.js';
-import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 
 export interface ProviderCapabilities {
   countryCodes: readonly string[];
@@ -22,9 +21,6 @@ export interface ProviderAsyncSubmissionContext extends ProviderVerificationCont
   callback: {
     correlationId: string;
     stateEncryptionKey: Uint8Array;
-    mtsCallbackBaseUrl: string;
-    allowedMtsCallbackHosts: readonly string[];
-    tenantCallbackRegistry: TenantCallbackRegistry;
     expiresAt: number;
   };
 }
