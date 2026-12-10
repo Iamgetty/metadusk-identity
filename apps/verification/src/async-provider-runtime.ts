@@ -5,7 +5,7 @@ import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdWebApiAdapter } from './smile-id-webapi-adapter.js';
 import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
-import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
+import { GOVERNMENT_ID_CLASSES, type VerificationKind, type VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
 import { createPersonaInquiryPollClient } from './persona-inquiry-poll-client.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
@@ -282,7 +282,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
         typeof item.countryCodeField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.countryCodeField) ||
         typeof item.idClassField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.idClassField) ||
         !Array.isArray(item.supportedIdClasses) || item.supportedIdClasses.length < 1 || item.supportedIdClasses.length > 32 ||
-        !item.supportedIdClasses.every(value => typeof value === 'string' && /^[A-Z0-9][A-Z0-9_-]{1,63}$/.test(value)) || new Set(item.supportedIdClasses).size !== item.supportedIdClasses.length ||
+        !item.supportedIdClasses.every(value => typeof value === 'string' && (GOVERNMENT_ID_CLASSES as readonly string[]).includes(value)) || new Set(item.supportedIdClasses).size !== item.supportedIdClasses.length ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
         !item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields) ||
