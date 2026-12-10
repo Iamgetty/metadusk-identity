@@ -35,6 +35,7 @@ test('Workflow Run client validates input before network access', async () => {
     throw new Error('network must not be reached');
   }});
   await assert.rejects(client.trigger({ ...makeInput(), workflowId: 'transaction_type_123' }));
+  await assert.rejects(client.trigger({ ...makeInput(), workflowVersionId: 'wfl_NotVersion123' }));
   await assert.rejects(client.trigger({ ...makeInput(), referenceId: 'customer-123' }));
   await assert.rejects(client.trigger({ ...makeInput(), fields: { 'invalid-key': 'x' } }));
 });
