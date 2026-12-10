@@ -74,15 +74,18 @@ Implemented on PR #188:
 - Approval gating requiring complete, passing linked Verification resources.
 - A provider adapter that builds API Inquiry input from explicitly configured `itmpl_` template IDs and template-specific field names; it is disabled by default and has synthetic field-mapping and request-validation tests.
 - Persona Transaction adapter composition has been removed from the active runtime loader. Legacy Transaction configuration is rejected rather than creating Transactions.
+- API-created Inquiry client and adapter are now composed from the protected `METADUSK_PERSONA_INQUIRY_CONFIG_FILE` plus the sandbox API key supplied by the AWS Secrets Manager loader.
+- The composed adapter is registered in the same authenticated asynchronous provider execution path used by the service, so its `submitAsync` implementation creates the Inquiry through the pinned Persona API client and the existing signed webhook ingress relays the resulting decision.
+- Runtime composition rejects missing credentials, malformed/unknown config fields, duplicate country mappings, and any config attempting to set `enabled: true`. All Persona Inquiry adapters remain disabled until country/template qualification and a separately reviewed activation change.
 
 Still required:
 
-- Connect the Inquiry adapter and client to protected runtime configuration and the authenticated verification execution route. The new adapter exists, but it is not yet composed into runtime and the live verification request path does not yet create an Inquiry.
+- Add a complete synthetic end-to-end test covering authenticated request → mocked Inquiry creation transport → signed webhook → provider-neutral callback. Current tests separately cover the adapter/runtime composition and webhook dispatch; they do not yet prove the complete chain in one test.
 - Add an end-to-end synthetic test covering authenticated request → Inquiry creation transport → signed webhook → provider-neutral callback.
 - Remove or clearly archive obsolete Transaction implementation modules and update any remaining Transaction-specific preflight workflow so it cannot be mistaken for the selected integration.
 - Review callback retry and event-order limitations against the no-persistence policy before production use.
 
-## Release gates
+## Protected runtime configuration\n\n`METADUSK_PERSONA_INQUIRY_CONFIG_FILE` points to an owner-protected JSON file (absolute path, owned by the service UID, mode `0400` or `0600`, maximum 64 KiB). The root object has exactly `environment: "sandbox"`, `enabled: false`, and `countries: [...]`. Each country entry has `countryCode`, `inquiryTemplateId`, `fields`, `required`, `productIds`, and `assuranceLevels`, plus optional `identifierType`. `fields` maps Metadusk identity-profile attributes to exact configured Persona Inquiry field names. The API credential is read only from the existing protected AWS Secrets Manager integration; it is not accepted in this file or from request data.\n\nThe runtime deliberately refuses `enabled: true`: composition is connected, but no country has been qualified and this change does not activate a provider route. A country must remain disabled until its exact Inquiry Template, field contract, verification coverage, legal, privacy, security, and operational gates are reviewed.\n\n## Release gates
 
 - Sandbox only until explicitly qualified.
 - No real identity data in tests or logs.
