@@ -4,7 +4,8 @@ import { PinnedHttpsResolverTransport, type ResolverDnsLookup } from './pinned-h
 
 const API_ORIGIN = 'https://api.withpersona.com';
 const API_VERSION = '2026-09-29';
-const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
 export interface PersonaWorkflowRunClientOptions {
@@ -14,13 +15,15 @@ export interface PersonaWorkflowRunClientOptions {
   timeoutMs?: number;
 }
 
+export interface PersonaWorkflowRunFile { readonly filename: string; readonly data: string; }
+
 export interface PersonaWorkflowRunInput {
   workflowId: string;
   /** Opaque, encrypted Metadusk correlation state; never a customer identifier. */
   referenceId: string;
   /** Exact API-trigger input key configured in the published Persona workflow schema. */
   correlationField: string;
-  fields: Readonly<Record<string, string>>;
+  fields: Readonly<Record<string, string | PersonaWorkflowRunFile>>;
 }
 
 export interface PersonaWorkflowRunAccepted {
@@ -57,11 +60,20 @@ function validateInput(input: PersonaWorkflowRunInput): void {
     throw new TypeError('Persona Workflow Run input is invalid.');
   }
   const entries = Object.entries(input.fields);
-  if (entries.length < 1 || entries.length > 32 ||
-      entries.some(([key, value]) =>
-        !/^[a-z][a-z0-9_]{0,63}$/.test(key) ||
-        typeof value !== 'string' || value.length < 1 || value.length > 2048 ||
-        /[\u0000-\u001f\u007f]/.test(value))) {
+  if (entries.length < 1 || entries.length > 32 || entries.some(([key, value]) => {
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(key)) return true;
+    if (typeof value === 'string') return value.length < 1 || value.length > 2048 || /[\\u0000-\\u001f\\u007f]/.test(value);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
+    const file = value as Record<string, unknown>;
+    if (Object.keys(file).length !== 2 || typeof file.filename !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(file.filename) ||
+        typeof file.data !== 'string' ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.data)) return true;
+    const decoded = Buffer.from(file.data, 'base64');
+    const valid = decoded.length > 0 && decoded.length <= MAX_FILE_BYTES && decoded.toString('base64') === file.data;
+    decoded.fill(0);
+    return !valid;
+  })) {
     throw new TypeError('Persona Workflow Run input is invalid.');
   }
 }
