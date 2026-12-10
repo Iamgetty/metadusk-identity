@@ -135,6 +135,9 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
         imageBase64: item.data,
       }));
       let prepared: unknown;
+      if (!context.callback.mtsCallbackBaseUrl || !context.callback.allowedMtsCallbackHosts || !context.callback.tenantCallbackRegistry) {
+        throw new Error('Smile ID callback configuration is unavailable.');
+      }
       try {
         prepared = await submitSmileIdWebApiJobWithCustomerCallback(
           options.configuration,
