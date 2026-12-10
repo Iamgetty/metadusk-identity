@@ -1,3 +1,5 @@
+export const GOVERNMENT_ID_CLASSES = ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'] as const;
+export type GovernmentIdClass = typeof GOVERNMENT_ID_CLASSES[number];
 export type VerificationKind = 'individual_identity'|'government_id'|'face_match'|'liveness'|'business_registry'|'business_ownership'|'age_verification'|'address_verification'|'phone_verification'|'email_verification'|'aml_screening'|'sanctions_screening'|'pep_screening'|'fraud_risk_assessment'|'transaction_monitoring'|'travel_rule';
 export interface VerificationEvidence { type:'government_id_front'|'government_id_back'|'selfie'|'selfie_center'|'selfie_left'|'selfie_right'|'business_registration'; mediaType:'image/jpeg'|'image/png'|'application/pdf'; data:string; }
 export interface IdentityProfileAddress {
@@ -13,7 +15,7 @@ export interface CreateVerificationRequest {
   subject:{reference:string;type:'individual'|'business'|'transaction'};
   consent:{captured:true;capturedAt:string;noticeVersion:string};
   identityProfile?: IdentityProfile;
-  selectedIdClass?: string;
+  selectedIdClass?: GovernmentIdClass;
   evidence:readonly VerificationEvidence[];
 }
 export interface MtsVerification { id:string; status:'accepted'|'processing'|'completed'|'failed'; outcome?:'verified'|'not_verified'|'inconclusive'|'manual_review'|'not_supported'; countryCode:string; policyVersion:string; createdAt:string; updatedAt:string; }
