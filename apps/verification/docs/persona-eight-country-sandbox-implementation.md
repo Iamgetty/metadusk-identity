@@ -90,8 +90,8 @@ Still required:
 The runtime expects these AWS secret names in `eu-north-1`:
 - `metadusk/production/persona/api`: JSON object with exactly `PERSONA_API_KEY`.
 - `metadusk/production/persona/webhook`: the existing webhook-secret JSON envelope.
-- `metadusk/production/persona/templateid`: JSON object with exactly `PERSONA_INQUIRY_TEMPLATE_ID`, whose value must match the configured `itmpl_...` on every country entry.
-- `metadusk/production/persona/inquiryid`: JSON object with exactly `PERSONA_INQUIRY_ID`, an existing `inq_...` identifier. This is retained as a sandbox reference for later read-only validation; it is never used to create new Inquiries.
+- `metadusk/production/persona/templateid`: JSON object with exactly `PERSONA_SANDBOX_TEMPLATE_ID`, whose value must match the configured `itmpl_...` on every country entry.
+- `metadusk/production/persona/inquiryid`: JSON object with exactly `PERSONA_SANDBOX_INQUIRY_ID`, an existing `inq_...` identifier. This is retained as a sandbox reference for later read-only validation; it is never used to create new Inquiries.
 
 The configured country entries retain their explicit template ID so runtime composition can fail closed if it differs from the AWS-managed template ID. A single shared template must not be assumed to support all country mappings merely because its ID is present.\n\nThe runtime deliberately refuses `enabled: true`: composition is connected, but no country has been qualified and this change does not activate a provider route. A country must remain disabled until its exact Inquiry Template, field contract, verification coverage, legal, privacy, security, and operational gates are reviewed.\n\n## Release gates
 
