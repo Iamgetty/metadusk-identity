@@ -58,7 +58,8 @@ test('Persona Workflow adapter exposes status polling without enabling submissio
   });
   assert.equal(adapter.status, 'disabled');
   assert.deepEqual(await adapter.pollAsync?.('wfr_TestRun123'), { status: 'completed', outcome: 'not_verified' });
-  await assert.rejects(adapter.submitAsync?.({
+  assert.ok(adapter.submitAsync);
+  await assert.rejects(adapter.submitAsync({
     kind: 'government_id', countryCode: 'NG', subject: { reference: 's', type: 'individual' },
     consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
     identityProfile: profile, evidence,
