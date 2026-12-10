@@ -144,7 +144,7 @@ export async function executeStatelessVerification(
     if (adapter.submitAsync) {
       if (adapter.pollAsync) {
         if (!options.asyncVerificationIdEncryption) throw new AsyncCallbackUnavailableError();
-        const inquiryNote = createPersonaInquiryAttemptNote(request.correlationId ?? verificationId);
+        const inquiryNote = createPersonaInquiryAttemptNote(verificationId);
         const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
           ...providerContext,
           correlationId: request.correlationId ?? verificationId,
