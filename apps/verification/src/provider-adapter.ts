@@ -22,6 +22,9 @@ export interface ProviderAsyncSubmissionContext extends ProviderVerificationCont
     correlationId: string;
     stateEncryptionKey: Uint8Array;
     expiresAt: number;
+    mtsCallbackBaseUrl?: string;
+    allowedMtsCallbackHosts?: readonly string[];
+    tenantCallbackRegistry?: import('./tenant-callback-configuration.js').TenantCallbackRegistry;
   };
 }
 
