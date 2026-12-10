@@ -23,8 +23,8 @@ const request = {
   identityProfile: { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' },
   evidence: [{
     type: 'government_id_front' as const,
-    mediaType: 'image/jpeg' as const,
-    data: Buffer.from('synthetic-id-front').toString('base64'),
+    mediaType: 'image/png' as const,
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
   }],
 };
 const registry = {
