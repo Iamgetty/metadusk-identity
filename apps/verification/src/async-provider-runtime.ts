@@ -320,11 +320,13 @@ export function loadPersonaInquiryAdaptersFromEnv(
 export function loadPersonaWorkflowAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
   apiKey?: string,
+  inquiryTemplateId?: string,
 ): readonly RuntimeProviderAdapter[] {
   const path = env.METADUSK_PERSONA_WORKFLOW_CONFIG_FILE;
   if (path === undefined) return Object.freeze([]);
-  if (!apiKey || !/^persona_sandbox_[A-Za-z0-9._~-]{8,}$/.test(apiKey)) {
-    throw new Error('Persona Workflow configuration requires the protected sandbox API credential.');
+  if (!apiKey || !/^persona_sandbox_[A-Za-z0-9._~-]{8,}$/.test(apiKey) ||
+      !inquiryTemplateId || !/^itmpl_[A-Za-z0-9]+$/.test(inquiryTemplateId)) {
+    throw new Error('Persona Workflow configuration requires protected sandbox API and Inquiry Template credentials.');
   }
   const root = exactRecord(readProtectedJsonFile(path, 'Persona Workflow configuration'),
     ['environment', 'enabled', 'countries'], 'Persona Workflow configuration');
@@ -342,12 +344,11 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','inquiryTemplateId','correlationField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','correlationField','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
-        typeof item.inquiryTemplateId !== 'string' || !/^itmpl_[A-Za-z0-9]+$/.test(item.inquiryTemplateId) ||
         typeof item.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.correlationField) ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
@@ -382,7 +383,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
     const mapping: PersonaWorkflowCountryFieldMapping = {
       countryCode: item.countryCode as PersonaWorkflowCountryFieldMapping['countryCode'],
       workflowId: item.workflowId,
-      inquiryTemplateId: item.inquiryTemplateId,
+      inquiryTemplateId,
       correlationField: item.correlationField,
       fields,
       required: item.required as PersonaWorkflowCountryFieldMapping['required'],
