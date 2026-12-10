@@ -622,8 +622,10 @@ async function route(
     let tenantId: string;
     try {
       const identity = await runtime.oidcValidator.validate(readBearerToken(request));
-      tenantId = identity.tenantId ?? '';
-      if (!tenantId) throw new Error('tenant missing');
+      const authorization = authorizeStatelessVerification(identity, 'kyc', requiredScopeForProduct('kyc'));
+      tenantId = authorization.tenantId;
+      clearSensitiveRequest(identity);
+      clearSensitiveRequest(authorization);
     } catch {
       closeRejectedRequest(request, response);
       response.setHeader('www-authenticate', 'Bearer realm="metadusk-identity"');
