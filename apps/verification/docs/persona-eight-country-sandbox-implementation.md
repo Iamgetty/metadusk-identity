@@ -22,7 +22,7 @@ Official references:
 2. Metadusk Identity validates the request, consent, country and evidence before any provider request.
 3. The service creates a short-lived encrypted callback-state token containing the tenant's approved callback destination and correlation ID.
 4. The service maps profile attributes and evidence to the exact input names in the published Persona Workflow Version schema. The encrypted callback token is added to the configured correlation field.
-5. The server calls Persona's API-trigger endpoint with the Workflow ID and mapped fields. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
+5. Before submission, the server reads the Workflow's published sandbox versions and confirms there is a live `trigger-api` version whose required input names match the configured mapping. It then calls Persona's API-trigger endpoint with the Workflow ID and mapped fields. Document evidence is passed using Persona's documented `{ filename, data }` file-value object.
 6. Persona executes the published Workflow. Its configured verification steps determine the provider-side outcome.
 7. A final Persona Workflow **Make HTTPS Request** action posts the mapped outcome and check statuses to `POST /internal/persona/workflow-callback`. It supplies the encrypted callback token as a Bearer token in the Authorization header.
 8. Metadusk Identity validates the callback token and result schema, normalizes the result to `verification.updated`, and signs the event for the tenant callback.
@@ -65,6 +65,7 @@ The initial engineering cohort is Nigeria (NG), Kenya (KE), South Africa (ZA), G
 
 Implemented on PR #188:
 - Sandbox-only API-triggered Workflow Run client with a fixed Persona origin, pinned HTTPS transport, bounded request/response handling, deterministic idempotency, and strict Workflow Run response validation.
+- Read-only Workflow Version schema validation before each submission; the service requires a live published API-trigger version and rejects unknown or missing required trigger fields.
 - Document evidence support using Persona's documented JSON file-value shape (`filename` plus base64 `data`), with bounded size, base64 validation, safe filenames, and buffer clearing.
 - Country-mapped Workflow adapter for identity profile fields and required evidence; it remains disabled by default.
 - Protected Workflow configuration loader using `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE`; routes are composed into the authenticated async provider registry but forced disabled.
