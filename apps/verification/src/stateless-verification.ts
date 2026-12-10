@@ -140,11 +140,10 @@ export async function executeStatelessVerification(
     };
 
     if (adapter.submitAsync) {
-      if (!request.correlationId) throw new VerificationRequestValidationError();
       if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
       const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
         ...providerContext,
-        callback: { ...options.asyncCallback, correlationId: request.correlationId },
+        callback: { ...options.asyncCallback, correlationId: request.correlationId ?? verificationId },
       }, undefined, options.signal);
       if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
         throw new ProviderExecutionError();
