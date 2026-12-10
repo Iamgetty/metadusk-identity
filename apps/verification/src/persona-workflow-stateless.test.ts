@@ -15,7 +15,7 @@ const mapping: PersonaWorkflowCountryFieldMapping = {
   accountReferenceField: 'mts_account_reference',
   countryCodeField: 'country_code',
   idClassField: 'selected_id_class',
-  supportedIdClasses: ['NIN'],
+  supportedIdClasses: ['National ID'],
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName', 'familyName', 'dateOfBirth'],
   evidenceFields: { government_id_front: 'id_front_photo' },
@@ -27,7 +27,7 @@ function makeRequest() { return {
   subject: { type: 'individual' as const, reference: 'synthetic-subject-001' },
   consent: { captured: true, capturedAt: '2026-12-10T11:59:00.000Z', noticeVersion: 'v1' },
   identityProfile: { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' },
-  selectedIdClass: 'NIN',
+  selectedIdClass: 'National ID',
   evidence: [{
     type: 'government_id_front' as const,
     mediaType: 'image/png' as const,
