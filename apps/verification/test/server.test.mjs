@@ -969,6 +969,11 @@ test('Persona Workflow remains invisible in Metadusk customer API submission and
     assert.equal(typeof submittedBody.verification.id, 'string');
     assert.match(submittedReferenceId, /^[A-Za-z0-9_-]{43}$/);
 
+    identity.tenantId = 'tenant-other';
+    const crossTenant = await fetch(`${base}/v1/verifications/${encodeURIComponent(submittedBody.verification.id)}`, { headers });
+    assert.equal(crossTenant.status, 404);
+    identity.tenantId = 'tenant-persona';
+
     const polled = await fetch(`${base}/v1/verifications/${encodeURIComponent(submittedBody.verification.id)}`, { headers });
     assert.equal(polled.status, 200);
     const polledBody = await polled.json();
