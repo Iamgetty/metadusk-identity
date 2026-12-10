@@ -3,6 +3,19 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 const MAX_TOKEN_LENGTH = 2048;
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 
+export function createPersonaAccountReferenceId(tenantId: string, subjectReference: string): string {
+  if (typeof tenantId !== 'string' || tenantId.length < 1 || tenantId.length > 128 ||
+      typeof subjectReference !== 'string' || subjectReference.length < 1 || subjectReference.length > 256) {
+    throw new Error('Verification ID is invalid.');
+  }
+  return createHash('sha256')
+    .update('metadusk-persona-account-reference-v1\\0')
+    .update(tenantId)
+    .update('\\0')
+    .update(subjectReference)
+    .digest('base64url');
+}
+
 export function createPersonaInquiryAttemptNote(verificationId: string): string {
   if (typeof verificationId !== 'string' || verificationId.length < 1 || verificationId.length > 256) {
     throw new Error('Verification ID is invalid.');
