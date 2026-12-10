@@ -80,6 +80,8 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
   assert.ok(submittedFields);
   assert.equal(submittedFields.name_first, 'Ada');
   assert.match(submittedReferenceId ?? '', /^[A-Za-z0-9_-]{40,2048}$/);
+  assert.match(String(submittedFields.mts_callback_state ?? ''), /^[a-f0-9]{64}$/,
+    'required Persona trigger state is opaque and does not enable callback delivery');
   assert.equal(submittedFields.mts_account_reference, submittedReferenceId,
     'Persona API Trigger must receive the Account Reference ID under the exact configured field key');
 
