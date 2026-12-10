@@ -13,6 +13,7 @@ import { createSmileIdWebApiAdapter } from '../dist/smile-id-webapi-adapter.js';
 import { createSmileIdSignature } from '../dist/smile-id-auth.js';
 import { createVerificationServer, enforceProductionLaunchPolicy } from '../dist/server.js';
 import { OidcTokenValidationError } from '../dist/oidc-token-validation.js';
+import { createPersonaWorkflowAdapter } from '../dist/persona-workflow-adapter.js';
 
 process.env.NODE_ENV = 'test';
 
@@ -884,5 +885,122 @@ test('HTTP client disconnect aborts an in-flight parser socket request', async (
     if (previous.inline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
     else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previous.inline;
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('Persona Workflow remains invisible in Metadusk customer API submission and polling responses', async () => {
+  const identity = {
+    issuer: 'https://issuer.example.test', subject: 'service-account',
+    expiresAt: Math.floor(Date.now() / 1000) + 300, tenantId: 'tenant-persona',
+    productIds: ['kyc'], scopes: ['verification:create'],
+  };
+  const key = Buffer.alloc(32, 23);
+  let submittedReferenceId;
+  const adapter = createPersonaWorkflowAdapter({
+    adapterKey: 'persona-workflow-ng',
+    status: 'enabled',
+    productIds: ['kyc'],
+    assuranceLevels: ['standard'],
+    countryMapping: {
+      countryCode: 'NG',
+      workflowId: 'wfl_SyntheticWorkflow123',
+      workflowVersionId: 'wfv_SyntheticVersion123',
+      inquiryTemplateId: 'itmpl_SyntheticTemplate123',
+      accountReferenceField: 'mts_account_reference',
+      fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
+      required: ['givenName', 'familyName', 'dateOfBirth'],
+      evidenceFields: { government_id_front: 'id_front_photo' },
+      requiredEvidence: ['government_id_front'],
+    },
+    submitWorkflow: async input => {
+      submittedReferenceId = input.fields.mts_account_reference;
+      return 'wfr_InternalSyntheticRun123';
+    },
+    pollWorkflow: async (_runId, referenceId) => {
+      assert.equal(referenceId, submittedReferenceId);
+      return { status: 'processing' };
+    },
+  });
+  const runtime = approvedRuntime({
+    oidcValidator: { validate: async () => identity },
+    coverageRegistry: {
+      version: 'persona-test-v1',
+      entries: [{
+        countryCode: 'NG', productId: 'kyc', status: 'live',
+        supportedSubjectTypes: ['person'], assuranceLevels: ['standard'],
+        approvedAdapterKeys: ['persona-workflow-ng'], policyVersion: 'ng-kyc-persona-v1',
+        effectiveFrom: '2026-01-01T00:00:00.000Z', reviewedAt: new Date().toISOString(),
+        approvals: { legal: true, providerContract: true, security: true, operations: true, privacyAndTransfer: true },
+      }],
+    },
+    providerAdapters: [adapter],
+  });
+  const requestPayload = JSON.stringify({
+    kind: 'government_id',
+    countryCode: 'NG',
+    subject: { reference: 'synthetic-subject-001', type: 'individual' },
+    consent: { captured: true, capturedAt: new Date(Date.now() - 1_000).toISOString(), noticeVersion: 'notice-v1' },
+    identityProfile: { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' },
+    evidence: [{
+      type: 'government_id_front',
+      mediaType: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+    }],
+  });
+  const server = createVerificationServer(runtime, undefined, key);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  const base = `http://127.0.0.1:${address.port}`;
+  const headers = {
+    authorization: `Bearer ${'a'.repeat(40)}`,
+    'content-type': 'application/json',
+  };
+  try {
+    const submitted = await fetch(`${base}/v1/products/kyc/verifications`, {
+      method: 'POST',
+      headers,
+      body: requestPayload,
+    });
+    assert.equal(submitted.status, 202);
+    const submittedBody = await submitted.json();
+    assert.equal(submittedBody.verification.status, 'accepted');
+    assert.equal(typeof submittedBody.verification.id, 'string');
+    assert.match(submittedReferenceId, /^[A-Za-z0-9_-]{43}$/);
+
+    const polled = await fetch(`${base}/v1/verifications/${encodeURIComponent(submittedBody.verification.id)}`, { headers });
+    assert.equal(polled.status, 200);
+    const polledBody = await polled.json();
+    assert.deepEqual(Object.keys(polledBody.verification).sort(), ['id', 'status']);
+    assert.equal(polledBody.verification.status, 'processing');
+
+    const publicPayload = JSON.stringify({ submittedBody, polledBody });
+    for (const internalValue of [
+      'Persona', 'persona', 'wfl_SyntheticWorkflow123', 'wfv_SyntheticVersion123',
+      'itmpl_SyntheticTemplate123', 'wfr_InternalSyntheticRun123', submittedReferenceId,
+      'mts_account_reference', 'mts_callback_state',
+    ]) {
+      assert.equal(publicPayload.includes(internalValue), false, `customer API leaked internal provider value: ${internalValue}`);
+    }
+
+    const unconfiguredServer = createVerificationServer(runtime);
+    await new Promise(resolve => unconfiguredServer.listen(0, '127.0.0.1', resolve));
+    const unconfiguredAddress = unconfiguredServer.address();
+    if (!unconfiguredAddress || typeof unconfiguredAddress === 'string') throw new Error('Unconfigured test server did not bind a TCP port.');
+    try {
+      const unavailable = await fetch(`http://127.0.0.1:${unconfiguredAddress.port}/v1/products/kyc/verifications`, {
+        method: 'POST', headers, body: requestPayload,
+      });
+      assert.equal(unavailable.status, 503);
+      const unavailableBody = await unavailable.json();
+      assert.equal(unavailableBody.error.code, 'async_verification_unavailable');
+      assert.doesNotMatch(JSON.stringify(unavailableBody), /persona|callback|workflow/i);
+    } finally {
+      await new Promise((resolve, reject) => unconfiguredServer.close(error => error ? reject(error) : resolve()));
+    }
+  } finally {
+    key.fill(0);
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { executeStatelessVerification } from './stateless-verification.js';
+import { AsyncVerificationStateUnavailableError } from './provider-execution.js';
 import { readPersonaVerificationId } from './persona-verification-id.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
 
@@ -111,6 +112,6 @@ test('Persona Workflow fails closed before provider submission when polling-ID e
     registry,
     adapters: [adapter],
     now: () => new Date(now),
-  }));
+  }), AsyncVerificationStateUnavailableError);
   assert.equal(submitted, false);
 });
