@@ -12,10 +12,27 @@ import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
 import { createPersonaInquiryAdapter, type PersonaInquiryCountryFieldMapping } from './persona-inquiry-adapter.js';
 import { createPersonaInquiryClient } from './persona-inquiry-client.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
-import { createPersonaWorkflowRunClient } from './persona-workflow-run-client.js';
+import { createPersonaWorkflowRunClient, type PersonaWorkflowRunInput } from './persona-workflow-run-client.js';
+import { createPersonaWorkflowVersionClient, type PersonaWorkflowVersion } from './persona-workflow-version-client.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
+
+function assertPersonaWorkflowTriggerFields(
+  input: PersonaWorkflowRunInput,
+  versions: readonly PersonaWorkflowVersion[],
+): void {
+  const active = versions.find(version =>
+    version.status === 'published' && version.live && version.triggerType === 'trigger-api');
+  if (!active) throw new Error('Persona sandbox Workflow has no live published API-trigger version.');
+  const schema = new Map(active.inputs.map(field => [field.name, field]));
+  const provided = new Set([...Object.keys(input.fields), input.correlationField]);
+  if (schema.size < 1 || [...provided].some(name => !schema.has(name)) ||
+      active.inputs.some(field => field.required && !provided.has(field.name))) {
+    throw new Error('Persona Workflow trigger fields do not match the live published schema.');
+  }
+}
+
 
 function readProtectedJsonFile(path: string, label: string): unknown {
   if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
@@ -315,6 +332,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
     throw new Error('Persona Workflow configuration is invalid or attempts to activate an unqualified route.');
   }
   const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox' });
+  const versionClient = createPersonaWorkflowVersionClient({ apiKey, environment: 'sandbox' });
   const seen = new Set<string>();
   const adapters: RuntimeProviderAdapter[] = [];
   const attributes = ['givenName','middleName','familyName','dateOfBirth','addressLine1',
@@ -374,7 +392,11 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       assuranceLevels: item.assuranceLevels as string[],
       status: 'disabled',
       adapterKey: 'persona-workflow-' + item.countryCode.toLowerCase(),
-      submitWorkflow: async (input, signal) => { await client.trigger(input, signal); },
+      submitWorkflow: async (input, signal) => {
+        const versions = await versionClient.list(input.workflowId, signal);
+        assertPersonaWorkflowTriggerFields(input, versions);
+        await client.trigger(input, signal);
+      },
     }));
   }
   return Object.freeze(adapters);
