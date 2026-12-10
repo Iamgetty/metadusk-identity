@@ -219,7 +219,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','workflowVersionId','inquiryTemplateId','accountReferenceField','correlationField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','workflowVersionId','accountReferenceField','correlationField','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
