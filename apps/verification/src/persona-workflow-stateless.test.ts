@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { executeStatelessVerification } from './stateless-verification.js';
-import { createPersonaInquiryAttemptNote, readPersonaVerificationId } from './persona-verification-id.js';
+import { readPersonaVerificationId } from './persona-verification-id.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
 
 const now = new Date('2026-12-10T12:00:00.000Z');
@@ -83,7 +83,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
   const state = readPersonaVerificationId(key, result.id, 'tenant-persona-test', now.getTime() + 1);
   assert.equal(state.adapterKey, 'persona-workflow-ng');
   assert.equal(state.workflowRunId, 'wfr_SyntheticRun123');
-  assert.equal(state.inquiryNote, createPersonaInquiryAttemptNote('synthetic-correlation-id'));
+  assert.equal(state.inquiryNote, submittedReferenceId);
   assert.deepEqual(await adapter.pollAsync?.(state.workflowRunId), { status: 'processing' });
   assert.throws(() => readPersonaVerificationId(key, result.id, 'another-tenant', now.getTime() + 1));
 });
