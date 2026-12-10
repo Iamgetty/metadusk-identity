@@ -63,8 +63,8 @@ test('triggers the fixed API Workflow Run endpoint without transaction identifie
   assert.equal(headers?.authorization, 'Bearer ' + apiKey);
   assert.equal(headers?.['persona-version'], '2026-09-29');
   assert.match(headers?.['idempotency-key'] ?? '', /^mts-wfr-[a-f0-9]{64}$/);
-  const parsed = JSON.parse(new TextDecoder().decode(snapshot!)) as { data: { attributes: { fields: { fields: Record<string, string> } } } };
-  assert.deepEqual(parsed.data.attributes.fields.fields, makeInput().fields);
+  const parsed = JSON.parse(new TextDecoder().decode(snapshot!)) as { data: { attributes: { fields: Record<string, string> } } };
+  assert.deepEqual(parsed.data.attributes.fields, makeInput().fields);
   assert.equal('transaction_type_id' in parsed.data.attributes, false);
   assert.equal('reference_id' in parsed.data.attributes, false);
   assert.ok(body?.every(byte => byte === 0), 'request buffer is cleared');
