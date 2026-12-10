@@ -6,6 +6,8 @@ import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
 import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
+import { createPersonaInquiryAdapter, type PersonaInquiryCountryFieldMapping } from './persona-inquiry-adapter.js';
+import { createPersonaInquiryClient } from './persona-inquiry-client.js';
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
@@ -193,4 +195,57 @@ export function loadPersonaDatabaseAdaptersFromEnv(
     throw new Error('Persona Transaction configuration is retired; configure the Inquiry Template integration instead.');
   }
   return Object.freeze([]);
+}
+
+
+/**
+ * Composes API-created Persona Inquiry adapters from owner-protected template
+ * mappings and the sandbox API credential supplied by the AWS secret loader.
+ * This is deliberately composition-only: country adapters stay disabled until
+ * independent template/capability and legal/security qualification is approved.
+ */
+export function loadPersonaInquiryAdaptersFromEnv(
+  env: NodeJS.ProcessEnv,
+  apiKey?: string,
+): readonly RuntimeProviderAdapter[] {
+  const path = env.METADUSK_PERSONA_INQUIRY_CONFIG_FILE;
+  if (path === undefined) return Object.freeze([]);
+  if (!apiKey) throw new Error('Persona Inquiry configuration requires the protected sandbox API credential.');
+  const root = exactRecord(readProtectedJsonFile(path, 'Persona Inquiry configuration'),
+    ['environment', 'enabled', 'countries'], 'Persona Inquiry configuration');
+  if (root.environment !== 'sandbox' || root.enabled !== false ||
+      !Array.isArray(root.countries) || root.countries.length < 1 || root.countries.length > 8) {
+    throw new Error('Persona Inquiry configuration is invalid or attempts to activate an unqualified route.');
+  }
+  const client = createPersonaInquiryClient({ apiKey, environment: 'sandbox' });
+  const seen = new Set<string>();
+  const adapters: RuntimeProviderAdapter[] = [];
+  for (const raw of root.countries) {
+    const item = exactRecord(raw,
+      ['countryCode','inquiryTemplateId','fields','required','identifierType','productIds','assuranceLevels'],
+      'Persona Inquiry country configuration');
+    if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) ||
+        seen.has(item.countryCode) || !Array.isArray(item.productIds) ||
+        !Array.isArray(item.assuranceLevels) || !Array.isArray(item.required)) {
+      throw new Error('Persona Inquiry country configuration is invalid.');
+    }
+    seen.add(item.countryCode);
+    const mapping = {
+      countryCode: item.countryCode,
+      inquiryTemplateId: item.inquiryTemplateId,
+      fields: item.fields,
+      required: item.required,
+      ...(item.identifierType !== undefined ? { identifierType: item.identifierType } : {}),
+    } as PersonaInquiryCountryFieldMapping;
+    const adapter = createPersonaInquiryAdapter({
+      countryMapping: mapping,
+      productIds: item.productIds as string[],
+      assuranceLevels: item.assuranceLevels as string[],
+      status: 'disabled',
+      adapterKey: 'persona-inquiry-' + item.countryCode.toLowerCase(),
+      submitInquiry: async (input, signal) => { await client.create(input, signal); },
+    });
+    adapters.push(adapter);
+  }
+  return Object.freeze(adapters);
 }
