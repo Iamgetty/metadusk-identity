@@ -57,8 +57,14 @@ jobs:
           )"
           printf '%s' "$reference_id" > "$RUNNER_TEMP/persona-reference-id"
 
-          payload="$(jq -n --arg reference "$reference_id" '{
-            data: { attributes: { fields: { mts_account_reference: $reference } } }
+          # Persona's published trigger schema requires both string parameters.
+          # callback_state is an opaque synthetic value only; no callback is configured or invoked.
+          callback_state="mts-sandbox-no-callback-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          payload="$(jq -n --arg reference "$reference_id" --arg callback_state "$callback_state" '{
+            data: { attributes: { fields: {
+              mts_callback_state: $callback_state,
+              mts_account_reference: $reference
+            } } }
           }')"
           response="$RUNNER_TEMP/persona-workflow-run.json"
           http_status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
@@ -105,7 +111,7 @@ jobs:
             echo "- Workflow trigger: accepted"
             echo "- Exact Workflow Version: confirmed"
             echo "- Workflow Run ID: `$workflow_run_id`"
-            echo "- Trigger fields: synthetic Account Reference only"
+            echo "- Trigger fields: synthetic callback-state placeholder and Account Reference; no callback action"
             echo "- Identity/customer data: none sent"
           } >> "$GITHUB_STEP_SUMMARY"
 
