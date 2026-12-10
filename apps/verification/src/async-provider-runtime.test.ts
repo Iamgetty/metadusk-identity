@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv, loadPersonaInquiryAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
@@ -201,4 +201,54 @@ test('rejects retired Persona Transaction configuration instead of submitting Tr
   assert.throws(() => loadPersonaDatabaseAdaptersFromEnv({
     METADUSK_PERSONA_SANDBOX_CONFIG_FILE: '/tmp/legacy-persona-transaction-config.json',
   }), /Transaction configuration is retired/);
+});
+
+
+test('composes protected Persona Inquiry templates into disabled authenticated provider adapters', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-inquiry-runtime-'));
+  try {
+    const path = join(directory, 'persona-inquiry.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: false,
+      countries: [{
+        countryCode: 'NG',
+        inquiryTemplateId: 'itmpl_SyntheticTemplate123',
+        fields: { givenName: 'name-first', familyName: 'name-last', dateOfBirth: 'birthdate' },
+        required: ['givenName', 'familyName', 'dateOfBirth'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaInquiryAdaptersFromEnv({
+      METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40));
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.adapterKey, 'persona-inquiry-ng');
+    assert.equal(adapters[0]?.status, 'disabled');
+    assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
+    assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects missing credentials and any attempt to activate unqualified Persona Inquiry routes', () => {
+  assert.throws(() => loadPersonaInquiryAdaptersFromEnv({
+    METADUSK_PERSONA_INQUIRY_CONFIG_FILE: '/tmp/persona-inquiry.json',
+  }));
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-inquiry-runtime-'));
+  try {
+    const path = join(directory, 'persona-inquiry.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox', enabled: true, countries: [],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    assert.throws(() => loadPersonaInquiryAdaptersFromEnv({
+      METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40)));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
