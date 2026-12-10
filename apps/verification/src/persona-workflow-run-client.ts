@@ -269,8 +269,8 @@ export function createPersonaWorkflowRunClientWithTransport(
       const timeout = setTimeout(abort, timeoutMs);
       const endpoint = new URL('/api/v1/workflows/' + encodeURIComponent(input.workflowId) + '/trigger', API_ORIGIN);
       const idempotencyKey = 'mts-wfr-' + createHash('sha256')
-        .update('metadusk-persona-workflow-run-v1\\0')
-        .update(input.workflowId).update('\\0').update(input.accountReferenceId).digest('hex');
+        .update('metadusk-persona-workflow-run-v1\0')
+        .update(input.workflowId).update('\0').update(input.accountReferenceId).digest('hex');
       const payload = { data: { attributes: { fields: { ...input.fields } } } };
       const body = new TextEncoder().encode(JSON.stringify(payload));
       try {
