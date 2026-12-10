@@ -62,7 +62,7 @@ test('triggers the fixed API Workflow Run endpoint without transaction identifie
   assert.equal(headers?.['persona-version'], '2026-09-29');
   assert.match(headers?.['idempotency-key'] ?? '', /^mts-wfr-[a-f0-9]{64}$/);
   const parsed = JSON.parse(new TextDecoder().decode(snapshot!)) as { data: { attributes: { fields: Record<string, string> } } };
-  assert.deepEqual(parsed.data.attributes.fields, { ...input.fields, mts_callback_state: input.referenceId });
+  assert.deepEqual(parsed.data.attributes.fields, { ...makeInput().fields, mts_callback_state: makeInput().referenceId });
   assert.equal('transaction_type_id' in parsed.data.attributes, false);
   assert.equal('reference_id' in parsed.data.attributes, false);
   assert.ok(body?.every(byte => byte === 0), 'request buffer is cleared');
@@ -81,7 +81,7 @@ test('sends customer-uploaded documents through Persona Workflow file values', a
   const syntheticBytes = Buffer.from('synthetic-government-id-image');
   const encoded = syntheticBytes.toString('base64');
   await client.trigger({ ...makeInput(), fields: {
-    ...input.fields, id_front_photo: { filename: 'government-id-front.jpg', data: encoded },
+    ...makeInput().fields, id_front_photo: { filename: 'government-id-front.jpg', data: encoded },
   } });
   const parsed = JSON.parse(new TextDecoder().decode(sent!)) as { data: { attributes: { fields: Record<string, unknown> } } };
   assert.deepEqual(parsed.data.attributes.fields.id_front_photo, {
@@ -98,9 +98,9 @@ test('rejects unsafe filenames, invalid base64 and oversized workflow evidence',
       }), { status: 201, headers: { 'content-type': 'application/json' } });
     },
   });
-  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...input.fields, id_front_photo: { filename: '../id.jpg', data: 'YWJj' } } }));
-  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: 'invalid!' } } }));
-  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } } }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...makeInput().fields, id_front_photo: { filename: '../id.jpg', data: 'YWJj' } } }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...makeInput().fields, id_front_photo: { filename: 'id.jpg', data: 'invalid!' } } }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...makeInput().fields, id_front_photo: { filename: 'id.jpg', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } } }));
 });
 
 test('stable idempotency key is used for the same workflow and opaque reference', async () => {
