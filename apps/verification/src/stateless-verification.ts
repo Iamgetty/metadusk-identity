@@ -172,7 +172,14 @@ export async function executeStatelessVerification(
       if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
       await executeAsyncProviderSubmission(adapter, request, {
         ...providerContext,
-        callback: { ...options.asyncCallback, correlationId: request.correlationId ?? verificationId },
+        correlationId: request.correlationId ?? verificationId,
+        stateEncryptionKey: options.asyncCallback.stateEncryptionKey,
+        expiresAt: options.asyncCallback.expiresAt,
+        callback: {
+          ...(options.asyncCallback.mtsCallbackBaseUrl ? { mtsCallbackBaseUrl: options.asyncCallback.mtsCallbackBaseUrl } : {}),
+          ...(options.asyncCallback.allowedMtsCallbackHosts ? { allowedMtsCallbackHosts: options.asyncCallback.allowedMtsCallbackHosts } : {}),
+          ...(options.asyncCallback.tenantCallbackRegistry ? { tenantCallbackRegistry: options.asyncCallback.tenantCallbackRegistry } : {}),
+        },
       }, undefined, options.signal);
       return {
         id: verificationId,
