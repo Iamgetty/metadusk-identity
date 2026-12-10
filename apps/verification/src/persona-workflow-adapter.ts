@@ -165,6 +165,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
   const mapping = options?.countryMapping;
   if (!mapping || !isMtsInitialLaunchCountry(mapping.countryCode) ||
       !/^wfl_[A-Za-z0-9]+$/.test(mapping.workflowId) ||
+      !/^wfv_[A-Za-z0-9]+$/.test(mapping.workflowVersionId) ||
       !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
       !FIELD.test(mapping.correlationField) ||
       !Array.isArray(options.productIds) || options.productIds.length < 1 || options.productIds.length > 64 ||
