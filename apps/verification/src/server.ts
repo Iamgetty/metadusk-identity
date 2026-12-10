@@ -369,6 +369,7 @@ async function createVerification(
   }
 
   try {
+    const encryptionKey = verificationIdEncryptionKey ?? callbackRelay?.encryptionKey;
     const result = await executeStatelessVerification({
       tenantId,
       productId,
@@ -377,12 +378,12 @@ async function createVerification(
       adapters: runtime.providerAdapters,
       ...(runtime.nativeVerificationStages ? { nativeVerificationStages: runtime.nativeVerificationStages } : {}),
       ...(runtime.nativeEngineQualifications ? { nativeEngineQualifications: runtime.nativeEngineQualifications } : {}),
-      ...((verificationIdEncryptionKey ?? callbackRelay?.encryptionKey) ? {
+      ...(encryptionKey ? {
         asyncVerificationIdEncryption: {
-          stateEncryptionKey: verificationIdEncryptionKey ?? callbackRelay!.encryptionKey,
+          stateEncryptionKey: encryptionKey,
           expiresAt: Date.now() + 24 * 60 * 60 * 1000,
         },
-        ...(callbackRelay.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts && runtime.tenantCallbackRegistry ? {
+        ...(callbackRelay && callbackRelay.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts && runtime.tenantCallbackRegistry ? {
           asyncCallback: {
             stateEncryptionKey: callbackRelay.encryptionKey,
             expiresAt: Date.now() + 24 * 60 * 60 * 1000,
