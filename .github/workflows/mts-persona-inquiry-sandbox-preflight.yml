@@ -87,6 +87,14 @@ jobs:
           '
 
           unset inquiry_response
+
+          # Probe the backend-only Transactions API without creating or changing data.
+          transaction_api_status="$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
+            -H "Authorization: Bearer ${PERSONA_SANDBOX_API_KEY}" \
+            -H "Persona-Version: 2026-09-29" \
+            "https://api.withpersona.com/api/v1/transactions")"
+          echo "Persona Transactions API read-only endpoint HTTP status: ${transaction_api_status}"
+
           echo "Persona sandbox secret presence and identifier-format checks passed."
           echo "API credential: present (value withheld)"
           echo "Existing Inquiry ID: verified by read-only API call (value withheld)"
