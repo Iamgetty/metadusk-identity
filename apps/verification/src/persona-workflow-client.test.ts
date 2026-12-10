@@ -32,6 +32,32 @@ test('triggers an API Workflow using its configured field schema and validates t
   assert.match(request!.headers.authorization, /^Bearer persona_sandbox_/);
   assert.match(request!.headers['idempotency-key'], /^mts-[a-f0-9]{64}$/);
 });
+test('passes custom-UI document evidence using Persona Workflow file values', async () => {
+  let body = '';
+  const client = createPersonaWorkflowClientWithTransport(options, {
+    async postWithHeaders(_url, bytes) {
+      body = new TextDecoder().decode(bytes);
+      return response({ data: { type: 'workflow-run', id: 'wfr_' + 'C'.repeat(24), attributes: { status: 'in_progress' } } });
+    },
+  });
+  const document = Buffer.from('synthetic-document-bytes');
+  await client.trigger({ referenceId: 'document-ref', fields: {
+    'given-name': 'Ada', 'id-front-photo': { filename: 'government-id-front.jpg', data: document.toString('base64') },
+  } });
+  const parsed = JSON.parse(body) as { data: { attributes: { fields: Record<string, unknown> } } };
+  assert.deepEqual(parsed.data.attributes.fields['id-front-photo'], {
+    filename: 'government-id-front.jpg', data: document.toString('base64'),
+  });
+  assert.equal(document.toString(), 'synthetic-document-bytes');
+});
+test('rejects unsafe filenames, invalid base64 and oversized evidence', async () => {
+  const client = createPersonaWorkflowClientWithTransport(options, {
+    async postWithHeaders() { return response({ data: { type: 'workflow-run', id: 'wfr_' + 'D'.repeat(24), attributes: { status: 'in_progress' } } }); },
+  });
+  await assert.rejects(() => client.trigger({ referenceId: 'r', fields: { 'id-front-photo': { filename: '../id.jpg', data: 'YWJj' } } }));
+  await assert.rejects(() => client.trigger({ referenceId: 'r', fields: { 'id-front-photo': { filename: 'id.jpg', data: 'not-base64!' } } }));
+  await assert.rejects(() => client.trigger({ referenceId: 'r', fields: { 'id-front-photo': { filename: 'id.jpg', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } } }));
+});
 test('rejects invalid Workflow IDs, malformed fields, and malformed responses', async () => {
   assert.throws(() => createPersonaWorkflowClientWithTransport({ ...options, workflowId: 'inq_bad' }, {
     async postWithHeaders() { return response({}); },
