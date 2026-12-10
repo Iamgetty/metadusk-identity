@@ -27,7 +27,7 @@ function makeRequest() { return {
   subject: { type: 'individual' as const, reference: 'synthetic-subject-001' },
   consent: { captured: true, capturedAt: '2026-12-10T11:59:00.000Z', noticeVersion: 'v1' },
   identityProfile: { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' },
-  selectedIdClass: 'National ID',
+  selectedIdClass: 'National ID' as const,
   evidence: [{
     type: 'government_id_front' as const,
     mediaType: 'image/png' as const,
