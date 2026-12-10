@@ -27,17 +27,16 @@ The existing `PersonaDatabaseAdapter` is a profile-only database-verification ad
 
 ## Provider outcome rules
 
-Transaction status and verification outcome must be interpreted separately. The service must not treat Transaction creation or a generic `completed` status as identity approval.
+The active API-only Transaction path uses Persona `transaction.status-updated` events. Transaction creation is not approval.
 
-- `inquiry.approved` maps to `approved` only when the Inquiry references at least one Verification, every referenced Verification is present in the webhook's `included` array, and every related Verification has status `passed`.
-- An approved Inquiry with missing, failed, canceled, or otherwise incomplete Verification evidence maps to `inconclusive`.
-- `inquiry.declined` maps to `rejected`.
-- `inquiry.marked-for-review` maps to `review_required`.
-- `inquiry.failed` and `inquiry.expired` map to `inconclusive`.
-- Created, started, transitioned, completed, and other non-decision lifecycle events remain `pending` / `processing`.
+- `created` and `pending_fallback_inquiry` map to `pending` / `processing`.
+- `approved` maps to `approved`.
+- `declined` maps to `rejected`.
+- `needs_review` maps to `review_required`.
+- `errored` maps to `inconclusive`.
+- Unknown or malformed statuses fail closed.
 
-Persona's documented Inquiry statuses are `created`, `started`, `pending`, `completed`, `failed`, `approved`, `declined`, and `expired`. Verification statuses include `passed`, `failed`, and `canceled`. Related resources appear under the webhook event's `payload.included` array when configured in the webhook allowlist.
-
+Inquiry lifecycle events are parsed only for the disabled Inquiry sandbox path. They must not be used to approve or complete a customer verification under the current no-Persona-UI architecture.
 ## Webhook security and delivery
 
 - Verify `Persona-Signature` over the original raw request body using HMAC-SHA256 before JSON parsing.
@@ -50,9 +49,9 @@ Persona's documented Inquiry statuses are `created`, `started`, `pending`, `comp
 
 ## Statelessness and privacy
 
-Metadusk Identity must not become the system of record for customer identity profiles, Inquiry payloads, verification sessions, or product-level decisions. Do not persist customer identity data, Persona request/response bodies, or verification state in an application database, cache, local file, or durable session store. Use request-scoped memory and opaque encrypted callback state only where required; clear sensitive buffers where practical.
+Metadusk Identity must not become the system of record for customer identity profiles, Transaction payloads, Inquiry payloads, verification sessions, or product-level decisions. Do not persist customer identity data, Persona request/response bodies, or verification state in an application database, cache, local file, or durable session store. Use request-scoped memory and opaque encrypted callback state only where required; clear sensitive buffers where practical.
 
-The consuming product remains responsible for its own customer records, consent records, progress display, and final product decision.
+The consuming product remains responsible for its own customer records, consent records, progress display, and final product decision. Persona's Transaction result is a provider signal, not the product's final policy decision.
 
 ## Country scope and readiness
 
@@ -69,20 +68,19 @@ The initial engineering qualification cohort is:
 | Rwanda | RW | not_assessed |
 | Senegal | SN | not_assessed |
 
-This list is a planning scope only. It is not evidence that Persona supports the required Inquiry template, Verification types, data sources, or matching behavior in any of these countries. Country routes remain disabled until the exact configured template fields and supported verification capabilities are qualified. Never infer national identifier fields or country capabilities.
+This list is a planning scope only. It is not evidence that Persona supports the required Transaction Type, Workflow, verification types, data sources, or matching behavior in any of these countries. Country routes remain disabled until the exact configured Transaction Type fields and supported verification capabilities are qualified. Never infer national identifier fields or country capabilities.
 
 ## Repository implementation status
 
 Implemented on PR #188:
 
 - Sandbox-only server-side Inquiry API client with a fixed Persona origin, pinned HTTPS transport, bounded request/response handling, strict resource validation, and deterministic idempotency key.
-- Strict Inquiry webhook event normalizer for documented event names and statuses.
-- Related Verification resource correlation using the Inquiry relationship and webhook `included` resources.
-- Signed webhook ingress dispatch to the Inquiry normalizer and provider-neutral callback relay.
-- Approval gating requiring complete, passing linked Verification resources.
+- Strict Transaction webhook event normalizer for documented event names and statuses.
+- Signed webhook ingress dispatch to the Transaction normalizer and provider-neutral callback relay.
+- A separate strict Inquiry webhook normalizer and Verification relationship correlation remain available for the disabled Inquiry sandbox path.
 - A provider adapter that builds API Inquiry input from explicitly configured `itmpl_` template IDs and template-specific field names; it is disabled by default and has synthetic field-mapping and request-validation tests.
 - Restored protected eight-country Persona Transactions API runtime composition using the sandbox API key from AWS Secrets Manager and the existing owner-protected country configuration file. The database-verification adapters remain disabled unless the protected configuration explicitly qualifies and enables them.
-- API-created Inquiry client and adapter are now composed from the protected `METADUSK_PERSONA_INQUIRY_CONFIG_FILE` plus the sandbox API key supplied by the AWS Secrets Manager loader.
+- API-created Inquiry client and adapter are composed from the protected `METADUSK_PERSONA_INQUIRY_CONFIG_FILE` plus the sandbox API key supplied by AWS, but remain forced disabled because Inquiry-based verification requires Persona UI.
 - The composed Inquiry adapter is registered in the authenticated asynchronous provider path but is forced disabled (`enabled: false`) and cannot be activated by its configuration file.
 - Runtime composition rejects missing credentials, malformed/unknown config fields, duplicate country mappings, and unstructured Transaction configuration. The Transactions API adapter uses the existing `METADUSK_PERSONA_SANDBOX_CONFIG_FILE` contract, which requires an explicit Transaction Type ID and mapping for each of the eight countries. It uses the AWS-managed sandbox API key and keeps the adapter disabled unless the protected configuration is qualified and explicitly enabled.
 
