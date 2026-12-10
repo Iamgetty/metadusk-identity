@@ -189,7 +189,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
         request.countryCode !== mapping.countryCode || !request.identityProfile) {
       throw new Error('The submitted identity profile is not supported.');
     }
-    buildPersonaWorkflowInput(request.identityProfile, request.evidence, 'A'.repeat(96), 'B'.repeat(43), mapping);
+    buildPersonaWorkflowInput(request.identityProfile, request.evidence, 'B'.repeat(43), mapping);
   };
   const adapter: ProviderAdapter & {
     readonly adapterKey: string;
