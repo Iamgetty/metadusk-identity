@@ -34,7 +34,7 @@ test('maps profile fields and document bytes into API-trigger Workflow fields', 
     center_photo: { filename: 'selfie-center.jpg', data: evidence[2]!.data },
     left_photo: { filename: 'selfie-left.jpg', data: evidence[3]!.data },
     right_photo: { filename: 'selfie-right.jpg', data: evidence[4]!.data },
-    country_code: 'NG', selected_id_class: 'NIN',
+    country_code: 'NG', selected_id_class: 'National ID',
     mts_callback_state: createHash('sha256').update('metadusk-persona-no-callback-state-v1\0').update('B'.repeat(43)).digest('hex'),
     mts_account_reference: 'B'.repeat(43),
   });
