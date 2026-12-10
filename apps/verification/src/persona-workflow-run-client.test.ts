@@ -3,12 +3,12 @@ import test from 'node:test';
 import { createPersonaWorkflowRunClient, createPersonaWorkflowRunClientWithTransport } from './persona-workflow-run-client.js';
 
 const apiKey = 'persona_sandbox_key_for_tests_123456';
-const input = {
+const makeInput = () => ({
   workflowId: 'wfl_TestWorkflow123',
   referenceId: 'A'.repeat(96),
   correlationField: 'mts_callback_state',
   fields: { name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
-};
+});
 
 test('Workflow Run client is sandbox-only and rejects malformed configuration', () => {
   assert.throws(() => createPersonaWorkflowRunClient({ apiKey: 'short', environment: 'sandbox' }));
@@ -25,7 +25,7 @@ test('production composition allowlists the exact dynamic Workflow trigger path'
       throw new Error('stop before network connection');
     },
   });
-  await assert.rejects(client.trigger(input));
+  await assert.rejects(client.trigger(makeInput()));
   assert.equal(lookupCalled, true, 'the exact trigger URL must pass the transport allowlist before DNS lookup');
 });
 
@@ -33,9 +33,9 @@ test('Workflow Run client validates input before network access', async () => {
   const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox', lookup: async () => {
     throw new Error('network must not be reached');
   }});
-  await assert.rejects(client.trigger({ ...input, workflowId: 'transaction_type_123' }));
-  await assert.rejects(client.trigger({ ...input, referenceId: 'customer-123' }));
-  await assert.rejects(client.trigger({ ...input, fields: { 'invalid-key': 'x' } }));
+  await assert.rejects(client.trigger({ ...makeInput(), workflowId: 'transaction_type_123' }));
+  await assert.rejects(client.trigger({ ...makeInput(), referenceId: 'customer-123' }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { 'invalid-key': 'x' } }));
 });
 
 test('triggers the fixed API Workflow Run endpoint without transaction identifiers', async () => {
@@ -54,7 +54,7 @@ test('triggers the fixed API Workflow Run endpoint without transaction identifie
       }), { status: 201, headers: { 'content-type': 'application/vnd.api+json' } });
     },
   });
-  const accepted = await client.trigger(input);
+  const accepted = await client.trigger(makeInput());
   assert.equal(url, 'https://api.withpersona.com/api/v1/workflows/wfl_TestWorkflow123/trigger');
   assert.equal(accepted.workflowRunId, 'wfr_ExampleRun123');
   assert.equal(accepted.status, 'in_progress');
@@ -80,7 +80,7 @@ test('sends customer-uploaded documents through Persona Workflow file values', a
   });
   const syntheticBytes = Buffer.from('synthetic-government-id-image');
   const encoded = syntheticBytes.toString('base64');
-  await client.trigger({ ...input, fields: {
+  await client.trigger({ ...makeInput(), fields: {
     ...input.fields, id_front_photo: { filename: 'government-id-front.jpg', data: encoded },
   } });
   const parsed = JSON.parse(new TextDecoder().decode(sent!)) as { data: { attributes: { fields: Record<string, unknown> } } };
@@ -98,9 +98,9 @@ test('rejects unsafe filenames, invalid base64 and oversized workflow evidence',
       }), { status: 201, headers: { 'content-type': 'application/json' } });
     },
   });
-  await assert.rejects(client.trigger({ ...input, fields: { ...input.fields, id_front_photo: { filename: '../id.jpg', data: 'YWJj' } } }));
-  await assert.rejects(client.trigger({ ...input, fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: 'invalid!' } } }));
-  await assert.rejects(client.trigger({ ...input, fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } } }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...input.fields, id_front_photo: { filename: '../id.jpg', data: 'YWJj' } } }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: 'invalid!' } } }));
+  await assert.rejects(client.trigger({ ...makeInput(), fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } } }));
 });
 
 test('stable idempotency key is used for the same workflow and opaque reference', async () => {
@@ -113,8 +113,8 @@ test('stable idempotency key is used for the same workflow and opaque reference'
       }), { status: 201, headers: { 'content-type': 'application/json' } });
     },
   });
-  await client.trigger(input);
-  await client.trigger(input);
+  await client.trigger(makeInput());
+  await client.trigger(makeInput());
   assert.equal(keys[0], keys[1]);
 });
 
@@ -126,5 +126,5 @@ test('rejects invalid response objects and provider errors without leaking paylo
       });
     },
   });
-  await assert.rejects(client.trigger(input), /Persona Workflow Run request failed/);
+  await assert.rejects(client.trigger(makeInput()), /Persona Workflow Run request failed/);
 });
