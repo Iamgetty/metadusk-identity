@@ -1,11 +1,13 @@
 # Persona Workflow Run alternative
 
-**Status: reopened by the project owner on 2026-12-10; selected for the current PR implementation.**
+**Status: selected for the current PR implementation; sandbox-only and disabled.**
 
-The project owner explicitly directed the implementation to use the API-triggered Workflow path: Workflow Trigger → Workflow Run → Run Verification → Database Verification. This route keeps customer-facing consent, profile collection and document upload in Metadusk Identity.
+The project owner directed MTS to use the API-triggered Workflow path: API Trigger → Find or Create Account → Create Inquiry → Output. Customer-facing consent, profile collection and document upload remain in Metadusk Identity.
 
-The current implementation pins the exact configured Workflow Version ID and validates that it is published, live and `trigger-api` before submission. It sends file-valued trigger inputs, a stable tenant-scoped Account Reference ID derived from the tenant subject reference, and a separate unique opaque attempt note. The configured Workflow uses the stable reference in Find or Create Account, creates an Inquiry attached to that Account, and uses Update Object to set the Inquiry note from the attempt-token input. MTS returns an AES-256-GCM encrypted, expiring, tenant-bound verification ID and polls List Inquiries by exact note without database persistence. Only one exact Inquiry match with the expected template is accepted; only Inquiry `approved` maps to verified. Workflow Run lifecycle is used only to stop waiting when a run ends without creating its correlated Inquiry.
+The current implementation pins the exact configured Workflow Version ID and validates that it is published, live and `trigger-api` before submission. It sends validated profile/document fields plus a pseudonymous Account Reference ID that is unique to the tenant, subject and verification attempt. The configured Workflow maps that field into Find or Create Account's Reference ID identifier, then creates one Inquiry attached to that Account using the configured template.
 
-The Workflow creates the Inquiry internally; MTS does not create it directly. No Transaction API, resource, status, webhook, Persona callback, or Make HTTPS Request action is used. The route remains sandbox-only and disabled until the actual Workflow action graph and synthetic end-to-end note-correlation polling are verified.
+MTS polls List Inquiries using the exact `filter[reference-id]` value and requires one Inquiry, exact reference equality, and the expected template relationship. The returned verification handle is AES-256-GCM encrypted, expiring and tenant-bound. Only Inquiry `approved` maps to verified; Workflow Run completion alone never means verified.
 
-No country is qualified by this decision. No production activation, merge or deployment is authorized.
+**Known trade-off:** Persona creates a separate Account for each verification attempt. This avoids relying on an Inquiry note field that is not configured in the confirmed Workflow, and avoids undocumented Workflow Run outputs or ambiguous searches across multiple Inquiries on a shared Account. The resulting Account duplication must be explicitly accepted before any route can be enabled.
+
+No Transactions API, resource, status, webhook, Persona callback, or Make HTTPS Request action is used. No country is qualified by this decision. No production activation, merge or deployment is authorized.
