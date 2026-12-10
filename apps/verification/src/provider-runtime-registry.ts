@@ -1,6 +1,6 @@
 import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationKind } from './contracts.js';
 import { isAfricanCountryCode, type ApprovedProviderAdapter } from './country-coverage.js';
-import type { ProviderAdapter, ProviderAdapterCheckResult, ProviderVerificationContext } from './provider-adapter.js';
+import type { ProviderAdapter, ProviderAdapterCheckResult, ProviderVerificationContext, ProviderAsyncSubmissionContext } from './provider-adapter.js';
 
 export type RuntimeProviderAdapter = ApprovedProviderAdapter & ProviderAdapter;
 
