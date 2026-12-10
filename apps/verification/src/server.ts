@@ -367,7 +367,7 @@ async function createVerification(
       adapters: runtime.providerAdapters,
       ...(runtime.nativeVerificationStages ? { nativeVerificationStages: runtime.nativeVerificationStages } : {}),
       ...(runtime.nativeEngineQualifications ? { nativeEngineQualifications: runtime.nativeEngineQualifications } : {}),
-      ...(callbackRelay?.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts?.length && runtime.tenantCallbackRegistry ? {
+      ...(callbackRelay?.encryptionKey ? {
         asyncCallback: {
           stateEncryptionKey: callbackRelay.encryptionKey,
           expiresAt: Date.now() + 24 * 60 * 60 * 1000,
