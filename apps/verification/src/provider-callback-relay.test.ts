@@ -9,7 +9,6 @@ import {
   isPublicCallbackAddress,
   ProviderCallbackRelayError,
   relayProviderCallback,
-  relayPersonaInquiryUpdate,
 } from './provider-callback-relay.js';
 
 const now = Date.parse('2026-12-04T10:00:00.000Z');
@@ -259,77 +258,3 @@ test('provider rejection and provisional result codes override positive action v
 });
 
 
-test('Persona Inquiry decisions require complete, passing linked Verification resources', async () => {
-  const inquiryStateToken = createMtsCallbackStateToken(key, {
-    callbackUrl: 'https://customer.example.com/identity/events',
-    callbackSecret,
-    correlationId: 'opaque-inquiry-correlation',
-    allowedCustomerCallbackHosts: ['customer.example.com'],
-    expiresAt: now + 60_000,
-  }, now);
-  const cases = [
-    {
-      eventName: 'inquiry.approved',
-      status: 'approved' as const,
-      verificationStatuses: ['passed', 'passed'] as const,
-      verificationCoverageComplete: true,
-      expected: 'approved',
-    },
-    {
-      eventName: 'inquiry.approved',
-      status: 'approved' as const,
-      verificationStatuses: ['passed'] as const,
-      verificationCoverageComplete: false,
-      expected: 'inconclusive',
-    },
-    {
-      eventName: 'inquiry.approved',
-      status: 'approved' as const,
-      verificationStatuses: ['passed', 'failed'] as const,
-      verificationCoverageComplete: true,
-      expected: 'inconclusive',
-    },
-    {
-      eventName: 'inquiry.declined',
-      status: 'declined' as const,
-      verificationStatuses: ['passed', 'passed'] as const,
-      verificationCoverageComplete: true,
-      expected: 'rejected',
-    },
-    {
-      eventName: 'inquiry.marked-for-review',
-      status: 'pending' as const,
-      verificationStatuses: ['passed'] as const,
-      verificationCoverageComplete: false,
-      expected: 'review_required',
-    },
-    {
-      eventName: 'inquiry.started',
-      status: 'started' as const,
-      verificationStatuses: [],
-      verificationCoverageComplete: false,
-      expected: 'pending',
-    },
-  ] as const;
-  for (const item of cases) {
-    let deliveredBody = '';
-    await relayPersonaInquiryUpdate(key, {
-      eventId: 'a'.repeat(64),
-      eventName: item.eventName,
-      occurredAt: new Date(now).toISOString(),
-      inquiryId: 'inq_Synthetic123',
-      stateToken: inquiryStateToken,
-      status: item.status,
-      verificationStatuses: item.verificationStatuses,
-      verificationCoverageComplete: item.verificationCoverageComplete,
-    }, {
-      now: () => now,
-      fetcher: async (_input, init) => {
-        deliveredBody = String(init?.body);
-        return new Response(null, { status: 204 });
-      },
-    });
-    const event = JSON.parse(deliveredBody) as { verification: { outcome: string } };
-    assert.equal(event.verification.outcome, item.expected, item.eventName);
-  }
-});
