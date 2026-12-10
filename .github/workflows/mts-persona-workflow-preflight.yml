@@ -106,7 +106,7 @@ jobs:
               elif $target[0].attributes.status != "published" then
                 error("The requested Workflow Version is not published.")
               elif $target[0].attributes.live != true then
-                error("The requested Workflow Version is not live.")
+                error("The requested Workflow Version is not live in the API key's Persona environment. Persona reports live relative to the key environment; a version deployed only to Production reports live=false with a Sandbox key.")
               elif $target[0].attributes["trigger-type"] != "trigger-api" then
                 error("The requested Workflow Version trigger-type is not trigger-api.")
               else $target end
@@ -124,9 +124,9 @@ jobs:
               "- Live: `" + (.attributes.live | tostring) + "`",
               "- Trigger type: `" + .attributes["trigger-type"] + "`",
               "- Inputs:",
-              ((.attributes["input-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed") + " (type: " + (.type // "unknown") + ", required: " + ((.required // false) | tostring) + ")") | .[] end),
+              ((.attributes.inputs // .attributes["input-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed") + " (type: " + (.type // "unknown") + ", required: " + ((.required // false) | tostring) + ")") | .[] end),
               "- Outputs:",
-              ((.attributes["output-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed")) | .[] end)
+              ((.attributes.outputs // .attributes["output-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed")) | .[] end)
             ' "$validated"
           } >> "$GITHUB_STEP_SUMMARY"
 
