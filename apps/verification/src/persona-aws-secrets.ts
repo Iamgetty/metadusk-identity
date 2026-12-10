@@ -16,7 +16,7 @@ export interface PersonaAwsSecrets {
 }
 
 
-function readPersonaIdentifierSecret(secretValue: string, key: 'PERSONA_INQUIRY_TEMPLATE_ID' | 'PERSONA_INQUIRY_ID',
+function readPersonaIdentifierSecret(secretValue: string, key: 'PERSONA_SANDBOX_TEMPLATE_ID' | 'PERSONA_SANDBOX_INQUIRY_ID',
   pattern: RegExp): string {
   if (typeof secretValue !== 'string' || secretValue.length < 2 || secretValue.length > 64 * 1024) {
     throw new Error('Persona identifier secret is invalid.');
@@ -75,8 +75,8 @@ export async function loadPersonaAwsSecretsWithReader(
     ]);
     const apiKey = readApiKeySecret(apiValue);
     const webhook = loadPersonaWebhookConfigurationFromSecretString(webhookValue);
-    const inquiryTemplateId = readPersonaIdentifierSecret(templateValue, 'PERSONA_INQUIRY_TEMPLATE_ID', /^itmpl_[A-Za-z0-9]+$/);
-    const existingInquiryId = readPersonaIdentifierSecret(inquiryValue, 'PERSONA_INQUIRY_ID', /^inq_[A-Za-z0-9]+$/);
+    const inquiryTemplateId = readPersonaIdentifierSecret(templateValue, 'PERSONA_SANDBOX_TEMPLATE_ID', /^itmpl_[A-Za-z0-9]+$/);
+    const existingInquiryId = readPersonaIdentifierSecret(inquiryValue, 'PERSONA_SANDBOX_INQUIRY_ID', /^inq_[A-Za-z0-9]+$/);
     return Object.freeze({
       apiKey,
       webhookSecrets: webhook.secrets,
