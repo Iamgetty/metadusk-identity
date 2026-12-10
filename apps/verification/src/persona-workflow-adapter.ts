@@ -148,8 +148,8 @@ export function buildPersonaWorkflowInput(
   return {
     workflowId: mapping.workflowId,
     workflowVersionId: mapping.workflowVersionId,
-    referenceId,
-    correlationField: mapping.correlationField,
+    accountReferenceField: mapping.accountReferenceField,
+    accountReferenceId,
     fields,
   };
 }
