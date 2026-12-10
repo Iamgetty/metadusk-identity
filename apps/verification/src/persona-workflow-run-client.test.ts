@@ -6,8 +6,8 @@ const apiKey = 'persona_sandbox_key_for_tests_123456';
 const makeInput = () => ({
   workflowId: 'wfl_TestWorkflow123',
   workflowVersionId: 'wfv_SyntheticVersion123',
-  referenceId: 'A'.repeat(96),
-  correlationField: 'mts_callback_state',
+  accountReferenceField: 'mts_account_reference',
+  accountReferenceId: 'B'.repeat(43),
   fields: { mts_account_reference: 'B'.repeat(43), name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
 });
 
@@ -36,7 +36,7 @@ test('Workflow Run client validates input before network access', async () => {
   }});
   await assert.rejects(client.trigger({ ...makeInput(), workflowId: 'transaction_type_123' }));
   await assert.rejects(client.trigger({ ...makeInput(), workflowVersionId: 'wfl_NotVersion123' }));
-  await assert.rejects(client.trigger({ ...makeInput(), referenceId: 'customer-123' }));
+  await assert.rejects(client.trigger({ ...makeInput(), accountReferenceId: 'customer-123' }));
   await assert.rejects(client.trigger({ ...makeInput(), fields: { 'invalid-key': 'x' } }));
 });
 
@@ -64,7 +64,7 @@ test('triggers the fixed API Workflow Run endpoint without transaction identifie
   assert.equal(headers?.['persona-version'], '2026-09-29');
   assert.match(headers?.['idempotency-key'] ?? '', /^mts-wfr-[a-f0-9]{64}$/);
   const parsed = JSON.parse(new TextDecoder().decode(snapshot!)) as { data: { attributes: { fields: Record<string, string> } } };
-  assert.deepEqual(parsed.data.attributes.fields, { ...makeInput().fields, mts_callback_state: makeInput().referenceId });
+  assert.deepEqual(parsed.data.attributes.fields, makeInput().fields);
   assert.equal('transaction_type_id' in parsed.data.attributes, false);
   assert.equal('reference_id' in parsed.data.attributes, false);
   assert.ok(body?.every(byte => byte === 0), 'request buffer is cleared');
