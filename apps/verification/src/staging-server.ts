@@ -19,7 +19,7 @@ export function assertStagingLaunchPolicy(env: NodeJS.ProcessEnv = process.env):
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   assertStagingLaunchPolicy(process.env);
-  const { runtime, callbackRelay, callbackKey } = loadConfiguredVerificationRuntime(process.env);
+  const { runtime, callbackRelay, callbackKey, verificationIdKey } = loadConfiguredVerificationRuntime(process.env);
   if (!runtime) {
     throw new Error('MTS staging requires explicit OIDC issuer and country coverage configuration.');
   }
@@ -28,10 +28,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer between 1 and 65535.');
   }
-  const server = createVerificationServer(runtime, callbackRelay);
+  const server = createVerificationServer(runtime, callbackRelay, verificationIdKey);
   server.listen(port, host, () => process.stdout.write(`Metadusk Trust Services staging API listening on ${host}:${port}\\n`));
   const shutdown = () => server.close(() => {
     callbackKey?.fill(0);
+    if (verificationIdKey && verificationIdKey !== callbackKey) verificationIdKey.fill(0);
     process.exit(0);
   });
   process.on('SIGTERM', shutdown);
