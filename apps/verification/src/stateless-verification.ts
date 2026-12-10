@@ -19,7 +19,7 @@ export interface StatelessVerificationOptions {
   /** Optional local engines; face_match requests use these when all four stages are installed. */
   nativeVerificationStages?: readonly NativeVerificationStage[];
   nativeEngineQualifications?: readonly EngineQualificationRecord[];
-  /** Present only when MTS callback ingress, tenant registrations and callback key are configured. */
+  /** Present when encrypted async verification IDs or callback-based provider adapters are configured. */
   asyncCallback?: Omit<ProviderAsyncSubmissionContext['callback'], 'correlationId'>;
   now?: () => Date;
   signal?: AbortSignal;
