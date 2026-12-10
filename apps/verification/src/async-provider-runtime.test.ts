@@ -235,7 +235,7 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
         accountReferenceField: 'mts_account_reference',
         countryCodeField: 'country_code',
         idClassField: 'selected_id_class',
-        supportedIdClasses: ['SYNTHETIC_ID_CLASS'],
+        supportedIdClasses: ['National ID'],
         fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
         required: ['givenName','familyName','dateOfBirth'],
         evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
@@ -253,6 +253,42 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
     assert.equal(adapters[0]?.status, 'disabled');
     assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
     assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('enables Persona only when both protected config and explicit sandbox runtime flag are enabled', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: true,
+      countries: [{
+        countryCode: 'NG',
+        workflowId: 'wfl_SyntheticWorkflow123',
+        workflowVersionId: 'wfv_SyntheticVersion123',
+        accountReferenceField: 'mts_account_reference',
+        countryCodeField: 'country_code',
+        idClassField: 'selected_id_class',
+        supportedIdClasses: ['National ID'],
+        fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
+        required: ['givenName','familyName','dateOfBirth'],
+        evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
+        requiredEvidence: ['government_id_front'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+      METADUSK_PERSONA_WORKFLOW_ENABLED: 'true',
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.status, 'enabled');
+    assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
