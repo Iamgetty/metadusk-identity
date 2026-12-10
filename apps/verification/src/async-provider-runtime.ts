@@ -28,8 +28,11 @@ export function assertPersonaWorkflowTriggerFields(
   const fieldsInput = active.inputs.find(field => field.name === 'fields');
   if (active.inputs.length !== 1 || !fieldsInput ||
       fieldsInput.type !== 'object' || fieldsInput.required !== true ||
+      input.accountReferenceField !== 'mts_account_reference' ||
       !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields) ||
-      input.fields[input.accountReferenceField] !== input.accountReferenceId) {
+      input.fields.mts_account_reference !== input.accountReferenceId ||
+      typeof input.fields.mts_callback_state !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(input.fields.mts_callback_state)) {
     throw new Error('Persona Workflow trigger fields do not match the live published schema.');
   }
 }
