@@ -1,26 +1,33 @@
-# Persona API + Inquiry integration
+# Persona backend-only integration
 
 ## Decision
 
-The active Persona integration for Metadusk Identity is **API-created Inquiries + signed webhooks**. Do not implement the superseded Transaction/Transaction Type or transactionless Workflow experiments as the active route.
+Metadusk Identity must own the complete customer-facing verification experience. The target provider mode is Persona's **Transactions API / API-first verification**, not a Persona Inquiry flow.
 
-Persona is a backend provider. Metadusk owns the customer experience and collects consent and identity data in its own product. Do not expose Persona branding, hosted pages, Inquiry UI, SDKs, or redirects to customers.
+Persona's current integration guidance says Inquiry-based verification uses Persona Hosted Flow, Embedded Flow, or Mobile SDK for end-user data collection. Persona identifies Transactions-based integration as the option when the customer supplies its own verification UI; API-only integration is restricted to Enterprise plans and requires configured Transactions and Workflows.
 
-## Architecture
+References:
+- https://docs.withpersona.com/2026-09-29/choosing-an-integration-method
+- https://docs.withpersona.com/2026-09-29/api-introduction
+- https://docs.withpersona.com/2026-09-29/integration-guide-gov-id-via-api
 
-1. The consuming Metadusk product collects and validates identity information and consent in its own experience.
-2. Metadusk Identity creates a Persona Inquiry server-to-server with `POST https://api.withpersona.com/api/v1/inquiries`.
-3. The request uses the configured Inquiry Template ID (`itmpl_...`), an opaque `reference-id`, and only the fields supported by that configured template.
-4. Persona sends signed Inquiry events to `POST /internal/persona/webhooks`.
-5. Metadusk verifies the signature against the original raw request bytes before parsing JSON.
-6. The Inquiry webhook parser validates the event and joins the Inquiry's `relationships.verifications.data` references to the corresponding `payload.included` Verification resources.
-7. Metadusk relays a provider-neutral `verification.updated` event to the consuming product.
+Do not expose Persona branding, hosted pages, Inquiry UI, SDKs, or redirects to customers. The Inquiry API client and adapter in this branch are retained only as a disabled sandbox integration/test path; they are not the final backend-only verification route and must not be enabled for the current product requirements.
 
-Persona documents the Inquiry create endpoint and the JSON:API request shape. The configured template defines which fields are accepted; field names and required values must not be guessed.
+## Target architecture
+
+1. The consuming Metadusk product collects consent, identity details, and required evidence through Metadusk-owned screens.
+2. Metadusk Identity validates the request and country-specific evidence contract.
+3. Metadusk Identity creates a Persona Transaction server-to-server using the protected country-specific Transaction Type ID, opaque reference, and mapped fields.
+4. For Government ID API verification, the request must include the required ID front image, Persona `id_class`, and `address_country_code`; Persona documents multipart form submission for file evidence.
+5. Persona's configured Transaction Type and Workflow run the verification.
+6. Persona sends signed `transaction.status-updated` events to the MTS webhook ingress.
+7. MTS verifies the signature over the raw body, validates the Transaction event, correlates the opaque reference, and relays a provider-neutral `verification.updated` event.
+
+The existing `PersonaDatabaseAdapter` is a profile-only database-verification adapter. It accepts no document evidence and is not a substitute for the Government ID API adapter. The Government ID API path requires a dedicated evidence-capable multipart Transaction adapter before document verification can be called complete.
 
 ## Provider outcome rules
 
-Inquiry lifecycle and identity-check outcomes are distinct. The service must not treat `completed` as approval.
+Transaction status and verification outcome must be interpreted separately. The service must not treat Transaction creation or a generic `completed` status as identity approval.
 
 - `inquiry.approved` maps to `approved` only when the Inquiry references at least one Verification, every referenced Verification is present in the webhook's `included` array, and every related Verification has status `passed`.
 - An approved Inquiry with missing, failed, canceled, or otherwise incomplete Verification evidence maps to `inconclusive`.
@@ -34,6 +41,7 @@ Persona's documented Inquiry statuses are `created`, `started`, `pending`, `comp
 ## Webhook security and delivery
 
 - Verify `Persona-Signature` over the original raw request body using HMAC-SHA256 before JSON parsing.
+- The active backend-only path must normalize Persona `transaction.*` events. Inquiry event parsing remains disabled for customer routes.
 - Enforce a bounded body size, timestamp freshness window, strict JSON:API shape validation, and generic errors.
 - Support the configured active signing secrets during controlled key rotation.
 - Use the stable hashed Persona event ID as the downstream event ID.
@@ -73,27 +81,32 @@ Implemented on PR #188:
 - Signed webhook ingress dispatch to the Inquiry normalizer and provider-neutral callback relay.
 - Approval gating requiring complete, passing linked Verification resources.
 - A provider adapter that builds API Inquiry input from explicitly configured `itmpl_` template IDs and template-specific field names; it is disabled by default and has synthetic field-mapping and request-validation tests.
-- Persona Transaction adapter composition has been removed from the active runtime loader. Legacy Transaction configuration is rejected rather than creating Transactions.
+- Restored protected eight-country Persona Transactions API runtime composition using the sandbox API key from AWS Secrets Manager and the existing owner-protected country configuration file. The database-verification adapters remain disabled unless the protected configuration explicitly qualifies and enables them.
 - API-created Inquiry client and adapter are now composed from the protected `METADUSK_PERSONA_INQUIRY_CONFIG_FILE` plus the sandbox API key supplied by the AWS Secrets Manager loader.
-- The composed adapter is registered in the same authenticated asynchronous provider execution path used by the service, so its `submitAsync` implementation creates the Inquiry through the pinned Persona API client and the existing signed webhook ingress relays the resulting decision.
-- Runtime composition rejects missing credentials, malformed/unknown config fields, duplicate country mappings, and any config attempting to set `enabled: true`. All Persona Inquiry adapters remain disabled until country/template qualification and a separately reviewed activation change.
+- The composed Inquiry adapter is registered in the authenticated asynchronous provider path but is forced disabled (`enabled: false`) and cannot be activated by its configuration file.
+- Runtime composition rejects missing credentials, malformed/unknown config fields, duplicate country mappings, and unstructured Transaction configuration. The Transactions API adapter uses the existing `METADUSK_PERSONA_SANDBOX_CONFIG_FILE` contract, which requires an explicit Transaction Type ID and mapping for each of the eight countries. It uses the AWS-managed sandbox API key and keeps the adapter disabled unless the protected configuration is qualified and explicitly enabled.
 
-Still required:
+Still required before calling the backend-only integration complete:
 
-- Add a complete synthetic end-to-end test covering authenticated request → mocked Inquiry creation transport → signed webhook → provider-neutral callback. Current tests separately cover the adapter/runtime composition and webhook dispatch; they do not yet prove the complete chain in one test.
-- Add an end-to-end synthetic test covering authenticated request → Inquiry creation transport → signed webhook → provider-neutral callback.
-- Remove or clearly archive obsolete Transaction implementation modules and update any remaining Transaction-specific preflight workflow so it cannot be mistaken for the selected integration.
+- Confirm Persona Enterprise API-only eligibility and ensure the required Transaction Types and Workflows are configured in the Persona sandbox. Persona documents API-only verification as Enterprise-only.
+- Populate the protected eight-country configuration with the actual `txntp_...` Transaction Type IDs and reviewed country mappings. The GitHub/AWS Inquiry ID and `itmpl_...` Template ID are not substitutes for Transaction Type IDs.
+- Implement the evidence-capable Government ID Transaction adapter using multipart file submission, exact `id_class` mappings, and required country fields. The current Transactions adapter supports profile-only database checks and rejects evidence.
+- Add a complete synthetic end-to-end test covering authenticated request → mocked Transaction creation → signed `transaction.status-updated` webhook → provider-neutral callback.
 - Review callback retry and event-order limitations against the no-persistence policy before production use.
 
 ## Protected runtime configuration\n\n`METADUSK_PERSONA_INQUIRY_CONFIG_FILE` points to an owner-protected JSON file (absolute path, owned by the service UID, mode `0400` or `0600`, maximum 64 KiB). The root object has exactly `environment: "sandbox"`, `enabled: false`, and `countries: [...]`. Each country entry has `countryCode`, `inquiryTemplateId`, `fields`, `required`, `productIds`, and `assuranceLevels`, plus optional `identifierType`. `fields` maps Metadusk identity-profile attributes to exact configured Persona Inquiry field names. The API credential, Inquiry Template ID and existing Inquiry ID are read only from protected AWS Secrets Manager secrets; none is accepted in this file or from request data.
 
-The runtime expects these AWS secret names in `eu-north-1`:
+The runtime reads these AWS secret names in `eu-north-1`:
 - `metadusk/production/persona/api`: JSON object with exactly `PERSONA_API_KEY`.
 - `metadusk/production/persona/webhook`: the existing webhook-secret JSON envelope.
 - `metadusk/production/persona/templateid`: JSON object with exactly `PERSONA_SANDBOX_TEMPLATE_ID`, whose value must match the configured `itmpl_...` on every country entry.
 - `metadusk/production/persona/inquiryid`: JSON object with exactly `PERSONA_SANDBOX_INQUIRY_ID`, an existing `inq_...` identifier. This is retained as a sandbox reference for later read-only validation; it is never used to create new Inquiries.
 
-The configured country entries retain their explicit template ID so runtime composition can fail closed if it differs from the AWS-managed template ID. A single shared template must not be assumed to support all country mappings merely because its ID is present.\n\nThe runtime deliberately refuses `enabled: true`: composition is connected, but no country has been qualified and this change does not activate a provider route. A country must remain disabled until its exact Inquiry Template, field contract, verification coverage, legal, privacy, security, and operational gates are reviewed.\n\n## Release gates
+The configured Inquiry country entries retain their explicit template ID so runtime composition can fail closed if it differs from the AWS-managed template ID. A single shared template must not be assumed to support all country mappings merely because its ID is present.
+
+The backend-only Transactions path does not use the Inquiry ID or Inquiry Template ID. It requires `transactionTypeId` values in the protected eight-country configuration file. The sandbox API key can successfully read the Transactions collection, but the account currently returns zero sandbox Transactions, so no Transaction Type IDs can be discovered from existing records. No Transaction Type ID is present in the listed Persona AWS secret names.
+
+Persona's Government ID API integration guide says this feature is Enterprise-only, requires a configured Transaction Type and Workflow, and requires `id_front_photo`, `id_class`, and `address_country_code` at minimum. The existing profile-only adapter does not yet send these document fields. No production or sandbox route has been enabled by this PR.\n\nThe runtime deliberately refuses `enabled: true`: composition is connected, but no country has been qualified and this change does not activate a provider route. A country must remain disabled until its exact Inquiry Template, field contract, verification coverage, legal, privacy, security, and operational gates are reviewed.\n\n## Release gates
 
 - Sandbox only until explicitly qualified.
 - No real identity data in tests or logs.
