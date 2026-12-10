@@ -45,6 +45,7 @@ const registry = {
 
 test('Persona Workflow submits and issues a tenant-bound polling ID without callback delivery configuration', async () => {
   let submittedFields: Record<string, unknown> | undefined;
+  let submittedReferenceId: string | undefined;
   const adapter = createPersonaWorkflowAdapter({
     countryMapping: mapping,
     productIds: ['kyc'],
@@ -53,6 +54,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
     adapterKey: 'persona-workflow-ng',
     submitWorkflow: async input => {
       submittedFields = { ...input.fields };
+      submittedReferenceId = input.referenceId;
       return 'wfr_SyntheticRun123';
     },
     pollWorkflow: async runId => {
@@ -75,7 +77,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
   assert.equal(typeof result.id, 'string');
   assert.ok(submittedFields);
   assert.equal(submittedFields.name_first, 'Ada');
-  assert.equal(typeof submittedFields.mts_callback_state, 'string');
+  assert.match(submittedReferenceId ?? '', /^[A-Za-z0-9_-]{40,2048}$/);
 
   const state = readPersonaVerificationId(key, result.id, 'tenant-persona-test', now.getTime() + 1);
   assert.equal(state.adapterKey, 'persona-workflow-ng');
