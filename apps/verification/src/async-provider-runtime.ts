@@ -258,9 +258,14 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   }
   const root = exactRecord(readProtectedJsonFile(path, 'Persona Workflow configuration'),
     ['environment', 'enabled', 'countries'], 'Persona Workflow configuration');
-  if (root.environment !== 'sandbox' || root.enabled !== false ||
+  const enabledValue = env.METADUSK_PERSONA_WORKFLOW_ENABLED ?? 'false';
+  if (enabledValue !== 'true' && enabledValue !== 'false') {
+    throw new Error('METADUSK_PERSONA_WORKFLOW_ENABLED must be true or false.');
+  }
+  if (root.environment !== 'sandbox' || typeof root.enabled !== 'boolean' ||
+      root.enabled !== (enabledValue === 'true') ||
       !Array.isArray(root.countries) || root.countries.length < 1 || root.countries.length > 8) {
-    throw new Error('Persona Workflow configuration is invalid or attempts to activate an unqualified route.');
+    throw new Error('Persona Workflow configuration is invalid or the protected and runtime activation gates do not agree.');
   }
   const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox' });
   const inquiryPollClient = createPersonaInquiryPollClient({ apiKey, environment: 'sandbox' });
@@ -332,7 +337,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       countryMapping: mapping,
       productIds: item.productIds as string[],
       assuranceLevels: item.assuranceLevels as string[],
-      status: 'disabled',
+      status: enabledValue === 'true' ? 'enabled' : 'disabled',
       adapterKey: 'persona-workflow-' + item.countryCode.toLowerCase(),
       submitWorkflow: async (input, signal) => {
         const versions = await versionClient.list(input.workflowId, signal);
