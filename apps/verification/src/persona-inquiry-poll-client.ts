@@ -12,6 +12,7 @@ export interface PersonaInquiryPollClientOptions {
   timeoutMs?: number;
 }
 export interface PersonaInquiryDecision {
+  found: boolean;
   status: 'processing' | 'completed';
   outcome?: 'verified' | 'not_verified';
 }
@@ -29,12 +30,12 @@ function validateOptions(options: PersonaInquiryPollClientOptions): void {
   }
 }
 function mapStatus(status: string): PersonaInquiryDecision {
-  if (status === 'approved') return Object.freeze({ status: 'completed', outcome: 'verified' });
+  if (status === 'approved') return Object.freeze({ found: true, status: 'completed', outcome: 'verified' });
   if (status === 'created' || status === 'pending' || status === 'needs_review') {
-    return Object.freeze({ status: 'processing' });
+    return Object.freeze({ found: true, status: 'processing' });
   }
   if (status === 'completed' || status === 'declined' || status === 'failed' || status === 'expired') {
-    return Object.freeze({ status: 'completed', outcome: 'not_verified' });
+    return Object.freeze({ found: true, status: 'completed', outcome: 'not_verified' });
   }
   throw new Error('Persona Inquiry poll request failed.');
 }
@@ -80,7 +81,7 @@ async function readDecision(response: Response, note: string, templateId: string
         // More than one match or an additional page is ambiguous: never choose newest.
         throw new Error('ambiguous');
       }
-      if (data.length === 0) return Object.freeze({ status: 'processing' });
+      if (data.length === 0) return Object.freeze({ found: false, status: 'processing' });
       const item = data[0];
       if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('invalid');
       const resource = item as Record<string,unknown>;
