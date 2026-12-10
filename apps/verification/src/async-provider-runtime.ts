@@ -219,13 +219,15 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','workflowVersionId','correlationField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','workflowVersionId','inquiryTemplateId','accountReferenceField','correlationField','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
         typeof item.workflowVersionId !== 'string' || !/^wfv_[A-Za-z0-9]+$/.test(item.workflowVersionId) ||
+        typeof item.accountReferenceField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.accountReferenceField) ||
         typeof item.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.correlationField) ||
+        item.accountReferenceField === item.correlationField ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
         !item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields) ||
@@ -261,6 +263,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       workflowId: item.workflowId,
       workflowVersionId: item.workflowVersionId,
       inquiryTemplateId,
+      accountReferenceField: item.accountReferenceField,
       correlationField: item.correlationField,
       fields,
       required: item.required as PersonaWorkflowCountryFieldMapping['required'],
