@@ -271,7 +271,7 @@ export function createPersonaWorkflowRunClientWithTransport(
       const idempotencyKey = 'mts-wfr-' + createHash('sha256')
         .update('metadusk-persona-workflow-run-v1\0')
         .update(input.workflowId).update('\0').update(input.accountReferenceId).digest('hex');
-      const payload = { data: { attributes: { fields: { fields: { ...input.fields } } } } };
+      const payload = { data: { attributes: { fields: { ...input.fields } } } };
       const body = new TextEncoder().encode(JSON.stringify(payload));
       try {
         if (body.byteLength > MAX_REQUEST_BYTES) throw new Error('Persona Workflow Run request failed.');
