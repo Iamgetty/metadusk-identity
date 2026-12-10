@@ -9,7 +9,7 @@
 - The API Trigger schema exposes one required top-level `fields` object. Configured custom fields are nested inside it.
 - **Confirmed trigger field key:** `mts_account_reference`.
 - **Confirmed Find or Create Account → Identifier expression:** `Trigger_params.fields.mts_account_reference`.
-- The Workflow Version declares one required top-level object input named `fields`. MTS sends the reference as `data.attributes.fields.fields.mts_account_reference`; inside that object the key is `mts_account_reference`, matching the Persona expression exactly.
+- The Workflow Version declares one required top-level object input named `fields`. Its expanded API Trigger schema requires two string properties: `mts_callback_state` and `mts_account_reference`. MTS sends both directly inside `data.attributes.fields`. The callback-named value is an opaque inert compatibility value only; this integration has no callback endpoint, webhook, or delivery action.
 
 The older Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` / version `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg` is historical and incompatible: it is event-triggered, not API-triggered. Do not configure it.
 
