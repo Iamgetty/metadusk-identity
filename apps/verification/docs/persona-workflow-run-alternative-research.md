@@ -1,11 +1,11 @@
-# Archived: Persona Workflow Run alternative
+# Persona Workflow Run alternative
 
-**Status: superseded; not the selected integration.**
+**Status: reopened by the project owner on 2026-12-10; selected for the current PR implementation.**
 
-The active Persona integration decision for Metadusk Identity is API-created Inquiries plus signed webhooks. This Workflow Run investigation is retained only as historical engineering context.
+The project owner explicitly directed the implementation to use the API-triggered Workflow path: Workflow Trigger → Workflow Run → Run Verification → Database Verification. This route keeps customer-facing consent, profile collection and document upload in Metadusk Identity.
 
-Do not continue the transactionless Workflow experiment, do not use it as the active provider path, and do not send further questions to Persona Support about this alternative unless the project owner explicitly reopens the decision.
+The current implementation uses the Workflow Run API with file-valued trigger inputs, validates the live published Workflow Version schema before submission, and returns final results through a configured Workflow Make HTTPS Request action to the provider-neutral MTS callback endpoint.
 
-No Workflow Run client, Workflow Version client, or Workflow output mapping should be wired into the active verification execution path. The current implementation target is documented in [persona-eight-country-sandbox-implementation.md](./persona-eight-country-sandbox-implementation.md).
+This route does not create an Inquiry or directly create a Transaction. It remains sandbox-only and disabled until the actual Workflow ID, exact published trigger schema, final callback action and synthetic end-to-end run are verified.
 
-This archive does not qualify any country, prove any provider capability, or authorize production use.
+No country is qualified by this decision. No production activation, merge or deployment is authorized.
