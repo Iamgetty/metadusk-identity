@@ -137,8 +137,8 @@ export function createPersonaInquiryPollClientWithTransport(
 ) {
   validateOptions(options);
   return Object.freeze({
-    async poll(note: string, templateId: string, parentSignal?: AbortSignal): Promise<PersonaInquiryDecision> {
-      if (typeof note !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(note) ||
+    async poll(referenceId: string, templateId: string, parentSignal?: AbortSignal): Promise<PersonaInquiryDecision> {
+      if (typeof referenceId !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(referenceId) ||
           typeof templateId !== 'string' || !/^itmpl_[A-Za-z0-9]+$/.test(templateId) ||
           parentSignal?.aborted) throw new Error('Persona Inquiry poll request failed.');
       const endpoint = new URL('/api/v1/inquiries', API_ORIGIN);
