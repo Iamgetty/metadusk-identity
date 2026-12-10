@@ -56,7 +56,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
     adapterKey: 'persona-workflow-ng',
     submitWorkflow: async input => {
       submittedFields = { ...input.fields };
-      submittedReferenceId = input.referenceId;
+      submittedReferenceId = input.accountReferenceId;
       return 'wfr_SyntheticRun123';
     },
     pollWorkflow: async runId => {
