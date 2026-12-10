@@ -18,7 +18,8 @@ export interface ProviderVerificationContext {
 
 /** Request-scoped callback material passed only to an internal async adapter. */
 export interface ProviderAsyncSubmissionContext extends ProviderVerificationContext {
-  callback: {
+  /** Present only for providers whose asynchronous result is delivered by callback. */
+  callback?: {
     correlationId: string;
     stateEncryptionKey: Uint8Array;
     expiresAt: number;
