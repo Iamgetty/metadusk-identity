@@ -18,6 +18,7 @@ export type PersonaWorkflowIdentityAttribute =
 export interface PersonaWorkflowCountryFieldMapping {
   countryCode: MtsInitialLaunchCountryCode;
   workflowId: string;
+  inquiryTemplateId: string;
   correlationField: string;
   fields: Readonly<Partial<Record<PersonaWorkflowIdentityAttribute, string>>>;
   required: readonly PersonaWorkflowIdentityAttribute[];
@@ -84,6 +85,7 @@ export function buildPersonaWorkflowInput(
 ): PersonaWorkflowRunInput {
   if (!mapping || !isMtsInitialLaunchCountry(mapping.countryCode) ||
       !/^wfl_[A-Za-z0-9]+$/.test(mapping.workflowId) ||
+      !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
       !FIELD.test(mapping.correlationField) ||
       !/^[A-Za-z0-9_-]{40,2048}$/.test(referenceId) ||
       !mapping.fields || !mapping.evidenceFields ||
@@ -208,8 +210,9 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
         clearSensitiveMemory(workflowInput);
       }
     },
-    async pollAsync(providerRunId: string, signal?: AbortSignal) {
-      return options.pollWorkflow(providerRunId, signal);
+    async pollAsync(providerRunId: string, signal?: AbortSignal, inquiryNote?: string) {
+      if (!inquiryNote) throw new Error('Persona Inquiry correlation is unavailable.');
+      return options.pollWorkflow(providerRunId, inquiryNote, signal);
     },
   };
   return Object.freeze(adapter);
