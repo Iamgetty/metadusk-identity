@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { executeStatelessVerification } from './stateless-verification.js';
-import { readPersonaVerificationId } from './persona-verification-id.js';
+import { createPersonaAccountReferenceId, readPersonaVerificationId } from './persona-verification-id.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
 
 const now = new Date('2026-12-10T12:00:00.000Z');
