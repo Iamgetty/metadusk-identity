@@ -148,7 +148,7 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
             mtsCallbackBaseUrl: callback.mtsCallbackBaseUrl,
             allowedMtsCallbackHosts: callback.allowedMtsCallbackHosts,
             tenantId: context.tenantId,
-            tenantCallbackRegistry: context.callback.tenantCallbackRegistry,
+            tenantCallbackRegistry: callback.tenantCallbackRegistry,
             correlationId: callback.correlationId,
             callbackExpiresAt: callback.expiresAt,
             ...(options.jobType === 2 ? { userReference: context.verificationId } : {}),
