@@ -161,6 +161,21 @@ test('missing or unknown Workflow Run decisions fail closed as not verified', as
 });
 
 
+test('rejects unknown, missing and malformed Workflow Run lifecycle statuses', async () => {
+  for (const status of ['failed', 'queued', '', null]) {
+    const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+      async getWithHeaders() {
+        const attributes = status === null ? {} : { status };
+        return new Response(JSON.stringify({
+          data: { id: 'wfr_PollRun123', type: 'workflow-run', attributes },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+      async postWithHeaders() { throw new Error('POST must not be used for polling'); },
+    });
+    await assert.rejects(client.retrieve('wfr_PollRun123'), /Persona Workflow Run request failed/);
+  }
+});
+
 test('maps an in-progress Workflow Run to processing without a decision', async () => {
   const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
     async getWithHeaders() {
