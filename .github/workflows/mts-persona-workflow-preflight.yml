@@ -53,7 +53,8 @@ jobs:
 
           response="$(mktemp)"
           versions="$(mktemp)"
-          trap 'rm -f "$response" "$versions"' EXIT
+          validated="$(mktemp)"
+          trap 'rm -f "$response" "$versions" "$validated"' EXIT
           status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
             --get 'https://api.withpersona.com/api/v1/workflow-versions' \
             --data-urlencode "filter[workflow-id]=$WORKFLOW_ID" \
@@ -109,7 +110,7 @@ jobs:
               elif $target[0].attributes["trigger-type"] != "trigger-api" then
                 error("The requested Workflow Version trigger-type is not trigger-api.")
               else $target end
-          ' "$versions" > "$response"; then
+          ' "$versions" > "$validated"; then
             echo "::error::The requested Persona Workflow Version did not pass preflight. See the step summary for the returned version metadata."
             exit 1
           fi
@@ -126,7 +127,7 @@ jobs:
               ((.attributes["input-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed") + " (type: " + (.type // "unknown") + ", required: " + ((.required // false) | tostring) + ")") | .[] end),
               "- Outputs:",
               ((.attributes["output-fields"] // []) | if length == 0 then "  - none reported" else map("  - " + (.name // "unnamed")) | .[] end)
-            ' "$response"
+            ' "$validated"
           } >> "$GITHUB_STEP_SUMMARY"
 
           echo "Preflight passed. This workflow reads Workflow Version metadata only; it does not create a Workflow Run or Transaction."
