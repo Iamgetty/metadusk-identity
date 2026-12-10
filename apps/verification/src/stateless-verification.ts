@@ -7,7 +7,7 @@ import { validateCreateVerificationRequest, VerificationRequestValidationError }
 import { aggregateNativeOutcome, executeNativeVerificationPipeline, type NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertEngineQualificationScope, assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
-import { createPersonaVerificationId } from './persona-verification-id.js';
+import { createPersonaInquiryAttemptNote, createPersonaVerificationId } from './persona-verification-id.js';
 
 export interface StatelessVerificationOptions {
   /** Must come from a separately validated, trusted authorization context. */
@@ -144,6 +144,7 @@ export async function executeStatelessVerification(
     if (adapter.submitAsync) {
       if (adapter.pollAsync) {
         if (!options.asyncVerificationIdEncryption) throw new AsyncCallbackUnavailableError();
+        const inquiryNote = createPersonaInquiryAttemptNote(request.correlationId ?? verificationId);
         const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
           ...providerContext,
           correlationId: request.correlationId ?? verificationId,
@@ -157,6 +158,7 @@ export async function executeStatelessVerification(
           tenantId,
           adapterKey: adapter.key,
           workflowRunId: providerRunId,
+          inquiryNote,
           expiresAt: options.asyncVerificationIdEncryption.expiresAt,
         }, createdAt.getTime());
         return {
