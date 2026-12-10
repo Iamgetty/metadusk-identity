@@ -74,7 +74,7 @@ Set `METADUSK_VERIFICATION_ID_KEY_FILE` to an absolute path containing canonical
 
 This document describes the API-triggered Workflow implementation ported onto the mainline service architecture. The port preserves the existing callback-based provider path for legacy adapters and adds a separate callback-free Persona polling path. Persona is not used by the customer browser and does not expose hosted Persona links, SDKs, redirects, callbacks, webhooks or Transactions.
 
-The Persona adapter is always constructed with status `disabled`; the protected configuration must also state `enabled: false`. No environment flag can activate it. Production verification remains blocked by the service's strict no-persistence release policy. A successful CI run or merge does not authorize production activation.
+The Persona adapter is disabled by default. Sandbox activation requires both the service-owned configuration file to state `environment: "sandbox"` and `enabled: true`, and the runtime setting `METADUSK_PERSONA_WORKFLOW_ENABLED=true`. Both gates must agree; either missing or mismatched gate prevents startup. The loader accepts only a Persona Sandbox API key and constructs Persona clients with `environment: "sandbox"`. The production entrypoint remains blocked by the service's strict no-persistence release policy; only the explicitly approved staging entrypoint can execute provider requests. A successful CI run or merge does not authorize production activation.
 
 The mainline runtime reads sandbox credentials only from the protected file above. No AWS Secrets Manager resource or production Persona credential is created or required by this code port.
 
