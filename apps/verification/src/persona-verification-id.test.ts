@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersonaAccountReferenceId, createPersonaInquiryAttemptNote, createPersonaVerificationId, readPersonaVerificationId } from './persona-verification-id.js';
+import { createPersonaAttemptAccountReferenceId, createPersonaVerificationId, readPersonaVerificationId } from './persona-verification-id.js';
 
 const key = Buffer.alloc(32, 7);
 const state = {
   tenantId: 'tenant-123',
   adapterKey: 'persona-workflow-ng',
   workflowRunId: 'wfr_SyntheticRun123',
-  inquiryNote: 'A'.repeat(43),
+  inquiryReferenceId: 'A'.repeat(43),
   expiresAt: 2_000_000,
 };
 
@@ -17,7 +17,7 @@ test('verification ID is encrypted, opaque, tenant-bound and round-trips before 
   assert.deepEqual(readPersonaVerificationId(key, token, 'tenant-123', 1_000_001), state);
   assert.equal(token.includes(state.tenantId), false);
   assert.equal(token.includes(state.workflowRunId), false);
-  assert.equal(token.includes(state.inquiryNote), false);
+  assert.equal(token.includes(state.inquiryReferenceId), false);
 });
 
 test('rejects cross-tenant, expired, tampered and malformed verification IDs', () => {
@@ -35,13 +35,10 @@ test('rejects verification IDs with excessive expiry or invalid tenant scope', (
 });
 
 
-test('derives a stable tenant-scoped Account reference and distinct per-attempt Inquiry notes', () => {
-  const accountA = createPersonaAccountReferenceId('tenant-a', 'subject-123');
-  assert.equal(accountA, createPersonaAccountReferenceId('tenant-a', 'subject-123'));
-  assert.notEqual(accountA, createPersonaAccountReferenceId('tenant-b', 'subject-123'));
+test('derives tenant- and attempt-scoped Persona Account reference IDs', () => {
+  const accountA = createPersonaAttemptAccountReferenceId('tenant-a', 'subject-123', 'attempt-a');
+  assert.equal(accountA, createPersonaAttemptAccountReferenceId('tenant-a', 'subject-123', 'attempt-a'));
+  assert.notEqual(accountA, createPersonaAttemptAccountReferenceId('tenant-b', 'subject-123', 'attempt-a'));
+  assert.notEqual(accountA, createPersonaAttemptAccountReferenceId('tenant-a', 'subject-123', 'attempt-b'));
   assert.match(accountA, /^[A-Za-z0-9_-]{43}$/);
-  const noteA = createPersonaInquiryAttemptNote('verification-attempt-a');
-  const noteB = createPersonaInquiryAttemptNote('verification-attempt-b');
-  assert.notEqual(noteA, noteB);
-  assert.match(noteA, /^[A-Za-z0-9_-]{43}$/);
 });
