@@ -63,7 +63,7 @@ Implemented on PR #188:
 - Country-mapped Workflow adapter for identity profile fields and required evidence; it remains disabled by default.
 - Protected Workflow configuration loader using `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE`; routes are composed into the authenticated async provider registry but forced disabled.
 - Persona Workflow Run retrieval through `GET /api/v1/workflow-runs/{id}` and customer polling through `GET /v1/verifications/{verification-id}`; the verification ID is AES-256-GCM encrypted, expiring and tenant-bound. Missing decisions map to `not_verified`.
-- Existing Inquiry and Transaction clients/adapters remain disabled legacy/test paths and are not the chosen integration path.
+- The separate server-created Inquiry adapter remains an optional, disabled fallback for database-only checks. It is not part of this Workflow route. Legacy Transaction adapters remain disabled.
 
 ## Protected Workflow configuration
 
@@ -75,7 +75,7 @@ Implemented on PR #188:
 Each country entry contains:
 - `countryCode`: one of the configured launch cohort country codes.
 - `workflowId`: the actual `wfl_...` ID copied from the Persona dashboard.
-- `correlationField`: exact required trigger input field name used for the encrypted MTS callback token.
+- `correlationField`: exact required trigger input field name used for the random opaque MTS correlation reference.
 - `fields`: Metadusk profile attribute to exact Persona trigger input field mappings.
 - `required`: required profile attributes for this country.
 - `evidenceFields`: evidence type to exact Persona file input field mappings.
@@ -84,7 +84,7 @@ Each country entry contains:
 
 Field names must match the published API-trigger Workflow Version exactly. The API key and webhook secrets are loaded from protected AWS Secrets Manager values; never place credentials in this file. The Workflow ID and field mapping are configuration, not API credentials.
 
-The AWS API and webhook secret loading remains server-side. The existing Inquiry Template ID and Inquiry ID are not used by the API-triggered Workflow path. The Workflow path does not require tenant callback URLs or callback secrets.
+The Persona API key remains server-side in AWS Secrets Manager. Inquiry Template ID and webhook secrets are used only by the separate Inquiry fallback; they are not used by the API-triggered Workflow path. The Workflow path does not require tenant callback URLs or callback secrets.
 
 ## Current release gates
 
