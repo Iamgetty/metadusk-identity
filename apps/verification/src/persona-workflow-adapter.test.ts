@@ -21,16 +21,18 @@ test('maps profile fields and document bytes into API-trigger Workflow fields', 
   const input = buildPersonaWorkflowInput(profile, evidence, 'A'.repeat(96), 'B'.repeat(43), mapping);
   assert.equal(input.workflowId, mapping.workflowId);
   assert.equal(input.correlationField, 'mts_callback_state');
+  assert.equal(input.fields.mts_account_reference, 'B'.repeat(43));
   assert.deepEqual({ ...input.fields }, {
     name_first: 'Ada', name_last: 'Okafor', birthdate: '1990-04-12',
     id_front_photo: { filename: 'government-id-front.jpg', data: evidence[0]!.data },
+    mts_account_reference: 'B'.repeat(43),
   });
 });
 
 test('rejects missing required documents, unmapped evidence and malformed country mappings', () => {
   assert.throws(() => buildPersonaWorkflowInput(profile, [], 'A'.repeat(96), 'B'.repeat(43), mapping));
   assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'A'.repeat(96), 'B'.repeat(43), mapping));
-  assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'A'.repeat(96), {
+  assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'A'.repeat(96), 'B'.repeat(43), {
     ...mapping, workflowId: 'txntp_NotAWorkflow',
   }));
 });
