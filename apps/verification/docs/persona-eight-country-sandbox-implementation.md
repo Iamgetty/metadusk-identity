@@ -29,16 +29,13 @@ Official references:
 
 The documented Persona Retrieve Workflow Run resource exposes lifecycle attributes such as `status` and `completed-at`; it does not document a verification decision field. Therefore this adapter deliberately never infers approval from `completed`. A verified outcome requires a separately documented, machine-readable decision source before this route can return `verified`.
 
-## Workflow action callback contract
+## Status polling contract
 
-The final **Make HTTPS Request** action must:
-- Send a POST request to the fixed MTS callback endpoint `/internal/persona/workflow-callback`.
-- Set `Authorization: Bearer <mts_callback_state>`, where `mts_callback_state` is the configured API-trigger correlation input.
-- Send JSON with only `outcome` and optional `checks`.
-- Map the final Persona verification decision to one of: `approved`, `rejected`, `review_required`, `inconclusive`, or `pending`.
-- Map checks, when available, to the supported check types: `document`, `liveness`, `face_match`, `selfie_registration`, `manual_review`; and statuses: `passed`, `failed`, `pending`, `inconclusive`.
-
-The callback token is high entropy, encrypted, time-limited, and accepted only by the server-side callback endpoint. Never place it in a query string, log, customer-visible response, or browser request. The endpoint does not accept a Persona signature as a substitute for the token. Tenant delivery is signed independently using the tenant's configured callback secret.
+- The customer polls `GET /v1/verifications/{verification-id}` with its authenticated tenant bearer token.
+- MTS decrypts the opaque verification ID in memory, checks its expiry and tenant binding, and retrieves the Persona run through `GET /api/v1/workflow-runs/{id}`.
+- No callback URL, callback secret, workflow action, or durable correlation record is required for the Workflow route.
+- `in_progress` maps to `processing`. The documented Workflow Run resource does not expose a decision; a completed run with no explicit decision maps to `not_verified`.
+- Never expose the Persona Workflow Run ID to the customer, and never infer approval from run creation or completion.
 
 ## Provider outcome rules
 
