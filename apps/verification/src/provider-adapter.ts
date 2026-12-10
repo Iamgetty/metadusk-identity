@@ -16,13 +16,13 @@ export interface ProviderVerificationContext {
   requestedAt: string;
 }
 
-/** Request-scoped callback material passed only to an internal async adapter. */
+/** Request-scoped cryptographic context for an asynchronous provider submission. */
 export interface ProviderAsyncSubmissionContext extends ProviderVerificationContext {
-  /** Present only for providers whose asynchronous result is delivered by callback. */
+  correlationId: string;
+  stateEncryptionKey: Uint8Array;
+  expiresAt: number;
+  /** Delivery configuration is optional; polling providers do not need a customer callback. */
   callback?: {
-    correlationId: string;
-    stateEncryptionKey: Uint8Array;
-    expiresAt: number;
     mtsCallbackBaseUrl?: string;
     allowedMtsCallbackHosts?: readonly string[];
     tenantCallbackRegistry?: import('./tenant-callback-configuration.js').TenantCallbackRegistry;
