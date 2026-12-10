@@ -33,35 +33,31 @@ Sources:
 
 
 
-### Pollable Inquiry decision: native resource is viable, correlation remains unproven
+### Pollable Inquiry decision: per-attempt Inquiry note correlation
 
-Persona's native Inquiry resource exposes machine-readable statuses including `created`, `pending`, `completed`, `needs_review`, `approved`, `declined`, `expired`, and `failed`. List Inquiries supports filters for `reference-id`, `account-id`, `inquiry-template-id`, and `status`. This is a promising non-Transaction polling source.
+A safer poll-only path is available without Transactions, callbacks, HTTPS Request, or per-attempt Accounts.
 
-Persona documents two relevant Workflow actions:
-- **Find or Create Account** resolves or creates an Account using an identifier assembled from Workflow data. Persona explicitly recommends a stable identifier that uniquely represents the user in the integrator's system. Accounts are intended to consolidate that user's inquiries and verification history.
-- **Create Inquiry** creates an Inquiry from a selected template and can optionally attach it to an Account. The documented Workflow-step configuration describes template selection and optional Account attachment; it does not document a per-attempt Inquiry reference ID or note input.
+Persona's Workflow **Create Inquiry** action creates a distinct Inquiry for each verification attempt and can attach it to the user's stable Account. Persona's Workflow **Update Object** action can target Persona objects including Inquiries and set object fields using values available in the Workflow. The Inquiry API's List endpoint supports an exact `filter[note]`; the OpenAPI contract explicitly requires `note` to be the only filter. The Inquiry resource exposes its template relationship and machine-readable status.
 
-The earlier per-attempt Account proposal is technically plausible but should **not** be the default design. It conflicts with Persona's documented recommendation to use a stable user-level Account Reference ID and would fragment a user's Persona history into separate Accounts for each attempt.
+This supports the following design, subject to verifying the configured Workflow action graph:
+1. MTS generates a unique cryptographically random, non-PII attempt token and supplies it in the existing API-trigger input field (`correlationField`).
+2. The Workflow's Find or Create Account step uses the stable user-level Account Reference ID, not the per-attempt token.
+3. The Workflow's Create Inquiry step creates one Inquiry from the configured template and attaches it to that stable Account.
+4. A subsequent Update Object step targets the Inquiry created in step 3 and sets its `note` to the exact per-attempt token from the API-trigger input.
+5. MTS polls List Inquiries using only `filter[note]=<attempt-token>`. MTS validates that exactly one result exists, that its note equals the token, and that its Inquiry Template relationship matches the configured template. Zero results means still processing; multiple results or mismatched fields are a provider-contract error and never verified.
+6. MTS maps Inquiry statuses: `approved` → verified; `declined`, `failed`, `expired`, or a terminal `completed` without an explicit approval → not verified; `created`, `pending`, and `needs_review` → processing. Unknown statuses fail closed.
 
-The API-level Create Inquiry schema does expose a legacy `reference-id` request attribute (deprecated in favor of `meta.auto-create-account-reference-id`), while List Inquiries still documents `filter[reference-id]`. However, the public Workflow Create Inquiry action guide does not establish that this per-Inquiry field can be set from Workflow trigger data. The API schema alone does not prove that the Workflow action supports it.
+This is preferable to per-attempt Accounts: the user's Persona Account remains stable, while each Inquiry carries an independent attempt correlation note. It also avoids the unsafe stable-Account-plus-template query that could mix concurrent or repeated attempts.
 
-Current candidate evaluation:
-1. **Preferred if Persona Workflow supports it:** use the stable user-level Account Reference ID, attach each Inquiry to that Account, and set a distinct per-attempt Inquiry reference or another documented, filterable attempt key. Poll by that unique key plus the template ID and require exactly one match.
-2. **Not yet qualified:** use the stable Account ID plus template filter. This can return multiple Inquiries for the same user, so it cannot safely identify the current attempt when retries or concurrent attempts exist. Do not select the newest record as a substitute for exact correlation.
-3. **Fallback only with explicit architecture approval:** use a per-attempt Account Reference ID if Persona confirms the account model and the business accepts fragmented Account histories. Do not silently adopt this workaround.
-
-A unique note is not currently a proven answer: List Inquiries documents the `note` filter as exclusive (it must be the only filter), and the documented Workflow Create Inquiry step guide does not establish that it can set a note from trigger input. Tags are not documented as List Inquiries filters. Do not rely on either without confirming the actual API/Workflow behavior.
-
-**Required proof:** inspect the exact configured Workflow Version and its action configuration to establish whether it can carry a stable user Account identifier and a distinct attempt correlation value into the created Inquiry. Then run a synthetic sandbox test covering repeated attempts for one Account, concurrent attempts, pagination, delayed Inquiry creation, duplicates, and exact-one-match enforcement. If the action cannot set a supported unique attempt key, this polling design remains unqualified and the route must stay fail-closed.
+**Implementation gate:** the public docs establish that Update Object can target Inquiries and set fields, and that List Inquiries can filter by note. They do not, by themselves, prove that the exact configured Workflow Version exposes the trigger input to the Update Object value picker or allows setting the Inquiry note field. The exact workflow graph must be inspected and a synthetic sandbox run must prove one unique note match, correct template relationship, and status transitions before enabling the adapter. Do not assume a workflow run's completion is the decision.
 
 Official references:
+- https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/ (Create Inquiry)
+- https://help.withpersona.com/articles/6KtH90sKpJju2uAPbGo5X/ (Update Object)
+- https://help.withpersona.com/articles/4lC4iF7RKLohY3wiFLfsw2/ (Workflow data access)
 - https://docs.withpersona.com/2026-09-29/api-reference/inquiries/list-all-inquiries
 - https://docs.withpersona.com/2026-09-29/api-reference/inquiries/retrieve-an-inquiry
-- https://docs.withpersona.com/2026-09-29/api-reference/accounts/list-all-accounts
 - https://docs.withpersona.com/2026-09-29/reference-ids
-- https://help.withpersona.com/articles/66GC6EDZ4qysMQLD77WPIQ/
-- https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/
-- https://help.withpersona.com/articles/6Iz6sufWpRG5uVSEwoOPJT/
 
 
 
