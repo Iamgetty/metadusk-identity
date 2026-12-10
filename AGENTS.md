@@ -29,7 +29,7 @@ Before making any change in this repository, read these canonical records in thi
 - Read the consolidation ledger before proposing to reopen, recreate or repeat work from an existing PR.
 - Preserve source PR numbers, exact source head SHAs, review comments, inline threads, test results and the reason for every integration or exclusion.
 - Do not merge stale feature branches wholesale. Integrate by reviewed capability.
-- Do not close original PRs, merge #141, bypass branch protection or deploy without explicit owner approval.
+- Do not close source PRs before the relevant consolidation is accepted and merged; after that, close only when superseded and provenance is recorded. PR #141 is already merged; do not attempt to merge it again. Preserve branch protection and require explicit owner approval for deployments.
 
 ## Operational restrictions
 
