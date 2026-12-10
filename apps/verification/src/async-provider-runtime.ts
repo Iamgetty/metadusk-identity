@@ -332,6 +332,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
     throw new Error('Persona Workflow configuration is invalid or attempts to activate an unqualified route.');
   }
   const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox' });
+  const inquiryPollClient = createPersonaInquiryPollClient({ apiKey, environment: 'sandbox' });
   const versionClient = createPersonaWorkflowVersionClient({ apiKey, environment: 'sandbox' });
   const seen = new Set<string>();
   const adapters: RuntimeProviderAdapter[] = [];
@@ -340,11 +341,12 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','correlationField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','inquiryTemplateId','correlationField','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
+        typeof item.inquiryTemplateId !== 'string' || !/^itmpl_[A-Za-z0-9]+$/.test(item.inquiryTemplateId) ||
         typeof item.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.correlationField) ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
@@ -379,6 +381,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
     const mapping: PersonaWorkflowCountryFieldMapping = {
       countryCode: item.countryCode as PersonaWorkflowCountryFieldMapping['countryCode'],
       workflowId: item.workflowId,
+      inquiryTemplateId: item.inquiryTemplateId,
       correlationField: item.correlationField,
       fields,
       required: item.required as PersonaWorkflowCountryFieldMapping['required'],
@@ -397,7 +400,8 @@ export function loadPersonaWorkflowAdaptersFromEnv(
         assertPersonaWorkflowTriggerFields(input, versions);
         return (await client.trigger(input, signal)).workflowRunId;
       },
-      pollWorkflow: (workflowRunId, signal) => client.retrieve(workflowRunId, signal),
+      pollWorkflow: (_workflowRunId, inquiryNote, signal) =>
+        inquiryPollClient.poll(inquiryNote, mapping.inquiryTemplateId, signal),
     }));
   }
   return Object.freeze(adapters);
