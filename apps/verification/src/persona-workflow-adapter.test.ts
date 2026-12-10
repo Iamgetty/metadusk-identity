@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { IdentityProfile, VerificationEvidence } from './contracts.js';
+import {
+  buildPersonaWorkflowInput, createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping,
+} from './persona-workflow-adapter.js';
+
+const profile: IdentityProfile = { givenName: 'Ada', familyName: 'Okafor', dateOfBirth: '1990-04-12' };
+const evidence: VerificationEvidence[] = [{
+  type: 'government_id_front', mediaType: 'image/jpeg', data: Buffer.from('synthetic-id-front').toString('base64'),
+}];
+const mapping: PersonaWorkflowCountryFieldMapping = {
+  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', correlationField: 'mts_callback_state',
+  fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
+  required: ['givenName','familyName','dateOfBirth'],
+  evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
+  requiredEvidence: ['government_id_front'],
+};
+
+test('maps profile fields and document bytes into API-trigger Workflow fields', () => {
+  const input = buildPersonaWorkflowInput(profile, evidence, 'A'.repeat(96), mapping);
+  assert.equal(input.workflowId, mapping.workflowId);
+  assert.equal(input.correlationField, 'mts_callback_state');
+  assert.deepEqual(input.fields, {
+    name_first: 'Ada', name_last: 'Okafor', birthdate: '1990-04-12',
+    id_front_photo: { filename: 'government-id-front.jpg', data: evidence[0]!.data },
+  });
+});
+
+test('rejects missing required documents, unmapped evidence and malformed country mappings', () => {
+  assert.throws(() => buildPersonaWorkflowInput(profile, [], 'A'.repeat(96), mapping));
+  assert.throws(() => buildPersonaWorkflowInput(profile, [{ ...evidence[0]!, type: 'selfie' }], 'A'.repeat(96), mapping));
+  assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'A'.repeat(96), {
+    ...mapping, workflowId: 'txntp_NotAWorkflow',
+  }));
+});
+
+test('Persona Workflow adapter is disabled by default and supports government-ID evidence', async () => {
+  const adapter = createPersonaWorkflowAdapter({
+    countryMapping: mapping, productIds: ['kyc'], assuranceLevels: ['standard'], submitWorkflow: async () => {},
+  });
+  assert.equal(adapter.status, 'disabled');
+  assert.deepEqual(adapter.countryCodes, ['NG']);
+  await adapter.validateEvidence({
+    kind: 'government_id', countryCode: 'NG',
+    subject: { reference: 'subject-1', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
+    identityProfile: profile, evidence,
+  });
+});
