@@ -18,9 +18,10 @@ export function assertPersonaWorkflowTriggerFields(
   input: PersonaWorkflowRunInput,
   versions: readonly PersonaWorkflowVersion[],
 ): void {
-  const active = versions.find(version =>
-    version.status === 'published' && version.live && version.triggerType === 'trigger-api');
-  if (!active) throw new Error('Persona sandbox Workflow has no live published API-trigger version.');
+  const active = versions.find(version => version.id === input.workflowVersionId);
+  if (!active || active.status !== 'published' || !active.live || active.triggerType !== 'trigger-api') {
+    throw new Error('The configured Persona Workflow Version is not the exact live published API-trigger version.');
+  }
   const schema = new Map(active.inputs.map(field => [field.name, field]));
   const provided = new Set([...Object.keys(input.fields), input.correlationField]);
   if (schema.size < 1 || [...provided].some(name => !schema.has(name)) ||
@@ -294,11 +295,12 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','correlationField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','workflowVersionId','correlationField','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
+        typeof item.workflowVersionId !== 'string' || !/^wfv_[A-Za-z0-9]+$/.test(item.workflowVersionId) ||
         typeof item.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.correlationField) ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
@@ -333,6 +335,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
     const mapping: PersonaWorkflowCountryFieldMapping = {
       countryCode: item.countryCode as PersonaWorkflowCountryFieldMapping['countryCode'],
       workflowId: item.workflowId,
+      workflowVersionId: item.workflowVersionId,
       inquiryTemplateId,
       correlationField: item.correlationField,
       fields,
