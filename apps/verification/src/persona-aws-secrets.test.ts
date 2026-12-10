@@ -4,37 +4,32 @@ import {
   loadPersonaAwsSecretsWithReader,
   PERSONA_API_SECRET_ID,
   PERSONA_TEMPLATE_SECRET_ID,
-  PERSONA_INQUIRY_SECRET_ID,
 } from './persona-aws-secrets.js';
 
 const apiKey = 'persona_sandbox_test-key-value-123456789';
 const templateId = 'itmpl_SyntheticTemplate123';
-const inquiryId = 'inq_SyntheticInquiry123';
 
-test('loads only the sandbox API key and required Inquiry identifiers', async () => {
+test('loads only the sandbox API key and Inquiry Template identifier required by Workflow polling', async () => {
   const requested: string[] = [];
   const secrets = await loadPersonaAwsSecretsWithReader(async id => {
     requested.push(id);
     if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
     if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId });
-    if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId });
     throw new Error('unexpected secret identifier');
   });
-  assert.deepEqual(requested.sort(), [PERSONA_API_SECRET_ID, PERSONA_TEMPLATE_SECRET_ID, PERSONA_INQUIRY_SECRET_ID].sort());
+  assert.deepEqual(requested.sort(), [PERSONA_API_SECRET_ID, PERSONA_TEMPLATE_SECRET_ID].sort());
   assert.equal(secrets.apiKey, apiKey);
   assert.equal(secrets.inquiryTemplateId, templateId);
-  assert.equal(secrets.existingInquiryId, inquiryId);
   assert.ok(Object.isFrozen(secrets));
 });
 
 test('fails closed when any required secret is unavailable', async () => {
-  for (const missingId of [PERSONA_API_SECRET_ID, PERSONA_TEMPLATE_SECRET_ID, PERSONA_INQUIRY_SECRET_ID]) {
+  for (const missingId of [PERSONA_API_SECRET_ID, PERSONA_TEMPLATE_SECRET_ID]) {
     await assert.rejects(
       loadPersonaAwsSecretsWithReader(async id => {
         if (id === missingId) throw new Error('sensitive AWS error content');
         if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
         if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId });
-        if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId });
         throw new Error('unexpected secret identifier');
       }),
       error => error instanceof Error &&
@@ -56,7 +51,7 @@ test('rejects raw, malformed, or non-sandbox API credentials without leaking the
       loadPersonaAwsSecretsWithReader(async id =>
         id === PERSONA_API_SECRET_ID ? apiValue
         : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })
-        : JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId })),
+        : JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })),
       /Persona production secrets are unavailable or invalid/,
     );
   }
