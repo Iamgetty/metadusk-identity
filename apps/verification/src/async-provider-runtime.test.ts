@@ -213,7 +213,7 @@ test('composes eight-country Persona Transactions API adapters disabled by defau
     chmodSync(path, 0o600);
     const adapters = loadPersonaDatabaseAdaptersFromEnv({
       METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40));
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
     assert.equal(adapters.length, 8);
     assert.ok(adapters.every(adapter => adapter.status === 'disabled'));
     assert.deepEqual(adapters.map(adapter => adapter.adapterKey), [
@@ -239,7 +239,6 @@ test('composes protected Persona Inquiry templates into disabled authenticated p
       enabled: false,
       countries: [{
         countryCode: 'NG',
-        inquiryTemplateId: 'itmpl_SyntheticTemplate123',
         fields: { givenName: 'name-first', familyName: 'name-last', dateOfBirth: 'birthdate' },
         required: ['givenName', 'familyName', 'dateOfBirth'],
         productIds: ['kyc'],
