@@ -133,11 +133,11 @@ function sendError(response: ServerResponse, status: number, code: string, messa
   sendJson(response, status, { error: { code, message, requestId: id } });
 }
 
-function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
-  const path = env.METADUSK_CALLBACK_STATE_KEY_FILE;
+function loadProtectedEncryptionKey(env: NodeJS.ProcessEnv, variable: 'METADUSK_CALLBACK_STATE_KEY_FILE' | 'METADUSK_VERIFICATION_ID_KEY_FILE'): Buffer | undefined {
+  const path = env[variable];
   if (path === undefined) return undefined;
   if (!isAbsolute(path) || path.length > 4096 || path.includes(String.fromCharCode(0))) {
-    throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE must be an absolute path.');
+    throw new Error(`${variable} must be an absolute path.`);
   }
   let descriptor: number | undefined;
   let bytes: Buffer | undefined;
@@ -147,20 +147,29 @@ function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buff
     const processUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
     if (!metadata.isFile() || metadata.size !== 44 || !([0o400, 0o600].includes(metadata.mode & 0o777)) ||
         (processUid !== undefined && metadata.uid !== processUid)) {
-      throw new Error('The callback-state key file permissions or metadata are invalid.');
+      throw new Error(`The ${variable} file permissions or metadata are invalid.`);
     }
     bytes = readFileSync(descriptor);
     const text = bytes.toString('utf8');
     const key = Buffer.from(text, 'base64');
     if (bytes.length !== 44 || key.length !== 32 || key.toString('base64') !== text) {
       key.fill(0);
-      throw new Error('The callback-state key file must contain canonical base64 for a 32-byte key.');
+      throw new Error(`The ${variable} must contain canonical base64 for a 32-byte key.`);
     }
     return key;
   } finally {
     bytes?.fill(0);
     if (descriptor !== undefined) closeSync(descriptor);
   }
+}
+
+function loadCallbackStateKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
+  return loadProtectedEncryptionKey(env, 'METADUSK_CALLBACK_STATE_KEY_FILE');
+}
+
+function loadVerificationIdKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
+  return loadProtectedEncryptionKey(env, 'METADUSK_VERIFICATION_ID_KEY_FILE') ??
+    loadProtectedEncryptionKey(env, 'METADUSK_CALLBACK_STATE_KEY_FILE');
 }
 
 async function parserSocketReadiness(): Promise<'ok' | 'not_configured' | 'unavailable'> {
@@ -256,6 +265,7 @@ async function createVerification(
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
   productionNoPersistence: boolean,
   callbackRelay?: ProviderCallbackRelayRuntime,
+  verificationIdEncryptionKey?: Uint8Array,
 ): Promise<void> {
   // Strict no-persistence decision: production verification stays disabled,
   // whether or not runtime configuration or a test-only shared-control object exists.
@@ -367,9 +377,9 @@ async function createVerification(
       adapters: runtime.providerAdapters,
       ...(runtime.nativeVerificationStages ? { nativeVerificationStages: runtime.nativeVerificationStages } : {}),
       ...(runtime.nativeEngineQualifications ? { nativeEngineQualifications: runtime.nativeEngineQualifications } : {}),
-      ...(callbackRelay?.encryptionKey ? {
+      ...((verificationIdEncryptionKey ?? callbackRelay?.encryptionKey) ? {
         asyncVerificationIdEncryption: {
-          stateEncryptionKey: callbackRelay.encryptionKey,
+          stateEncryptionKey: verificationIdEncryptionKey ?? callbackRelay!.encryptionKey,
           expiresAt: Date.now() + 24 * 60 * 60 * 1000,
         },
         ...(callbackRelay.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts && runtime.tenantCallbackRegistry ? {
@@ -430,6 +440,7 @@ async function route(
   concurrencyLimiter: StatelessTenantConcurrencyLimiter,
   productionNoPersistence: boolean,
   callbackRelay?: ProviderCallbackRelayRuntime,
+  verificationIdEncryptionKey?: Uint8Array,
 ): Promise<void> {
   const id = requestId();
   const method = request.method ?? 'GET';
@@ -607,7 +618,7 @@ async function route(
   const verificationMatch = /^\/v1\/products\/([a-z][a-z0-9-]{1,63})\/verifications$/.exec(url.pathname);
   if (verificationMatch) {
     if (method === 'POST') {
-      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay);
+      await createVerification(request, response, runtime, verificationMatch[1]!, id, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay, verificationIdEncryptionKey);
       return;
     }
     closeRejectedRequest(request, response);
@@ -618,7 +629,7 @@ async function route(
 
   const personaVerificationMatch = /^\/v1\/verifications\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
   if (personaVerificationMatch && (method === 'GET' || method === 'HEAD')) {
-    if (productionNoPersistence || !runtime || !callbackRelay) {
+    if (productionNoPersistence || !runtime || !(verificationIdEncryptionKey ?? callbackRelay?.encryptionKey)) {
       closeRejectedRequest(request, response);
       sendError(response, 503, 'verification_polling_unavailable', 'Verification polling is not configured for this service instance.', id);
       return;
@@ -638,7 +649,7 @@ async function route(
     }
     try {
       const state = readPersonaVerificationId(
-        callbackRelay.encryptionKey, personaVerificationMatch[1]!, tenantId,
+        (verificationIdEncryptionKey ?? callbackRelay!.encryptionKey), personaVerificationMatch[1]!, tenantId,
       );
       const adapter = runtime.providerAdapters.find(candidate => candidate.adapterKey === state.adapterKey);
       if (!adapter || typeof adapter.pollAsync !== 'function') throw new Error('poll unavailable');
@@ -790,7 +801,11 @@ export function enforceProductionLaunchPolicy(env: NodeJS.ProcessEnv = process.e
 }
 
 
-export function createVerificationServer(runtime?: VerificationServerRuntime, callbackRelay?: ProviderCallbackRelayRuntime): Server {
+export function createVerificationServer(
+  runtime?: VerificationServerRuntime,
+  callbackRelay?: ProviderCallbackRelayRuntime,
+  verificationIdEncryptionKey?: Uint8Array,
+): Server {
   // Process-local controls are defense-in-depth only and make no fleet-wide
   // quota, cross-instance concurrency or durable replay-prevention guarantee.
   if (runtime?.abuseControlMode !== undefined && runtime.abuseControlMode !== 'process-local-single-instance') {
@@ -822,7 +837,7 @@ export function createVerificationServer(runtime?: VerificationServerRuntime, ca
   const rateLimiter = new StatelessTenantRateLimiter();
   const concurrencyLimiter = effectiveRuntime?.concurrencyLimiter ?? new StatelessTenantConcurrencyLimiter();
   const server = createNodeServer((request, response) => {
-    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay).catch(() => {
+    void route(request, response, effectiveRuntime, rateLimiter, concurrencyLimiter, productionNoPersistence, callbackRelay, verificationIdEncryptionKey).catch(() => {
       if (request.aborted || response.destroyed) return;
       closeRejectedRequest(request, response);
       if (!response.headersSent) {
@@ -842,6 +857,8 @@ export function createVerificationServer(runtime?: VerificationServerRuntime, ca
 export interface ConfiguredVerificationRuntime {
   runtime?: VerificationServerRuntime;
   callbackRelay?: ProviderCallbackRelayRuntime;
+  /** Independent key for stateless verification-ID encryption and polling. */
+  verificationIdKey?: Buffer;
   callbackKey?: Buffer;
 }
 
@@ -864,6 +881,7 @@ export function loadConfiguredVerificationRuntime(
     env, personaAwsSecrets?.apiKey, personaAwsSecrets?.inquiryTemplateId);
   const personaAdapters = [...personaInquiryAdapters, ...personaWorkflowAdapters];
   const callbackKey = loadCallbackStateKeyFromEnv(env);
+  const verificationIdKey = loadVerificationIdKeyFromEnv(env);
   const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
   const personaWebhookConfiguration = personaAwsSecrets
     ? Object.freeze({ secrets: personaAwsSecrets.webhookSecrets })
@@ -873,8 +891,11 @@ export function loadConfiguredVerificationRuntime(
   if (personaInquiryAdapters.length > 0 && personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
     throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
   }
-  if (personaAdapters.length > 0 && !callbackKey) {
-    throw new Error('Persona adapter composition requires the protected callback-state encryption key.');
+  if (personaWorkflowAdapters.length > 0 && !verificationIdKey) {
+    throw new Error('Persona Workflow composition requires METADUSK_VERIFICATION_ID_KEY_FILE or the legacy callback-state key.');
+  }
+  if (personaInquiryAdapters.length > 0 && !callbackKey) {
+    throw new Error('Persona Inquiry composition requires the protected callback-state encryption key.');
   }
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
@@ -912,7 +933,7 @@ export function loadConfiguredVerificationRuntime(
   if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
-  const callbackRelay = callbackKey
+  const callbackRelay = callbackKey && (smileIdConfiguration || tenantCallbackRuntime || personaWebhookConfiguration)
     ? {
         ...(smileIdConfiguration ? { configuration: smileIdConfiguration } : {}),
         encryptionKey: callbackKey,
@@ -926,6 +947,7 @@ export function loadConfiguredVerificationRuntime(
   return {
     ...(runtime ? { runtime } : {}),
     ...(callbackRelay ? { callbackRelay } : {}),
+    ...(verificationIdKey ? { verificationIdKey } : {}),
     ...(callbackKey ? { callbackKey } : {}),
   };
 }
@@ -956,14 +978,15 @@ export async function loadConfiguredVerificationRuntimeFromAws(
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // The production entrypoint always forces production policy before loading config.
   enforceProductionLaunchPolicy();
-  const { runtime, callbackRelay, callbackKey } = await loadConfiguredVerificationRuntimeFromAws(process.env);
+  const { runtime, callbackRelay, verificationIdKey, callbackKey } = await loadConfiguredVerificationRuntimeFromAws(process.env);
   const port = Number.parseInt(process.env.PORT ?? '8080', 10);
   const host = process.env.HOST ?? '0.0.0.0';
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
-  const server = createVerificationServer(runtime, callbackRelay);
+  const server = createVerificationServer(runtime, callbackRelay, verificationIdKey);
   server.listen(port, host, () => process.stdout.write(`Metadusk Identity service listening on ${host}:${port}\\n`));
   const shutdown = () => server.close(() => {
     callbackKey?.fill(0);
+    verificationIdKey?.fill(0);
     process.exit(0);
   });
   process.on('SIGTERM', shutdown);
