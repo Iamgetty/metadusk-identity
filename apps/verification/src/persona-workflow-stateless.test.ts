@@ -9,6 +9,7 @@ const key = Buffer.alloc(32, 19);
 const mapping: PersonaWorkflowCountryFieldMapping = {
   countryCode: 'NG',
   workflowId: 'wfl_SyntheticWorkflow123',
+  workflowVersionId: 'wfv_SyntheticVersion123',
   inquiryTemplateId: 'itmpl_SyntheticTemplate123',
   correlationField: 'mts_callback_state',
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
