@@ -11,6 +11,13 @@ export class AsyncCallbackUnavailableError extends Error {
   }
 }
 
+export class AsyncVerificationStateUnavailableError extends Error {
+  constructor() {
+    super('Asynchronous verification state protection is not configured for this service instance.');
+    this.name = 'AsyncVerificationStateUnavailableError';
+  }
+}
+
 export class ProviderExecutionError extends Error {
   constructor() {
     super('The verification provider could not complete this check.');
