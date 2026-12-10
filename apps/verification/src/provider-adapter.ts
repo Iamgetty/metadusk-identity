@@ -3,7 +3,6 @@ import type {
   VerificationCheckResult,
   VerificationKind,
 } from './contracts.js';
-import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
 
 export interface ProviderCapabilities {
   countryCodes: readonly string[];
@@ -17,15 +16,16 @@ export interface ProviderVerificationContext {
   requestedAt: string;
 }
 
-/** Request-scoped callback material passed only to an internal async adapter. */
+/** Request-scoped cryptographic context for an asynchronous provider submission. */
 export interface ProviderAsyncSubmissionContext extends ProviderVerificationContext {
-  callback: {
-    correlationId: string;
-    stateEncryptionKey: Uint8Array;
-    mtsCallbackBaseUrl: string;
-    allowedMtsCallbackHosts: readonly string[];
-    tenantCallbackRegistry: TenantCallbackRegistry;
-    expiresAt: number;
+  correlationId: string;
+  stateEncryptionKey: Uint8Array;
+  expiresAt: number;
+  /** Delivery configuration is optional; polling providers do not need a customer callback. */
+  callback?: {
+    mtsCallbackBaseUrl?: string;
+    allowedMtsCallbackHosts?: readonly string[];
+    tenantCallbackRegistry?: import('./tenant-callback-configuration.js').TenantCallbackRegistry;
   };
 }
 
@@ -64,7 +64,10 @@ export interface ProviderAdapter {
     request: CreateVerificationRequest,
     context: ProviderAsyncSubmissionContext,
     signal?: AbortSignal,
-  ): Promise<void>;
+  ): Promise<string | void>;
+
+  /** Retrieves a provider run without retaining verification state in MTS. */
+  pollAsync?(providerRunId: string, signal?: AbortSignal, correlationToken?: string): Promise<{ status: 'processing' | 'completed'; outcome?: 'verified' | 'not_verified' }>;
 }
 
 /**

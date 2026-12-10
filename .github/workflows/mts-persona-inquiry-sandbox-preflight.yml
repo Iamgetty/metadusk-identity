@@ -1,0 +1,96 @@
+name: MTS Persona Inquiry sandbox preflight
+# Manual and push-triggered read-only sandbox Inquiry/template validation. Never creates or changes an Inquiry.
+# Secret values are consumed only by this job and are never printed or uploaded.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/persona-eight-country-api-contract
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mts-persona-inquiry-sandbox-preflight
+  cancel-in-progress: false
+
+jobs:
+  validate-protected-configuration:
+    name: Validate Persona sandbox secret presence and identifier formats
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate protected Persona sandbox configuration
+        shell: bash
+        env:
+          PERSONA_SANDBOX_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
+          PERSONA_SANDBOX_INQUIRY_ID: ${{ secrets.persona_sandbox_inquiry }}
+          PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID: ${{ secrets.persona_sandbox_template_id }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${PERSONA_SANDBOX_API_KEY}" ||
+                -z "${PERSONA_SANDBOX_INQUIRY_ID}" ||
+                -z "${PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID}" ]]; then
+            echo "::error::One or more required Persona sandbox secrets are unavailable to this workflow."
+            exit 1
+          fi
+
+          if [[ ! "${PERSONA_SANDBOX_API_KEY}" =~ ^persona_sandbox_[A-Za-z0-9._~-]{8,}$ ]]; then
+            echo "::error::The configured Persona sandbox API credential has an unexpected format."
+            exit 1
+          fi
+          if [[ ! "${PERSONA_SANDBOX_INQUIRY_ID}" =~ ^inq_[A-Za-z0-9]+$ ]]; then
+            echo "::error::The configured Persona Inquiry ID has an unexpected format."
+            exit 1
+          fi
+          if [[ ! "${PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID}" =~ ^itmpl_[A-Za-z0-9]+$ ]]; then
+            echo "::error::The configured Persona Inquiry Template ID has an unexpected format."
+            exit 1
+          fi
+
+          # Read-only live API check against the configured existing sandbox Inquiry.
+          # The response may contain personal data: keep it in memory and emit only a boolean result.
+          inquiry_response="$(curl --silent --show-error --fail --max-time 20 \
+            -H "Authorization: Bearer ${PERSONA_SANDBOX_API_KEY}" \
+            -H "Persona-Version: 2026-09-29" \
+            -H "Key-Inflection: kebab" \
+            "https://api.withpersona.com/api/v1/inquiries/${PERSONA_SANDBOX_INQUIRY_ID}?include=inquiry-template")"
+
+          printf '%s' "${inquiry_response}" | python3 -c '
+          import json, os, sys
+          try:
+              root = json.load(sys.stdin)
+              data = root["data"]
+              inquiry_id = os.environ["PERSONA_SANDBOX_INQUIRY_ID"]
+              template_id = os.environ["PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID"]
+              if not isinstance(data, dict) or data.get("id") != inquiry_id:
+                  raise ValueError("inquiry mismatch")
+              relationships = data.get("relationships") or {}
+              relation_ids = []
+              for key in ("inquiry-template", "template"):
+                  relation = relationships.get(key) or {}
+                  resource = relation.get("data") or {}
+                  if isinstance(resource, dict) and isinstance(resource.get("id"), str):
+                      relation_ids.append(resource["id"])
+              included = root.get("included") or []
+              if isinstance(included, list):
+                  relation_ids.extend(item.get("id") for item in included
+                                      if isinstance(item, dict) and isinstance(item.get("id"), str))
+              if template_id not in relation_ids:
+                  raise ValueError("template mismatch")
+          except Exception:
+              print("::error::Persona sandbox API read-only validation failed: existing Inquiry or template did not match.")
+              sys.exit(1)
+          print("Persona sandbox API authentication, existing Inquiry and template association verified.")
+          '
+
+          unset inquiry_response
+
+          echo "Persona sandbox API authentication and Inquiry/template validation passed."
+          echo "API credential: present (value withheld)"
+          echo "Existing Inquiry ID: verified by read-only API call (value withheld)"
+          echo "Inquiry Template ID: matched to existing Inquiry (value withheld)"
+          echo "Inquiry creation: not performed"
+          echo "Country routes: remain disabled"

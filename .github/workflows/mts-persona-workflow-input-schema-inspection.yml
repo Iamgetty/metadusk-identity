@@ -1,0 +1,54 @@
+name: MTS Persona Workflow trigger input schema inspection
+
+on:
+  push:
+    branches:
+      - feat/persona-eight-country-api-contract
+    paths:
+      - .github/workflows/mts-persona-workflow-input-schema-inspection.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read exact published Workflow Version input schema (read-only)
+        shell: bash
+        env:
+          PERSONA_SANDBOX_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
+          WORKFLOW_ID: wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd
+          WORKFLOW_VERSION_ID: wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7
+        run: |
+          set -euo pipefail
+          response="$RUNNER_TEMP/persona-workflow-versions.json"
+          status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+            --get 'https://api.withpersona.com/api/v1/workflow-versions' \
+            --data-urlencode "filter[workflow-id]=$WORKFLOW_ID" \
+            --data-urlencode 'page[size]=100' \
+            --header "Authorization: Bearer $PERSONA_SANDBOX_API_KEY" \
+            --header 'Persona-Version: 2026-09-29' \
+            --header 'Accept: application/json')"
+          if [[ "$status" != "200" ]]; then
+            echo "::error::Persona Workflow Version metadata request returned HTTP $status."
+            exit 1
+          fi
+          jq -e --arg id "$WORKFLOW_VERSION_ID" '
+            [.data[] | select(.id == $id)] | length == 1
+          ' "$response" >/dev/null
+          {
+            echo "## Persona API Trigger input schema (read-only)"
+            echo ""
+            jq --arg id "$WORKFLOW_VERSION_ID" '
+              .data[] | select(.id == $id) |
+              {
+                workflow_version_id: .id,
+                trigger_type: .attributes["trigger-type"],
+                inputs: .attributes.inputs
+              }
+            ' "$response"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Read-only schema inspection passed; no Workflow Run, Account, or Inquiry was created."
+          rm -f "$response"

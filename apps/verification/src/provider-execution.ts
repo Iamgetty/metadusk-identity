@@ -6,7 +6,7 @@ export const DEFAULT_PROVIDER_CHECK_TIMEOUT_MS = 20_000;
 
 export class AsyncCallbackUnavailableError extends Error {
   constructor() {
-    super('Asynchronous verification callbacks are not configured for this service instance.');
+    super('Asynchronous verification is not configured for this service instance.');
     this.name = 'AsyncCallbackUnavailableError';
   }
 }
@@ -198,9 +198,9 @@ export async function executeProviderCheck(
 
 
 /**
- * Submit an asynchronous provider job without exposing upstream job identifiers.
- * The callback target and signing secret are resolved from trusted tenant runtime
- * configuration; the customer request contributes only its opaque correlation ID.
+ * Submit an asynchronous provider job. Provider run identifiers remain internal;
+ * the caller receives only an encrypted tenant-bound verification ID. Callback
+ * material is optional and is used only by adapters that still deliver webhooks.
  */
 export async function executeAsyncProviderSubmission(
   adapter: ProviderAdapter,
@@ -208,16 +208,16 @@ export async function executeAsyncProviderSubmission(
   context: ProviderAsyncSubmissionContext,
   timeoutMs = 60_000,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string | void> {
   assertAdapterSupports(adapter, request.countryCode, request.kind);
   if (typeof adapter.submitAsync !== 'function') throw new ProviderExecutionError();
 
   try {
-    await runWithTimeout(async (operationSignal) => {
+    return await runWithTimeout(async (operationSignal) => {
       if (operationSignal.aborted) throw new OperationAbortedError();
       await adapter.validateEvidence(request, operationSignal);
       if (operationSignal.aborted) throw new OperationAbortedError();
-      await adapter.submitAsync!(request, context, operationSignal);
+      return await adapter.submitAsync!(request, context, operationSignal);
     }, timeoutMs, undefined, signal);
   } catch (error) {
     if (error instanceof OperationAbortedError || error instanceof ProviderEvidenceValidationError) throw error;
