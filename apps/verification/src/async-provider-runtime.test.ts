@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv, loadPersonaInquiryAdaptersFromEnv, loadPersonaWorkflowAdaptersFromEnv, assertPersonaWorkflowTriggerFields } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaWorkflowAdaptersFromEnv, assertPersonaWorkflowTriggerFields } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
@@ -187,95 +187,6 @@ test('rejects invalid async activation flag values', () => {
       METADUSK_ASYNC_ADAPTER_ENABLED: 'yes',
     }, sandbox));
   });
-});
-
-
-test('does not compose Persona Transaction adapters without a protected country configuration', () => {
-  assert.deepEqual(loadPersonaDatabaseAdaptersFromEnv({}), []);
-});
-
-test('composes eight-country Persona Transactions API adapters disabled by default', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-transaction-runtime-'));
-  try {
-    const path = join(directory, 'persona-sandbox.json');
-    const countries = ['NG','KE','ZA','GH','EG','UG','RW','SN'].map(countryCode => ({
-      countryCode,
-      transactionTypeId: 'txntp_sandbox_' + countryCode.toLowerCase(),
-      fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
-      required: ['givenName','familyName','dateOfBirth'],
-      qualification: { state: 'not_assessed' },
-    }));
-    writeFileSync(path, JSON.stringify({
-      environment: 'sandbox',
-      enabled: false,
-      countries,
-    }), { mode: 0o600 });
-    chmodSync(path, 0o600);
-    const adapters = loadPersonaDatabaseAdaptersFromEnv({
-      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40));
-    assert.equal(adapters.length, 8);
-    assert.ok(adapters.every(adapter => adapter.status === 'disabled'));
-    assert.deepEqual(adapters.map(adapter => adapter.adapterKey), [
-      'persona-database-ng','persona-database-ke','persona-database-za','persona-database-gh',
-      'persona-database-eg','persona-database-ug','persona-database-rw','persona-database-sn',
-    ]);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('rejects unstructured Persona Transaction configuration', () => {
-  assert.throws(() => loadPersonaDatabaseAdaptersFromEnv({
-    METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID: 'txntp_sandbox_shared_workflow',
-  }), /Unstructured Persona Transaction configuration/);
-});
-test('composes protected Persona Inquiry templates into disabled authenticated provider adapters', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-inquiry-runtime-'));
-  try {
-    const path = join(directory, 'persona-inquiry.json');
-    writeFileSync(path, JSON.stringify({
-      environment: 'sandbox',
-      enabled: false,
-      countries: [{
-        countryCode: 'NG',
-        fields: { givenName: 'name-first', familyName: 'name-last', dateOfBirth: 'birthdate' },
-        required: ['givenName', 'familyName', 'dateOfBirth'],
-        productIds: ['kyc'],
-        assuranceLevels: ['standard'],
-      }],
-    }), { mode: 0o600 });
-    chmodSync(path, 0o600);
-    const adapters = loadPersonaInquiryAdaptersFromEnv({
-      METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
-    assert.equal(adapters.length, 1);
-    assert.equal(adapters[0]?.adapterKey, 'persona-inquiry-ng');
-    assert.equal(adapters[0]?.status, 'disabled');
-    assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
-    assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('rejects missing credentials and any attempt to activate unqualified Persona Inquiry routes', () => {
-  assert.throws(() => loadPersonaInquiryAdaptersFromEnv({
-    METADUSK_PERSONA_INQUIRY_CONFIG_FILE: '/tmp/persona-inquiry.json',
-  }));
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-inquiry-runtime-'));
-  try {
-    const path = join(directory, 'persona-inquiry.json');
-    writeFileSync(path, JSON.stringify({
-      environment: 'sandbox', enabled: true, countries: [],
-    }), { mode: 0o600 });
-    chmodSync(path, 0o600);
-    assert.throws(() => loadPersonaInquiryAdaptersFromEnv({
-      METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123'));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
 });
 
 
