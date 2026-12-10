@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv, loadPersonaInquiryAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv, loadPersonaInquiryAdaptersFromEnv, loadPersonaWorkflowAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
@@ -274,6 +274,57 @@ test('rejects missing credentials and any attempt to activate unqualified Person
     assert.throws(() => loadPersonaInquiryAdaptersFromEnv({
       METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
     }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123'));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('composes custom-UI Persona Workflow adapters with document evidence disabled by default', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: false,
+      countries: [{
+        countryCode: 'NG',
+        workflowId: 'wfl_SyntheticWorkflow123',
+        correlationField: 'mts_callback_state',
+        fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
+        required: ['givenName','familyName','dateOfBirth'],
+        evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
+        requiredEvidence: ['government_id_front'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40));
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
+    assert.equal(adapters[0]?.status, 'disabled');
+    assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
+    assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects missing Workflow credentials and any attempt to activate an unqualified Workflow route', () => {
+  assert.throws(() => loadPersonaWorkflowAdaptersFromEnv({
+    METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: '/tmp/persona-workflow.json',
+  }));
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({ environment: 'sandbox', enabled: true, countries: [] }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    assert.throws(() => loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40)));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
