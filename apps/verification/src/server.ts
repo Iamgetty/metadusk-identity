@@ -33,6 +33,7 @@ import { loadAsyncProviderRuntimeFromEnv, loadPersonaInquiryAdaptersFromEnv, loa
 import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
+import { readPersonaVerificationId } from './persona-verification-id.js';
 import { PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
 import { createSmileIdBasicKycAdapter } from './smile-id-basic-kyc-adapter.js';
 
@@ -676,6 +677,54 @@ async function route(
     closeRejectedRequest(request, response);
     response.setHeader('allow', 'POST');
     sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for verification requests.', requestId: id } });
+    return;
+  }
+
+  const personaVerificationMatch = /^\/v1\/verifications\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
+  if (personaVerificationMatch && (method === 'GET' || method === 'HEAD')) {
+    if (productionNoPersistence || !runtime || !callbackRelay) {
+      closeRejectedRequest(request, response);
+      sendError(response, 503, 'verification_polling_unavailable', 'Verification polling is not configured for this service instance.', id);
+      return;
+    }
+    let tenantId: string;
+    try {
+      const identity = await runtime.oidcValidator.validate(readBearerToken(request));
+      tenantId = identity.tenantId ?? '';
+      if (!tenantId) throw new Error('tenant missing');
+    } catch {
+      closeRejectedRequest(request, response);
+      response.setHeader('www-authenticate', 'Bearer realm="metadusk-identity"');
+      sendError(response, 401, 'unauthorized', 'A valid tenant bearer token is required.', id);
+      return;
+    }
+    try {
+      const state = readPersonaVerificationId(
+        callbackRelay.encryptionKey, personaVerificationMatch[1]!, tenantId,
+      );
+      const adapter = runtime.providerAdapters.find(candidate => candidate.adapterKey === state.adapterKey);
+      if (!adapter || typeof adapter.pollAsync !== 'function') throw new Error('poll unavailable');
+      const controller = new AbortController();
+      const abortOnRequest = () => controller.abort();
+      const abortOnResponseClose = () => { if (!response.writableEnded) controller.abort(); };
+      request.once('aborted', abortOnRequest);
+      response.once('close', abortOnResponseClose);
+      try {
+        const result = await adapter.pollAsync(state.workflowRunId, controller.signal);
+        const verification = {
+          id: personaVerificationMatch[1]!,
+          status: result.status,
+          ...(result.status === 'completed' ? { outcome: 'not_verified' as const } : {}),
+        };
+        sendJson(response, 200, { apiVersion: API_VERSION, verification, requestId: id }, method === 'HEAD');
+      } finally {
+        request.removeListener('aborted', abortOnRequest);
+        response.removeListener('close', abortOnResponseClose);
+      }
+    } catch {
+      closeRejectedRequest(request, response);
+      sendError(response, 404, 'verification_not_found', 'The verification ID is invalid, expired, unavailable or not owned by this tenant.', id);
+    }
     return;
   }
 
