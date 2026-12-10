@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import type { IdentityProfile, VerificationEvidence } from './contracts.js';
 import {
@@ -25,6 +26,7 @@ test('maps profile fields and document bytes into API-trigger Workflow fields', 
   assert.deepEqual({ ...input.fields }, {
     name_first: 'Ada', name_last: 'Okafor', birthdate: '1990-04-12',
     id_front_photo: { filename: 'government-id-front.jpg', data: evidence[0]!.data },
+    mts_callback_state: createHash('sha256').update('metadusk-persona-no-callback-state-v1\0').update('B'.repeat(43)).digest('hex'),
     mts_account_reference: 'B'.repeat(43),
   });
 });
