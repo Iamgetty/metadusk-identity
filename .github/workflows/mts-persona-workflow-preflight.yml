@@ -82,8 +82,8 @@ jobs:
           {
             echo "## Persona Workflow preflight diagnostics"
             echo ""
-            echo "- Workflow ID: `$WORKFLOW_ID`"
-            echo "- Requested Workflow Version ID: `$WORKFLOW_VERSION_ID`"
+            printf '%s\n' "- Workflow ID: $WORKFLOW_ID"
+            printf '%s\n' "- Requested Workflow Version ID: $WORKFLOW_VERSION_ID"
             echo ""
             echo "### Versions returned for this Workflow"
             jq -r '
@@ -106,7 +106,7 @@ jobs:
               elif $target[0].attributes.status != "published" then
                 error("The requested Workflow Version is not published.")
               elif $target[0].attributes.live != true then
-                error("The requested Workflow Version is not live in the API key's Persona environment. Persona reports live relative to the key environment; a version deployed only to Production reports live=false with a Sandbox key.")
+                error("The requested Workflow Version is not live in the Persona environment associated with this API key. Persona reports live relative to the key environment; a version deployed only to Production reports live=false with a Sandbox key.")
               elif $target[0].attributes["trigger-type"] != "trigger-api" then
                 error("The requested Workflow Version trigger-type is not trigger-api.")
               else $target end
