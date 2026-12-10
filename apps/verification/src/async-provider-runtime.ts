@@ -269,16 +269,20 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const adapters: RuntimeProviderAdapter[] = [];
   const attributes = ['givenName','middleName','familyName','dateOfBirth','addressLine1',
     'addressLine2','addressCity','addressRegion','addressPostalCode','addressCountryCode','identifierValue'] as const;
-  const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
+  const evidenceTypes = ['government_id_front','government_id_back','selfie','selfie_center','selfie_left','selfie_right','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','workflowVersionId','accountReferenceField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','workflowVersionId','accountReferenceField','countryCodeField','idClassField','supportedIdClasses','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
         typeof item.workflowVersionId !== 'string' || !/^wfv_[A-Za-z0-9]+$/.test(item.workflowVersionId) ||
         typeof item.accountReferenceField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.accountReferenceField) ||
+        typeof item.countryCodeField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.countryCodeField) ||
+        typeof item.idClassField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.idClassField) ||
+        !Array.isArray(item.supportedIdClasses) || item.supportedIdClasses.length < 1 || item.supportedIdClasses.length > 32 ||
+        !item.supportedIdClasses.every(value => typeof value === 'string' && /^[A-Z0-9][A-Z0-9_-]{1,63}$/.test(value)) || new Set(item.supportedIdClasses).size !== item.supportedIdClasses.length ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
         !item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields) ||
@@ -315,6 +319,9 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       workflowVersionId: item.workflowVersionId,
       inquiryTemplateId,
       accountReferenceField: item.accountReferenceField,
+      countryCodeField: item.countryCodeField,
+      idClassField: item.idClassField,
+      supportedIdClasses: item.supportedIdClasses as string[],
       fields,
       required: item.required as PersonaWorkflowCountryFieldMapping['required'],
       evidenceFields,
