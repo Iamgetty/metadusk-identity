@@ -37,7 +37,7 @@ export interface PersonaWorkflowRunStatus {
 }
 
 interface WorkflowRunTransport {
-  getWithHeaders(url: URL, signal: AbortSignal, extraHeaders: Readonly<Record<string, string>>): Promise<Response>;
+  getWithHeaders?(url: URL, signal: AbortSignal, extraHeaders: Readonly<Record<string, string>>): Promise<Response>;
   postWithHeaders(url: URL, body: Uint8Array, signal: AbortSignal,
     extraHeaders: Readonly<Record<string, string>>): Promise<Response>;
 }
@@ -187,6 +187,7 @@ export function createPersonaWorkflowRunClientWithTransport(
       const timeout = setTimeout(abort, timeoutMs);
       const endpoint = new URL('/api/v1/workflow-runs/' + encodeURIComponent(workflowRunId), API_ORIGIN);
       try {
+        if (!transport.getWithHeaders) throw new Error('Persona Workflow Run retrieval is unavailable.');
         const response = await transport.getWithHeaders(endpoint, controller.signal, {
           authorization: 'Bearer ' + options.apiKey,
           accept: 'application/vnd.api+json',
