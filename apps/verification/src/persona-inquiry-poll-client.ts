@@ -39,7 +39,7 @@ function mapStatus(status: string): PersonaInquiryDecision {
   }
   throw new Error('Persona Inquiry poll request failed.');
 }
-async function readDecision(response: Response, note: string, templateId: string): Promise<PersonaInquiryDecision> {
+async function readDecision(response: Response, referenceId: string, templateId: string): Promise<PersonaInquiryDecision> {
   const contentType = response.headers.get('content-type')?.split(';',1)[0]?.trim().toLowerCase();
   if (response.status < 200 || response.status >= 300 ||
       !contentType || (contentType !== 'application/json' && !contentType.endsWith('+json')) || !response.body) {
@@ -92,7 +92,7 @@ async function readDecision(response: Response, note: string, templateId: string
           !attrs || typeof attrs !== 'object' || Array.isArray(attrs) ||
           !rels || typeof rels !== 'object' || Array.isArray(rels)) throw new Error('invalid');
       const attributes = attrs as Record<string,unknown>;
-      if (attributes.note !== note || typeof attributes.status !== 'string' || !STATUSES.has(attributes.status)) {
+      if (attributes['reference-id'] !== referenceId || typeof attributes.status !== 'string' || !STATUSES.has(attributes.status)) {
         throw new Error('invalid');
       }
       const template = (rels as Record<string,unknown>)['inquiry-template'];
@@ -112,22 +112,22 @@ async function readDecision(response: Response, note: string, templateId: string
   }
 }
 
-/** Read-only sandbox polling by the unique per-attempt Inquiry note. */
+/** Read-only sandbox polling by the unique per-attempt Account Reference ID. */
 export function createPersonaInquiryPollClient(options: PersonaInquiryPollClientOptions) {
   validateOptions(options);
   return Object.freeze({
-    async poll(note: string, templateId: string, parentSignal?: AbortSignal): Promise<PersonaInquiryDecision> {
-      if (typeof note !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(note) ||
+    async poll(referenceId: string, templateId: string, parentSignal?: AbortSignal): Promise<PersonaInquiryDecision> {
+      if (typeof referenceId !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(referenceId) ||
           typeof templateId !== 'string' || !/^itmpl_[A-Za-z0-9]+$/.test(templateId) ||
           parentSignal?.aborted) throw new Error('Persona Inquiry poll request failed.');
       const endpoint = new URL('/api/v1/inquiries', API_ORIGIN);
-      endpoint.searchParams.set('filter[note]', note);
+      endpoint.searchParams.set('filter[reference-id]', referenceId);
       // The transport allowlists complete URLs. Bind this request to the exact
-      // note-filtered URL so no other query or resource can be reached.
+      // reference-filtered URL so no other query or resource can be reached.
       const transport = new PinnedHttpsResolverTransport(
         [endpoint.toString()], options.lookup ? { lookup: options.lookup } : {},
       );
-      return createPersonaInquiryPollClientWithTransport(options, transport).poll(note, templateId, parentSignal);
+      return createPersonaInquiryPollClientWithTransport(options, transport).poll(referenceId, templateId, parentSignal);
     },
   });
 }
@@ -142,8 +142,8 @@ export function createPersonaInquiryPollClientWithTransport(
           typeof templateId !== 'string' || !/^itmpl_[A-Za-z0-9]+$/.test(templateId) ||
           parentSignal?.aborted) throw new Error('Persona Inquiry poll request failed.');
       const endpoint = new URL('/api/v1/inquiries', API_ORIGIN);
-      // Persona requires note to be the only List Inquiries filter.
-      endpoint.searchParams.set('filter[note]', note);
+      // Persona supports List Inquiries filtering by the Account Reference ID.
+      endpoint.searchParams.set('filter[reference-id]', referenceId);
       const controller = new AbortController();
       const abort = () => controller.abort();
       parentSignal?.addEventListener('abort', abort, { once: true });
@@ -155,7 +155,7 @@ export function createPersonaInquiryPollClientWithTransport(
           'persona-version': API_VERSION,
           'key-inflection': 'kebab',
         });
-        return await readDecision(response, note, templateId);
+        return await readDecision(response, referenceId, templateId);
       } catch {
         throw new Error('Persona Inquiry poll request failed.');
       } finally {
