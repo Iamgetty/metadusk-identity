@@ -13,13 +13,49 @@ This investigation does not qualify any country or authorize production use. All
 
 **Architecture constraint:** Persona Transactions and Transaction events are explicitly out of scope. The implementation must not call Transaction endpoints, consume Transaction webhooks, or derive verification outcomes from Transaction resources or statuses.
 
-The documented Retrieve Workflow Run API exposes lifecycle attributes such as `status`, `created-at` and `completed-at`; the documented `workflow-run.completed` webhook likewise describes Workflow Run lifecycle and relationships. These contracts do not, by themselves, establish a machine-readable identity decision.
+### Workflow output contract: metadata exists, values are not exposed by the documented run API
 
-The remaining research is restricted to official, documented non-Transaction mechanisms: published Workflow Version output schemas, Workflow Run output/result fields or related Workflow resources/events. Each candidate must be verified against the current API schema and the actual configured sandbox Workflow. Do not infer semantics from output field names, output presence, timestamps, or lifecycle completion.
+The current Persona API 2026-09-29 OpenAPI specification establishes:
+
+- `workflow-version.attributes.outputs` declares the names of values a completed Workflow Run returns.
+- The `workflow-run` schema is closed (`additionalProperties: false`) and defines only lifecycle attributes `status`, `created-at`, and `completed-at`, plus relationships and processing-time metadata. It does not define an output-values property.
+- Both Create Workflow Run and Retrieve Workflow Run return that same Workflow Run schema.
+- The documented `workflow-run.completed` webhook payload also carries the Workflow Run lifecycle object and does not show output values.
+
+Sources:
+- https://github.com/persona-id/persona-openapi/blob/main/2026-09-29/components/schemas/workflow-version.yaml
+- https://github.com/persona-id/persona-openapi/blob/main/2026-09-29/components/schemas/workflow-run.yaml
+- https://docs.withpersona.com/2026-09-29/api-reference/workflows/create-a-workflow-run
+- https://docs.withpersona.com/2026-09-29/api-reference/workflows/retrieve-a-workflow-run
+- https://docs.withpersona.com/2026-09-29/api-reference/webhooks/workflow-run-events/webhook-workflow-run-completed
+
+**Finding:** the published version exposes output-name metadata, but the current documented API contract does not provide a supported way to read the completed run's output values through Create/Retrieve Workflow Run or its completion webhook. Do not invent an `outputs` response field or rely on undocumented behavior. Persona must confirm whether another supported result-delivery mechanism exists.
+
+### Inquiry resource: a possible non-Transaction result source, not yet qualified for this route
+
+Persona documents a separate Inquiry resource with machine-readable statuses, including `approved` and `declined`, and Retrieve/List Inquiry APIs. The List Inquiries API supports filtering by `reference-id`. Persona's Workflow documentation also lists Create Inquiry, Approve Inquiry, and Decline Inquiry action steps.
+
+This is a possible non-Transaction decision source, but it is **not yet proven** to correlate safely with this API-triggered Workflow:
+- The documented Create Inquiry Workflow action requires an Inquiry Template and optionally an Account; its public configuration guide does not establish a dynamic per-run correlation field or expose the created Inquiry ID through the Workflow Run API.
+- The Inquiry API's legacy `reference-id` attribute is deprecated in favor of account-reference metadata. The exact supported mapping from API-trigger input to an Inquiry or Account reference must be verified.
+- A completed Inquiry or an Inquiry status must not be attributed to a Workflow Run unless a unique, documented correlation path is proven.
+
+Relevant official references:
+- https://docs.withpersona.com/2026-09-29/api-reference/inquiries/retrieve-an-inquiry
+- https://docs.withpersona.com/2026-09-29/api-reference/inquiries/list-all-inquiries
+- https://docs.withpersona.com/2026-09-29/workflows
+- https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/
+- https://github.com/persona-id/persona-openapi/blob/main/2026-09-29/paths/inquiries.yaml
+
+### Required next qualification
+
+1. Ask Persona to confirm the supported way to retrieve API-triggered Workflow output values, if one exists, or the supported pattern for correlating an Inquiry created/decisioned by a Workflow to its originating Workflow Run without Transaction resources.
+2. If Persona confirms the Inquiry path, prove the exact correlation using synthetic sandbox data, including unique reference binding, duplicate/ambiguous result handling, terminal status mapping, and tenant isolation.
+3. If no supported non-Transaction correlation/result path exists, keep this route fail-closed and do not return `verified`.
 
 Current fail-closed behavior remains mandatory:
 - `in_progress` → `processing`.
-- `completed` without a separately documented decision → `completed / not_verified`.
+- `completed` without a separately documented and correlated decision → `completed / not_verified`.
 - Missing, malformed, ambiguous, or unknown decision data never maps to `verified`.
 
 No Transaction API, Transaction event, or Transaction status is an allowed fallback. No adapter or country route is enabled by this research.
