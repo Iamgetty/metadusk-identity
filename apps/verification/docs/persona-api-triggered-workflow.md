@@ -94,3 +94,18 @@ The request contract permits up to seven evidence items with the existing per-fi
 
 This change only provides validated request and adapter mapping support. It does not configure production country mappings, enable Persona, change the Workflow, or authorize deployment. Persona remains disabled pending synthetic qualification with the exact template option values and the full GitHub Actions suite.
 
+### Government ID classes confirmed by the product owner
+
+The Government ID selection presented by Metadusk Identity must include these nine document classes:
+
+1. Passport
+2. Driver’s Licence
+3. Voter’s Card
+4. State ID
+5. Passport Card
+6. Permanent Resident Card
+7. Non-Citizen Travel Documents
+8. Visa
+9. Work Permit
+
+These are the approved user-facing labels. The runtime `supportedIdClasses` allowlist must contain the exact option values accepted by the selected Persona Inquiry Template, with an explicit label-to-value mapping at the product/API boundary. Do not assume that a display label (or a guessed uppercase slug) is Persona's stored option value. Keep the adapter fail-closed until those exact Persona values are confirmed in the template. This list does not imply that every document class is valid for every country; country availability must be constrained by the actual template and applicable policy.
