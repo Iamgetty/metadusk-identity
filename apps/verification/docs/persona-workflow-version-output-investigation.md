@@ -40,12 +40,13 @@ A safer poll-only path is available without Transactions, callbacks, HTTPS Reque
 Persona's Workflow **Create Inquiry** action creates a distinct Inquiry for each verification attempt and can attach it to the user's stable Account. Persona's Workflow **Update Object** action can target Persona objects including Inquiries and set object fields using values available in the Workflow. The Inquiry API's List endpoint supports an exact `filter[note]`; the OpenAPI contract explicitly requires `note` to be the only filter. The Inquiry resource exposes its template relationship and machine-readable status.
 
 This supports the following design, subject to verifying the configured Workflow action graph:
-1. MTS generates a unique cryptographically random, non-PII attempt token and supplies it in the existing API-trigger input field (`correlationField`).
-2. The Workflow's Find or Create Account step uses the stable user-level Account Reference ID, not the per-attempt token.
-3. The Workflow's Create Inquiry step creates one Inquiry from the configured template and attaches it to that stable Account.
-4. A subsequent Update Object step targets the Inquiry created in step 3 and sets its `note` to the exact per-attempt token from the API-trigger input.
-5. MTS polls List Inquiries using only `filter[note]=<attempt-token>`. MTS validates that exactly one result exists, that its note equals the token, and that its Inquiry Template relationship matches the configured template. Zero results means still processing; multiple results or mismatched fields are a provider-contract error and never verified.
-6. MTS maps Inquiry statuses: `approved` → verified; `declined`, `failed`, `expired`, or a terminal `completed` without an explicit approval → not verified; `created`, `pending`, and `needs_review` → processing. Unknown statuses fail closed.
+1. MTS derives a stable, tenant-scoped pseudonymous Account Reference ID from the tenant ID and tenant subject reference, and supplies it in the configured `accountReferenceField` input. This is stable across attempts for that user and differs across tenants.
+2. MTS separately derives a unique non-PII attempt token from the internal verification-attempt ID and supplies it in the API-trigger `correlationField` input.
+3. The Workflow's Find or Create Account step uses the stable Account Reference ID, never the per-attempt token.
+4. The Workflow's Create Inquiry step creates one Inquiry from the configured template and attaches it to that stable Account.
+5. A subsequent Update Object step targets the Inquiry created in step 4 and sets its `note` to the exact per-attempt token from the API-trigger input.
+6. MTS polls List Inquiries using only `filter[note]=<attempt-token>`. MTS validates that exactly one result exists, that its note equals the token, and that its Inquiry Template relationship matches the configured template. Zero results means still processing; multiple results or mismatched fields are a provider-contract error and never verified.
+7. MTS maps Inquiry statuses: `approved` → verified; `declined`, `failed`, `expired`, or a terminal `completed` without an explicit approval → not verified; `created`, `pending`, and `needs_review` → processing. Unknown statuses fail closed.
 
 This is preferable to per-attempt Accounts: the user's Persona Account remains stable, while each Inquiry carries an independent attempt correlation note. It also avoids the unsafe stable-Account-plus-template query that could mix concurrent or repeated attempts.
 
