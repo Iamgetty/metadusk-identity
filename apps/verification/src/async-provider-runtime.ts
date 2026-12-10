@@ -11,6 +11,7 @@ import { createPersonaTransactionClient } from './persona-transaction-client.js'
 import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
 import { createPersonaInquiryAdapter, type PersonaInquiryCountryFieldMapping } from './persona-inquiry-adapter.js';
 import { createPersonaInquiryClient } from './persona-inquiry-client.js';
+import { createPersonaInquiryPollClient } from './persona-inquiry-poll-client.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
 import { createPersonaWorkflowRunClient, type PersonaWorkflowRunInput } from './persona-workflow-run-client.js';
 import { createPersonaWorkflowVersionClient, type PersonaWorkflowVersion } from './persona-workflow-version-client.js';
