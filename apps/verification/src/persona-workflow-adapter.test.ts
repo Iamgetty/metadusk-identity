@@ -10,7 +10,7 @@ const evidence: VerificationEvidence[] = [{
   type: 'government_id_front', mediaType: 'image/jpeg', data: Buffer.from('synthetic-id-front').toString('base64'),
 }];
 const mapping: PersonaWorkflowCountryFieldMapping = {
-  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', correlationField: 'mts_callback_state',
+  countryCode: 'NG', workflowId: 'wfl_TestWorkflow123', inquiryTemplateId: 'itmpl_SyntheticTemplate123', correlationField: 'mts_callback_state',
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName','familyName','dateOfBirth'],
   evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
@@ -54,7 +54,7 @@ test('Persona Workflow adapter exposes status polling without enabling submissio
   const adapter = createPersonaWorkflowAdapter({
     countryMapping: mapping, productIds: ['kyc'], assuranceLevels: ['standard'],
     submitWorkflow: async () => 'wfr_TestRun123',
-    pollWorkflow: async runId => ({ status: runId === 'wfr_TestRun123' ? 'completed' : 'processing', outcome: 'not_verified' }),
+    pollWorkflow: async (runId, note) => ({ status: runId === 'wfr_TestRun123' && note === 'A'.repeat(43) ? 'completed' : 'processing', outcome: 'not_verified' }),
   });
   assert.equal(adapter.status, 'disabled');
   assert.deepEqual(await adapter.pollAsync?.('wfr_TestRun123'), { status: 'completed', outcome: 'not_verified' });
