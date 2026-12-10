@@ -22,14 +22,10 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
-import { CustomerCallbackDeliveryError, relayPersonaInquiryUpdate, relayPersonaTransactionUpdate, relayProviderCallback } from './provider-callback-relay.js';
-import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
-import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
-import { normalizePersonaInquiryWebhook } from './persona-inquiry-webhook-event.js';
-import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
+import { CustomerCallbackDeliveryError, relayProviderCallback } from './provider-callback-relay.js';
 import { loadPersonaAwsSecrets, type PersonaAwsSecrets } from './persona-aws-secrets.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaInquiryAdaptersFromEnv, loadPersonaWorkflowAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaWorkflowAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
@@ -59,8 +55,6 @@ export interface ProviderCallbackRelayRuntime {
   allowedMtsCallbackHosts?: readonly string[];
   /** Test-only transport injection; production uses DNS-pinned HTTPS. */
   fetcher?: typeof fetch;
-  /** Explicitly configured Persona webhook signing secrets; absent means no Persona ingress. */
-  personaWebhookSecrets?: readonly string[];
 }
 
 export interface VerificationServerRuntime {
@@ -447,110 +441,6 @@ async function route(
   const method = request.method ?? 'GET';
   const url = new URL(request.url ?? '/', 'http://localhost');
 
-  if (url.pathname === '/internal/persona/webhooks') {
-    if (method !== 'POST') {
-      closeRejectedRequest(request, response);
-      response.setHeader('allow', 'POST');
-      sendJson(response, 405, { error: { code: 'method_not_allowed', message: 'Only POST is supported for webhook delivery.', requestId: id } });
-      return;
-    }
-    if (productionNoPersistence || !callbackRelay?.personaWebhookSecrets?.length) {
-      closeRejectedRequest(request, response);
-      sendError(response, 503, 'webhook_unavailable', 'Webhook delivery is not enabled for this service instance.', id);
-      return;
-    }
-    if (activeProviderCallbacks >= MAX_ACTIVE_PROVIDER_CALLBACKS) {
-      response.setHeader('retry-after', '1');
-      closeRejectedRequest(request, response);
-      sendError(response, 429, 'webhook_capacity_reached', 'Webhook processing is temporarily busy.', id);
-      return;
-    }
-    activeProviderCallbacks += 1;
-    let rawBody: Buffer | undefined;
-    const abortController = new AbortController();
-    const abortOnRequest = () => abortController.abort();
-    const abortOnResponseClose = () => { if (!response.writableEnded) abortController.abort(); };
-    request.once('aborted', abortOnRequest);
-    response.once('close', abortOnResponseClose);
-    try {
-      try {
-        rawBody = await readRawJsonBody(request, MAX_PROVIDER_CALLBACK_BYTES);
-        verifyPersonaWebhookSignature(
-          rawBody,
-          request.headers['persona-signature'],
-          callbackRelay.personaWebhookSecrets,
-        );
-      } catch (error) {
-        closeRejectedRequest(request, response);
-        const tooLarge = error instanceof RequestBodyTooLargeError;
-        sendError(response, tooLarge ? 413 : 401, tooLarge ? 'webhook_too_large' : 'webhook_unauthenticated',
-          'The webhook could not be authenticated.', id);
-        return;
-      }
-      try {
-        const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBody)) as unknown;
-        const eventName = payload && typeof payload === 'object' && !Array.isArray(payload) &&
-          'data' in payload && (payload as { data?: unknown }).data &&
-          typeof (payload as { data: unknown }).data === 'object' &&
-          'attributes' in (payload as { data: Record<string, unknown> }).data &&
-          (payload as { data: { attributes?: unknown } }).data.attributes &&
-          typeof (payload as { data: { attributes: unknown } }).data.attributes === 'object'
-          ? (payload as { data: { attributes: { name?: unknown } } }).data.attributes.name
-          : undefined;
-        if (typeof eventName === 'string' && eventName.startsWith('workflow-run.')) {
-          const eventData = payload && typeof payload === 'object' && !Array.isArray(payload) && 'data' in payload
-            ? (payload as { data?: unknown }).data : undefined;
-          const eventAttributes = eventData && typeof eventData === 'object' && !Array.isArray(eventData) && 'attributes' in eventData
-            ? (eventData as { attributes?: unknown }).attributes : undefined;
-          const workflowPayload = eventAttributes && typeof eventAttributes === 'object' && !Array.isArray(eventAttributes) && 'payload' in eventAttributes
-            ? (eventAttributes as { payload?: unknown }).payload : undefined;
-          const runData = workflowPayload && typeof workflowPayload === 'object' && !Array.isArray(workflowPayload) && 'data' in workflowPayload
-            ? (workflowPayload as { data?: unknown }).data : undefined;
-          const runAttributes = runData && typeof runData === 'object' && !Array.isArray(runData) && 'attributes' in runData
-            ? (runData as { attributes?: unknown }).attributes : undefined;
-          if (!runData || typeof runData !== 'object' || Array.isArray(runData) ||
-              (runData as { type?: unknown }).type !== 'workflow-run' ||
-              typeof (runData as { id?: unknown }).id !== 'string' ||
-              !/^wfr_[A-Za-z0-9]+$/.test((runData as { id: string }).id) ||
-              !runAttributes || typeof runAttributes !== 'object' || Array.isArray(runAttributes) ||
-              typeof (runAttributes as { status?: unknown }).status !== 'string') {
-            throw new Error('Invalid Persona Workflow Run event.');
-          }
-          // A Workflow Run lifecycle webhook is acknowledged only. The final
-          // result and MTS correlation arrive through the Workflow action callback.
-        } else if (typeof eventName === 'string' && eventName.startsWith('inquiry.')) {
-          const update = normalizePersonaInquiryWebhook(payload);
-          await relayPersonaInquiryUpdate(callbackRelay.encryptionKey, update, {
-            signal: abortController.signal,
-            ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
-          });
-        } else {
-          const update = normalizePersonaTransactionWebhook(payload);
-          await relayPersonaTransactionUpdate(callbackRelay.encryptionKey, update, {
-            signal: abortController.signal,
-            ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
-          });
-        }
-        if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
-      } catch (error) {
-        if (!response.destroyed) {
-          if (error instanceof CustomerCallbackDeliveryError) {
-            response.setHeader('retry-after', '2');
-            sendError(response, 503, 'webhook_delivery_unavailable', 'The notification destination is temporarily unavailable.', id);
-          } else {
-            sendError(response, 400, 'invalid_webhook', 'The webhook could not be processed.', id);
-          }
-        }
-      }
-    } finally {
-      rawBody?.fill(0);
-      request.removeListener('aborted', abortOnRequest);
-      response.removeListener('close', abortOnResponseClose);
-      activeProviderCallbacks -= 1;
-    }
-    return;
-  }
-
   const providerCallbackMatch = /^\/internal\/callbacks\/([A-Za-z0-9_-]{40,2048})$/.exec(url.pathname);
   if (providerCallbackMatch) {
     if (method !== 'POST') {
@@ -878,25 +768,11 @@ export function loadConfiguredVerificationRuntime(
   // API-created Persona Inquiry adapters (no Persona UI, SDK or redirect). They are
   // composed only when METADUSK_PERSONA_INQUIRY_CONFIG_FILE is set and are always
   // constructed disabled; results arrive through the signed Inquiry webhook.
-  const personaInquiryAdapters = loadPersonaInquiryAdaptersFromEnv(
-    env, personaAwsSecrets?.apiKey, personaAwsSecrets?.inquiryTemplateId);
-  const personaAdapters = [...personaInquiryAdapters, ...personaWorkflowAdapters];
+  const personaAdapters = [...personaWorkflowAdapters];
   const callbackKey = loadCallbackStateKeyFromEnv(env);
   const verificationIdKey = loadVerificationIdKeyFromEnv(env);
-  const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
-  const personaWebhookConfiguration = personaAwsSecrets
-    ? Object.freeze({ secrets: personaAwsSecrets.webhookSecrets })
-    : personaWebhookConfigPath
-      ? loadPersonaWebhookConfiguration(personaWebhookConfigPath)
-      : undefined;
-  if (personaInquiryAdapters.length > 0 && personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
-    throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
-  }
   if (personaWorkflowAdapters.length > 0 && !verificationIdKey) {
     throw new Error('Persona Workflow composition requires METADUSK_VERIFICATION_ID_KEY_FILE or the legacy callback-state key.');
-  }
-  if (personaInquiryAdapters.length > 0 && !callbackKey) {
-    throw new Error('Persona Inquiry composition requires the protected callback-state encryption key.');
   }
   if (asyncProviderRuntime && !callbackKey) {
     throw new Error('METADUSK_CALLBACK_STATE_KEY_FILE is required when asynchronous provider configuration is present.');
@@ -934,7 +810,7 @@ export function loadConfiguredVerificationRuntime(
   if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
-  const callbackRelay = callbackKey && (smileIdConfiguration || tenantCallbackRuntime || personaWebhookConfiguration)
+  const callbackRelay = callbackKey && (smileIdConfiguration || tenantCallbackRuntime)
     ? {
         ...(smileIdConfiguration ? { configuration: smileIdConfiguration } : {}),
         encryptionKey: callbackKey,
@@ -942,7 +818,6 @@ export function loadConfiguredVerificationRuntime(
           mtsCallbackBaseUrl: tenantCallbackRuntime.mtsCallbackBaseUrl,
           allowedMtsCallbackHosts: tenantCallbackRuntime.allowedMtsCallbackHosts,
         } : {}),
-        ...(personaWebhookConfiguration && tenantCallbackRuntime ? { personaWebhookSecrets: personaWebhookConfiguration.secrets } : {}),
       }
     : undefined;
   return {
