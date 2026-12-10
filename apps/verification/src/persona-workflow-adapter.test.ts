@@ -21,7 +21,7 @@ test('maps profile fields and document bytes into API-trigger Workflow fields', 
   const input = buildPersonaWorkflowInput(profile, evidence, 'A'.repeat(96), mapping);
   assert.equal(input.workflowId, mapping.workflowId);
   assert.equal(input.correlationField, 'mts_callback_state');
-  assert.deepEqual(input.fields, {
+  assert.deepEqual({ ...input.fields }, {
     name_first: 'Ada', name_last: 'Okafor', birthdate: '1990-04-12',
     id_front_photo: { filename: 'government-id-front.jpg', data: evidence[0]!.data },
   });
