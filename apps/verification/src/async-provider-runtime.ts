@@ -6,6 +6,9 @@ import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
 import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
+import { loadPersonaSandboxConfiguration } from './persona-sandbox-configuration.js';
+import { createPersonaTransactionClient } from './persona-transaction-client.js';
+import { createPersonaDatabaseAdapter } from './persona-database-adapter.js';
 import { createPersonaInquiryAdapter, type PersonaInquiryCountryFieldMapping } from './persona-inquiry-adapter.js';
 import { createPersonaInquiryClient } from './persona-inquiry-client.js';
 
@@ -188,13 +191,28 @@ export function loadAsyncProviderRuntimeFromEnv(
  */
 export function loadPersonaDatabaseAdaptersFromEnv(
   env: NodeJS.ProcessEnv,
-  _apiKeyOverride?: string,
+  apiKeyOverride?: string,
 ): readonly RuntimeProviderAdapter[] {
-  if (env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE !== undefined ||
-      env.METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID !== undefined) {
-    throw new Error('Persona Transaction configuration is retired; configure the Inquiry Template integration instead.');
+  if (env.METADUSK_PERSONA_SANDBOX_TRANSACTION_TYPE_ID !== undefined) {
+    throw new Error('Unstructured Persona Transaction configuration is not supported; use the protected eight-country configuration file.');
   }
-  return Object.freeze([]);
+  const path = env.METADUSK_PERSONA_SANDBOX_CONFIG_FILE;
+  if (path === undefined) return Object.freeze([]);
+  const configuration = loadPersonaSandboxConfiguration(path, apiKeyOverride);
+  const client = createPersonaTransactionClient({
+    environment: configuration.environment,
+    apiKey: configuration.apiKey,
+  });
+  return Object.freeze(configuration.countries.map(({ mapping }) =>
+    createPersonaDatabaseAdapter({
+      countryMapping: mapping,
+      productIds: ['kyc'],
+      assuranceLevels: ['standard'],
+      adapterKey: 'persona-database-' + mapping.countryCode.toLowerCase(),
+      status: configuration.enabled ? 'enabled' : 'disabled',
+      submitTransaction: (input, signal) => client.submit(input, signal),
+    }),
+  ));
 }
 
 
