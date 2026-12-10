@@ -1,4 +1,4 @@
-import { createPersonaAccountReferenceId, createPersonaInquiryAttemptNote } from './persona-verification-id.js';
+import { createPersonaAttemptAccountReferenceId } from './persona-verification-id.js';
 import type {
   CreateVerificationRequest, IdentityProfile, VerificationEvidence,
   VerificationEvidenceType, VerificationKind,
@@ -21,7 +21,6 @@ export interface PersonaWorkflowCountryFieldMapping {
   workflowVersionId: string;
   inquiryTemplateId: string;
   accountReferenceField: string;
-  correlationField: string;
   fields: Readonly<Partial<Record<PersonaWorkflowIdentityAttribute, string>>>;
   required: readonly PersonaWorkflowIdentityAttribute[];
   evidenceFields: Readonly<Partial<Record<VerificationEvidenceType, string>>>;
@@ -30,7 +29,7 @@ export interface PersonaWorkflowCountryFieldMapping {
 }
 
 export type PersonaWorkflowSubmitter = (input: PersonaWorkflowRunInput, signal?: AbortSignal) => Promise<string>;
-export type PersonaWorkflowPoller = (workflowRunId: string, inquiryNote: string, signal?: AbortSignal) => Promise<{ status: 'processing' | 'completed'; outcome?: 'verified' | 'not_verified' }>;
+export type PersonaWorkflowPoller = (workflowRunId: string, inquiryReferenceId: string, signal?: AbortSignal) => Promise<{ status: 'processing' | 'completed'; outcome?: 'verified' | 'not_verified' }>;
 export interface PersonaWorkflowAdapterOptions {
   countryMapping: PersonaWorkflowCountryFieldMapping;
   productIds: readonly string[];
@@ -82,7 +81,6 @@ function extension(mediaType: VerificationEvidence['mediaType']): string {
 export function buildPersonaWorkflowInput(
   profile: IdentityProfile,
   evidence: readonly VerificationEvidence[],
-  referenceId: string,
   accountReferenceId: string,
   mapping: PersonaWorkflowCountryFieldMapping,
 ): PersonaWorkflowRunInput {
@@ -90,10 +88,8 @@ export function buildPersonaWorkflowInput(
       !/^wfl_[A-Za-z0-9]+$/.test(mapping.workflowId) ||
       !/^wfv_[A-Za-z0-9]+$/.test(mapping.workflowVersionId) ||
       !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
-      !FIELD.test(mapping.accountReferenceField) || !FIELD.test(mapping.correlationField) ||
-      mapping.accountReferenceField === mapping.correlationField ||
+      !FIELD.test(mapping.accountReferenceField) ||
       !/^[A-Za-z0-9_-]{40,128}$/.test(accountReferenceId) ||
-      !/^[A-Za-z0-9_-]{40,2048}$/.test(referenceId) ||
       !mapping.fields || !mapping.evidenceFields ||
       !Array.isArray(mapping.required) || mapping.required.length < 1 ||
       mapping.required.some(key => !ATTRIBUTES.includes(key)) ||
@@ -114,7 +110,6 @@ export function buildPersonaWorkflowInput(
       evidenceEntries.length < 1 || evidenceEntries.some(([key, field]) =>
         !EVIDENCE_TYPES.includes(key) || !FIELD.test(field)) ||
       new Set([...allFields.map(([, field]) => field), mapping.accountReferenceField]).size !== allFields.length + 1 ||
-      allFields.some(([, field]) => field === mapping.correlationField) ||
       mapping.required.some(key => !Object.prototype.hasOwnProperty.call(mapping.fields, key)) ||
       mapping.requiredEvidence.some(key => !Object.prototype.hasOwnProperty.call(mapping.evidenceFields, key))) {
     throw new Error('The configured Persona Workflow fields are unavailable.');
@@ -172,8 +167,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
       !/^wfl_[A-Za-z0-9]+$/.test(mapping.workflowId) ||
       !/^wfv_[A-Za-z0-9]+$/.test(mapping.workflowVersionId) ||
       !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
-      !FIELD.test(mapping.accountReferenceField) || !FIELD.test(mapping.correlationField) ||
-      mapping.accountReferenceField === mapping.correlationField ||
+      !FIELD.test(mapping.accountReferenceField) ||
       !Array.isArray(options.productIds) || options.productIds.length < 1 || options.productIds.length > 64 ||
       options.productIds.some(value => typeof value !== 'string' || !PRODUCT.test(value)) ||
       new Set(options.productIds).size !== options.productIds.length ||
@@ -213,18 +207,17 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
     async submitAsync(request: CreateVerificationRequest, context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<string> {
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
-      const opaqueReference = createPersonaInquiryAttemptNote(context.verificationId);
-      const accountReferenceId = createPersonaAccountReferenceId(context.tenantId, request.subject.reference);
-      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, opaqueReference, accountReferenceId, mapping);
+      const accountReferenceId = createPersonaAttemptAccountReferenceId(context.tenantId, request.subject.reference, context.verificationId);
+      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, accountReferenceId, mapping);
       try {
         return await options.submitWorkflow(workflowInput, signal);
       } finally {
         clearSensitiveMemory(workflowInput);
       }
     },
-    async pollAsync(providerRunId: string, signal?: AbortSignal, inquiryNote?: string) {
-      if (!inquiryNote) throw new Error('Persona Inquiry correlation is unavailable.');
-      return options.pollWorkflow(providerRunId, inquiryNote, signal);
+    async pollAsync(providerRunId: string, signal?: AbortSignal, inquiryReferenceId?: string) {
+      if (!inquiryReferenceId) throw new Error('Persona Inquiry correlation is unavailable.');
+      return options.pollWorkflow(providerRunId, inquiryReferenceId, signal);
     },
   };
   return Object.freeze(adapter);
