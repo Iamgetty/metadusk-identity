@@ -22,10 +22,14 @@ export function assertPersonaWorkflowTriggerFields(
   if (!active || active.status !== 'published' || !active.live || active.triggerType !== 'trigger-api') {
     throw new Error('The configured Persona Workflow Version is not the exact live published API-trigger version.');
   }
-  const schema = new Map(active.inputs.map(field => [field.name, field]));
-  const provided = new Set(Object.keys(input.fields));
-  if (schema.size < 1 || [...provided].some(name => !schema.has(name)) ||
-      active.inputs.some(field => field.required && !provided.has(field.name))) {
+  // Persona's published API-trigger schema exposes one required top-level
+  // `fields` object. Individual custom trigger fields are nested inside it
+  // and are not enumerated as top-level Workflow Version inputs.
+  const fieldsInput = active.inputs.find(field => field.name === 'fields');
+  if (active.inputs.length !== 1 || !fieldsInput ||
+      fieldsInput.type !== 'object' || fieldsInput.required !== true ||
+      !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields) ||
+      input.fields[input.accountReferenceField] !== input.accountReferenceId) {
     throw new Error('Persona Workflow trigger fields do not match the live published schema.');
   }
 }
