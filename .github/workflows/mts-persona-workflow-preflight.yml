@@ -95,6 +95,12 @@ jobs:
             echo "::error::Persona Workflow Version lookup failed (HTTP $status)."
             exit 1
           }
+          echo "Published and draft version inventory for this Workflow (metadata only):"
+          jq -r --arg workflow "$WORKFLOW_ID" '
+            .data[]? | select(.relationships.workflow.data.id == $workflow) |
+            {workflow_version_id: .id, status: .attributes.status, live: .attributes.live,
+             trigger_type: .attributes["trigger-type"]}
+          ' "$response"
           match_count="$(jq --arg version "$WORKFLOW_VERSION_ID" '[.data[]? | select(.id == $version)] | length' "$response")"
           if [[ "$match_count" != "1" ]]; then
             echo "::error::The exact requested Workflow Version was not returned for the configured Workflow ID."
