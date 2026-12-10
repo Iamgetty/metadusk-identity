@@ -49,8 +49,8 @@ The confirmed Workflow has no configured Inquiry-note mapping or Update Object s
 `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE` points to an owner-protected JSON file (absolute path, service-owned regular file, mode `0400` or `0600`, maximum 64 KiB). Each country mapping pins:
 - exact Workflow ID and Workflow Version ID;
 - `accountReferenceField: "mts_account_reference"` (must match the API Trigger field key exactly);
-- exact profile and evidence field names;
-- required profile attributes and evidence types;
+- optional profile-field mappings (empty for the confirmed Nigeria template) and exact evidence field names;
+- required evidence types;
 - supported product IDs and assurance levels.
 
 The Persona sandbox API key and Inquiry Template ID are supplied through `METADUSK_PERSONA_WORKFLOW_SECRETS_FILE`, a separate service-owned JSON file containing only `apiKey` and `inquiryTemplateId`. The file must be a regular non-symlink file owned by the service UID with mode `0400` or `0600`; the loader rejects extra keys, non-sandbox credentials, malformed identifiers and permissive file modes. This is separate from the country mapping file. The mapping must use the new Workflow and its exact published API-trigger version. Never infer country document support from the eight-country engineering cohort (NG, KE, ZA, GH, EG, UG, RW, SN). Persona Sandbox API credentials do not expose the selected Inquiry Template's complete field schema; confirm every mapped field name and requirement in the Persona dashboard. Do not provision or use a production API key solely to discover template fields.
@@ -109,3 +109,38 @@ The Government ID selection presented by Metadusk Identity must include these ni
 9. Work Permit
 
 These are the approved values sent in `selected_id_class`; the runtime `supportedIdClasses` allowlist uses these exact strings. Do not replace them with guessed uppercase slugs. The Nigeria mapping uses the selected template's `selected_id_class` field. This list does not imply that every document class is valid for every country; country availability remains constrained by the configured country mapping and applicable policy.
+
+
+### Runtime mapping for the confirmed Nigeria template
+
+The current confirmed template requires no additional profile-field assumptions. Its country entry uses:
+```json
+{
+  "countryCode": "NG",
+  "workflowId": "wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd",
+  "workflowVersionId": "wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7",
+  "accountReferenceField": "mts_account_reference",
+  "countryCodeField": "country_code",
+  "idClassField": "selected_id_class",
+  "supportedIdClasses": [
+    "Passport", "Driver’s Licence", "Voter’s Card", "National ID",
+    "Passport Card", "Permanent Resident Card", "Non-Citizen Travel Documents",
+    "Visa", "Work Permit"
+  ],
+  "fields": {},
+  "required": [],
+  "evidenceFields": {
+    "government_id_front": "front_photo",
+    "government_id_back": "back_photo",
+    "selfie_center": "center_photo",
+    "selfie_left": "left_photo",
+    "selfie_right": "right_photo"
+  },
+  "requiredEvidence": [
+    "government_id_front", "government_id_back",
+    "selfie_center", "selfie_left", "selfie_right"
+  ],
+  "productIds": ["kyc"],
+  "assuranceLevels": ["standard"]
+}
+```
