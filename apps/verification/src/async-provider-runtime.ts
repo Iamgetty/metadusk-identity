@@ -18,7 +18,7 @@ import { createPersonaWorkflowVersionClient, type PersonaWorkflowVersion } from 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const COUNTRY_CODES = new Set(['NG','KE','ZA','GH','EG','UG','RW','SN']);
 
-function assertPersonaWorkflowTriggerFields(
+export function assertPersonaWorkflowTriggerFields(
   input: PersonaWorkflowRunInput,
   versions: readonly PersonaWorkflowVersion[],
 ): void {
