@@ -19,8 +19,10 @@ export interface StatelessVerificationOptions {
   /** Optional local engines; face_match requests use these when all four stages are installed. */
   nativeVerificationStages?: readonly NativeVerificationStage[];
   nativeEngineQualifications?: readonly EngineQualificationRecord[];
-  /** Present when encrypted async verification IDs or callback-based provider adapters are configured. */
-  asyncCallback?: Omit<ProviderAsyncSubmissionContext['callback'], 'correlationId'>;
+  /** Encryption material for opaque asynchronous verification IDs; independent of callback delivery. */
+  asyncVerificationIdEncryption?: { stateEncryptionKey: Uint8Array; expiresAt: number };
+  /** Present only for providers that deliver results through a callback. */
+  asyncCallback?: Omit<NonNullable<ProviderAsyncSubmissionContext['callback']>, 'correlationId'>;
   now?: () => Date;
   signal?: AbortSignal;
 }
@@ -140,19 +142,19 @@ export async function executeStatelessVerification(
     };
 
     if (adapter.submitAsync) {
-      if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
+      if (!options.asyncVerificationIdEncryption) throw new AsyncCallbackUnavailableError();
       const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
         ...providerContext,
-        callback: { ...options.asyncCallback, correlationId: request.correlationId ?? verificationId },
+        ...(options.asyncCallback ? { callback: { ...options.asyncCallback, correlationId: request.correlationId ?? verificationId } } : {}),
       }, undefined, options.signal);
       if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
         throw new ProviderExecutionError();
       }
-      const opaqueVerificationId = createPersonaVerificationId(options.asyncCallback.stateEncryptionKey, {
+      const opaqueVerificationId = createPersonaVerificationId(options.asyncVerificationIdEncryption.stateEncryptionKey, {
         tenantId,
         adapterKey: adapter.key,
         workflowRunId: providerRunId,
-        expiresAt: options.asyncCallback.expiresAt,
+        expiresAt: options.asyncVerificationIdEncryption.expiresAt,
       }, createdAt.getTime());
       return {
         id: opaqueVerificationId,
