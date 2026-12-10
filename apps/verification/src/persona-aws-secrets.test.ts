@@ -37,8 +37,8 @@ test('supports the explicit two-secret webhook rotation envelope', async () => {
   const secrets = await loadPersonaAwsSecretsWithReader(async id =>
     id === PERSONA_API_SECRET_ID ? JSON.stringify({ PERSONA_API_KEY: apiKey })
       : id === PERSONA_WEBHOOK_SECRET_ID ? JSON.stringify({ currentSecret: webhookSecret, previousSecret })
-      : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId })
-      : JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId }));
+      : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })
+      : JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId }));
   assert.deepEqual(secrets.webhookSecrets, [webhookSecret, previousSecret]);
 });
 
@@ -47,8 +47,8 @@ test('fails closed when either AWS secret is unavailable', async () => {
     loadPersonaAwsSecretsWithReader(async id => {
       if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
       if (id === PERSONA_WEBHOOK_SECRET_ID) return JSON.stringify({ PERSONA_WEBHOOK_SECRET: webhookSecret });
-      if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId });
-      if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId });
+      if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId });
+      if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId });
       throw new Error('sensitive AWS error content');
     }),
     error => error instanceof Error &&
@@ -69,8 +69,8 @@ test('rejects raw, malformed, or non-sandbox API credentials without leaking the
       loadPersonaAwsSecretsWithReader(async id =>
         id === PERSONA_API_SECRET_ID ? apiValue
         : id === PERSONA_WEBHOOK_SECRET_ID ? JSON.stringify({ PERSONA_WEBHOOK_SECRET: webhookSecret })
-        : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId })
-        : JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId })),
+        : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })
+        : JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId })),
       /Persona production secrets are unavailable or invalid/,
     );
   }
@@ -81,8 +81,8 @@ test('rejects weak or duplicate webhook rotation secrets', async () => {
     loadPersonaAwsSecretsWithReader(async id => id === PERSONA_API_SECRET_ID
       ? JSON.stringify({ PERSONA_API_KEY: apiKey })
       : id === PERSONA_WEBHOOK_SECRET_ID ? JSON.stringify({ currentSecret: webhookSecret, previousSecret: webhookSecret })
-      : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId })
-      : JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId })),
+      : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })
+      : JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId })),
     /Persona production secrets are unavailable or invalid/,
   );
 });
