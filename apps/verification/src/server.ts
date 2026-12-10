@@ -29,7 +29,7 @@ import { normalizePersonaInquiryWebhook } from './persona-inquiry-webhook-event.
 import { loadPersonaWebhookConfiguration } from './persona-webhook-configuration.js';
 import { loadPersonaAwsSecrets, type PersonaAwsSecrets } from './persona-aws-secrets.js';
 import type { TenantCallbackRegistry } from './tenant-callback-configuration.js';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaWorkflowAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaInquiryAdaptersFromEnv, loadPersonaWorkflowAdaptersFromEnv } from './async-provider-runtime.js';
 import { loadTenantCallbackRuntimeFromEnv } from './tenant-callback-runtime.js';
 import { loadSmileIdIdTypeRegistry } from './smile-id-id-types.js';
 import { loadCustomerSourceResolverRuntimeFromEnv } from './customer-source-resolver-config.js';
@@ -870,6 +870,12 @@ export function loadConfiguredVerificationRuntime(
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
   const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
   const personaWorkflowAdapters = loadPersonaWorkflowAdaptersFromEnv(env, personaAwsSecrets?.apiKey);
+  // API-created Persona Inquiry adapters (no Persona UI, SDK or redirect). They are
+  // composed only when METADUSK_PERSONA_INQUIRY_CONFIG_FILE is set and are always
+  // constructed disabled; results arrive through the signed Inquiry webhook.
+  const personaInquiryAdapters = loadPersonaInquiryAdaptersFromEnv(
+    env, personaAwsSecrets?.apiKey, personaAwsSecrets?.inquiryTemplateId);
+  const personaAdapters = [...personaInquiryAdapters, ...personaWorkflowAdapters];
   const callbackKey = loadCallbackStateKeyFromEnv(env);
   const personaWebhookConfigPath = env.METADUSK_PERSONA_WEBHOOK_CONFIG_FILE;
   const personaWebhookConfiguration = personaAwsSecrets
@@ -880,7 +886,7 @@ export function loadConfiguredVerificationRuntime(
   if (personaWebhookConfiguration && (!tenantCallbackRuntime || !callbackKey)) {
     throw new Error('Persona webhook ingress requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
   }
-  if (personaWorkflowAdapters.length > 0 && (!tenantCallbackRuntime || !callbackKey)) {
+  if (personaAdapters.length > 0 && (!tenantCallbackRuntime || !callbackKey)) {
     throw new Error('Persona adapter composition requires provider-neutral tenant callbacks, MTS callback origin and callback-state key configuration.');
   }
   if (asyncProviderRuntime && !callbackKey) {
@@ -910,13 +916,13 @@ export function loadConfiguredVerificationRuntime(
   const providerAdapters = [
     ...(asyncProviderRuntime?.providerAdapters ?? []),
     ...(basicKycAdapter ? [basicKycAdapter] : []),
-    ...personaWorkflowAdapters,
+    ...personaAdapters,
   ];
   const runtime = loadVerificationRuntimeFromEnv(env, {
     providerAdapters,
     ...(tenantCallbackRuntime ? { tenantCallbackRegistry: tenantCallbackRuntime.tenantCallbackRegistry } : {}),
   });
-  if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaWorkflowAdapters.length > 0) && !runtime) {
+  if ((asyncProviderRuntime || basicKycEnabledValue === 'true' || personaAdapters.length > 0) && !runtime) {
     throw new Error('OIDC and coverage configuration are required when provider adapters are configured.');
   }
   const callbackRelay = callbackKey && tenantCallbackRuntime
