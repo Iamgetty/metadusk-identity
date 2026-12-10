@@ -128,3 +128,34 @@ test('rejects invalid response objects and provider errors without leaking paylo
   });
   await assert.rejects(client.trigger(makeInput()), /Persona Workflow Run request failed/);
 });
+
+
+test('retrieves Workflow Run lifecycle status and never infers verification from completion', async () => {
+  const calls: string[] = [];
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async getWithHeaders(url, _signal, headers) {
+      calls.push(url.toString());
+      assert.equal(headers.authorization, 'Bearer ' + apiKey);
+      assert.equal(headers['persona-version'], '2026-09-29');
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_PollRun123', type: 'workflow-run', attributes: { status: 'completed', 'completed-at': '2026-12-10T09:00:00.000Z' } },
+      }), { status: 200, headers: { 'content-type': 'application/vnd.api+json' } });
+    },
+    async postWithHeaders() { throw new Error('POST must not be used for polling'); },
+  });
+  const result = await client.retrieve('wfr_PollRun123');
+  assert.equal(calls[0], 'https://api.withpersona.com/api/v1/workflow-runs/wfr_PollRun123');
+  assert.deepEqual(result, { status: 'completed', outcome: 'not_verified' });
+});
+
+test('missing or unknown Workflow Run decisions fail closed as not verified', async () => {
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async getWithHeaders() {
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_PollRun123', type: 'workflow-run', attributes: { status: 'completed' } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+    async postWithHeaders() { throw new Error('POST must not be used for polling'); },
+  });
+  assert.deepEqual(await client.retrieve('wfr_PollRun123'), { status: 'completed', outcome: 'not_verified' });
+});
