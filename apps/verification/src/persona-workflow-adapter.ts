@@ -112,7 +112,7 @@ export function buildPersonaWorkflowInput(
   }
   if (!Array.isArray(evidence) || evidence.length < 1 || evidence.length > EVIDENCE_TYPES.length ||
       evidence.some(item => !item || !EVIDENCE_TYPES.includes(item.type) ||
-        typeof item.data !== 'string' || !mapping.evidenceFields[item.type]) ||
+        typeof item.data !== 'string' || !mapping.evidenceFields[item.type as VerificationEvidenceType]) ||
       new Set(evidence.map(item => item.type)).size !== evidence.length ||
       mapping.requiredEvidence.some(type => !evidence.some(item => item.type === type))) {
     throw new Error('The submitted identity evidence is unavailable.');
@@ -125,7 +125,7 @@ export function buildPersonaWorkflowInput(
     if (value !== undefined) fields[providerField] = value;
   }
   for (const required of mapping.required) {
-    const field = mapping.fields[required];
+    const field = mapping.fields[required as PersonaWorkflowIdentityAttribute];
     if (!field || typeof fields[field] !== 'string' || !(fields[field] as string).length) {
       throw new Error('The configured Persona Workflow fields are unavailable.');
     }
@@ -134,7 +134,7 @@ export function buildPersonaWorkflowInput(
     throw new Error('The configured Persona Workflow fields are unavailable.');
   }
   for (const item of evidence) {
-    const field = mapping.evidenceFields[item.type]!;
+    const field = mapping.evidenceFields[item.type as VerificationEvidenceType]!;
     fields[field] = {
       filename: item.type.replace(/_/g, '-') + '.' + extension(item.mediaType),
       data: item.data,
