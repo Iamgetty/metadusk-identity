@@ -14,22 +14,17 @@ on:
       workflow_id:
         description: Exact Persona sandbox Workflow ID (wfl_...)
         required: true
-        default: wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu
+        default: wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd
         type: string
       workflow_version_id:
         description: Exact published Persona Workflow Version ID (wfv_...)
         required: true
-        default: wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg
+        default: wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7
         type: string
       account_reference_field:
-        description: Workflow input field used as the stable Account Reference ID
+        description: Workflow input field used as this attempt's Account Reference ID
         required: true
         default: mts_account_reference
-        type: string
-      inquiry_note_field:
-        description: Workflow input field used for the per-attempt Inquiry note
-        required: true
-        default: mts_callback_state
         type: string
 
 permissions:
@@ -44,10 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      WORKFLOW_ID: ${{ inputs.workflow_id || 'wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu' }}
-      WORKFLOW_VERSION_ID: ${{ inputs.workflow_version_id || 'wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg' }}
+      WORKFLOW_ID: ${{ inputs.workflow_id || 'wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd' }}
+      WORKFLOW_VERSION_ID: ${{ inputs.workflow_version_id || 'wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7' }}
       ACCOUNT_REFERENCE_FIELD: ${{ inputs.account_reference_field || 'mts_account_reference' }}
-      INQUIRY_NOTE_FIELD: ${{ inputs.inquiry_note_field || 'mts_callback_state' }}
     steps:
       - name: Validate exact Workflow and input identifiers
         run: |
@@ -62,14 +56,6 @@ jobs:
           }
           [[ "$ACCOUNT_REFERENCE_FIELD" =~ ^[a-z][a-z0-9_]{0,63}$ ]] || {
             echo "::error::A valid Account Reference input field is required."
-            exit 1
-          }
-          [[ "$INQUIRY_NOTE_FIELD" =~ ^[a-z][a-z0-9_]{0,63}$ ]] || {
-            echo "::error::A valid Inquiry note input field is required."
-            exit 1
-          }
-          [[ "$ACCOUNT_REFERENCE_FIELD" != "$INQUIRY_NOTE_FIELD" ]] || {
-            echo "::error::Account Reference and Inquiry note fields must be distinct."
             exit 1
           }
 
@@ -127,7 +113,7 @@ jobs:
             }
           ' "$response"
           jq -e --arg workflow "$WORKFLOW_ID" --arg version "$WORKFLOW_VERSION_ID" \
-            --arg accountField "$ACCOUNT_REFERENCE_FIELD" --arg noteField "$INQUIRY_NOTE_FIELD" '
+            --arg accountField "$ACCOUNT_REFERENCE_FIELD" '
             [.data[] | select(.id == $version)] as $matches |
             ($matches | length == 1) and
             ($matches[0].relationships.workflow.data.id == $workflow) and
@@ -135,10 +121,9 @@ jobs:
             ($matches[0].attributes.live == true) and
             ($matches[0].attributes["trigger-type"] == "trigger-api") and
             ([$matches[0].attributes.inputs[]?.name] as $names |
-              ($names | index($accountField)) != null and
-              ($names | index($noteField)) != null)
+              ($names | index($accountField)) != null)
           ' "$response" >/dev/null || {
-            echo "::error::The exact Workflow Version is not published/live/API-triggered or lacks one of the required input fields."
+            echo "::error::The exact Workflow Version is not published/live/API-triggered or lacks the configured Account Reference input field."
             exit 1
           }
-          echo "Exact Workflow Version and required correlation inputs validated."
+          echo "Exact Workflow Version and Account Reference input validated."
