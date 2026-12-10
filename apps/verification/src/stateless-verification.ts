@@ -22,7 +22,7 @@ export interface StatelessVerificationOptions {
   /** Encryption material for opaque asynchronous verification IDs; independent of callback delivery. */
   asyncVerificationIdEncryption?: { stateEncryptionKey: Uint8Array; expiresAt: number };
   /** Present only for providers that deliver results through a callback. */
-  asyncCallback?: Omit<NonNullable<ProviderAsyncSubmissionContext['callback']>, 'correlationId'>;
+  asyncCallback?: NonNullable<ProviderAsyncSubmissionContext['callback']>;
   now?: () => Date;
   signal?: AbortSignal;
 }
@@ -144,7 +144,12 @@ export async function executeStatelessVerification(
     if (adapter.submitAsync) {
       if (adapter.pollAsync) {
         if (!options.asyncVerificationIdEncryption) throw new AsyncCallbackUnavailableError();
-        const providerRunId = await executeAsyncProviderSubmission(adapter, request, providerContext, undefined, options.signal);
+        const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
+          ...providerContext,
+          correlationId: request.correlationId ?? verificationId,
+          stateEncryptionKey: options.asyncVerificationIdEncryption.stateEncryptionKey,
+          expiresAt: options.asyncVerificationIdEncryption.expiresAt,
+        }, undefined, options.signal);
         if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
           throw new ProviderExecutionError();
         }
