@@ -138,6 +138,32 @@ async function readAcceptedResponse(response: Response): Promise<PersonaWorkflow
   }
 }
 
+async function readBoundedBody(response: Response, maximumBytes: number): Promise<Uint8Array> {
+  if (!response.body) throw new Error('Persona Workflow Run request failed.');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maximumBytes) {
+        part.value.fill(0);
+        try { await reader.cancel(); } catch { /* best effort */ }
+        throw new Error('Persona Workflow Run request failed.');
+      }
+      chunks.push(part.value);
+    }
+    const result = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength; chunk.fill(0); }
+    return result;
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+    try { reader.releaseLock(); } catch { /* best effort */ }
+  }
+}
 /**
  * Server-only API-triggered Workflow Run client. Uses a fixed Persona origin,
  * pinned HTTPS transport, bounded payloads, no redirects or automatic retries.
@@ -205,7 +231,7 @@ export function createPersonaWorkflowRunClientWithTransport(
           try { await response.body.cancel(); } catch { /* best effort */ }
           throw new Error('Persona Workflow Run request failed.');
         }
-        const bytes = new Uint8Array(await response.arrayBuffer());
+        const bytes = await readBoundedBody(response, MAX_RESPONSE_BYTES);
         try {
           if (bytes.byteLength > MAX_RESPONSE_BYTES) throw new Error('invalid');
           const root = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
