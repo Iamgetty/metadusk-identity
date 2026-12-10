@@ -1,0 +1,77 @@
+name: MTS Persona Workflow schema preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_id:
+        description: Persona sandbox Workflow ID (wfl_...)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mts-persona-workflow-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect-published-workflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate workflow identifier
+        env:
+          WORKFLOW_ID: ${{ inputs.workflow_id }}
+        run: |
+          set -euo pipefail
+          [[ "$WORKFLOW_ID" =~ ^wfl_[A-Za-z0-9]+$ ]] || {
+            echo "::error::A valid Persona Workflow ID is required."
+            exit 1
+          }
+
+      - name: Read published sandbox Workflow Version schema
+        env:
+          PERSONA_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
+          WORKFLOW_ID: ${{ inputs.workflow_id }}
+        run: |
+          set -euo pipefail
+          test -n "$PERSONA_API_KEY" || {
+            echo "::error::PERSONA_SANDBOX_API_KEY is unavailable."
+            exit 1
+          }
+          response="$(mktemp)"
+          trap 'rm -f "$response"; unset PERSONA_API_KEY' EXIT
+          status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}'             --connect-timeout 10 --max-time 30             --header "Authorization: Bearer ${PERSONA_API_KEY}"             --header 'Persona-Version: 2026-09-29'             --header 'Accept: application/json'             --get --data-urlencode "filter[workflow-id]=${WORKFLOW_ID}"             'https://api.withpersona.com/api/v1/workflow-versions')"
+          test "$status" = "200" || {
+            echo "::error::Persona Workflow Version lookup failed (HTTP $status)."
+            exit 1
+          }
+          jq -e --arg workflow "$WORKFLOW_ID" '
+            (.data | type == "array" and length > 0) and
+            ([.data[] | select(
+              .type == "workflow-version" and
+              .relationships.workflow.data.id == $workflow and
+              .attributes.status == "published" and
+              .attributes.live == true and
+              .attributes["trigger-type"] == "trigger-api"
+            )] | length > 0)
+          ' "$response" >/dev/null || {
+            echo "::error::No live published API-trigger Workflow Version was found."
+            exit 1
+          }
+          echo "Published API-trigger Workflow schema (field names only):"
+          jq -r --arg workflow "$WORKFLOW_ID" '
+            .data[] | select(
+              .type == "workflow-version" and
+              .relationships.workflow.data.id == $workflow and
+              .attributes.status == "published" and
+              .attributes.live == true and
+              .attributes["trigger-type"] == "trigger-api"
+            ) |
+            {
+              workflow_version_id: .id,
+              inputs: [.attributes.inputs[]? | {name, type, required}],
+              outputs: [.attributes.outputs[]? | {name}]
+            }
+          ' "$response"
