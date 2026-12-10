@@ -21,11 +21,6 @@ on:
         required: true
         default: wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7
         type: string
-      account_reference_field:
-        description: Workflow input field used as this attempt's Account Reference ID
-        required: true
-        default: mts_account_reference
-        type: string
 
 permissions:
   contents: read
@@ -41,7 +36,6 @@ jobs:
     env:
       WORKFLOW_ID: ${{ inputs.workflow_id || 'wfl_A1bYKFHMbpUMAMC7fqAVLChAcMheCd' }}
       WORKFLOW_VERSION_ID: ${{ inputs.workflow_version_id || 'wfv_A1bYKFHPpw6dcdHu8rBXUEeVtEmWM7' }}
-      ACCOUNT_REFERENCE_FIELD: ${{ inputs.account_reference_field || 'mts_account_reference' }}
     steps:
       - name: Validate exact Workflow and input identifiers
         run: |
@@ -52,10 +46,6 @@ jobs:
           }
           [[ "$WORKFLOW_VERSION_ID" =~ ^wfv_[A-Za-z0-9]+$ ]] || {
             echo "::error::A valid Persona Workflow Version ID is required."
-            exit 1
-          }
-          [[ "$ACCOUNT_REFERENCE_FIELD" =~ ^[a-z][a-z0-9_]{0,63}$ ]] || {
-            echo "::error::A valid Account Reference input field is required."
             exit 1
           }
 
@@ -112,18 +102,19 @@ jobs:
               inputs: [.attributes.inputs[]? | {name, type, required}]
             }
           ' "$response"
-          jq -e --arg workflow "$WORKFLOW_ID" --arg version "$WORKFLOW_VERSION_ID" \
-            --arg accountField "$ACCOUNT_REFERENCE_FIELD" '
+          jq -e --arg workflow "$WORKFLOW_ID" --arg version "$WORKFLOW_VERSION_ID" '
             [.data[] | select(.id == $version)] as $matches |
             ($matches | length == 1) and
             ($matches[0].relationships.workflow.data.id == $workflow) and
             ($matches[0].attributes.status == "published") and
             ($matches[0].attributes.live == true) and
             ($matches[0].attributes["trigger-type"] == "trigger-api") and
-            ([$matches[0].attributes.inputs[]?.name] as $names |
-              ($names | index($accountField)) != null)
+            ($matches[0].attributes.inputs | length == 1) and
+            ($matches[0].attributes.inputs[0].name == "fields") and
+            ($matches[0].attributes.inputs[0].type == "object") and
+            ($matches[0].attributes.inputs[0].required == true)
           ' "$response" >/dev/null || {
-            echo "::error::The exact Workflow Version is not published/live/API-triggered or lacks the configured Account Reference input field."
+            echo "::error::The exact Workflow Version is not published/live/API-triggered with the documented required fields object input."
             exit 1
           }
-          echo "Exact Workflow Version and Account Reference input validated."
+          echo "Exact Workflow Version and required fields-object input validated."
