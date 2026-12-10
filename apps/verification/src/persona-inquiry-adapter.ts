@@ -167,16 +167,15 @@ export function createPersonaInquiryAdapter(options: PersonaInquiryAdapterOption
     async submitAsync(request: CreateVerificationRequest, context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<void> {
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
-      if (!context.callback.tenantCallbackRegistry) throw new Error('Persona Inquiry callback configuration is unavailable.');
-      const target = resolveTenantCallbackTarget(
-        context.callback.tenantCallbackRegistry, context.tenantId,
-      );
-      const stateToken = createMtsCallbackStateToken(context.callback.stateEncryptionKey, {
+      const callback = context.callback;
+      if (!callback?.tenantCallbackRegistry) throw new Error('Persona Inquiry callback configuration is unavailable.');
+      const target = resolveTenantCallbackTarget(callback.tenantCallbackRegistry, context.tenantId);
+      const stateToken = createMtsCallbackStateToken(context.stateEncryptionKey, {
         callbackUrl: target.callbackUrl,
         callbackSecret: target.callbackSecret,
-        correlationId: context.callback.correlationId,
+        correlationId: context.correlationId,
         allowedCustomerCallbackHosts: target.allowedHosts,
-        expiresAt: context.callback.expiresAt,
+        expiresAt: context.expiresAt,
       });
       const inquiry = buildPersonaInquiryInput(request.identityProfile!, stateToken, mapping);
       try {
