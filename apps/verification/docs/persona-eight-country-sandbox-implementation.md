@@ -39,18 +39,14 @@ The documented Persona Retrieve Workflow Run resource exposes lifecycle attribut
 
 ## Provider outcome rules
 
-- `approved` maps to completed / approved.
-- `rejected` maps to completed / rejected.
-- `review_required` maps to completed / review_required.
-- `inconclusive` maps to completed / inconclusive.
-- `pending` maps to processing / pending.
-- Unknown outcomes, malformed checks, expired tokens, or missing correlation state fail closed.
-
-Persona Workflow Run creation is an acknowledgement only. A successful trigger response is not a successful identity verification.
+- Persona `in_progress` maps to MTS `processing`.
+- Persona `completed` maps to MTS `completed / not_verified` unless a separately documented machine-readable decision is added and validated.
+- Missing, unknown or malformed decision data must never map to `verified`.
+- No approval can be inferred from run creation, run completion, timestamps or the presence of output names.
 
 ## Statelessness and privacy
 
-Metadusk Identity must not become the system of record for customer identity profiles, raw document evidence, Persona request/response bodies, verification sessions, or product-level decisions. Do not persist customer identity data, raw Persona payloads, or verification state in an application database, cache, local file, or durable session store. Use request-scoped memory and opaque encrypted callback state only; clear sensitive buffers where practical.
+Metadusk Identity must not become the system of record for customer identity profiles, raw document evidence, Persona request/response bodies, verification sessions, or product-level decisions. Do not persist customer identity data, raw Persona payloads, or verification state in an application database, cache, local file, or durable session store. Use request-scoped memory and the opaque encrypted, expiring, tenant-bound verification ID only; clear sensitive buffers where practical.
 
 The consuming product remains responsible for its own customer records, consent records, progress display and final product decision. Persona's result is a provider signal, not the product's final policy decision.
 
@@ -88,7 +84,7 @@ Each country entry contains:
 
 Field names must match the published API-trigger Workflow Version exactly. The API key and webhook secrets are loaded from protected AWS Secrets Manager values; never place credentials in this file. The Workflow ID and field mapping are configuration, not API credentials.
 
-The AWS API and webhook secret loading remains server-side. The existing Inquiry Template ID and Inquiry ID are not used by the API-triggered Workflow path.
+The AWS API and webhook secret loading remains server-side. The existing Inquiry Template ID and Inquiry ID are not used by the API-triggered Workflow path. The Workflow path does not require tenant callback URLs or callback secrets.
 
 ## Current release gates
 
