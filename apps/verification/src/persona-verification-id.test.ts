@@ -7,6 +7,7 @@ const state = {
   tenantId: 'tenant-123',
   adapterKey: 'persona-workflow-ng',
   workflowRunId: 'wfr_SyntheticRun123',
+  inquiryNote: 'A'.repeat(43),
   expiresAt: 2_000_000,
 };
 
@@ -16,6 +17,7 @@ test('verification ID is encrypted, opaque, tenant-bound and round-trips before 
   assert.deepEqual(readPersonaVerificationId(key, token, 'tenant-123', 1_000_001), state);
   assert.equal(token.includes(state.tenantId), false);
   assert.equal(token.includes(state.workflowRunId), false);
+  assert.equal(token.includes(state.inquiryNote), false);
 });
 
 test('rejects cross-tenant, expired, tampered and malformed verification IDs', () => {
