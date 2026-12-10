@@ -874,7 +874,7 @@ export function loadConfiguredVerificationRuntime(
   }
   const asyncProviderRuntime = loadAsyncProviderRuntimeFromEnv(env, smileIdConfiguration);
   const tenantCallbackRuntime = loadTenantCallbackRuntimeFromEnv(env);
-  const personaWorkflowAdapters = loadPersonaWorkflowAdaptersFromEnv(env, personaAwsSecrets?.apiKey);
+  const personaWorkflowAdapters = loadPersonaWorkflowAdaptersFromEnv(env, personaAwsSecrets?.apiKey, personaAwsSecrets?.inquiryTemplateId);
   // API-created Persona Inquiry adapters (no Persona UI, SDK or redirect). They are
   // composed only when METADUSK_PERSONA_INQUIRY_CONFIG_FILE is set and are always
   // constructed disabled; results arrive through the signed Inquiry webhook.
