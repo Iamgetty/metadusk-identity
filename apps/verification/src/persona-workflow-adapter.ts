@@ -100,7 +100,7 @@ export function buildPersonaWorkflowInput(
       typeof selectedIdClass !== 'string' || !mapping.supportedIdClasses.includes(selectedIdClass) ||
       !/^[A-Za-z0-9_-]{40,128}$/.test(accountReferenceId) ||
       !mapping.fields || !mapping.evidenceFields ||
-      !Array.isArray(mapping.required) || mapping.required.length < 1 ||
+      !Array.isArray(mapping.required) ||
       mapping.required.some(key => !ATTRIBUTES.includes(key)) ||
       new Set(mapping.required).size !== mapping.required.length ||
       !Array.isArray(mapping.requiredEvidence) || mapping.requiredEvidence.length < 1 ||
@@ -114,7 +114,7 @@ export function buildPersonaWorkflowInput(
   const profileEntries = Object.entries(mapping.fields) as [PersonaWorkflowIdentityAttribute, string][];
   const evidenceEntries = Object.entries(mapping.evidenceFields) as [VerificationEvidenceType, string][];
   const allFields = [...profileEntries, ...evidenceEntries];
-  if (profileEntries.length < 3 || profileEntries.length > ATTRIBUTES.length ||
+  if (profileEntries.length > ATTRIBUTES.length ||
       profileEntries.some(([key, field]) => !ATTRIBUTES.includes(key) || !FIELD.test(field)) ||
       evidenceEntries.length < 1 || evidenceEntries.some(([key, field]) =>
         !EVIDENCE_TYPES.includes(key) || !FIELD.test(field)) ||
