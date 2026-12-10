@@ -37,7 +37,7 @@ test('rejects missing required documents, unmapped evidence and malformed countr
 
 test('Persona Workflow adapter is disabled by default and supports government-ID evidence', async () => {
   const adapter = createPersonaWorkflowAdapter({
-    countryMapping: mapping, productIds: ['kyc'], assuranceLevels: ['standard'], submitWorkflow: async () => {},
+    countryMapping: mapping, productIds: ['kyc'], assuranceLevels: ['standard'], submitWorkflow: async () => 'wfr_TestRun123', pollWorkflow: async () => ({ status: 'completed', outcome: 'not_verified' }),
   });
   assert.equal(adapter.status, 'disabled');
   assert.deepEqual(adapter.countryCodes, ['NG']);
@@ -47,4 +47,23 @@ test('Persona Workflow adapter is disabled by default and supports government-ID
     consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
     identityProfile: profile, evidence,
   });
+});
+
+
+test('Persona Workflow adapter exposes status polling without enabling submission', async () => {
+  const adapter = createPersonaWorkflowAdapter({
+    countryMapping: mapping, productIds: ['kyc'], assuranceLevels: ['standard'],
+    submitWorkflow: async () => 'wfr_TestRun123',
+    pollWorkflow: async runId => ({ status: runId === 'wfr_TestRun123' ? 'completed' : 'processing', outcome: 'not_verified' }),
+  });
+  assert.equal(adapter.status, 'disabled');
+  assert.deepEqual(await adapter.pollAsync?.('wfr_TestRun123'), { status: 'completed', outcome: 'not_verified' });
+  await assert.rejects(adapter.submitAsync?.({
+    kind: 'government_id', countryCode: 'NG', subject: { reference: 's', type: 'individual' },
+    consent: { captured: true, capturedAt: '2026-12-10T08:00:00.000Z', noticeVersion: 'v1' },
+    identityProfile: profile, evidence,
+  } as never, {
+    tenantId: 'tenant-123', verificationId: 'v', policyVersion: 'p', requestedAt: new Date().toISOString(),
+    callback: { correlationId: 'c', stateEncryptionKey: Buffer.alloc(32), expiresAt: Date.now() + 1000 },
+  }), /unavailable/);
 });
