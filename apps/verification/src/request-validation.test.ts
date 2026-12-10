@@ -27,3 +27,37 @@ test('document identity checks still require government ID front evidence', asyn
     VerificationRequestValidationError,
   );
 });
+
+
+const identityProfile = {
+  givenName: 'Ada',
+  familyName: 'Byron',
+  dateOfBirth: '1815-12-10',
+  identifiers: [{ type: 'NIN', value: 'AB123456C', issuingCountry: 'GB' }],
+};
+
+test('accepts and copies a provider-neutral identity profile on an individual government-ID request', async () => {
+  const validated = await validateCreateVerificationRequest({
+    ...request('government_id'),
+    identityProfile,
+  }, now, 'kyc');
+  assert.deepEqual(validated.identityProfile, identityProfile);
+  assert.notEqual(validated.identityProfile, identityProfile);
+});
+
+test('rejects malformed, non-individual or non-government-ID identity profiles', async () => {
+  await assert.rejects(validateCreateVerificationRequest({
+    ...request('government_id'),
+    identityProfile: { ...identityProfile, provider: 'persona' },
+  }, now, 'kyc'), VerificationRequestValidationError);
+  await assert.rejects(validateCreateVerificationRequest({
+    ...request('government_id'),
+    subject: { type: 'business', reference: 'business-opaque-1' },
+    identityProfile,
+  }, now, 'kyc'), VerificationRequestValidationError);
+  await assert.rejects(validateCreateVerificationRequest({
+    ...request('government_id'),
+    kind: 'age_verification',
+    identityProfile,
+  }, now, 'kyc'), VerificationRequestValidationError);
+});
