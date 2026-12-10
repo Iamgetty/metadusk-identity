@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { executeStatelessVerification } from './stateless-verification.js';
-import { createPersonaAccountReferenceId, readPersonaVerificationId } from './persona-verification-id.js';
+import { readPersonaVerificationId } from './persona-verification-id.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
 
 const now = new Date('2026-12-10T12:00:00.000Z');
@@ -12,7 +12,6 @@ const mapping: PersonaWorkflowCountryFieldMapping = {
   workflowVersionId: 'wfv_SyntheticVersion123',
   inquiryTemplateId: 'itmpl_SyntheticTemplate123',
   accountReferenceField: 'mts_account_reference',
-  correlationField: 'mts_callback_state',
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName', 'familyName', 'dateOfBirth'],
   evidenceFields: { government_id_front: 'id_front_photo' },
@@ -85,8 +84,8 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
   const state = readPersonaVerificationId(key, result.id, 'tenant-persona-test', now.getTime() + 1);
   assert.equal(state.adapterKey, 'persona-workflow-ng');
   assert.equal(state.workflowRunId, 'wfr_SyntheticRun123');
-  assert.equal(state.inquiryNote, submittedReferenceId);
-  assert.deepEqual(await adapter.pollAsync?.(state.workflowRunId, undefined, state.inquiryNote), { status: 'processing' });
+  assert.equal(state.inquiryReferenceId, submittedReferenceId);
+  assert.deepEqual(await adapter.pollAsync?.(state.workflowRunId, undefined, state.inquiryReferenceId), { status: 'processing' });
   assert.throws(() => readPersonaVerificationId(key, result.id, 'another-tenant', now.getTime() + 1));
 });
 
