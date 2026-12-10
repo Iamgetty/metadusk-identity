@@ -99,7 +99,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
     const normalized = new Set<string>();
     for (const value of allowedEndpoints) {
       const url = new URL(value);
-      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
           !url.hostname || url.port && url.port !== '443' ||
           /^\d+(?:\.\d+){3}$/.test(url.hostname) || url.hostname.startsWith('[') ||
           url.hostname === 'localhost' || url.hostname.endsWith('.')) {
@@ -112,6 +112,22 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
   }
 
   async post(url: URL, body: Uint8Array, signal: AbortSignal): Promise<Response> {
+    return this.postWithHeaders(url, body, signal, {});
+  }
+
+  async postWithHeaders(
+    url: URL,
+    body: Uint8Array,
+    signal: AbortSignal,
+    extraHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    if (!extraHeaders || Object.entries(extraHeaders).length > 16 ||
+        Object.entries(extraHeaders).some(([name, value]) =>
+          !/^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$/i.test(name) ||
+          typeof value !== 'string' || value.length > 8192 || /[\r\n\u0000]/.test(value) ||
+          ['host','content-length','connection','transfer-encoding','cookie','set-cookie'].includes(name.toLowerCase()))) {
+      throw new Error('Resolver request headers are invalid.');
+    }
     const exactUrl = url.toString();
     if (!this.#allowedEndpoints.has(exactUrl) || url.protocol !== 'https:' || signal.aborted) {
       throw abortError();
@@ -144,6 +160,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
           accept: 'application/json',
           'content-length': String(body.byteLength),
           connection: 'close',
+          ...extraHeaders,
         },
         agent: false,
         servername: url.hostname,
@@ -178,4 +195,60 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
       req.end(body);
     });
   }
+
+  async getWithHeaders(
+    url: URL,
+    signal: AbortSignal,
+    extraHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    if (!extraHeaders || Object.entries(extraHeaders).length > 16 ||
+        Object.entries(extraHeaders).some(([name, value]) =>
+          !/^[!#$%&'*+.^_`|~0-9a-z-]{1,64}$/i.test(name) ||
+          typeof value !== 'string' || value.length > 8192 || /[\r\n\u0000]/.test(value) ||
+          ['host','content-length','connection','transfer-encoding','cookie','set-cookie'].includes(name.toLowerCase()))) {
+      throw new Error('Resolver request headers are invalid.');
+    }
+    const exactUrl = url.toString();
+    if (!this.#allowedEndpoints.has(exactUrl) || url.protocol !== 'https:' || signal.aborted) {
+      throw abortError();
+    }
+    const addresses = await lookupWithAbort(this.#lookup, url.hostname, signal);
+    if (!addresses.length || addresses.length > 32 ||
+        addresses.some(item => !isPublicResolverAddress(item.address, item.family))) {
+      throw new Error('Customer resolver destination is not permitted.');
+    }
+    const selected = addresses[0]!;
+    const pinnedLookup = ((hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+      if (hostname.toLowerCase() !== url.hostname.toLowerCase()) {
+        const error = new Error('Unexpected resolver hostname') as NodeJS.ErrnoException;
+        error.code = 'ENOTFOUND';
+        callback(error, '', 0);
+        return;
+      }
+      callback(null, selected.address, selected.family);
+    }) as NonNullable<RequestOptions['lookup']>;
+    return await new Promise<Response>((resolve, reject) => {
+      const req = httpsRequest({
+        protocol: 'https:', hostname: url.hostname, port: 443, path: url.pathname + url.search,
+        method: 'GET', headers: { accept: 'application/json', connection: 'close', ...extraHeaders },
+        agent: false, servername: url.hostname, lookup: pinnedLookup, maxHeaderSize: 8 * 1024,
+      }, incoming => {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : String(value));
+        }
+        const status = incoming.statusCode ?? 502;
+        const stream = [204, 205, 304].includes(status) ? null : Readable.toWeb(incoming) as ReadableStream<Uint8Array>;
+        resolve(new Response(stream, { status: status === 101 ? 502 : status, headers }));
+      });
+      const abort = () => req.destroy(abortError());
+      signal.addEventListener('abort', abort, { once: true });
+      req.once('error', error => { signal.removeEventListener('abort', abort); reject(error); });
+      req.once('close', () => signal.removeEventListener('abort', abort));
+      if (signal.aborted) { abort(); reject(abortError()); return; }
+      req.setTimeout(5_000, () => req.destroy(new Error('Customer resolver timed out.')));
+      req.end();
+    });
+  }
+
 }
