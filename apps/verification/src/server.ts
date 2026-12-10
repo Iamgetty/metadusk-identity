@@ -53,7 +53,7 @@ export interface ProviderCallbackRelayRuntime {
   /** Present only for the legacy Smile ID callback endpoint. */
   configuration?: Pick<SmileIdConfiguration, 'partnerId' | 'apiKey'>;
   encryptionKey: Uint8Array;
-  /** MTS-owned public HTTPS origin used only when an async adapter submits a job. */
+  /** MTS-owned HTTPS callback origin used only by callback-based async adapters. */
   mtsCallbackBaseUrl?: string;
   /** Exact MTS-owned callback host allowlist; never supplied by a customer request. */
   allowedMtsCallbackHosts?: readonly string[];
