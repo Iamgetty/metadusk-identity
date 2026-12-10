@@ -68,6 +68,41 @@ test('triggers the fixed API Workflow Run endpoint without transaction identifie
   assert.ok(body?.every(byte => byte === 0), 'request buffer is cleared');
 });
 
+test('sends customer-uploaded documents through Persona Workflow file values', async () => {
+  let sent: Uint8Array | undefined;
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async postWithHeaders(_url, bytes) {
+      sent = bytes.slice();
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_EvidenceRun123', type: 'workflow-run', attributes: { status: 'in_progress' } },
+      }), { status: 201, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const syntheticBytes = Buffer.from('synthetic-government-id-image');
+  const encoded = syntheticBytes.toString('base64');
+  await client.trigger({ ...input, fields: {
+    ...input.fields, id_front_photo: { filename: 'government-id-front.jpg', data: encoded },
+  } });
+  const parsed = JSON.parse(new TextDecoder().decode(sent!)) as { data: { attributes: { fields: Record<string, unknown> } } };
+  assert.deepEqual(parsed.data.attributes.fields.id_front_photo, {
+    filename: 'government-id-front.jpg', data: encoded,
+  });
+  assert.equal(syntheticBytes.toString(), 'synthetic-government-id-image');
+});
+
+test('rejects unsafe filenames, invalid base64 and oversized workflow evidence', async () => {
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async postWithHeaders() {
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_EvidenceRun123', type: 'workflow-run', attributes: { status: 'in_progress' } },
+      }), { status: 201, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  await assert.rejects(client.trigger({ ...input, fields: { ...input.fields, id_front_photo: { filename: '../id.jpg', data: 'YWJj' } } }));
+  await assert.rejects(client.trigger({ ...input, fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: 'invalid!' } } }));
+  await assert.rejects(client.trigger({ ...input, fields: { ...input.fields, id_front_photo: { filename: 'id.jpg', data: Buffer.alloc(8 * 1024 * 1024 + 1).toString('base64') } } }));
+});
+
 test('stable idempotency key is used for the same workflow and opaque reference', async () => {
   const keys: string[] = [];
   const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
