@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type {
   CreateVerificationRequest, IdentityProfile, VerificationEvidence,
   VerificationEvidenceType, VerificationKind,
@@ -5,8 +6,6 @@ import type {
 import type {
   ProviderAdapter, ProviderAdapterCheckResult, ProviderAsyncSubmissionContext, ProviderVerificationContext,
 } from './provider-adapter.js';
-import { createMtsCallbackStateToken } from './provider-callback-relay.js';
-import { resolveTenantCallbackTarget, type TenantCallbackRegistry } from './tenant-callback-configuration.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
 import { isMtsInitialLaunchCountry, type MtsInitialLaunchCountryCode } from './mts-launch-countries.js';
 import type { PersonaWorkflowRunInput } from './persona-workflow-run-client.js';
@@ -201,17 +200,8 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
     async submitAsync(request: CreateVerificationRequest, context: ProviderAsyncSubmissionContext, signal?: AbortSignal): Promise<void> {
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
-      const target = resolveTenantCallbackTarget(
-        context.callback.tenantCallbackRegistry as TenantCallbackRegistry, context.tenantId,
-      );
-      const stateToken = createMtsCallbackStateToken(context.callback.stateEncryptionKey, {
-        callbackUrl: target.callbackUrl,
-        callbackSecret: target.callbackSecret,
-        correlationId: context.callback.correlationId,
-        allowedCustomerCallbackHosts: target.allowedHosts,
-        expiresAt: context.callback.expiresAt,
-      });
-      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, stateToken, mapping);
+      const opaqueReference = randomBytes(32).toString('base64url');
+      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, opaqueReference, mapping);
       try {
         return await options.submitWorkflow(workflowInput, signal);
       } finally {
