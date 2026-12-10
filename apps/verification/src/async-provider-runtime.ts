@@ -23,7 +23,7 @@ export function assertPersonaWorkflowTriggerFields(
     throw new Error('The configured Persona Workflow Version is not the exact live published API-trigger version.');
   }
   const schema = new Map(active.inputs.map(field => [field.name, field]));
-  const provided = new Set([...Object.keys(input.fields), input.correlationField]);
+  const provided = new Set(Object.keys(input.fields));
   if (schema.size < 1 || [...provided].some(name => !schema.has(name)) ||
       active.inputs.some(field => field.required && !provided.has(field.name))) {
     throw new Error('Persona Workflow trigger fields do not match the live published schema.');
@@ -219,15 +219,13 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','workflowVersionId','accountReferenceField','correlationField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','workflowVersionId','accountReferenceField','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
         typeof item.workflowVersionId !== 'string' || !/^wfv_[A-Za-z0-9]+$/.test(item.workflowVersionId) ||
         typeof item.accountReferenceField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.accountReferenceField) ||
-        typeof item.correlationField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.correlationField) ||
-        item.accountReferenceField === item.correlationField ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
         !item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields) ||
@@ -264,7 +262,6 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       workflowVersionId: item.workflowVersionId,
       inquiryTemplateId,
       accountReferenceField: item.accountReferenceField,
-      correlationField: item.correlationField,
       fields,
       required: item.required as PersonaWorkflowCountryFieldMapping['required'],
       evidenceFields,
@@ -282,8 +279,8 @@ export function loadPersonaWorkflowAdaptersFromEnv(
         assertPersonaWorkflowTriggerFields(input, versions);
         return (await client.trigger(input, signal)).workflowRunId;
       },
-      pollWorkflow: async (workflowRunId, inquiryNote, signal) => {
-        const inquiry = await inquiryPollClient.poll(inquiryNote, mapping.inquiryTemplateId, signal);
+      pollWorkflow: async (workflowRunId, inquiryReferenceId, signal) => {
+        const inquiry = await inquiryPollClient.poll(inquiryReferenceId, mapping.inquiryTemplateId, signal);
         if (inquiry.found) return {
           status: inquiry.status,
           ...(inquiry.status === 'completed' ? { outcome: inquiry.outcome ?? 'not_verified' as const } : {}),
