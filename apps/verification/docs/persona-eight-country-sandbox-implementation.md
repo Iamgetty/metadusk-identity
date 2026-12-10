@@ -7,6 +7,9 @@
 - Published, live and `trigger-api`; exact-version read-only preflight passed.
 - Confirmed graph: API Trigger → Find or Create Account → Create Inquiry → Output.
 - The API Trigger schema exposes one required top-level `fields` object. Configured custom fields are nested inside it.
+- **Confirmed trigger field key:** `mts_account_reference`.
+- **Confirmed Find or Create Account → Identifier expression:** `Trigger_params.fields.mts_account_reference`.
+- MTS sends the reference as `data.attributes.fields.mts_account_reference`; the field key is pinned in the country mapping and asserted by the adapter test.
 
 The older Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` / version `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg` is historical and incompatible: it is event-triggered, not API-triggered. Do not configure it.
 
@@ -15,7 +18,7 @@ The older Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` / version `wfv_A1bYKFHPX
 1. The consuming product owns consent, profile collection, evidence capture, progress and customer-facing decisions.
 2. MTS validates tenant authorization, country, product/assurance scope, consent, profile and evidence before provider submission.
 3. MTS derives an opaque pseudonymous Account Reference ID scoped to tenant + subject + verification attempt. Retries of the same attempt use the same correlation ID; distinct attempts get distinct references.
-4. MTS maps the configured profile and document fields into Persona's top-level `fields` object. The reference field is mapped to Find or Create Account's Reference ID identifier.
+4. MTS maps the configured profile and document fields into Persona's top-level `fields` object. The reference field is `mts_account_reference`, mapped in Persona to Find or Create Account's Reference ID identifier.
 5. MTS validates the exact published Workflow Version and submits the API-triggered Workflow Run. Persona's Workflow creates the Inquiry and attaches it to the Account returned by Find or Create Account.
 6. MTS returns an AES-256-GCM encrypted, expiring, tenant-bound verification handle. It contains the Workflow Run ID and Inquiry correlation reference; no durable verification state is stored.
 7. On authenticated polling, MTS decrypts the handle in memory and queries Persona List Inquiries with `filter[reference-id]`. It requires exactly one matching Inquiry, exact reference equality, no additional page, and the configured Inquiry Template relationship.
@@ -45,7 +48,7 @@ The confirmed Workflow has no configured Inquiry-note mapping or Update Object s
 
 `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE` points to an owner-protected JSON file (absolute path, service-owned regular file, mode `0400` or `0600`, maximum 64 KiB). Each country mapping pins:
 - exact Workflow ID and Workflow Version ID;
-- Account Reference trigger field mapped to Find or Create Account's Reference ID;
+- `accountReferenceField: "mts_account_reference"` (must match the API Trigger field key exactly);
 - exact profile and evidence field names;
 - required profile attributes and evidence types;
 - supported product IDs and assurance levels.
@@ -59,6 +62,7 @@ Set `METADUSK_VERIFICATION_ID_KEY_FILE` to an absolute path containing canonical
 ## Validation and release gates
 
 - Exact Workflow/version preflight: passed.
-- Focused branch validation: typecheck, no-persistence checks, compile and all 241 verification-service tests passed.
+- Focused branch validation: typecheck, no-persistence checks, compile and all 241 verification-service tests passed before the latest focused test assertion.
+- The focused test now additionally asserts that the outgoing API Trigger `fields.mts_account_reference` equals the exact Account Reference ID mapped in Persona.
 - A synthetic trigger-to-Inquiry sandbox qualification remains outstanding. It must use synthetic data only and verify submission, unique Inquiry correlation, template match, status mapping, retries, tenant mismatch, expiry, malformed handles, ambiguous results and provider failures.
 - No real customer evidence, production activation, merge or deployment is authorized. PR #188 remains draft and unmerged.
