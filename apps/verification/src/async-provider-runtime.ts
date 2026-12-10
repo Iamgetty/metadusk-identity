@@ -395,8 +395,9 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       submitWorkflow: async (input, signal) => {
         const versions = await versionClient.list(input.workflowId, signal);
         assertPersonaWorkflowTriggerFields(input, versions);
-        await client.trigger(input, signal);
+        return (await client.trigger(input, signal)).workflowRunId;
       },
+      pollWorkflow: (workflowRunId, signal) => client.retrieve(workflowRunId, signal),
     }));
   }
   return Object.freeze(adapters);
