@@ -43,36 +43,30 @@ Persona returned the exact version as `published` and `live`, but its `trigger-t
 
 **Consequence:** this exact version cannot be submitted through Persona's API-trigger Workflow endpoint. Do not try it, do not infer that the trigger type is interchangeable, and do not enable the adapter. Persona must publish a compatible `trigger-api` Workflow Version with both correlation inputs and the internal Find/Create Account → Create Inquiry → Update Object(note) action graph. Once a new version is supplied, update the protected country mapping and rerun the exact-version preflight plus synthetic sandbox qualification.
 
-### Pollable Inquiry decision: per-attempt Inquiry note correlation
+### Pollable Inquiry decision: per-attempt Account Reference ID
 
-A safer poll-only path is available without Transactions, callbacks, HTTPS Request, or per-attempt Accounts.
+The confirmed Workflow graph has API Trigger → Find or Create Account → Create Inquiry → Output. It does not include an Update Object action, and the Dashboard did not expose a supported Inquiry-note mapping. Therefore the prior note-based correlation design is not implementable with the confirmed graph and must not be assumed.
 
-Persona's Workflow **Create Inquiry** action creates a distinct Inquiry for each verification attempt and can attach it to the user's stable Account. Persona's Workflow **Update Object** action can target Persona objects including Inquiries and set object fields using values available in the Workflow. The Inquiry API's List endpoint supports an exact `filter[note]`; the OpenAPI contract explicitly requires `note` to be the only filter. The Inquiry resource exposes its template relationship and machine-readable status.
+The supported no-callback correlation path is to use a unique, opaque Persona Account Reference ID for each MTS verification attempt:
 
-This supports the following design, subject to verifying the configured Workflow action graph:
-1. MTS derives a stable, tenant-scoped pseudonymous Account Reference ID from the tenant ID and tenant subject reference, and supplies it in the configured `accountReferenceField` input. This is stable across attempts for that user and differs across tenants.
-2. MTS separately derives a unique non-PII attempt token from the internal verification-attempt ID and supplies it in the API-trigger `correlationField` input.
-3. The Workflow's Find or Create Account step uses the stable Account Reference ID, never the per-attempt token.
-4. The Workflow's Create Inquiry step creates one Inquiry from the configured template and attaches it to that stable Account.
-5. A subsequent Update Object step targets the Inquiry created in step 4 and sets its `note` to the exact per-attempt token from the API-trigger input.
-6. MTS polls List Inquiries using only `filter[note]=<attempt-token>`. MTS validates that exactly one result exists, that its note equals the token, and that its Inquiry Template relationship matches the configured template. Zero results means still processing; multiple results or mismatched fields are a provider-contract error and never verified.
-7. MTS maps Inquiry statuses: `approved` → verified; `declined`, `failed`, `expired`, or a terminal `completed` without an explicit approval → not verified; `created`, `pending`, and `needs_review` → processing. Unknown statuses fail closed.
+1. MTS derives a non-PII attempt-scoped reference from the tenant ID, tenant subject reference, and internal verification-attempt ID. The derivation is deterministic for safe retries of the same attempt, but differs across attempts and tenants.
+2. MTS supplies that value in the existing API-trigger field already mapped to the Find or Create Account step's Reference ID identifier.
+3. Find or Create Account finds or creates the Account for that exact attempt reference.
+4. Create Inquiry attaches exactly one Inquiry to the Account returned by that step, using the configured Inquiry Template.
+5. MTS polls List Inquiries with only `filter[reference-id]=<attempt-reference>`. It requires exactly one result, exact `attributes.reference-id` equality, and the configured Inquiry Template relationship. Zero results remain processing while the Workflow Run is active; multiple results, pagination, mismatches or unknown statuses fail closed.
+6. Only Inquiry `approved` maps to verified. `declined`, `failed`, `expired`, or terminal `completed` without explicit approval map to not verified. `created`, `pending`, and `needs_review` remain processing.
 
-This is preferable to per-attempt Accounts: the user's Persona Account remains stable, while each Inquiry carries an independent attempt correlation note. It also avoids the unsafe stable-Account-plus-template query that could mix concurrent or repeated attempts.
+Persona documents List Inquiries filtering by Reference ID and explains that a Reference ID identifies an Account and associates that Account's Inquiries. The Create Inquiry Workflow step can attach the newly created Inquiry to the Account produced by the earlier step. The Workflow Run API itself returns only the Workflow Run resource and does not expose created Inquiry IDs or output values.
 
-**Remaining external qualification gate:** the MTS implementation now derives a per-attempt note token, includes it in the API-trigger input, encrypts it inside the tenant-bound verification handle, and polls List Inquiries using only the exact note filter. The poller requires exactly one result, exact note equality, the configured Dynamic Flow Inquiry Template relationship, and a recognized status; duplicates, pagination, mismatches and unknown statuses fail closed. Only Inquiry `approved` maps to `verified`.
-
-The public docs establish that Update Object can target Inquiries and set fields, and that List Inquiries can filter by note. They do not, by themselves, prove that the exact configured Workflow Version exposes the API-trigger input to the Update Object value picker or allows setting the Inquiry note field. The remaining work is to inspect that actual Workflow graph and run synthetic sandbox attempts to prove one unique note match, correct template relationship, and status transitions before enabling the adapter. Do not assume a Workflow Run's completion is the decision.
+**Trade-off:** this design intentionally creates a separate Persona Account for each verification attempt instead of consolidating all of a user's attempts under one stable Account. That is the documented, exact, read-after-write correlation path supported by the confirmed four-step graph without adding an Update Object step, using callbacks, or relying on undocumented Workflow Run outputs. Account duplication is a known operational cost and must be accepted before enabling the adapter. The reference remains pseudonymous and tenant-scoped; no customer PII is embedded in it.
 
 Official references:
+- https://help.withpersona.com/articles/66GC6EDZ4qysMQLD77WPIQ/ (Find or Create Account)
 - https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/ (Create Inquiry)
-- https://help.withpersona.com/articles/6KtH90sKpJju2uAPbGo5X/ (Update Object)
-- https://help.withpersona.com/articles/4lC4iF7RKLohY3wiFLfsw2/ (Workflow data access)
 - https://docs.withpersona.com/2026-09-29/api-reference/inquiries/list-all-inquiries
-- https://docs.withpersona.com/2026-09-29/api-reference/inquiries/retrieve-an-inquiry
 - https://docs.withpersona.com/2026-09-29/reference-ids
-
-
+- https://docs.withpersona.com/2026-09-29/api-reference/workflows/create-a-workflow-run
+- https://docs.withpersona.com/2026-09-29/api-reference/workflows/retrieve-a-workflow-run
 
 ### Required next qualification
 
