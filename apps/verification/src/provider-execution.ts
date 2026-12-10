@@ -6,7 +6,7 @@ export const DEFAULT_PROVIDER_CHECK_TIMEOUT_MS = 20_000;
 
 export class AsyncCallbackUnavailableError extends Error {
   constructor() {
-    super('Asynchronous verification callbacks are not configured for this service instance.');
+    super('Asynchronous verification is not configured for this service instance.');
     this.name = 'AsyncCallbackUnavailableError';
   }
 }
