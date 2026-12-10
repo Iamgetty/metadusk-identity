@@ -88,7 +88,7 @@ The MTS request contract and Persona adapter now support the screenshot-confirme
 - `front_photo` and `back_photo`: separate government-ID evidence items.
 - `center_photo`, `left_photo`, and `right_photo`: three separately supplied selfie captures. MTS evidence types are `selfie_center`, `selfie_left`, and `selfie_right`; one capture is never copied into multiple fields.
 
-The selected ID-class option values must be configured from the exact allowed values in the Persona Inquiry Template. Do not infer or hard-code production options from display labels. The adapter fails closed if the selected class is absent or not in that allowlist, or if any required evidence is missing.
+The user-facing ID-class labels are defined below. The provider adapter must use the explicit country/template mapping for the corresponding Persona option; do not assume that a display label is identical to the provider's stored option. The adapter fails closed if the selected class has no configured mapping, or if any required evidence is missing.
 
 The request contract permits up to seven evidence items with the existing per-file and total-byte limits. Selfie-angle evidence must be JPEG or PNG, not PDF. The public MTS SDK exposes the new evidence types and `selectedIdClass`.
 
@@ -101,7 +101,7 @@ The Government ID selection presented by Metadusk Identity must include these ni
 1. Passport
 2. Driver’s Licence
 3. Voter’s Card
-4. State ID
+4. National ID
 5. Passport Card
 6. Permanent Resident Card
 7. Non-Citizen Travel Documents
