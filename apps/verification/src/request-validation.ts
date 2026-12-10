@@ -30,7 +30,11 @@ export function isVerificationKindSupportedByProduct(productId: string, kind: st
   return getProductCapability(productId)?.supportedVerificationKinds.includes(kind) ?? false;
 }
 
-function isGovernmentIdClass(value: unknown): value is GovernmentIdClass {\n  return typeof value === 'string' && (GOVERNMENT_ID_CLASSES as readonly string[]).includes(value);\n}\n\nfunction plainRecord(value: unknown): value is Record<string, unknown> {
+function isGovernmentIdClass(value: unknown): value is GovernmentIdClass {
+  return typeof value === 'string' && (GOVERNMENT_ID_CLASSES as readonly string[]).includes(value);
+}
+
+function plainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
