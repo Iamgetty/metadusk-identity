@@ -159,3 +159,16 @@ test('missing or unknown Workflow Run decisions fail closed as not verified', as
   });
   assert.deepEqual(await client.retrieve('wfr_PollRun123'), { status: 'completed', outcome: 'not_verified' });
 });
+
+
+test('maps an in-progress Workflow Run to processing without a decision', async () => {
+  const client = createPersonaWorkflowRunClientWithTransport({ apiKey, environment: 'sandbox' }, {
+    async getWithHeaders() {
+      return new Response(JSON.stringify({
+        data: { id: 'wfr_PollRun123', type: 'workflow-run', attributes: { status: 'in_progress' } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+    async postWithHeaders() { throw new Error('POST must not be used for polling'); },
+  });
+  assert.deepEqual(await client.retrieve('wfr_PollRun123'), { status: 'processing' });
+});
