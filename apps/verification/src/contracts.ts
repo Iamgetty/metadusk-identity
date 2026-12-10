@@ -1,5 +1,9 @@
 export const VERIFICATION_API_VERSION = 'v1' as const;
 
+/** Canonical user-facing government ID classes. Provider mappings translate these labels where required. */
+export const GOVERNMENT_ID_CLASSES = ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'] as const;
+export type GovernmentIdClass = typeof GOVERNMENT_ID_CLASSES[number];
+
 export const VERIFICATION_KINDS = [
   'individual_identity',
   'government_id',
@@ -103,7 +107,7 @@ export interface CreateVerificationRequest {
   /** Customer-generated opaque reference used only for asynchronous callback correlation. */
   correlationId?: string;
   /** Exact country-specific government ID class selected by the user; validated against provider configuration. */
-  selectedIdClass?: string;
+  selectedIdClass?: GovernmentIdClass;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
