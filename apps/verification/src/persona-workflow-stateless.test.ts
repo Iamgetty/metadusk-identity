@@ -11,6 +11,7 @@ const mapping: PersonaWorkflowCountryFieldMapping = {
   workflowId: 'wfl_SyntheticWorkflow123',
   workflowVersionId: 'wfv_SyntheticVersion123',
   inquiryTemplateId: 'itmpl_SyntheticTemplate123',
+  accountReferenceField: 'mts_account_reference',
   correlationField: 'mts_callback_state',
   fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
   required: ['givenName', 'familyName', 'dateOfBirth'],
