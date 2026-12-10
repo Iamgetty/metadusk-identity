@@ -33,7 +33,7 @@ test('fails closed when any required secret is unavailable', async () => {
         throw new Error('unexpected secret identifier');
       }),
       error => error instanceof Error &&
-        error.message === 'Persona production secrets are unavailable or invalid.' &&
+        error.message === 'Persona sandbox provider secrets are unavailable or invalid.' &&
         !error.message.includes('sensitive'),
     );
   }
@@ -48,9 +48,8 @@ test('rejects raw, malformed, or non-sandbox API credentials without leaking the
     JSON.stringify({ PERSONA_API_KEY: apiKey, OTHER: 'unexpected' }),
   ]) {
     await assert.rejects(
-      loadPersonaAwsSecretsWithReader(async id =>
-        id === PERSONA_API_SECRET_ID ? apiValue
-        : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })
+      loadPersonaAwsSecretsWithReader(async id => id === PERSONA_API_SECRET_ID
+        ? apiValue
         : JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId })),
       /Persona production secrets are unavailable or invalid/,
     );
