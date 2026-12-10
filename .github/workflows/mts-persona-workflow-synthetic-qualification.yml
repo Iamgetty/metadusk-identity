@@ -71,7 +71,22 @@ jobs:
             "https://api.withpersona.com/api/v1/workflows/$PERSONA_WORKFLOW_ID/trigger")"
 
           if [[ "$http_status" != "200" ]]; then
-            echo "::error::Persona Workflow trigger returned HTTP $http_status. Response body is withheld."
+            echo "::error::Persona Workflow trigger returned HTTP $http_status."
+            python3 - "$response" <<'PY'
+          import json, sys
+          try:
+              body = json.load(open(sys.argv[1], encoding="utf-8"))
+              errors = body.get("errors") or []
+              for error in errors[:3]:
+                  code = str(error.get("code") or "unknown")[:100]
+                  title = str(error.get("title") or "Persona request rejected")[:160]
+                  detail = str(error.get("detail") or "")[:400]
+                  print(f"Persona error code={code}; title={title}; detail={detail}")
+              if not errors:
+                  print("Persona returned a non-JSON:API error response; response body withheld.")
+          except Exception:
+              print("Persona returned an unreadable error response; response body withheld.")
+          PY
             exit 1
           fi
 
