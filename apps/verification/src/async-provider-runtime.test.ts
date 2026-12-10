@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadAsyncProviderRuntimeFromEnv, loadPersonaDatabaseAdaptersFromEnv } from './async-provider-runtime.js';
+import { loadAsyncProviderRuntimeFromEnv, loadPersonaWorkflowAdaptersFromEnv, assertPersonaWorkflowTriggerFields } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 import { normalizeProviderAdapterRegistry } from './provider-runtime-registry.js';
 
@@ -190,77 +190,100 @@ test('rejects invalid async activation flag values', () => {
 });
 
 
-test('composes eight country-specific Persona adapters but keeps every route disabled', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-runtime-'));
-  const path = join(directory, 'persona.json');
-  const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
-    countryCode,
-    transactionTypeId: 'sandbox-' + countryCode,
-    fields: { givenName: 'first_name', familyName: 'last_name', dateOfBirth: 'birthdate' },
-    required: ['givenName', 'familyName', 'dateOfBirth'],
-    qualification: { state: 'not_assessed' },
-  }));
+test('composes custom-UI Persona Workflow adapters with document evidence disabled by default', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
   try {
+    const path = join(directory, 'persona-workflow.json');
     writeFileSync(path, JSON.stringify({
       environment: 'sandbox',
       enabled: false,
-      apiKey: 'persona_sandbox_placeholder-key-0001',
-      countries,
+      countries: [{
+        countryCode: 'NG',
+        workflowId: 'wfl_SyntheticWorkflow123',
+        workflowVersionId: 'wfv_SyntheticVersion123',
+        accountReferenceField: 'mts_account_reference',
+        fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
+        required: ['givenName','familyName','dateOfBirth'],
+        evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
+        requiredEvidence: ['government_id_front'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
     }), { mode: 0o600 });
     chmodSync(path, 0o600);
-    const adapters = loadPersonaDatabaseAdaptersFromEnv({
-      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    });
-    assert.equal(adapters.length, 8);
-    assert.deepEqual(adapters.map(adapter => adapter.countryCodes[0]), ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN']);
-    assert.deepEqual(adapters.map(adapter => adapter.status), Array(8).fill('disabled'));
-    assert.equal(new Set(adapters.map(adapter => adapter.adapterKey)).size, 8);
-    assert.equal(adapters.every(adapter => adapter.productIds.includes('kyc')), true);
-    const normalized = normalizeProviderAdapterRegistry(adapters);
-    assert.equal(normalized.length, 8);
-    assert.equal(normalized.every(adapter => adapter.status === 'disabled'), true);
+    const adapters = loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
+    assert.equal(adapters[0]?.status, 'disabled');
+    assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
+    assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('does not construct Persona adapters without an explicit protected configuration path', () => {
-  assert.deepEqual(loadPersonaDatabaseAdaptersFromEnv({}), []);
-});
-
-
-test('enables all eight Persona sandbox routes when every country is sandbox-qualified and enabled', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-qualified-runtime-'));
-  const path = join(directory, 'persona.json');
-  const countries = ['NG', 'KE', 'ZA', 'GH', 'EG', 'UG', 'RW', 'SN'].map(countryCode => ({
-    countryCode,
-    transactionTypeId: 'sandbox-' + countryCode,
-    fields: { givenName: 'first_name', familyName: 'last_name', dateOfBirth: 'birthdate' },
-    required: ['givenName', 'familyName', 'dateOfBirth'],
-    qualification: {
-      state: 'sandbox_qualified',
-      evidenceRef: 'provider-coverage-evidence-' + countryCode,
-      confirmedAt: '2026-12-07T12:00:00.000Z',
-      confirmedBy: 'provider_admin',
-    },
+test('rejects missing Workflow credentials and any attempt to activate an unqualified Workflow route', () => {
+  assert.throws(() => loadPersonaWorkflowAdaptersFromEnv({
+    METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: '/tmp/persona-workflow.json',
   }));
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
   try {
-    writeFileSync(path, JSON.stringify({
-      environment: 'sandbox',
-      enabled: true,
-      apiKey: 'persona_sandbox_placeholder-key-0001',
-      countries,
-    }), { mode: 0o600 });
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({ environment: 'sandbox', enabled: true, countries: [] }), { mode: 0o600 });
     chmodSync(path, 0o600);
-    const adapters = loadPersonaDatabaseAdaptersFromEnv({
-      METADUSK_PERSONA_SANDBOX_CONFIG_FILE: path,
-    });
-    assert.equal(adapters.length, 8);
-    assert.equal(adapters.every(adapter => adapter.status === 'enabled'), true);
-    const normalized = normalizeProviderAdapterRegistry(adapters);
-    assert.equal(normalized.length, 8);
-    assert.equal(normalized.every(adapter => adapter.status === 'enabled'), true);
+    assert.throws(() => loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40)));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+
+test('Persona Workflow trigger schema gate requires a live published API-trigger version and exact fields', () => {
+  const input = {
+    workflowId: 'wfl_SyntheticWorkflow123',
+    workflowVersionId: 'wfv_SyntheticVersion123',
+    accountReferenceField: 'mts_account_reference',
+    accountReferenceId: 'B'.repeat(43),
+    fields: { mts_account_reference: 'B'.repeat(43), mts_callback_state: 'a'.repeat(64), name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
+  };
+  const versions = [{
+    id: 'wfv_SyntheticVersion123',
+    status: 'published' as const,
+    triggerType: 'trigger-api',
+    live: true,
+    inputs: [
+      { name: 'fields', type: 'object', required: true },
+    ],
+    outputs: [],
+  }];
+  assert.doesNotThrow(() => assertPersonaWorkflowTriggerFields(input, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({ ...input, workflowVersionId: 'wfv_DifferentVersion123' }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: [{ name: 'fields', type: 'string', required: true }],
+  }]));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, live: false,
+  }]));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: undefined as never,
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_account_reference: 'different-reference' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_callback_state: undefined as never },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_callback_state: 'not-a-hash' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, accountReferenceField: 'other_reference',
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: [],
+  }]));
 });
