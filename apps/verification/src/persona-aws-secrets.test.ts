@@ -46,6 +46,9 @@ test('fails closed when either AWS secret is unavailable', async () => {
   await assert.rejects(
     loadPersonaAwsSecretsWithReader(async id => {
       if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
+      if (id === PERSONA_WEBHOOK_SECRET_ID) return JSON.stringify({ PERSONA_WEBHOOK_SECRET: webhookSecret });
+      if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId });
+      if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId });
       throw new Error('sensitive AWS error content');
     }),
     error => error instanceof Error &&
@@ -77,7 +80,9 @@ test('rejects weak or duplicate webhook rotation secrets', async () => {
   await assert.rejects(
     loadPersonaAwsSecretsWithReader(async id => id === PERSONA_API_SECRET_ID
       ? JSON.stringify({ PERSONA_API_KEY: apiKey })
-      : JSON.stringify({ currentSecret: webhookSecret, previousSecret: webhookSecret })),
+      : id === PERSONA_WEBHOOK_SECRET_ID ? JSON.stringify({ currentSecret: webhookSecret, previousSecret: webhookSecret })
+      : id === PERSONA_TEMPLATE_SECRET_ID ? JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId })
+      : JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId })),
     /Persona production secrets are unavailable or invalid/,
   );
 });
