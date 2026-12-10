@@ -50,6 +50,7 @@ test('Persona Workflow submits and issues a tenant-bound polling ID without call
     productIds: ['kyc'],
     assuranceLevels: ['standard'],
     status: 'enabled',
+    adapterKey: 'persona-workflow-ng',
     submitWorkflow: async input => {
       submittedFields = { ...input.fields };
       return 'wfr_SyntheticRun123';
@@ -90,6 +91,7 @@ test('Persona Workflow fails closed before provider submission when polling-ID e
     productIds: ['kyc'],
     assuranceLevels: ['standard'],
     status: 'enabled',
+    adapterKey: 'persona-workflow-ng',
     submitWorkflow: async () => { submitted = true; return 'wfr_SyntheticRun123'; },
     pollWorkflow: async () => ({ status: 'processing' }),
   });
