@@ -20,8 +20,8 @@ test('loads the exact AWS secret envelopes used by the configured Persona accoun
     requested.push(id);
     if (id === PERSONA_API_SECRET_ID) return JSON.stringify({ PERSONA_API_KEY: apiKey });
     if (id === PERSONA_WEBHOOK_SECRET_ID) return JSON.stringify({ PERSONA_WEBHOOK_SECRET: webhookSecret });
-    if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_INQUIRY_TEMPLATE_ID: templateId });
-    if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_INQUIRY_ID: inquiryId });
+    if (id === PERSONA_TEMPLATE_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_TEMPLATE_ID: templateId });
+    if (id === PERSONA_INQUIRY_SECRET_ID) return JSON.stringify({ PERSONA_SANDBOX_INQUIRY_ID: inquiryId });
     throw new Error('unexpected secret identifier');
   });
   assert.deepEqual(requested.sort(), [PERSONA_API_SECRET_ID, PERSONA_WEBHOOK_SECRET_ID, PERSONA_TEMPLATE_SECRET_ID, PERSONA_INQUIRY_SECRET_ID].sort());
