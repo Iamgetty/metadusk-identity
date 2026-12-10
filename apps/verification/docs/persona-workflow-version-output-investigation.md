@@ -49,7 +49,9 @@ This supports the following design, subject to verifying the configured Workflow
 
 This is preferable to per-attempt Accounts: the user's Persona Account remains stable, while each Inquiry carries an independent attempt correlation note. It also avoids the unsafe stable-Account-plus-template query that could mix concurrent or repeated attempts.
 
-**Implementation gate:** the public docs establish that Update Object can target Inquiries and set fields, and that List Inquiries can filter by note. They do not, by themselves, prove that the exact configured Workflow Version exposes the trigger input to the Update Object value picker or allows setting the Inquiry note field. The exact workflow graph must be inspected and a synthetic sandbox run must prove one unique note match, correct template relationship, and status transitions before enabling the adapter. Do not assume a workflow run's completion is the decision.
+**Remaining external qualification gate:** the MTS implementation now derives a per-attempt note token, includes it in the API-trigger input, encrypts it inside the tenant-bound verification handle, and polls List Inquiries using only the exact note filter. The poller requires exactly one result, exact note equality, the configured Dynamic Flow Inquiry Template relationship, and a recognized status; duplicates, pagination, mismatches and unknown statuses fail closed. Only Inquiry `approved` maps to `verified`.
+
+The public docs establish that Update Object can target Inquiries and set fields, and that List Inquiries can filter by note. They do not, by themselves, prove that the exact configured Workflow Version exposes the API-trigger input to the Update Object value picker or allows setting the Inquiry note field. The remaining work is to inspect that actual Workflow graph and run synthetic sandbox attempts to prove one unique note match, correct template relationship, and status transitions before enabling the adapter. Do not assume a Workflow Run's completion is the decision.
 
 Official references:
 - https://help.withpersona.com/articles/nvCvqDw3f4yRuiovvOHQC/ (Create Inquiry)
