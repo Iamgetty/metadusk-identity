@@ -33,6 +33,16 @@ Sources:
 
 
 
+## Current configured version preflight — 2026-12-10
+
+The read-only GitHub Actions preflight queried the identifiers supplied for this integration:
+- Workflow: `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu`
+- Workflow Version: `wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg`
+
+Persona returned the exact version as `published` and `live`, but its `trigger-type` is `trigger-event`, not `trigger-api`. Its input schema contains only the required `trigger` object, not the separate stable Account Reference and per-attempt Inquiry-note inputs required by the MTS implementation. The preflight correctly fails on this version. Run: https://github.com/Iamgetty/metadusk-identity/actions/runs/48592649280
+
+**Consequence:** this exact version cannot be submitted through Persona's API-trigger Workflow endpoint. Do not try it, do not infer that the trigger type is interchangeable, and do not enable the adapter. Persona must publish a compatible `trigger-api` Workflow Version with both correlation inputs and the internal Find/Create Account → Create Inquiry → Update Object(note) action graph. Once a new version is supplied, update the protected country mapping and rerun the exact-version preflight plus synthetic sandbox qualification.
+
 ### Pollable Inquiry decision: per-attempt Inquiry note correlation
 
 A safer poll-only path is available without Transactions, callbacks, HTTPS Request, or per-attempt Accounts.
