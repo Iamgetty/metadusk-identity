@@ -478,7 +478,28 @@ async function route(
           typeof (payload as { data: { attributes: unknown } }).data.attributes === 'object'
           ? (payload as { data: { attributes: { name?: unknown } } }).data.attributes.name
           : undefined;
-        if (typeof eventName === 'string' && eventName.startsWith('inquiry.')) {
+        if (typeof eventName === 'string' && eventName.startsWith('workflow-run.')) {
+          const eventData = payload && typeof payload === 'object' && !Array.isArray(payload) && 'data' in payload
+            ? (payload as { data?: unknown }).data : undefined;
+          const eventAttributes = eventData && typeof eventData === 'object' && !Array.isArray(eventData) && 'attributes' in eventData
+            ? (eventData as { attributes?: unknown }).attributes : undefined;
+          const workflowPayload = eventAttributes && typeof eventAttributes === 'object' && !Array.isArray(eventAttributes) && 'payload' in eventAttributes
+            ? (eventAttributes as { payload?: unknown }).payload : undefined;
+          const runData = workflowPayload && typeof workflowPayload === 'object' && !Array.isArray(workflowPayload) && 'data' in workflowPayload
+            ? (workflowPayload as { data?: unknown }).data : undefined;
+          const runAttributes = runData && typeof runData === 'object' && !Array.isArray(runData) && 'attributes' in runData
+            ? (runData as { attributes?: unknown }).attributes : undefined;
+          if (!runData || typeof runData !== 'object' || Array.isArray(runData) ||
+              (runData as { type?: unknown }).type !== 'workflow-run' ||
+              typeof (runData as { id?: unknown }).id !== 'string' ||
+              !/^wfr_[A-Za-z0-9]+$/.test((runData as { id: string }).id) ||
+              !runAttributes || typeof runAttributes !== 'object' || Array.isArray(runAttributes) ||
+              typeof (runAttributes as { status?: unknown }).status !== 'string') {
+            throw new Error('Invalid Persona Workflow Run event.');
+          }
+          // A Workflow Run lifecycle webhook is acknowledged only. The final
+          // result and MTS correlation arrive through the Workflow action callback.
+        } else if (typeof eventName === 'string' && eventName.startsWith('inquiry.')) {
           const update = normalizePersonaInquiryWebhook(payload);
           await relayPersonaInquiryUpdate(callbackRelay.encryptionKey, update, {
             signal: abortController.signal,
