@@ -77,3 +77,20 @@ This document describes the API-triggered Workflow implementation ported onto th
 The Persona adapter is always constructed with status `disabled`; the protected configuration must also state `enabled: false`. No environment flag can activate it. Production verification remains blocked by the service's strict no-persistence release policy. A successful CI run or merge does not authorize production activation.
 
 The mainline runtime reads sandbox credentials only from the protected file above. No AWS Secrets Manager resource or production Persona credential is created or required by this code port.
+
+
+## Screenshot-confirmed Nigeria template request mapping
+
+The MTS request contract and Persona adapter now support the screenshot-confirmed template field keys:
+
+- `country_code`: populated from the validated MTS request country (`NG` for this mapping).
+- `selected_id_class`: populated from the explicit `selectedIdClass` request property and checked against the country mapping's configured allowlist.
+- `front_photo` and `back_photo`: separate government-ID evidence items.
+- `center_photo`, `left_photo`, and `right_photo`: three separately supplied selfie captures. MTS evidence types are `selfie_center`, `selfie_left`, and `selfie_right`; one capture is never copied into multiple fields.
+
+The selected ID-class option values must be configured from the exact allowed values in the Persona Inquiry Template. Do not infer or hard-code production options from display labels. The adapter fails closed if the selected class is absent or not in that allowlist, or if any required evidence is missing.
+
+The request contract permits up to seven evidence items with the existing per-file and total-byte limits. Selfie-angle evidence must be JPEG or PNG, not PDF. The public MTS SDK exposes the new evidence types and `selectedIdClass`.
+
+This change only provides validated request and adapter mapping support. It does not configure production country mappings, enable Persona, change the Workflow, or authorize deployment. Persona remains disabled pending synthetic qualification with the exact template option values and the full GitHub Actions suite.
+
