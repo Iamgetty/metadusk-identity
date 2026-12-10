@@ -247,7 +247,7 @@ test('rejects missing credentials and any attempt to activate unqualified Person
     chmodSync(path, 0o600);
     assert.throws(() => loadPersonaInquiryAdaptersFromEnv({
       METADUSK_PERSONA_INQUIRY_CONFIG_FILE: path,
-    }, 'persona_sandbox_' + 'x'.repeat(40)));
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123'));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
