@@ -8,7 +8,7 @@ const makeInput = () => ({
   workflowVersionId: 'wfv_SyntheticVersion123',
   referenceId: 'A'.repeat(96),
   correlationField: 'mts_callback_state',
-  fields: { name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
+  fields: { mts_account_reference: 'B'.repeat(43), name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
 });
 
 test('Workflow Run client is sandbox-only and rejects malformed configuration', () => {
