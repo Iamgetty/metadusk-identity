@@ -142,15 +142,15 @@ export function createSmileIdWebApiAdapter(options: SmileIdWebApiAdapterOptions)
       try {
         prepared = await submitSmileIdWebApiJobWithCustomerCallback(
           options.configuration,
-          callback.stateEncryptionKey,
+          context.stateEncryptionKey,
           {
             jobType: options.jobType,
             mtsCallbackBaseUrl: callback.mtsCallbackBaseUrl,
             allowedMtsCallbackHosts: callback.allowedMtsCallbackHosts,
             tenantId: context.tenantId,
             tenantCallbackRegistry: callback.tenantCallbackRegistry,
-            correlationId: callback.correlationId,
-            callbackExpiresAt: callback.expiresAt,
+            correlationId: context.correlationId,
+            callbackExpiresAt: context.expiresAt,
             ...(options.jobType === 2 ? { userReference: context.verificationId } : {}),
           },
           images,
