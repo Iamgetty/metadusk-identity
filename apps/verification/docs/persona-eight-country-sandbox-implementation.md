@@ -34,7 +34,7 @@ The older Workflow `wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu` / version `wfv_A1bYKFHPX
 
 ## Correlation trade-off
 
-The confirmed Workflow has no configured Inquiry-note mapping or Update Object step. The selected supported correlation method uses a separate Persona Account Reference ID for each verification attempt. This avoids undocumented output fields, callbacks, webhooks, Transactions, and Make HTTPS Request. It also means separate Persona Accounts are created for separate attempts rather than grouping all attempts under one stable Account. This is an intentional trade-off and the adapter remains disabled pending qualification.
+The confirmed Workflow has no configured Inquiry-note mapping or Update Object step. The selected supported correlation method uses a separate Persona Account Reference ID for each verification attempt. This avoids undocumented output fields, callbacks, webhooks, Transactions, and Make HTTPS Request. It also means separate Persona Accounts are created for separate attempts rather than grouping all attempts under one stable Account. This is an intentional trade-off. The synthetic Sandbox path is qualified; the adapter remains disabled pending the separate production-readiness and activation review.
 
 ## Security and privacy
 
