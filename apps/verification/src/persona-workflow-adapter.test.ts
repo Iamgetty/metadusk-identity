@@ -40,6 +40,27 @@ test('maps profile fields and document bytes into API-trigger Workflow fields', 
   });
 });
 
+
+test('maps only the seven product-owner-confirmed Persona template fields without inventing profile fields', () => {
+  const confirmedMapping: PersonaWorkflowCountryFieldMapping = {
+    ...mapping,
+    fields: {},
+    required: [],
+  };
+  const input = buildPersonaWorkflowInput({}, evidence, 'B'.repeat(43), confirmedMapping, 'National ID');
+  assert.deepEqual(Object.keys(input.fields).sort(), [
+    'back_photo', 'center_photo', 'country_code', 'front_photo', 'left_photo',
+    'mts_account_reference', 'mts_callback_state', 'right_photo', 'selected_id_class',
+  ]);
+  assert.equal(input.fields.country_code, 'NG');
+  assert.equal(input.fields.selected_id_class, 'National ID');
+  assert.equal((input.fields.front_photo as { filename: string }).filename, 'government-id-front.jpg');
+  assert.equal((input.fields.back_photo as { filename: string }).filename, 'government-id-back.jpg');
+  assert.equal((input.fields.center_photo as { filename: string }).filename, 'selfie-center.jpg');
+  assert.equal((input.fields.left_photo as { filename: string }).filename, 'selfie-left.jpg');
+  assert.equal((input.fields.right_photo as { filename: string }).filename, 'selfie-right.jpg');
+});
+
 test('rejects missing required documents, unmapped evidence and malformed country mappings', () => {
   assert.throws(() => buildPersonaWorkflowInput(profile, [], 'B'.repeat(43), mapping, 'National ID'));
   assert.throws(() => buildPersonaWorkflowInput(profile, evidence, 'B'.repeat(43), mapping, 'Unknown ID'));
