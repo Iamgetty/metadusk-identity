@@ -31,6 +31,20 @@ Sources:
 
 **Finding:** the published version exposes output-name metadata, but the current documented API contract does not provide a supported way to read the completed run's output values through Create/Retrieve Workflow Run or its completion webhook. Do not invent an `outputs` response field or rely on undocumented behavior. Persona must confirm whether another supported result-delivery mechanism exists.
 
+
+### Workflow-to-MTS signed HTTPS delivery: documented alternative to polling outputs
+
+Persona documents a Workflow `Make HTTPS Request` action that can send GET/POST/PUT/PATCH/DELETE requests to external services, including a JSON body for POST/PUT/PATCH. The step is explicitly intended to deliver precise workflow information back to customer systems. It supports a Persona Secret that signs the request and a configured HMAC header; request retries and timeout are configurable. Persona's `Evaluate Code` step returns values that can be reused by later workflow steps.
+
+Official references:
+- https://help.withpersona.com/articles/5QOFu1KYFl4l14DTWSnbV1/
+- https://help.withpersona.com/articles/7eNHMEGyHPLu35oakfyo79/
+
+This is a viable **non-Transaction push-delivery candidate**: after the Workflow has computed an explicit decision, it could POST only the opaque MTS correlation value, Workflow Run ID, decision, and decision schema version to a dedicated MTS endpoint. MTS would authenticate the request using Persona's documented signing mechanism, validate tenant/run correlation, reject replays and duplicate/conflicting terminal decisions, and avoid receiving or persisting identity evidence.
+
+**Trade-off:** this changes the current callback-free polling architecture by adding an inbound MTS result endpoint. Persona's Help Center lists the action as unavailable on Startup Program and Essential plans and available on Growth and Enterprise plans. The exact signature canonicalization/verification contract, secret lifecycle, retry behavior under duplicate delivery, and availability on the user's Persona plan must be confirmed before implementation. This is documented as a candidate only; no callback route or adapter is enabled.
+
+
 ### Inquiry resource: a possible non-Transaction result source, not yet qualified for this route
 
 Persona documents a separate Inquiry resource with machine-readable statuses, including `approved` and `declined`, and Retrieve/List Inquiry APIs. The List Inquiries API supports filtering by `reference-id`. Persona's Workflow documentation also lists Create Inquiry, Approve Inquiry, and Decline Inquiry action steps.
