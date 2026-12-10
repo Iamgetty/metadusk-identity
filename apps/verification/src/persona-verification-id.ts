@@ -3,13 +3,13 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 const MAX_TOKEN_LENGTH = 2048;
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 
-export function createPersonaInquiryAttemptNote(correlationId: string): string {
-  if (typeof correlationId !== 'string' || correlationId.length < 1 || correlationId.length > 256) {
+export function createPersonaInquiryAttemptNote(verificationId: string): string {
+  if (typeof verificationId !== 'string' || verificationId.length < 1 || verificationId.length > 256) {
     throw new Error('Verification ID is invalid.');
   }
   return createHash('sha256')
     .update('metadusk-persona-inquiry-note-v1\0')
-    .update(correlationId)
+    .update(verificationId)
     .digest('base64url');
 }
 
