@@ -33,7 +33,7 @@ The documented Persona Retrieve Workflow Run resource exposes lifecycle attribut
 
 - The customer polls `GET /v1/verifications/{verification-id}` with its authenticated tenant bearer token.
 - MTS decrypts the opaque verification ID in memory, checks its expiry and tenant binding, and retrieves the Persona run through `GET /api/v1/workflow-runs/{id}`.
-- No callback URL, callback secret, workflow action, or durable correlation record is required for the Workflow route.
+- No callback URL, callback secret, or durable correlation record is required for the Workflow route. The configured Workflow must use Update Object to set the created Inquiry's note from the trigger input.
 - `in_progress` maps to MTS `processing`. The documented Workflow Run resource does not expose a decision; a completed run with no explicit decision maps to `not_verified`.
 - Never expose the Persona Workflow Run ID to the customer, and never infer approval from run creation or completion.
 
@@ -63,7 +63,7 @@ Implemented on PR #188:
 - Country-mapped Workflow adapter for identity profile fields and required evidence; it remains disabled by default.
 - Protected Workflow configuration loader using `METADUSK_PERSONA_WORKFLOW_CONFIG_FILE`; routes are composed into the authenticated async provider registry but forced disabled.
 - Persona Workflow Run retrieval through `GET /api/v1/workflow-runs/{id}` and customer polling through `GET /v1/verifications/{verification-id}`; the verification ID is AES-256-GCM encrypted, expiring and tenant-bound. Missing decisions map to `not_verified`.
-- The separate server-created Inquiry adapter remains an optional, disabled fallback for database-only checks. It is not part of this Workflow route. No Transaction adapter is in scope or may be enabled.
+- The Workflow creates and attaches its native Inquiry as the provider-side verification record. MTS polls that Inquiry by the unique per-attempt note; there is no separate server-created Inquiry adapter.
 
 ## Protected Workflow configuration
 
@@ -82,9 +82,9 @@ Each country entry contains:
 - `requiredEvidence`: evidence types required for this country.
 - `productIds` and `assuranceLevels`: MTS product/assurance scopes.
 
-Field names must match the published API-trigger Workflow Version exactly. The API key and webhook secrets are loaded from protected AWS Secrets Manager values; never place credentials in this file. The Workflow ID and field mapping are configuration, not API credentials.
+Field names must match the published API-trigger Workflow Version exactly. The API key and Inquiry Template ID are loaded from protected AWS Secrets Manager values; never place credentials in this file. The Workflow ID and field mapping are configuration, not API credentials.
 
-The Persona API key remains server-side in AWS Secrets Manager. Inquiry Template ID and webhook secrets are used only by the separate Inquiry fallback; they are not used by the API-triggered Workflow path. The Workflow path does not require tenant callback URLs or callback secrets.
+The Persona API key remains server-side in AWS Secrets Manager. The protected Inquiry Template ID is used by MTS to validate the Inquiry returned by note-filtered polling. No Persona webhook secret is loaded or used. The Workflow path does not require tenant callback URLs or callback secrets.
 
 ## Current release gates
 
@@ -104,7 +104,7 @@ Persona Workflow submission and polling use a dedicated encryption key, independ
 - The key file must be a regular file owned by the service process user with mode `0400` or `0600`; symlinks are rejected.
 - The key is loaded in memory and used only to encrypt/decrypt the opaque, tenant-bound verification ID. Polling does not require a callback relay, customer callback URL, callback host allowlist, or tenant callback registry.
 - For compatibility during migration, if the dedicated variable is absent, the runtime falls back to `METADUSK_CALLBACK_STATE_KEY_FILE`. New deployments should configure the dedicated variable and reserve the legacy variable for callback-state encryption only.
-- Persona Inquiry webhooks and other callback-based adapters continue to use `METADUSK_CALLBACK_STATE_KEY_FILE` and their own callback-delivery configuration.
+- Other provider callback-based adapters retain their separate callback-delivery configuration. The Persona Workflow route does not use callbacks or webhooks.
 
 The Workflow adapter remains disabled until its sandbox configuration and qualification gates are explicitly satisfied.
 
