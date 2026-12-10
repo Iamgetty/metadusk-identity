@@ -227,7 +227,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
       const accountReferenceId = createPersonaAttemptAccountReferenceId(context.tenantId, request.subject.reference, context.correlationId);
-      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, accountReferenceId, mapping);
+      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, accountReferenceId, mapping, request.selectedIdClass!);
       try {
         return await options.submitWorkflow(workflowInput, signal);
       } finally {
