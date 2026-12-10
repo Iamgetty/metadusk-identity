@@ -22,7 +22,7 @@ import type { NativeVerificationStage } from './native-verification-pipeline.js'
 import { assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { getPublicProductCapability } from './product-capabilities.js';
 import { loadSmileIdConfiguration, type SmileIdConfiguration } from './smile-id-auth.js';
-import { CustomerCallbackDeliveryError, relayPersonaWorkflowCallback, relayProviderCallback } from './provider-callback-relay.js';
+import { CustomerCallbackDeliveryError, relayPersonaInquiryUpdate, relayPersonaTransactionUpdate, relayPersonaWorkflowCallback, relayProviderCallback } from './provider-callback-relay.js';
 import { verifyPersonaWebhookSignature } from './persona-webhook-auth.js';
 import { normalizePersonaTransactionWebhook } from './persona-webhook-event.js';
 import { normalizePersonaInquiryWebhook } from './persona-inquiry-webhook-event.js';
@@ -478,31 +478,19 @@ async function route(
           typeof (payload as { data: { attributes: unknown } }).data.attributes === 'object'
           ? (payload as { data: { attributes: { name?: unknown } } }).data.attributes.name
           : undefined;
-        if (typeof eventName !== 'string' ||
-            !['workflow-run.created','workflow-run.completed','workflow-run.errored','workflow-run.resumed'].includes(eventName)) {
-          throw new Error('Unsupported Persona webhook event.');
+        if (typeof eventName === 'string' && eventName.startsWith('inquiry.')) {
+          const update = normalizePersonaInquiryWebhook(payload);
+          await relayPersonaInquiryUpdate(callbackRelay.encryptionKey, update, {
+            signal: abortController.signal,
+            ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
+          });
+        } else {
+          const update = normalizePersonaTransactionWebhook(payload);
+          await relayPersonaTransactionUpdate(callbackRelay.encryptionKey, update, {
+            signal: abortController.signal,
+            ...(callbackRelay.fetcher ? { fetcher: callbackRelay.fetcher } : {}),
+          });
         }
-        const data = payload && typeof payload === 'object' && !Array.isArray(payload) && 'data' in payload
-          ? (payload as { data?: unknown }).data : undefined;
-        const attributes = data && typeof data === 'object' && !Array.isArray(data) && 'attributes' in data
-          ? (data as { attributes?: unknown }).attributes : undefined;
-        const eventPayload = attributes && typeof attributes === 'object' && !Array.isArray(attributes) && 'payload' in attributes
-          ? (attributes as { payload?: unknown }).payload : undefined;
-        const runData = eventPayload && typeof eventPayload === 'object' && !Array.isArray(eventPayload) && 'data' in eventPayload
-          ? (eventPayload as { data?: unknown }).data : undefined;
-        const runAttributes = runData && typeof runData === 'object' && !Array.isArray(runData) && 'attributes' in runData
-          ? (runData as { attributes?: unknown }).attributes : undefined;
-        if (!runData || typeof runData !== 'object' || Array.isArray(runData) ||
-            (runData as { type?: unknown }).type !== 'workflow-run' ||
-            typeof (runData as { id?: unknown }).id !== 'string' ||
-            !/^wfr_[A-Za-z0-9]+$/.test((runData as { id: string }).id) ||
-            !runAttributes || typeof runAttributes !== 'object' || Array.isArray(runAttributes) ||
-            typeof (runAttributes as { status?: unknown }).status !== 'string') {
-          throw new Error('Invalid Persona Workflow Run event.');
-        }
-        // Workflow Run events are acknowledged for provider-side observability only.
-        // The separate Make HTTPS Request action carries the encrypted MTS callback token
-        // and the final verification outcome needed for tenant correlation.
         if (!response.destroyed) sendJson(response, 200, { status: 'accepted', requestId: id });
       } catch (error) {
         if (!response.destroyed) {
