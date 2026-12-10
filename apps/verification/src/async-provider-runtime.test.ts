@@ -202,7 +202,6 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
         workflowId: 'wfl_SyntheticWorkflow123',
         workflowVersionId: 'wfv_SyntheticVersion123',
         accountReferenceField: 'mts_account_reference',
-        correlationField: 'mts_callback_state',
         fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
         required: ['givenName','familyName','dateOfBirth'],
         evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
@@ -247,8 +246,8 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
   const input = {
     workflowId: 'wfl_SyntheticWorkflow123',
     workflowVersionId: 'wfv_SyntheticVersion123',
-    referenceId: 'A'.repeat(96),
-    correlationField: 'mts_callback_state',
+    accountReferenceField: 'mts_account_reference',
+    accountReferenceId: 'B'.repeat(43),
     fields: { mts_account_reference: 'B'.repeat(43), name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
   };
   const versions = [{
@@ -259,7 +258,6 @@ test('Persona Workflow trigger schema gate requires a live published API-trigger
     inputs: [
       { name: 'name_first', type: 'string', required: true },
       { name: 'id_front_photo', type: 'file', required: true },
-      { name: 'mts_callback_state', type: 'string', required: true },
       { name: 'mts_account_reference', type: 'string', required: true },
     ],
     outputs: [],
