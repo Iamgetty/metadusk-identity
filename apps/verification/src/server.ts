@@ -371,6 +371,11 @@ async function createVerification(
         asyncCallback: {
           stateEncryptionKey: callbackRelay.encryptionKey,
           expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+          ...(callbackRelay.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts && runtime.tenantCallbackRegistry ? {
+            mtsCallbackBaseUrl: callbackRelay.mtsCallbackBaseUrl,
+            allowedMtsCallbackHosts: callbackRelay.allowedMtsCallbackHosts,
+            tenantCallbackRegistry: runtime.tenantCallbackRegistry,
+          } : {}),
         },
       } : {}),
       signal: abortController.signal,
