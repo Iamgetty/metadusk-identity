@@ -18,6 +18,7 @@ export type PersonaWorkflowIdentityAttribute =
 export interface PersonaWorkflowCountryFieldMapping {
   countryCode: MtsInitialLaunchCountryCode;
   workflowId: string;
+  workflowVersionId: string;
   inquiryTemplateId: string;
   correlationField: string;
   fields: Readonly<Partial<Record<PersonaWorkflowIdentityAttribute, string>>>;
@@ -85,6 +86,7 @@ export function buildPersonaWorkflowInput(
 ): PersonaWorkflowRunInput {
   if (!mapping || !isMtsInitialLaunchCountry(mapping.countryCode) ||
       !/^wfl_[A-Za-z0-9]+$/.test(mapping.workflowId) ||
+      !/^wfv_[A-Za-z0-9]+$/.test(mapping.workflowVersionId) ||
       !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
       !FIELD.test(mapping.correlationField) ||
       !/^[A-Za-z0-9_-]{40,2048}$/.test(referenceId) ||
@@ -145,6 +147,7 @@ export function buildPersonaWorkflowInput(
   }
   return {
     workflowId: mapping.workflowId,
+    workflowVersionId: mapping.workflowVersionId,
     referenceId,
     correlationField: mapping.correlationField,
     fields,
