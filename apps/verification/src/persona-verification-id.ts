@@ -1,12 +1,13 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 const MAX_TOKEN_LENGTH = 2048;
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 
-export interface PersonaVerificationIdState {
+export function createPersonaInquiryAttemptNote(correlationId: string): string {\n  if (typeof correlationId !== 'string' || correlationId.length < 1 || correlationId.length > 256) {\n    throw new Error('Verification ID is invalid.');\n  }\n  return createHash('sha256').update('metadusk-persona-inquiry-note-v1\\0').update(correlationId).digest('base64url');\n}\n\nexport interface PersonaVerificationIdState {
   tenantId: string;
   adapterKey: string;
   workflowRunId: string;
+  inquiryNote: string;
   expiresAt: number;
 }
 
@@ -22,7 +23,7 @@ export function createPersonaVerificationId(
   if (!Number.isSafeInteger(now) || !state ||
       typeof state.tenantId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(state.tenantId) ||
       typeof state.adapterKey !== 'string' || !/^[a-z][a-z0-9-]{1,63}$/.test(state.adapterKey) ||
-      typeof state.workflowRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(state.workflowRunId) ||
+      typeof state.workflowRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(state.workflowRunId) ||\n      typeof state.inquiryNote !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(state.inquiryNote) ||
       !Number.isSafeInteger(state.expiresAt) || state.expiresAt <= now ||
       state.expiresAt > now + MAX_TTL_MS) throw new Error('Verification ID is invalid.');
   const nonce = randomBytes(12);
@@ -63,7 +64,7 @@ export function readPersonaVerificationId(
     const state = value as Record<string, unknown>;
     if (state.v !== 1 || state.tenantId !== tenantId ||
         typeof state.adapterKey !== 'string' || !/^[a-z][a-z0-9-]{1,63}$/.test(state.adapterKey) ||
-        typeof state.workflowRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(state.workflowRunId) ||
+        typeof state.workflowRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(state.workflowRunId) ||\n        typeof state.inquiryNote !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(state.inquiryNote) ||
         !Number.isSafeInteger(state.expiresAt) || (state.expiresAt as number) <= now) throw new Error('invalid');
     return Object.freeze({
       tenantId: state.tenantId as string,
