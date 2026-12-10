@@ -368,15 +368,19 @@ async function createVerification(
       ...(runtime.nativeVerificationStages ? { nativeVerificationStages: runtime.nativeVerificationStages } : {}),
       ...(runtime.nativeEngineQualifications ? { nativeEngineQualifications: runtime.nativeEngineQualifications } : {}),
       ...(callbackRelay?.encryptionKey ? {
-        asyncCallback: {
+        asyncVerificationIdEncryption: {
           stateEncryptionKey: callbackRelay.encryptionKey,
           expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-          ...(callbackRelay.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts && runtime.tenantCallbackRegistry ? {
+        },
+        ...(callbackRelay.mtsCallbackBaseUrl && callbackRelay.allowedMtsCallbackHosts && runtime.tenantCallbackRegistry ? {
+          asyncCallback: {
+            stateEncryptionKey: callbackRelay.encryptionKey,
+            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
             mtsCallbackBaseUrl: callbackRelay.mtsCallbackBaseUrl,
             allowedMtsCallbackHosts: callbackRelay.allowedMtsCallbackHosts,
             tenantCallbackRegistry: runtime.tenantCallbackRegistry,
-          } : {}),
-        },
+          },
+        } : {}),
       } : {}),
       signal: abortController.signal,
     });
