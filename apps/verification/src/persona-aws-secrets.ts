@@ -1,20 +1,16 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { fromInstanceMetadata } from '@smithy/credential-provider-imds';
-import { loadPersonaWebhookConfigurationFromSecretString } from './persona-webhook-configuration.js';
 
 export const PERSONA_AWS_REGION = 'eu-north-1';
 export const PERSONA_API_SECRET_ID = 'metadusk/production/persona/api';
-export const PERSONA_WEBHOOK_SECRET_ID = 'metadusk/production/persona/webhook';
 export const PERSONA_TEMPLATE_SECRET_ID = 'metadusk/production/persona/templateid';
 export const PERSONA_INQUIRY_SECRET_ID = 'metadusk/production/persona/inquiryid';
 
 export interface PersonaAwsSecrets {
   readonly apiKey: string;
-  readonly webhookSecrets: readonly string[];
   readonly inquiryTemplateId: string;
   readonly existingInquiryId: string;
 }
-
 
 function readPersonaIdentifierSecret(secretValue: string, key: 'PERSONA_SANDBOX_TEMPLATE_ID' | 'PERSONA_SANDBOX_INQUIRY_ID',
   pattern: RegExp): string {
@@ -57,32 +53,20 @@ function readApiKeySecret(secretValue: string): string {
   return record.PERSONA_API_KEY;
 }
 
-/**
- * Reads the four dedicated Persona secret envelopes from AWS Secrets Manager.
- * API, Inquiry Template ID and existing Inquiry ID are strict single-key JSON
- * objects. The webhook secret supports the documented rotation envelope.
- * Values stay in memory and are never written to disk or included in errors.
- */
+/** Reads only the sandbox API credential and the configured Dynamic Flow Inquiry Template identifiers. */
 export async function loadPersonaAwsSecretsWithReader(
   readSecretString: PersonaSecretStringReader,
 ): Promise<PersonaAwsSecrets> {
   try {
-    const [apiValue, webhookValue, templateValue, inquiryValue] = await Promise.all([
+    const [apiValue, templateValue, inquiryValue] = await Promise.all([
       readSecretString(PERSONA_API_SECRET_ID),
-      readSecretString(PERSONA_WEBHOOK_SECRET_ID),
       readSecretString(PERSONA_TEMPLATE_SECRET_ID),
       readSecretString(PERSONA_INQUIRY_SECRET_ID),
     ]);
     const apiKey = readApiKeySecret(apiValue);
-    const webhook = loadPersonaWebhookConfigurationFromSecretString(webhookValue);
     const inquiryTemplateId = readPersonaIdentifierSecret(templateValue, 'PERSONA_SANDBOX_TEMPLATE_ID', /^itmpl_[A-Za-z0-9]+$/);
     const existingInquiryId = readPersonaIdentifierSecret(inquiryValue, 'PERSONA_SANDBOX_INQUIRY_ID', /^inq_[A-Za-z0-9]+$/);
-    return Object.freeze({
-      apiKey,
-      webhookSecrets: webhook.secrets,
-      inquiryTemplateId,
-      existingInquiryId,
-    });
+    return Object.freeze({ apiKey, inquiryTemplateId, existingInquiryId });
   } catch {
     throw new Error('Persona production secrets are unavailable or invalid.');
   }
@@ -97,9 +81,7 @@ export async function loadPersonaAwsSecrets(): Promise<PersonaAwsSecrets> {
   try {
     return await loadPersonaAwsSecretsWithReader(async secretId => {
       const result = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
-      if (typeof result.SecretString !== 'string') {
-        throw new Error('secret string is unavailable');
-      }
+      if (typeof result.SecretString !== 'string') throw new Error('secret string is unavailable');
       return result.SecretString;
     });
   } finally {
