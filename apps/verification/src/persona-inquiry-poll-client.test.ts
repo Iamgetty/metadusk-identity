@@ -40,26 +40,26 @@ test('polls with exact Reference ID as the only filter and validates the templat
 });
 
 test('maps non-terminal and negative Inquiry decisions conservatively', async () => {
-  assert.deepEqual(await clientFor(inquiry('pending')).poll(note, templateId), { found: true, status: 'processing' });
-  assert.deepEqual(await clientFor(inquiry('needs_review')).poll(note, templateId), { found: true, status: 'processing' });
-  assert.deepEqual(await clientFor(inquiry('declined')).poll(note, templateId), { found: true, status: 'completed', outcome: 'not_verified' });
-  assert.deepEqual(await clientFor(inquiry('completed')).poll(note, templateId), { found: true, status: 'completed', outcome: 'not_verified' });
+  assert.deepEqual(await clientFor(inquiry('pending')).poll(referenceId, templateId), { found: true, status: 'processing' });
+  assert.deepEqual(await clientFor(inquiry('needs_review')).poll(referenceId, templateId), { found: true, status: 'processing' });
+  assert.deepEqual(await clientFor(inquiry('declined')).poll(referenceId, templateId), { found: true, status: 'completed', outcome: 'not_verified' });
+  assert.deepEqual(await clientFor(inquiry('completed')).poll(referenceId, templateId), { found: true, status: 'completed', outcome: 'not_verified' });
 });
 
 test('zero matching inquiries remains processing while duplicates and pagination fail closed', async () => {
-  assert.deepEqual(await clientFor({ data: [], links: { prev: null, next: null } }).poll(note, templateId), { found: false, status: 'processing' });
-  await assert.rejects(clientFor({ data: [inquiry('approved').data[0], inquiry('approved').data[0]], links: { prev: null, next: null } }).poll(note, templateId));
-  await assert.rejects(clientFor({ ...inquiry('approved'), links: { prev: null, next: '/api/v1/inquiries?page[after]=inq_next' } }).poll(note, templateId));
+  assert.deepEqual(await clientFor({ data: [], links: { prev: null, next: null } }).poll(referenceId, templateId), { found: false, status: 'processing' });
+  await assert.rejects(clientFor({ data: [inquiry('approved').data[0], inquiry('approved').data[0]], links: { prev: null, next: null } }).poll(referenceId, templateId));
+  await assert.rejects(clientFor({ ...inquiry('approved'), links: { prev: null, next: '/api/v1/inquiries?page[after]=inq_next' } }).poll(referenceId, templateId));
 });
 
 test('mismatched Reference ID, wrong template and unknown status never verify', async () => {
-  await assert.rejects(clientFor(inquiry('approved', 'X'.repeat(43))).poll(note, templateId));
-  await assert.rejects(clientFor(inquiry('approved', note, 'itmpl_WrongTemplate')).poll(note, templateId));
-  await assert.rejects(clientFor(inquiry('new_future_status')).poll(note, templateId));
+  await assert.rejects(clientFor(inquiry('approved', 'X'.repeat(43))).poll(referenceId, templateId));
+  await assert.rejects(clientFor(inquiry('approved', referenceId, 'itmpl_WrongTemplate')).poll(referenceId, templateId));
+  await assert.rejects(clientFor(inquiry('new_future_status')).poll(referenceId, templateId));
 });
 
 test('rejects malformed correlation tokens and template identifiers', async () => {
   const client = clientFor(inquiry('approved'));
   await assert.rejects(client.poll('not-a-token', templateId));
-  await assert.rejects(client.poll(note, 'tmpl_LegacyTemplate'));
+  await assert.rejects(client.poll(referenceId, 'tmpl_LegacyTemplate'));
 });
