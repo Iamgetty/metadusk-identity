@@ -1,0 +1,56 @@
+name: MTS Persona Inquiry sandbox preflight
+# Manual, read-only secret/configuration validation. Does not call Persona or create an Inquiry.
+# Secret values are consumed only by this job and are never printed or uploaded.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mts-persona-inquiry-sandbox-preflight
+  cancel-in-progress: false
+
+jobs:
+  validate-protected-configuration:
+    name: Validate Persona sandbox secret presence and identifier formats
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate protected Persona sandbox configuration
+        shell: bash
+        env:
+          PERSONA_SANDBOX_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
+          PERSONA_SANDBOX_INQUIRY_ID: ${{ secrets.persona_sandbox_inquiry }}
+          PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID: ${{ secrets.persona_sandbox_template_id }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${PERSONA_SANDBOX_API_KEY}" ||
+                -z "${PERSONA_SANDBOX_INQUIRY_ID}" ||
+                -z "${PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID}" ]]; then
+            echo "::error::One or more required Persona sandbox secrets are unavailable to this workflow."
+            exit 1
+          fi
+
+          if [[ ! "${PERSONA_SANDBOX_API_KEY}" =~ ^persona_sandbox_[A-Za-z0-9._~-]{8,}$ ]]; then
+            echo "::error::The configured Persona sandbox API credential has an unexpected format."
+            exit 1
+          fi
+          if [[ ! "${PERSONA_SANDBOX_INQUIRY_ID}" =~ ^inq_[A-Za-z0-9]+$ ]]; then
+            echo "::error::The configured Persona Inquiry ID has an unexpected format."
+            exit 1
+          fi
+          if [[ ! "${PERSONA_SANDBOX_INQUIRY_TEMPLATE_ID}" =~ ^itmpl_[A-Za-z0-9]+$ ]]; then
+            echo "::error::The configured Persona Inquiry Template ID has an unexpected format."
+            exit 1
+          fi
+
+          echo "Persona sandbox secret presence and identifier-format checks passed."
+          echo "API credential: present (value withheld)"
+          echo "Existing Inquiry ID: format valid (value withheld)"
+          echo "Inquiry Template ID: format valid (value withheld)"
+          echo "Provider API calls: none"
+          echo "Inquiry creation: not performed"
+          echo "Country routes: remain disabled"
