@@ -34,7 +34,7 @@ The documented Persona Retrieve Workflow Run resource exposes lifecycle attribut
 - The customer polls `GET /v1/verifications/{verification-id}` with its authenticated tenant bearer token.
 - MTS decrypts the opaque verification ID in memory, checks its expiry and tenant binding, and retrieves the Persona run through `GET /api/v1/workflow-runs/{id}`.
 - No callback URL, callback secret, workflow action, or durable correlation record is required for the Workflow route.
-- `in_progress` maps to `processing`. The documented Workflow Run resource does not expose a decision; a completed run with no explicit decision maps to `not_verified`.
+- `in_progress` maps to MTS `processing`. The documented Workflow Run resource does not expose a decision; a completed run with no explicit decision maps to `not_verified`.
 - Never expose the Persona Workflow Run ID to the customer, and never infer approval from run creation or completion.
 
 ## Provider outcome rules
@@ -107,3 +107,19 @@ Persona Workflow submission and polling use a dedicated encryption key, independ
 - Persona Inquiry webhooks and other callback-based adapters continue to use `METADUSK_CALLBACK_STATE_KEY_FILE` and their own callback-delivery configuration.
 
 The Workflow adapter remains disabled until its sandbox configuration and qualification gates are explicitly satisfied.
+
+
+## Decision-source qualification update — 2026-12-10
+
+Further review of Persona's API-first Transactions documentation establishes a viable **candidate** decision source, but not yet a proven configuration for this specific API-triggered Workflow:
+
+- Persona's Transaction API-first lifecycle explicitly describes `approved` and `declined` as Transaction statuses emitted through `transaction.status-updated`; the Transactions model describes Transactions as the source of truth for decisions. References: https://docs.withpersona.com/2026-09-29/transaction-api-first-lifecycle and https://docs.withpersona.com/2026-09-29/transactions-model-lifecycle.
+- The documented `transaction.status-updated` event includes the Transaction's `status`, `reference-id`, and a `reviewer` relationship containing a Workflow Run ID. Its included Workflow Run is lifecycle metadata only; the decision is the Transaction status. Reference: https://docs.withpersona.com/2026-09-29/api-reference/webhooks/transaction-events/webhook-transaction-status-updated.
+- The List Transactions API response also exposes `attributes.reference-id` and `relationships.reviewer.data.id`. The API reference documents filtering by reference ID, transaction type ID and identifier; it does not document a reviewer-Workflow-Run filter. Reference: https://docs.withpersona.com/2026-09-29/api-reference/transactions/list-all-transactions.
+- Persona's Database Verification guide likewise recommends reading the Transaction status and documents `approved`, `declined`, `needs_review` and `errored` outcomes: https://docs.withpersona.com/2026-09-29/integration-guide-database-verification-via-api.
+
+**Required Workflow configuration proof:** the actual API-triggered Workflow must create or update exactly one intended Transaction, set its `reference-id` to the opaque MTS correlation value supplied in the trigger, and make the Workflow Run the Transaction's `reviewer`. MTS can then query by the documented reference-ID filter and accept a result only when the returned Transaction has the expected reference ID, expected transaction type, and `relationships.reviewer.data.id` equal to the Workflow Run ID held inside the authenticated encrypted verification token. Ambiguous/multiple matches, missing relationships, mismatched IDs, unknown statuses or non-terminal statuses must remain non-verified/processing and must never be guessed.
+
+**Important distinction:** the public docs establish the Transaction object and event contract, but they do not prove that this particular published API-triggered Workflow has been configured to create that Transaction. That must be confirmed in the Persona sandbox Workflow editor and with a synthetic end-to-end run. Until then, the existing fail-closed `not_verified` behavior remains correct; do not add Transaction polling code based only on this candidate design.
+
+This approach remains database-free in MTS: the correlation reference is already carried inside the authenticated, encrypted, expiring verification ID, and the Transaction is retrieved directly from Persona. It does not require a webhook receiver, durable local state, or customer data persistence. All Persona adapters remain disabled pending explicit qualification.
