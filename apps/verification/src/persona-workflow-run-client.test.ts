@@ -5,6 +5,7 @@ import { createPersonaWorkflowRunClient, createPersonaWorkflowRunClientWithTrans
 const apiKey = 'persona_sandbox_key_for_tests_123456';
 const makeInput = () => ({
   workflowId: 'wfl_TestWorkflow123',
+  workflowVersionId: 'wfv_SyntheticVersion123',
   referenceId: 'A'.repeat(96),
   correlationField: 'mts_callback_state',
   fields: { name_first: 'Synthetic', name_last: 'Test', country_code: 'NG' },
