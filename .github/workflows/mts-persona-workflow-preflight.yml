@@ -1,11 +1,35 @@
 name: MTS Persona Workflow schema preflight
 
 on:
+  push:
+    branches:
+      - feat/persona-eight-country-api-contract
+    paths:
+      - '.github/workflows/mts-persona-workflow-preflight.yml'
+      - 'apps/verification/src/persona-workflow-*.ts'
+      - 'apps/verification/src/async-provider-runtime.ts'
+      - 'apps/verification/docs/persona-workflow-version-output-investigation.md'
   workflow_dispatch:
     inputs:
       workflow_id:
-        description: Persona sandbox Workflow ID (wfl_...)
+        description: Exact Persona sandbox Workflow ID (wfl_...)
         required: true
+        default: wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu
+        type: string
+      workflow_version_id:
+        description: Exact published Persona Workflow Version ID (wfv_...)
+        required: true
+        default: wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg
+        type: string
+      account_reference_field:
+        description: Workflow input field used as the stable Account Reference ID
+        required: true
+        default: mts_account_reference
+        type: string
+      inquiry_note_field:
+        description: Workflow input field used for the per-attempt Inquiry note
+        required: true
+        default: mts_callback_state
         type: string
 
 permissions:
@@ -19,21 +43,39 @@ jobs:
   inspect-published-workflow:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      WORKFLOW_ID: ${{ inputs.workflow_id || 'wfl_A1bYKFH2nzGbpDUTK6aruQbbPeb5uu' }}
+      WORKFLOW_VERSION_ID: ${{ inputs.workflow_version_id || 'wfv_A1bYKFHPX8wSTSsn5RpPcP12SWdqcg' }}
+      ACCOUNT_REFERENCE_FIELD: ${{ inputs.account_reference_field || 'mts_account_reference' }}
+      INQUIRY_NOTE_FIELD: ${{ inputs.inquiry_note_field || 'mts_callback_state' }}
     steps:
-      - name: Validate workflow identifier
-        env:
-          WORKFLOW_ID: ${{ inputs.workflow_id }}
+      - name: Validate exact Workflow and input identifiers
         run: |
           set -euo pipefail
           [[ "$WORKFLOW_ID" =~ ^wfl_[A-Za-z0-9]+$ ]] || {
             echo "::error::A valid Persona Workflow ID is required."
             exit 1
           }
+          [[ "$WORKFLOW_VERSION_ID" =~ ^wfv_[A-Za-z0-9]+$ ]] || {
+            echo "::error::A valid Persona Workflow Version ID is required."
+            exit 1
+          }
+          [[ "$ACCOUNT_REFERENCE_FIELD" =~ ^[a-z][a-z0-9_]{0,63}$ ]] || {
+            echo "::error::A valid Account Reference input field is required."
+            exit 1
+          }
+          [[ "$INQUIRY_NOTE_FIELD" =~ ^[a-z][a-z0-9_]{0,63}$ ]] || {
+            echo "::error::A valid Inquiry note input field is required."
+            exit 1
+          }
+          [[ "$ACCOUNT_REFERENCE_FIELD" != "$INQUIRY_NOTE_FIELD" ]] || {
+            echo "::error::Account Reference and Inquiry note fields must be distinct."
+            exit 1
+          }
 
-      - name: Read published sandbox Workflow Version schema
+      - name: Read and validate the exact published sandbox Workflow Version
         env:
           PERSONA_API_KEY: ${{ secrets.PERSONA_SANDBOX_API_KEY }}
-          WORKFLOW_ID: ${{ inputs.workflow_id }}
         run: |
           set -euo pipefail
           test -n "$PERSONA_API_KEY" || {
@@ -42,36 +84,43 @@ jobs:
           }
           response="$(mktemp)"
           trap 'rm -f "$response"; unset PERSONA_API_KEY' EXIT
-          status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}'             --connect-timeout 10 --max-time 30             --header "Authorization: Bearer ${PERSONA_API_KEY}"             --header 'Persona-Version: 2026-09-29'             --header 'Accept: application/json'             --get --data-urlencode "filter[workflow-id]=${WORKFLOW_ID}"             'https://api.withpersona.com/api/v1/workflow-versions')"
+          status="$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${PERSONA_API_KEY}" \
+            --header 'Persona-Version: 2026-09-29' \
+            --header 'Accept: application/json' \
+            --get --data-urlencode "filter[workflow-id]=${WORKFLOW_ID}" \
+            'https://api.withpersona.com/api/v1/workflow-versions')"
           test "$status" = "200" || {
             echo "::error::Persona Workflow Version lookup failed (HTTP $status)."
             exit 1
           }
-          jq -e --arg workflow "$WORKFLOW_ID" '
-            (.data | type == "array" and length > 0) and
+          jq -e --arg workflow "$WORKFLOW_ID" --arg version "$WORKFLOW_VERSION_ID" \
+            --arg accountField "$ACCOUNT_REFERENCE_FIELD" --arg noteField "$INQUIRY_NOTE_FIELD" '
+            (.data | type == "array") and
             ([.data[] | select(
               .type == "workflow-version" and
+              .id == $version and
               .relationships.workflow.data.id == $workflow and
               .attributes.status == "published" and
               .attributes.live == true and
               .attributes["trigger-type"] == "trigger-api"
-            )] | length > 0)
+            )] | length == 1) and
+            ([.data[] | select(.id == $version) | .attributes.inputs[]?.name] as $names |
+              ($names | index($accountField)) != null and
+              ($names | index($noteField)) != null)
           ' "$response" >/dev/null || {
-            echo "::error::No live published API-trigger Workflow Version was found."
+            echo "::error::The exact Workflow Version is missing, unpublished, non-live, not API-triggered, or lacks one of the required Account Reference / Inquiry note inputs."
             exit 1
           }
-          echo "Published API-trigger Workflow schema (field names only):"
-          jq -r --arg workflow "$WORKFLOW_ID" '
-            .data[] | select(
-              .type == "workflow-version" and
-              .relationships.workflow.data.id == $workflow and
-              .attributes.status == "published" and
-              .attributes.live == true and
-              .attributes["trigger-type"] == "trigger-api"
-            ) |
+          echo "Exact published Workflow Version and both correlation inputs validated:"
+          jq -r --arg version "$WORKFLOW_VERSION_ID" '
+            .data[] | select(.id == $version) |
             {
               workflow_version_id: .id,
-              inputs: [.attributes.inputs[]? | {name, type, required}],
-              outputs: [.attributes.outputs[]? | {name}]
+              status: .attributes.status,
+              live: .attributes.live,
+              trigger_type: .attributes["trigger-type"],
+              inputs: [.attributes.inputs[]? | {name, type, required}]
             }
           ' "$response"
