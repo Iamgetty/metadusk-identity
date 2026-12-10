@@ -200,6 +200,7 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
       countries: [{
         countryCode: 'NG',
         workflowId: 'wfl_SyntheticWorkflow123',
+        workflowVersionId: 'wfv_SyntheticVersion123',
         correlationField: 'mts_callback_state',
         fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
         required: ['givenName','familyName','dateOfBirth'],
@@ -244,6 +245,7 @@ test('rejects missing Workflow credentials and any attempt to activate an unqual
 test('Persona Workflow trigger schema gate requires a live published API-trigger version and exact fields', () => {
   const input = {
     workflowId: 'wfl_SyntheticWorkflow123',
+    workflowVersionId: 'wfv_SyntheticVersion123',
     referenceId: 'A'.repeat(96),
     correlationField: 'mts_callback_state',
     fields: { name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
