@@ -5,17 +5,18 @@
 
 ## Product and architecture baseline
 
-Metadusk Identity is the DII service within MIVC. DII supports database-free operation and optional customer-owned database integration. A DII-owned database is not a universal prerequisite or launch blocker.
+Metadusk Identity is a headless Digital Identity Infrastructure (DII) service and Metadusk's first-party identity authority. It also supports a separate customer-delegated integration profile for customers that choose to retain their own identity authority. These profiles must remain explicit and must not be mixed implicitly.
 
-- Database-free/delegated mode uses explicit customer-owned identity, session and metadata authorities for capabilities that require authoritative state.
-- Optional customer-database mode is selected only when a customer deliberately connects its own database. The customer owns its database, schema, credentials, data, access policy, backups, retention and availability.
-- Development/test persistence adapters are optional and must not become production prerequisites.
-- Do not silently fall back to process-local state or a Metadusk-owned database when a configured customer authority is unavailable.
+- **Metadusk first-party authority profile:** DII is authoritative for identities issued within the Metadusk ecosystem, including account lifecycle, authentication/session and account-security state. The current first-party account-security implementation is PostgreSQL-coupled. Its staging profile uses a customer-owned PostgreSQL database, a restricted runtime login, pre-applied/checksummed migrations and `IDENTITY_AUTO_MIGRATE=false`; it must never run as a database superuser or use the migration-owner credential at runtime.
+- **Known first-party architecture gap:** the PostgreSQL-coupled first-party account-security service has not yet been fully adapted to the versioned, replaceable authority/provider contract required by the DII database-ownership architecture. Treat this as an explicit launch blocker, not as evidence that PostgreSQL is a universal DII requirement or that Metadusk owns the database. Before production approval, complete the provider-contract adaptation and conformance tests for atomic single-use operations, TOTP replay, recovery-code consumption, session revocation, password-reset invalidation, deletion lifecycle and OAuth token revocation.
+- **Customer-delegated integration profile:** where a customer elects to retain its own identity authority, the customer's identity provider owns that customer's credentials, password hashes, MFA/recovery factors, sessions and account lifecycle. The customer's metadata provider owns that tenant's durable metadata and OAuth/OIDC state. This profile must not silently fall back to Metadusk-owned credential or metadata persistence.
+- The first-party and delegated profiles are distinct deployment choices. Their environment templates, runtime guards, provider modules, data-flow records and release evidence must identify the selected profile.
+- The broader DII architecture must continue to support database-free delegated operation; optional customer-database integration remains customer-controlled. No universal Metadusk-owned DII database is authorized by this roadmap.
 - Customer-selected KMS/HSM or approved remote signing systems own private Ed25519 signing keys; private keys must not enter the Identity process.
-- A shared/distributed rate limiter or approved edge control is required for production where the applicable security profile requires it.
-- MTS is a stateless, database-free service capability within the shared DII/MTS non-production backend environment. It must not retain identity records, credentials, sessions, MFA secrets, evidence or verification results.
-- DII and MTS currently use the same non-production backend environment. Their internal routes and service responsibilities must remain isolated; do not introduce separate-host or separate-subdomain assumptions into the launch plan.
-- DII and MTS capabilities retain separate authorization and activation gates. Shared backend deployment does not automatically authorize verification or external evidence processing.
+- A shared/distributed rate limiter or approved edge control is required for production.
+- Do not introduce an unreviewed schema, credential store, authentication mode, or TradeMate infrastructure to complete this release. Keep the first-party PostgreSQL staging deviation explicit until its provider-contract and conformance gates pass.
+- The Cloudflare Worker is an edge gateway, not the Identity backend. Keep it fail-closed until a real, approved backend is qualified and connected.
+- The MTS verification route is a separate activation decision. Launching DII does not automatically authorize document/biometric verification or external evidence processing.
 
 The binding rules are in [DII and MTS Database Ownership and Operating Modes](../architecture/DII-MTS-DATABASE-OWNERSHIP-AND-OPERATING-MODES.md).
 
@@ -321,3 +322,15 @@ No DB roles/passwords, migrations, secret values, or service deployment/cutover 
 ### DII host secret-sync runtime — 2026-12-06
 
 Installed official Node v24.22.1 Linux x64 on the non-production DII host after verifying the vendor SHA-256. It is available at `/opt/node24/bin/node` and `/usr/local/bin/node-24`; AWS CLI v2.38.0 is already installed. No default system `node` symlink was created. The root-only secret sync script can be invoked after the updated source is present in the V2 checkout. The script has not been run because the DII customer secret is still empty.
+
+## 2026-12-08 — reviewed staging deployment and customer database path
+
+- DII public staging preview was rebuilt from merged main commit 1fc46f5a7b64c90e14a765aed188e7ed03e06386, which includes the PostgreSQL runtime-role ownership guard. The new preview container is healthy and carries that exact source revision. It remains the explicitly ephemeral profile (IDENTITY_STAGING_EPHEMERAL_PREVIEW=true, in-memory persistence); this is not durable first-party account authority qualification.
+- After the Cloudflare DII VPC service was pointed at the new preview container, public DII liveness, readiness, OIDC discovery and JWKS returned HTTP 200. The unauthenticated /v1/identities/me endpoint returned the expected HTTP 401.
+- MTS public liveness, readiness, parser readiness and catalogue returned HTTP 200. Verification readiness remains HTTP 503 by design; no external verification provider was activated.
+- The selected customer-owned TradeMate staging RDS PostgreSQL 18.1 instance is available, private, encrypted and deletion-protected. The existing private VPC peering path and RDS security-group rule permit the DII staging host to reach TCP/5432. No route, security group or database configuration was changed during this check.
+- The initial TLS check exposed that the host default trust store did not include the Amazon RDS CA. The official AWS eu-north-1 CA bundle was installed at /etc/metadusk-identity/rds-eu-north-1-bundle.pem as root-owned mode 0644. A PostgreSQL STARTTLS handshake then passed CA-chain and hostname verification. The repository change to consume this file through IDENTITY_POSTGRES_SSL_CA_FILE is pending review in PR #155.
+- The protected DII staging parameter path currently has no runtime database credential, and RDS IAM database authentication is disabled. The restricted login, database migration/role state and runtime connection are therefore not qualified. Do not activate the durable overlay or claim DII durability until those checks pass.
+- No production service, route, database schema, credential, IAM policy or paid infrastructure was changed. The previous DII preview container was preserved for rollback.
+
+**Launch interpretation:** the public staging preview is live and smoke-tested, but DII first-party durability, remote KMS signing, provider conformance, MTS verification, independent security/privacy acceptance, operational recovery and production authorization remain open.

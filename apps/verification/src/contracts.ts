@@ -1,5 +1,9 @@
 export const VERIFICATION_API_VERSION = 'v1' as const;
 
+/** Canonical user-facing government ID classes. Provider mappings translate these labels where required. */
+export const GOVERNMENT_ID_CLASSES = ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'] as const;
+export type GovernmentIdClass = typeof GOVERNMENT_ID_CLASSES[number];
+
 export const VERIFICATION_KINDS = [
   'individual_identity',
   'government_id',
@@ -34,6 +38,9 @@ export type VerificationEvidenceType =
   | 'government_id_front'
   | 'government_id_back'
   | 'selfie'
+  | 'selfie_center'
+  | 'selfie_left'
+  | 'selfie_right'
   | 'business_registration';
 
 export type VerificationEvidenceMediaType = 'image/jpeg' | 'image/png' | 'application/pdf';
@@ -71,13 +78,41 @@ export interface TransactionVerificationContext {
   transactionHash?: string;
 }
 
+export interface IdentityProfileAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  region?: string;
+  postalCode?: string;
+  countryCode: string;
+}
+
+export interface IdentityProfileIdentifier {
+  type: string;
+  value: string;
+  issuingCountry: string;
+}
+
+export interface IdentityProfile {
+  givenName: string;
+  middleName?: string;
+  familyName: string;
+  dateOfBirth: string;
+  address?: IdentityProfileAddress;
+  identifiers?: readonly IdentityProfileIdentifier[];
+}
+
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   /** Customer-generated opaque reference used only for asynchronous callback correlation. */
   correlationId?: string;
+  /** Exact country-specific government ID class selected by the user; validated against provider configuration. */
+  selectedIdClass?: GovernmentIdClass;
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
+  /** Optional request-scoped profile for approved individual identity checks. Never persisted or returned. */
+  identityProfile?: IdentityProfile;
   /** Empty for reference-based checks, including customer-resolved government ID number checks; age, address, phone and email checks are also evidence-free. */
   evidence: readonly VerificationEvidence[];
   transaction?: TransactionVerificationContext;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { computeSmileIdPartnerApprovalConfigDigest, loadAsyncProviderRuntimeFromEnv } from './async-provider-runtime.js';
+import { computeSmileIdPartnerApprovalConfigDigest, loadAsyncProviderRuntimeFromEnv, loadPersonaWorkflowAdaptersFromEnv, loadPersonaWorkflowSecretsFromEnv, assertPersonaWorkflowTriggerFields } from './async-provider-runtime.js';
 import { loadVerificationRuntimeFromEnv } from './runtime-config.js';
 
 const sandbox = { partnerId: 'partner-test', apiKey: 'sandbox-test-secret', environment: 'sandbox' as const };
@@ -200,4 +200,160 @@ test('rejects stale, future-dated and noncanonical partner evidence when activat
 
 test('rejects invalid async activation flag values', () => {
   withConfig(env => assert.throws(() => loadAsyncProviderRuntimeFromEnv({ ...env, METADUSK_ASYNC_ADAPTER_ENABLED: 'yes' }, sandbox)));
+});
+
+
+test('loads only protected Persona sandbox API and Inquiry Template credentials', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-secrets-'));
+  try {
+    const path = join(directory, 'persona-secrets.json');
+    writeFileSync(path, JSON.stringify({
+      apiKey: 'persona_sandbox_' + 'x'.repeat(40),
+      inquiryTemplateId: 'itmpl_SyntheticTemplate123',
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const secrets = loadPersonaWorkflowSecretsFromEnv({ METADUSK_PERSONA_WORKFLOW_SECRETS_FILE: path });
+    assert.equal(secrets?.inquiryTemplateId, 'itmpl_SyntheticTemplate123');
+    assert.equal(secrets?.apiKey, 'persona_sandbox_' + 'x'.repeat(40));
+    assert.ok(Object.isFrozen(secrets));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('composes custom-UI Persona Workflow adapters with document evidence disabled by default', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: false,
+      countries: [{
+        countryCode: 'NG',
+        workflowId: 'wfl_SyntheticWorkflow123',
+        workflowVersionId: 'wfv_SyntheticVersion123',
+        accountReferenceField: 'mts_account_reference',
+        countryCodeField: 'country_code',
+        idClassField: 'selected_id_class',
+        supportedIdClasses: ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'],
+        fields: {},
+        required: [],
+        evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
+        requiredEvidence: ['government_id_front','government_id_back','selfie_center','selfie_left','selfie_right'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
+    assert.equal(adapters[0]?.status, 'disabled');
+    assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
+    assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('enables Persona only when both protected config and explicit sandbox runtime flag are enabled', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: true,
+      countries: [{
+        countryCode: 'NG',
+        workflowId: 'wfl_SyntheticWorkflow123',
+        workflowVersionId: 'wfv_SyntheticVersion123',
+        accountReferenceField: 'mts_account_reference',
+        countryCodeField: 'country_code',
+        idClassField: 'selected_id_class',
+        supportedIdClasses: ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'],
+        fields: {},
+        required: [],
+        evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
+        requiredEvidence: ['government_id_front','government_id_back','selfie_center','selfie_left','selfie_right'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+      METADUSK_PERSONA_WORKFLOW_ENABLED: 'true',
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.status, 'enabled');
+    assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects missing Workflow credentials and any attempt to activate an unqualified Workflow route', () => {
+  assert.throws(() => loadPersonaWorkflowAdaptersFromEnv({
+    METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: '/tmp/persona-workflow.json',
+  }));
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({ environment: 'sandbox', enabled: true, countries: [] }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    assert.throws(() => loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+    }, 'persona_sandbox_' + 'x'.repeat(40)));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('Persona Workflow trigger schema gate requires a live published API-trigger version and exact fields', () => {
+  const input = {
+    workflowId: 'wfl_SyntheticWorkflow123',
+    workflowVersionId: 'wfv_SyntheticVersion123',
+    accountReferenceField: 'mts_account_reference',
+    accountReferenceId: 'B'.repeat(43),
+    fields: { mts_account_reference: 'B'.repeat(43), mts_callback_state: 'a'.repeat(64), name_first: 'Ada', id_front_photo: { filename: 'id.jpg', data: 'YWJj' } },
+  };
+  const versions = [{
+    id: 'wfv_SyntheticVersion123',
+    status: 'published' as const,
+    triggerType: 'trigger-api',
+    live: true,
+    inputs: [
+      { name: 'fields', type: 'object', required: true },
+    ],
+    outputs: [],
+  }];
+  assert.doesNotThrow(() => assertPersonaWorkflowTriggerFields(input, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({ ...input, workflowVersionId: 'wfv_DifferentVersion123' }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: [{ name: 'fields', type: 'string', required: true }],
+  }]));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, live: false,
+  }]));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: undefined as never,
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_account_reference: 'different-reference' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_callback_state: undefined as never },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, fields: { ...input.fields, mts_callback_state: 'not-a-hash' },
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields({
+    ...input, accountReferenceField: 'other_reference',
+  }, versions));
+  assert.throws(() => assertPersonaWorkflowTriggerFields(input, [{
+    ...versions[0]!, inputs: [],
+  }]));
 });
