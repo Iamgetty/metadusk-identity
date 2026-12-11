@@ -154,3 +154,16 @@ Circle 2 is **implementation-complete at candidate/CI level, but not assurance-c
 6. A final evidence index tying source SHA, build artifacts, SBOM digest, CI run IDs, host image/launcher digests, test corpus and signed reviews together.
 
 Production remains **NOT APPROVED** until all applicable release gates are independently evidenced and the explicit production approval process is completed. Do not treat the final-circle handoff as permission to deploy.
+
+## Post-merge integration record — 2026-12-08
+
+PR #178 was merged by explicit repository-owner approval.
+
+- PR: https://github.com/Iamgetty/metadusk-identity/pull/178
+- Merge commit on `main`: `df2bce48355608dcc2023cf1ef8d82f3e492a4fd`
+- Merged at: 2026-12-08 20:07:34 UTC
+- Exact PR head merged: `4ce572e7903de02e7ad5da0c26d6391e8efa4637`
+- Verification Platform CI for that exact PR head: [run 48149428665](https://github.com/Iamgetty/metadusk-identity/actions/runs/48149428665) — all 12 jobs completed successfully, including service tests, ARM64/x86_64 parser seccomp qualification, isolated MTS image qualification, SBOM/dependency checks and confirmation that production remains gated.
+- A separate post-merge push-triggered workflow run for the merge commit was not returned by the workflow-run lookup at the time of this record; the PR-head CI result is recorded as pre-merge evidence, not misrepresented as a distinct post-merge run.
+
+**Updated disposition:** Repository implementation is merged into `main` and the exact merged PR head passed the full CI matrix. Batch 04 remains **OPEN for assurance close-out**: independent fuzzing, independent parser/security and dependency/licensing review, provenance-linked dedicated-host qualification, host lifecycle/cost reconciliation and signed final evidence remain outstanding. Production remains **NOT APPROVED**. No production deployment, route activation, protected-host mutation or production credential/trust-anchor use was performed.
