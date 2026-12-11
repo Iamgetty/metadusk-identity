@@ -85,6 +85,30 @@ async function lookupWithAbort(
  * the selected public address is pinned through the TLS connection's lookup
  * callback; TLS still verifies the original hostname.
  */
+function createPinnedLookup(
+  expectedHostname: string,
+  selected: { address: string; family: number },
+): NonNullable<RequestOptions['lookup']> {
+  return ((hostname: string, options: unknown,
+    callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+    const wantsAll = typeof options === 'object' && options !== null &&
+      'all' in options && (options as { all?: unknown }).all === true;
+    const complete = callback as unknown as (...args: unknown[]) => void;
+    if (hostname.toLowerCase() !== expectedHostname.toLowerCase()) {
+      const error = new Error('Unexpected resolver hostname') as NodeJS.ErrnoException;
+      error.code = 'ENOTFOUND';
+      if (wantsAll) complete(error, []);
+      else callback(error, '', 0);
+      return;
+    }
+    // Node 20+ may request all lookup results and then expects the array form
+    // of the callback. Returning the scalar overload in that case yields
+    // "Invalid IP address: undefined" before TLS can connect.
+    if (wantsAll) complete(null, [{ address: selected.address, family: selected.family }]);
+    else callback(null, selected.address, selected.family);
+  }) as NonNullable<RequestOptions['lookup']>;
+}
+
 export class PinnedHttpsResolverTransport implements CustomerSourceResolverTransport {
   readonly #allowedEndpoints: ReadonlySet<string>;
   readonly #lookup: ResolverDnsLookup;
@@ -138,15 +162,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
       throw new Error('Customer resolver destination is not permitted.');
     }
     const selected = addresses[0]!;
-    const pinnedLookup = ((hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
-      if (hostname.toLowerCase() !== url.hostname.toLowerCase()) {
-        const error = new Error('Unexpected resolver hostname') as NodeJS.ErrnoException;
-        error.code = 'ENOTFOUND';
-        callback(error, '', 0);
-        return;
-      }
-      callback(null, selected.address, selected.family);
-    }) as NonNullable<RequestOptions['lookup']>;
+    const pinnedLookup = createPinnedLookup(url.hostname, selected);
 
     return await new Promise<Response>((resolve, reject) => {
       const options: RequestOptions = {
@@ -218,15 +234,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
       throw new Error('Customer resolver destination is not permitted.');
     }
     const selected = addresses[0]!;
-    const pinnedLookup = ((hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
-      if (hostname.toLowerCase() !== url.hostname.toLowerCase()) {
-        const error = new Error('Unexpected resolver hostname') as NodeJS.ErrnoException;
-        error.code = 'ENOTFOUND';
-        callback(error, '', 0);
-        return;
-      }
-      callback(null, selected.address, selected.family);
-    }) as NonNullable<RequestOptions['lookup']>;
+    const pinnedLookup = createPinnedLookup(url.hostname, selected);
     return await new Promise<Response>((resolve, reject) => {
       const req = httpsRequest({
         protocol: 'https:', hostname: url.hostname, port: 443, path: url.pathname + url.search,
