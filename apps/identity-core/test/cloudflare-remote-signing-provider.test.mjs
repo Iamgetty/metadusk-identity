@@ -20,13 +20,13 @@ function fixture() {
     const path = new URL(url).pathname;
     assert.equal(options.headers['x-mdi-signer-authorization'], env.IDENTITY_SIGNER_SHARED_SECRET);
     if (path === '/internal/signing/v1/health') {
-      return new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), { status: 200 });
+      return new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const body = JSON.parse(options.body);
     return new Response(JSON.stringify({
       kid,
       signature: sign(null, Buffer.from(body.signingInput), pair.privateKey).toString('base64url'),
-    }), { status: 200 });
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   return { env, kid, pair, fetchImpl };
 }
@@ -62,7 +62,7 @@ test('remote signer health check fails closed on key-set mismatch or network fai
   const { env, fetchImpl } = fixture();
   const mismatch = createCloudflareRemoteSigningKeyProvider({
     env,
-    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: 'other', keyIds: ['other'] }), { status: 200 }),
+    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: 'other', keyIds: ['other'] }), { status: 200, headers: { 'content-type': 'application/json' } }),
   });
   assert.equal(await mismatch.healthCheck(), false);
   const unavailable = createCloudflareRemoteSigningKeyProvider({
@@ -94,11 +94,69 @@ test('remote signer rejects a well-formed Ed25519 signature from the wrong priva
     fetchImpl: async (_url, options) => {
       const body = JSON.parse(options.body);
       const signature = sign(null, Buffer.from(body.signingInput), attacker.privateKey).toString('base64url');
-      return new Response(JSON.stringify({ kid, signature }), { status: 200 });
+      return new Response(JSON.stringify({ kid, signature }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
   });
   await assert.rejects(
     provider.sign({ kid, signingInput: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ' }),
     /cryptographically invalid signature/,
   );
+});
+
+test('remote signer bounds and validates untrusted Worker response bodies', async () => {
+  const { env, kid } = fixture();
+  const oversized = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(' '.repeat(5000), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    }),
+  });
+  await assert.rejects(
+    oversized.sign({ kid, signingInput: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ' }),
+    /invalid response/,
+  );
+  assert.equal(await oversized.healthCheck(), false);
+
+  const wrongContentType = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(JSON.stringify({ status: 'ready', activeKid: kid, keyIds: [kid] }), {
+      status: 200, headers: { 'content-type': 'text/plain' },
+    }),
+  });
+  assert.equal(await wrongContentType.healthCheck(), false);
+
+  let rejectedBodyCancelled = false;
+  const rejectedContentType = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(new ReadableStream({
+      cancel() { rejectedBodyCancelled = true; },
+    }), { status: 200, headers: { 'content-type': 'text/plain' } }),
+  });
+  assert.equal(await rejectedContentType.healthCheck(), false);
+  assert.equal(rejectedBodyCancelled, true);
+
+  for (const invalidLength of ['unknown', '-1', '4097']) {
+    const invalidLengthProvider = createCloudflareRemoteSigningKeyProvider({
+      env,
+      fetchImpl: async () => new Response('{}', {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'content-length': invalidLength },
+      }),
+    });
+    assert.equal(await invalidLengthProvider.healthCheck(), false);
+  }
+
+  let streamCancelled = false;
+  const interruptedStream = createCloudflareRemoteSigningKeyProvider({
+    env,
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'));
+        controller.error(new Error('private stream detail'));
+      },
+      cancel() { streamCancelled = true; },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  });
+  assert.equal(await interruptedStream.healthCheck(), false);
+  assert.equal(streamCancelled, false);
 });
