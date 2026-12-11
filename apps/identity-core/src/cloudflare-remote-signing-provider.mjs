@@ -16,6 +16,56 @@ const validPublicJwk = (jwk, kid) => {
   return canonical;
 };
 
+async function cancelResponseBody(response) {
+  try { await response.body?.cancel(); } catch { /* The transport may already have closed. */ }
+}
+
+async function readBoundedJsonResponse(response, maximumBytes = 4096) {
+  const contentType = response.headers?.get?.('content-type') ?? '';
+  const declaredLength = response.headers?.get?.('content-length');
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType) ||
+      (declaredLength !== null && declaredLength !== undefined &&
+        (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes)) ||
+      !response.body || typeof response.body.getReader !== 'function') {
+    await cancelResponseBody(response);
+    throw new Error('Remote signing service returned an invalid response.');
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let bytes;
+  let completed = false;
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) { completed = true; break; }
+      size += value.byteLength;
+      if (size > maximumBytes) {
+        value.fill(0);
+        throw new Error('Remote signing service returned an oversized response.');
+      }
+      chunks.push(value);
+    }
+    if (size === 0) throw new Error('Remote signing service returned an invalid response.');
+    bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error('Remote signing service returned an invalid response.');
+    }
+  } finally {
+    if (!completed) {
+      try { await reader.cancel(); } catch { /* The transport may already have closed. */ }
+    }
+    bytes?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
+    try { reader.releaseLock(); } catch { /* A failed stream may already be unlocked. */ }
+  }
+}
+
 function parsePublicConfiguration(raw) {
   if (typeof raw !== 'string' || raw.length > 5000) throw new Error('IDENTITY_SIGNING_PUBLIC_KEYS_JSON is required and must be at most 5 KB.');
   let config;
@@ -84,9 +134,12 @@ export function createCloudflareRemoteSigningKeyProvider({
       } catch {
         throw new Error('Remote signing service is unavailable.');
       }
-      if (!response.ok) throw new Error('Remote signing service rejected the signing request.');
+      if (!response.ok) {
+        await cancelResponseBody(response);
+        throw new Error('Remote signing service rejected the signing request.');
+      }
       let result;
-      try { result = await response.json(); } catch { throw new Error('Remote signing service returned an invalid response.'); }
+      try { result = await readBoundedJsonResponse(response); } catch { throw new Error('Remote signing service returned an invalid response.'); }
       if (result?.kid !== config.activeKid || typeof result.signature !== 'string' ||
           !/^[A-Za-z0-9_-]{86}$/.test(result.signature)) {
         throw new Error('Remote signing service returned invalid signature metadata.');
@@ -109,9 +162,12 @@ export function createCloudflareRemoteSigningKeyProvider({
           method: 'GET', headers: headers(), redirect: 'error', signal: AbortSignal.timeout(5000),
         });
       } catch { return false; }
-      if (!response.ok) return false;
+      if (!response.ok) {
+        await cancelResponseBody(response);
+        return false;
+      }
       let result;
-      try { result = await response.json(); } catch { return false; }
+      try { result = await readBoundedJsonResponse(response); } catch { return false; }
       const expectedIds = config.keys.map(key => key.kid).sort();
       const actualIds = Array.isArray(result?.keyIds) ? [...result.keyIds].sort() : [];
       return result?.status === 'ready' && result.activeKid === config.activeKid &&
