@@ -55,3 +55,16 @@ This report is included in the combined integration branch based on the verified
 - Standalone Run 3 source branch passed [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754301) and [security scanning/SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46608754311).
 - The combined integration branch's final review correction was verified: [Verification Platform CI](https://github.com/Iamgetty/metadusk-identity/actions/runs/46616711367) and [Security scanning/SBOM](https://github.com/Iamgetty/metadusk-identity/actions/runs/46616711378) both passed on head `bac266555641845460af93da2a23223c3ae3028a`.
 - No merge or deployment has been performed.
+
+
+## 2026-12-11 — Customer rate-limit contract integration update
+
+The DII/TradeMate rate-limit contract implementation is now merged across the two repositories:
+
+- Metadusk Identity PR [#205](https://github.com/Iamgetty/metadusk-identity/pull/205) merged to `main` at `e879935a492f991d66887cff4f5300df886146d2`. Its exact-head PR checks passed (27 check runs; all successful), and the post-merge main run on this merge commit completed all 12 checks successfully, including service typecheck/tests, SDK/CLI, identity-core tests, security/SBOM, container/Compose, parser seccomp on both architectures, MTS isolated runtime qualification and the production-release-gate verification.
+- TradeMate companion PR [#400](https://github.com/Iamgetty/TradeMate/pull/400) merged to `main` at `564ac256f6d14d46eecd2a8c1f7bab1cd847a32d`. Its exact-head PR checks passed (10/10), including PostgreSQL 16/18 role/RLS and clean-database migration integration. Migration 066 is additive; migration 064 was preserved unchanged.
+- The TradeMate post-merge workflow run [#48878945731](https://github.com/Iamgetty/TradeMate/actions/runs/48878945731) is not fully green: the isolated Cloudflare Workers build failed in `vinext init` when npm returned `ETARGET` for `@cloudflare/vite-plugin@beta`. The other completed jobs passed; browser acceptance was still running at the time of this update. This appears to be package-tag resolution in the disposable build setup, not a failure of the SQL migration integration. The failed job must be rerun or corrected and the complete post-merge workflow verified before recording full TradeMate mainline CI acceptance.
+
+### Scope and non-authorization
+
+These merges complete the code-level adapter/SQL contract only. They do not qualify the real customer provider or production environment. Migration 066 has **not** been applied to any customer database; no customer-owned HMAC key has been generated or provisioned; no runtime secret, database, infrastructure, container, route, provider or production deployment was changed. The production release gate remains closed. Independent security assessment, provider qualification and production acceptance remain open under issue [#182](https://github.com/Iamgetty/metadusk-identity/issues/182).
