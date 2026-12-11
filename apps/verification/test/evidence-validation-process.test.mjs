@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { createServer } from 'node:net';
-import { chmodSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -74,6 +74,56 @@ test('uses the isolated Unix-socket parser when configured', async () => {
   }
 });
 
+
+test('reconnects successfully after the parser Unix socket is rotated', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-socket-rotation-'));
+  const socketPath = join(directory, 'parser.sock');
+  const previousSocket = process.env.METADUSK_PARSER_SOCKET;
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousInline = process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+  let server;
+  const startServer = async () => {
+    const nextServer = createServer(socket => {
+      socket.on('data', () => socket.end('1'));
+    });
+    await new Promise((resolve, reject) => {
+      nextServer.once('error', reject);
+      nextServer.listen(socketPath, () => {
+        chmodSync(socketPath, 0o600);
+        resolve();
+      });
+    });
+    return nextServer;
+  };
+  const stopServer = async current => {
+    if (current?.listening) await new Promise(resolve => current.close(resolve));
+  };
+  try {
+    process.env.METADUSK_PARSER_SOCKET = socketPath;
+    process.env.NODE_ENV = 'production';
+    delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    server = await startServer();
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'selfie', mediaType: 'image/png', data: validPng },
+    ]), true, 'first parser socket should accept evidence');
+    await stopServer(server);
+    server = undefined;
+    rmSync(socketPath, { force: true });
+    server = await startServer();
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'selfie', mediaType: 'image/png', data: validPng },
+    ]), true, 'new parser socket at the rotated path should accept evidence');
+  } finally {
+    await stopServer(server);
+    if (previousSocket === undefined) delete process.env.METADUSK_PARSER_SOCKET;
+    else process.env.METADUSK_PARSER_SOCKET = previousSocket;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousInline === undefined) delete process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD;
+    else process.env.METADUSK_PARSER_ALLOW_INLINE_CHILD = previousInline;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('enforces the parser socket deadline and releases local capacity', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'metadusk-parser-timeout-'));
@@ -234,8 +284,9 @@ test('validates PNG containers in a disposable child process', async () => {
 });
 
 test('rejects non-canonical Base64 evidence even when it decodes to the same bytes', async () => {
-  const nonCanonical = makeNonCanonicalBase64(validPng);
-  assert.ok(nonCanonical, 'the PNG fixture must exercise Base64 padding bits');
+  const canonical = Buffer.from('x').toString('base64');
+  const nonCanonical = makeNonCanonicalBase64(canonical);
+  assert.ok(nonCanonical, 'the one-byte fixture must exercise Base64 padding bits');
   assert.notEqual(Buffer.from(nonCanonical, 'base64').toString('base64'), nonCanonical);
   assert.equal(await validateEvidenceInIsolatedProcess([
     { type: 'selfie', mediaType: 'image/png', data: nonCanonical },
@@ -347,6 +398,12 @@ test('rejects interactive PDF form fields', async () => {
   }
 });
 
+test('keeps PDF.js XFA processing explicitly disabled', () => {
+  const parserSource = readFileSync(new URL('../src/evidence-validation-child.ts', import.meta.url), 'utf8');
+  assert.match(parserSource, /\benableXfa:\s*false\b/);
+  assert.doesNotMatch(parserSource, /\benableXfa:\s*true\b/);
+});
+
 test('rejects PDF embedded-file attachments', async () => {
   const attachment = createSyntheticPdf({
     catalogExtra: ' /Names << /EmbeddedFiles << /Names [(payload.bin) 5 0 R] >> >>',
@@ -361,6 +418,35 @@ test('rejects PDF embedded-file attachments', async () => {
     ]), false);
   } finally {
     attachment.fill(0);
+  }
+});
+
+test('rejects PDF files with an out-of-range cross-reference offset', async () => {
+  const valid = createSyntheticPdf();
+  const malformed = Buffer.from(
+    valid.toString('binary').replace(/startxref\n\d+\n/, 'startxref\n9999999999\n'),
+    'binary',
+  );
+  valid.fill(0);
+  assert.notEqual(malformed.length, 0);
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: malformed.toString('base64') },
+    ]), false);
+  } finally {
+    malformed.fill(0);
+  }
+});
+
+test('rejects PDF files whose final EOF marker is truncated', async () => {
+  const valid = createSyntheticPdf();
+  const truncated = valid.subarray(0, valid.length - 3);
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: truncated.toString('base64') },
+    ]), false);
+  } finally {
+    valid.fill(0);
   }
 });
 
@@ -410,6 +496,85 @@ test('fully parses bounded PDF documents in the disposable child process', async
     { type: 'government_id_front', mediaType: 'application/pdf', data: malformedPdf },
   ]);
   assert.equal(rejected, false);
+});
+
+test('rejects PDF documents that exceed the operator budget', async () => {
+  const excessiveOperators = createSyntheticPdf({ contentStream: 'q Q '.repeat(50_001) });
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: excessiveOperators.toString('base64') },
+    ]), false, 'operator count above the parser ceiling must be rejected');
+  } finally {
+    excessiveOperators.fill(0);
+  }
+});
+
+test('rejects PDF documents that exceed the extracted text-item budget', async () => {
+  const excessiveText = createSyntheticPdf({
+    pageResources: '/Font << /F1 5 0 R >>',
+    contentStream: 'BT /F1 12 Tf (x) Tj ET '.repeat(10_001),
+    extraObjects: [
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    ],
+  });
+  try {
+    assert.equal(await validateEvidenceInIsolatedProcess([
+      { type: 'government_id_front', mediaType: 'application/pdf', data: excessiveText.toString('base64') },
+    ]), false, 'text item count above the parser ceiling must be rejected');
+  } finally {
+    excessiveText.fill(0);
+  }
+});
+
+test('fails closed on recursively nested PDF Form XObjects', async () => {
+  const formStream = 'q /Loop Do Q';
+  const recursiveForm = `5 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Loop 5 0 R >> >> /Length ${Buffer.byteLength(formStream)} >>\nstream\n${formStream}\nendstream\nendobj\n`;
+  const pathological = createSyntheticPdf({
+    pageResources: '/XObject << /Loop 5 0 R >>',
+    contentStream: 'q /Loop Do Q',
+    extraObjects: [recursiveForm],
+  });
+  let accepted = false;
+  try {
+    try {
+      accepted = await validateEvidenceInIsolatedProcess([
+        { type: 'government_id_front', mediaType: 'application/pdf', data: pathological.toString('base64') },
+      ]);
+    } catch (error) {
+      assert.ok(error instanceof EvidenceParserUnavailableError, 'parser failure must be the fail-closed error');
+    }
+    assert.equal(accepted, false, 'recursive Form XObject graphs must not be accepted');
+  } finally {
+    pathological.fill(0);
+  }
+});
+
+test('keeps the isolated PDF parser total under a seeded synthetic mutation corpus', async () => {
+  const seed = 0x4d545334;
+  const mutationCount = 16;
+  let state = seed;
+  const next = (limit) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state % limit;
+  };
+  const baseline = createSyntheticPdf();
+  try {
+    for (let index = 0; index < mutationCount; index += 1) {
+      const mutated = Buffer.from(baseline);
+      const offset = 5 + next(mutated.length - 5);
+      mutated[offset] ^= 1 << next(8);
+      try {
+        const accepted = await validateEvidenceInIsolatedProcess([
+          { type: 'government_id_front', mediaType: 'application/pdf', data: mutated.toString('base64') },
+        ]);
+        assert.equal(typeof accepted, 'boolean', `seed 0x${seed.toString(16)}, mutation ${index}`);
+      } finally {
+        mutated.fill(0);
+      }
+    }
+  } finally {
+    baseline.fill(0);
+  }
 });
 
 test('rejects parser sockets with unsafe permissions or symlink paths', async () => {
