@@ -1,4 +1,6 @@
+import { Buffer } from 'node:buffer';
 import { accessSync, constants, lstatSync, statSync } from 'node:fs';
+import { validateDurableStagingEnvironment } from '../src/staging-durability.mjs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +14,119 @@ const REQUIRED_MODULE_ENV_VARS = Object.freeze([
   'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
 ]);
 
+function validateTrustedModulePath(errors, name, value, trustedOwnerUid) {
+  if (typeof value !== 'string' || !value.trim()) {
+    errors.push(name + ' must point to a trusted provider module.');
+    return;
+  }
+  if (value.startsWith('builtin:')) return;
+  if (!isAbsolute(value)) {
+    errors.push(name + ' must use an absolute path in the first-party staging profile.');
+    return;
+  }
+  try {
+    const modulePath = resolve(value);
+    accessSync(modulePath, constants.R_OK);
+    const linkStat = lstatSync(modulePath);
+    const stat = statSync(modulePath);
+    if (linkStat.isSymbolicLink() || !stat.isFile()) errors.push(name + ' must point directly to a regular file, not a symbolic link.');
+    else if (stat.uid !== trustedOwnerUid && stat.uid !== 0) errors.push(name + ' must be owned by root or the trusted deployment account.');
+    else if ((stat.mode & 0o022) !== 0) errors.push(name + ' must not be group-writable or world-writable.');
+    let directory = dirname(modulePath);
+    while (true) {
+      const directoryStat = statSync(directory);
+      if (directoryStat.uid !== trustedOwnerUid && directoryStat.uid !== 0) {
+        errors.push(name + ' must be stored under directories owned by the trusted deployment account.');
+        break;
+      }
+      if ((directoryStat.mode & 0o022) !== 0) {
+        errors.push(name + ' must be stored under directories that are not group-writable or world-writable.');
+        break;
+      }
+      const parent = dirname(directory);
+      if (parent === directory) break;
+      directory = parent;
+    }
+  } catch {
+    errors.push(name + ' does not point to a readable provider module.');
+  }
+}
+
+function validateMetaduskStagingEnvironment(env, nodeVersion, trustedOwnerUid) {
+  const errors = [];
+  const major = Number(String(nodeVersion).split('.')[0]);
+  if (!Number.isInteger(major) || major < 24) errors.push('Node.js 24 or later is required.');
+  if (env.NODE_ENV !== 'staging') errors.push('Set NODE_ENV=staging for the first-party staging profile.');
+  if (env.IDENTITY_AUTHORITY !== 'metadusk') errors.push('IDENTITY_AUTHORITY must be metadusk.');
+  if (env.IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK !== 'true') {
+    errors.push('Set IDENTITY_SELF_HOSTED_REQUIRE_HEALTHCHECK=true so first-party dependencies must expose health checks.');
+  }
+  const port = Number(env.PORT ?? 8788);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be an integer between 1 and 65535.');
+  const networkMode = env.IDENTITY_SELF_HOSTED_NETWORK_MODE ?? 'container';
+  if (!['systemd', 'container'].includes(networkMode)) errors.push('IDENTITY_SELF_HOSTED_NETWORK_MODE must be systemd or container.');
+  const allowedHosts = networkMode === 'container' ? ['0.0.0.0', '::'] : ['127.0.0.1', '::1'];
+  if (!allowedHosts.includes(env.HOST ?? '127.0.0.1')) {
+    errors.push(networkMode === 'container'
+      ? 'Container profile HOST must bind to 0.0.0.0 or ::.'
+      : 'Systemd profile HOST must be loopback (127.0.0.1 or ::1).');
+  }
+  try {
+    const issuer = new URL(env.IDENTITY_ISSUER ?? '');
+    if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
+      errors.push('IDENTITY_ISSUER must be a canonical HTTPS URL without credentials, query or fragment.');
+    }
+  } catch {
+    errors.push('IDENTITY_ISSUER must be a valid HTTPS URL.');
+  }
+  const audiences = String(env.IDENTITY_TOKEN_AUDIENCES ?? '').split(',').map(value => value.trim()).filter(Boolean);
+  if (!audiences.length) errors.push('IDENTITY_TOKEN_AUDIENCES must contain at least one configured audience.');
+
+  if (env.IDENTITY_STAGING_DURABLE === 'true') {
+    const durable = validateDurableStagingEnvironment(env);
+    return Object.freeze({ ok: errors.length === 0 && durable.ok, errors: Object.freeze([...errors, ...durable.errors]) });
+  }
+
+  if (env.IDENTITY_STAGING_EPHEMERAL_PREVIEW === 'true') {
+    errors.push('Use the dedicated ephemeral preview entrypoint for IDENTITY_STAGING_EPHEMERAL_PREVIEW=true.');
+  }
+  if (env.IDENTITY_PERSISTENCE !== 'postgres') errors.push('First-party Metadusk staging requires IDENTITY_PERSISTENCE=postgres.');
+  if (env.IDENTITY_AUTO_MIGRATE !== 'true') errors.push('Metadusk-owned staging persistence requires explicit IDENTITY_AUTO_MIGRATE=true.');
+  if ((env.IDENTITY_DATABASE_OWNER ?? 'metadusk') !== 'metadusk') errors.push('Non-durable first-party staging requires IDENTITY_DATABASE_OWNER=metadusk.');
+  if (typeof env.DATABASE_URL !== 'string' || !env.DATABASE_URL.trim()) {
+    errors.push('DATABASE_URL is required for Metadusk-owned staging persistence.');
+  } else {
+    try {
+      const databaseUrl = new URL(env.DATABASE_URL);
+      if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) || !databaseUrl.hostname || !databaseUrl.pathname || databaseUrl.pathname === '/') {
+        errors.push('DATABASE_URL must be a PostgreSQL connection URL.');
+      }
+    } catch { errors.push('DATABASE_URL must be a valid PostgreSQL connection URL.'); }
+  }
+  const mfa = env.IDENTITY_MFA_ENCRYPTION_KEY;
+  const decodedMfa = typeof mfa === 'string' ? Buffer.from(mfa, 'base64url') : Buffer.alloc(0);
+  if (decodedMfa.length !== 32 || decodedMfa.toString('base64url') !== mfa) {
+    errors.push('IDENTITY_MFA_ENCRYPTION_KEY must be a canonical 32-byte base64url key.');
+  }
+  if (typeof env.IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE !== 'string' || !isAbsolute(env.IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE)) {
+    errors.push('IDENTITY_STAGING_SIGNING_PRIVATE_KEY_FILE must be an absolute protected file path.');
+  }
+  if (env.IDENTITY_CUSTOMER_PROVIDER_MODULE || env.IDENTITY_CUSTOMER_DATABASE_AUTH_MODULE ||
+      env.IDENTITY_CUSTOMER_METADATA_STORE_MODULE || env.IDENTITY_CUSTOMER_TENANT_ID) {
+    errors.push('Metadusk authority cannot load delegated customer identity or metadata adapters.');
+  }
+  for (const name of [
+    'IDENTITY_SIGNING_KEY_PROVIDER_MODULE',
+    'IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE',
+    'IDENTITY_EMAIL_DELIVERY_PROVIDER_MODULE',
+  ]) validateTrustedModulePath(errors, name, env[name], trustedOwnerUid);
+  return Object.freeze({ ok: errors.length === 0, errors: Object.freeze(errors) });
+}
+
 export function validateSelfHostedEnvironment(env = process.env, nodeVersion = process.versions.node, trustedOwnerUid = 0) {
+  if (env.IDENTITY_AUTHORITY === 'metadusk') {
+    return validateMetaduskStagingEnvironment(env, nodeVersion, trustedOwnerUid);
+  }
   const errors = [];
   const major = Number(String(nodeVersion).split('.')[0]);
   if (!Number.isInteger(major) || major < 24) errors.push('Node.js 24 or later is required.');

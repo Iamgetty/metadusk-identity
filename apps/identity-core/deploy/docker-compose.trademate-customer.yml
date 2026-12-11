@@ -6,8 +6,10 @@ services:
     image: metadusk-identity-trademate-customer:staging
     container_name: metadusk-dii-identity-customer
     env_file:
+      - path: /etc/metadusk-identity/identity.env
+        required: true
       - path: /etc/metadusk-identity/trademate-customer.env
-        required: false
+        required: true
     environment:
       NODE_ENV: staging
       HOST: 0.0.0.0
@@ -23,6 +25,7 @@ services:
       IDENTITY_ACCOUNT_SECURITY_RATE_LIMITER_MODULE: /app/src/trademate-postgres-rate-limiter.mjs
       IDENTITY_SIGNING_KEY_PROVIDER_MODULE: /app/src/aws-kms-signing-provider.mjs
       IDENTITY_KMS_STS_PROXY_URL: http://dii-db-egress:8443/sts/AssumeRoleWithWebIdentity
+      IDENTITY_KMS_API_PROXY_URL: http://dii-db-egress:8443/kms
       IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN: arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole
       IDENTITY_KMS_ACTIVE_KEY_ID: 955c650e-8648-4f9d-b093-8bf6596dacb1
       IDENTITY_KMS_NEXT_KEY_ID: 88359264-f3ea-4b5c-b19b-37a1032c87b7
@@ -90,6 +93,7 @@ services:
       TRADEMATE_RDS_PORT: "5432"
       IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN: arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole
       IDENTITY_AWS_WORKLOAD_ISSUER: https://dii-aws-oidc.trademate.cfd/aws-email-oidc
+      IDENTITY_KMS_ALLOWED_KEY_IDS: 955c650e-8648-4f9d-b093-8bf6596dacb1,88359264-f3ea-4b5c-b19b-37a1032c87b7
     volumes:
       - ./staging/trademate-db-egress-proxy.mjs:/proxy/trademate-db-egress-proxy.mjs:ro
     networks:

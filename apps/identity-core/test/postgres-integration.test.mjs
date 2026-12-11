@@ -56,6 +56,24 @@ test('PostgreSQL migration is repeatable and durable adapters preserve identity 
     assert.equal((await identities.setStatus(owner.id,'suspended')).status,'suspended');
     assert.equal(await sessions.get(activeAgain.token),null);
     await assert.rejects(sessions.create(owner.id),{code:'IDENTITY_NOT_ACTIVE'});
+
+    // Race session creation against suspension. The identity-row lock in both
+    // operations must serialize them: either creation is rejected, or the
+    // newly-created session is revoked by the suspension transaction.
+    assert.equal((await identities.setStatus(owner.id,'active')).status,'active');
+    const racedCreation=await Promise.allSettled([
+      sessions.create(owner.id),
+      identities.setStatus(owner.id,'suspended'),
+    ]);
+    assert.equal(racedCreation[1].status,'fulfilled');
+    assert.equal(racedCreation[1].value.status,'suspended');
+    if(racedCreation[0].status==='fulfilled'){
+      assert.equal(await sessions.get(racedCreation[0].value.token),null,
+        'a session created concurrently with suspension must not survive it');
+    }else{
+      assert.equal(racedCreation[0].reason?.code,'IDENTITY_NOT_ACTIVE',
+        'session creation must fail when suspension wins the identity lock');
+    }
     assert.equal((await identities.setStatus(owner.id,'active')).status,'active');
     const postReactivation=await sessions.create(owner.id);
     assert.equal((await sessions.get(postReactivation.token)).identityId,owner.id);
@@ -437,6 +455,28 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
       providerA.oauthState.consumePending(pendingKey, 'synthetic-owner'),
     ]);
     assert.equal(consumptions.filter(Boolean).length, 1);
+
+    const refreshTokenHash = randomBytes(32), familyId = 'refresh-family-' + randomBytes(8).toString('hex');
+    const issuedJti = 'refresh-version-issued-' + randomBytes(8).toString('hex');
+    const now = Math.floor(Date.now() / 1000);
+    await providerA.oauthState.createRefreshToken({
+      tokenHash: refreshTokenHash, familyId, identityId: 'synthetic-owner', clientId,
+      scopes: ['openid', 'offline_access'], authTime: now, expiresAt: now + 3600,
+      clientVersion: 1, jti: issuedJti, accessExpiresAt: now + 600,
+    });
+    await providerA.oauthState.recordIssuedToken(issuedJti, 'synthetic-owner', clientId, now + 600, familyId);
+    const invalidated = await providerA.oauthState.rotateRefreshToken({
+      tokenHash: refreshTokenHash, newTokenHash: randomBytes(32), expiresAt: now + 3600,
+      now, expectedClientId: clientId, expectedClientVersion: 2, requestedScopes: null,
+    });
+    assert.equal(invalidated.status, 'client_version_changed');
+    assert.equal(await providerA.oauthState.isTokenRevoked(issuedJti), true,
+      'a client-version change must revoke access tokens issued by the stale refresh-token family');
+    const replay = await providerA.oauthState.rotateRefreshToken({
+      tokenHash: refreshTokenHash, newTokenHash: randomBytes(32), expiresAt: now + 3600,
+      now, expectedClientId: clientId, expectedClientVersion: 1, requestedScopes: null,
+    });
+    assert.equal(replay.status, 'replay');
   } finally {
     if (providerA) await providerA.close().catch(() => {});
     else if (runtime) await runtime.end().catch(() => {});

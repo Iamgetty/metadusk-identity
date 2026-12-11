@@ -44,6 +44,7 @@ The default DII mode remains database-free and the explicitly named ephemeral pr
 - `IDENTITY_PERSISTENCE=postgres`
 - `IDENTITY_DATABASE_OWNER=customer`
 - `IDENTITY_CUSTOMER_DATABASE_URL=<customer-owned PostgreSQL URL>`
+- For Amazon RDS, mount the regional AWS RDS CA bundle read-only and set `IDENTITY_POSTGRES_SSL_CA_FILE` to its absolute container path. The runtime rejects symlinks, writable/non-regular files and bundles larger than 1 MiB; certificate-chain and hostname verification remain enabled.
 - `IDENTITY_AUTO_MIGRATE=false`
 - `IDENTITY_SIGNING_KEY_PROVIDER_MODULE=builtin:aws-kms`
 - `IDENTITY_KMS_TENANT_ID=<DII signing namespace owner>`
@@ -91,3 +92,33 @@ docker compose -f docker-compose.metadusk.yml -f docker-compose.durable-staging.
 ```
 
 Do not run the second command until the runtime URL uses the restricted role and the migration ledger is verified. The ephemeral preview remains a separate service and must not be pointed at this database.
+
+### First-party account-security provider boundary
+
+The first-party account-security implementation is selected through the versioned provider contract in `src/first-party-account-security-provider-contract.mjs`.
+
+- Omit `IDENTITY_FIRST_PARTY_ACCOUNT_SECURITY_PROVIDER_MODULE` or set it to `builtin:postgres` to retain the current PostgreSQL implementation.
+- A reviewed operator-owned module may be selected with `IDENTITY_FIRST_PARTY_ACCOUNT_SECURITY_PROVIDER_MODULE=/absolute/path/to/provider.mjs`. It must export `createFirstPartyAccountSecurityProvider({ pool, identityRepository, sessions, encryptionKey, emailDelivery })` (or a default factory) and implement every operation in contract version 1.0.0.
+- The loader rejects relative paths, validates the complete operation contract and freezes the dependency object. The module is trusted executable deployment code; never accept its path from a tenant or API request.
+- Provider contract declarations are not conformance evidence. Do not enable a custom provider in production until atomic single-use, TOTP replay, recovery-code consumption, session revocation, password-reset invalidation and token-revocation guarantees have independent tests and approval.
+
+This provider seam does not replace the identity repository, sessions, OAuth state, signing provider or customer-owned persistence boundary. It is an incremental decoupling step, not a claim of database-free first-party authority or production readiness.
+
+
+## Database-free delegated runtime
+
+DII can run without a DII database when identity and session authority are delegated to a customer-owned provider. This is a supported operating mode, not a first-party PostgreSQL deployment with the database removed.
+
+Configure the customer provider explicitly:
+
+- `IDENTITY_AUTHORITY=customer`
+- `IDENTITY_PERSISTENCE=memory`
+- `IDENTITY_CUSTOMER_PROVIDER_MODULE=/absolute/path/to/customer-provider.mjs`
+- `IDENTITY_CUSTOMER_TENANT_ID=<customer-tenant-id>`
+- Leave `DATABASE_URL`, `IDENTITY_DATABASE_URL`, `IDENTITY_CUSTOMER_DATABASE_URL` and `IDENTITY_CUSTOMER_METADATA_STORE_MODULE` unset when no database is wanted.
+
+The customer provider remains authoritative for credential verification, identity records, profile changes, session issuance, session validation and session revocation. DII delegates these operations and does not create a second local identity or session authority. If the provider is unavailable, the operation fails closed; DII does not fall back to a local identity/session store or a Metadusk database.
+
+When no customer metadata provider is configured, application, organisation, service-identity and federation registries use the explicitly selected in-memory development adapters. Those metadata records are process-local, are not durable across restarts or replicas, and must not be treated as production-grade OAuth client registration, organisation governance or federation state. Configure a customer-owned metadata provider for those durable capabilities. The database-free profile does not claim that volatile metadata is durable.
+
+This mode supports delegated authentication and customer-owned identity/session lifecycle without a database. It is distinct from the optional customer-PostgreSQL first-party staging profile above. A customer may choose a database-backed provider, but DII does not require or provision that database.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, createCipheriv, createHash } from 'node:crypto';
+import { randomBytes, createCipheriv, createHash, createHmac } from 'node:crypto';
 import { AuthenticationService } from '../src/authentication-service.mjs';
 import { createFirstPartyAccountSecurityService } from '../src/first-party-account-security.mjs';
 import { hashPassword } from '../src/passwords.mjs';
@@ -93,6 +93,101 @@ test('first-party MFA enrollment serializes identity state before replacing pend
   assert.equal(calls.at(-1).sql, 'RELEASE');
 });
 
+function decodeBase32ForTotpTest(value) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let buffer = 0;
+  const output = [];
+  for (const character of value) {
+    buffer = (buffer << 5) | alphabet.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      output.push((buffer >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(output);
+}
+
+function totpForEnrollmentTest(secret, timestamp) {
+  const counter = Math.floor(timestamp / 30_000);
+  const input = Buffer.alloc(8);
+  input.writeBigUInt64BE(BigInt(counter));
+  const digest = createHmac('sha1', decodeBase32ForTotpTest(secret)).update(input).digest();
+  const offset = digest[digest.length - 1] & 15;
+  const value = ((digest[offset] & 127) << 24) |
+    ((digest[offset + 1] & 255) << 16) |
+    ((digest[offset + 2] & 255) << 8) |
+    (digest[offset + 3] & 255);
+  return { code: String(value % 1_000_000).padStart(6, '0'), counter };
+}
+
+test('MFA enrollment records its confirming TOTP counter to prevent immediate replay', async () => {
+  const encryptionKey = randomBytes(32);
+  const timestamp = Date.now();
+  let enrollmentRow = null;
+  let credentialInsert = null;
+  const client = {
+    async query(sql, values = []) {
+      if (sql.includes('SELECT id,email_normalized FROM identities')) {
+        return { rows: [{ id: 'mdi_test_identity', email_normalized: 'person@example.com' }], rowCount: 1 };
+      }
+      if (sql.includes('SELECT id FROM identities')) {
+        return { rows: [{ id: 'mdi_test_identity' }], rowCount: 1 };
+      }
+      if (sql.includes('SELECT * FROM identity_mfa_enrollments')) {
+        return { rows: enrollmentRow ? [enrollmentRow] : [], rowCount: enrollmentRow ? 1 : 0 };
+      }
+      if (sql.includes('SELECT 1 FROM identity_mfa_credentials')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('INSERT INTO identity_mfa_enrollments')) {
+        enrollmentRow = {
+          challenge_id: values[0],
+          identity_id: values[1],
+          secret_ciphertext: values[2],
+          secret_nonce: values[3],
+          secret_tag: values[4],
+          expires_at: values[5],
+        };
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO identity_mfa_credentials')) {
+        credentialInsert = { sql, values };
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey,
+    now: () => timestamp,
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+
+  const enrollment = await service.beginMfaEnrollment('mdi_test_identity', 'totp');
+  const secret = new URL(enrollment.provisioningUri).searchParams.get('secret');
+  const { code, counter } = totpForEnrollmentTest(secret, timestamp);
+  const result = await service.confirmMfaEnrollment(
+    'mdi_test_identity',
+    enrollment.challengeId,
+    code,
+  );
+
+  assert.equal(result.enabled, true);
+  assert.ok(credentialInsert);
+  assert.match(credentialInsert.sql, /last_used_counter/);
+  assert.equal(credentialInsert.values[4], counter);
+});
+
 test('email verification cannot activate a suspended identity', async () => {
   const calls = [];
   const client = {
@@ -120,12 +215,46 @@ test('email verification cannot activate a suspended identity', async () => {
 });
 
 
+test('password reset rejects reusing the existing password before changing credentials', async () => {
+  const previousPassword = 'a sufficiently long previous password';
+  const previousPasswordHash = await hashPassword(previousPassword);
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes('SELECT t.identity_id')) {
+        return { rows: [{ identity_id: 'mdi_test_identity', password_hash: previousPasswordHash }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  const service = createFirstPartyAccountSecurityService({
+    pool: { connect: async () => client, query: async () => ({ rows: [] }) },
+    identityRepository: {},
+    sessions: {},
+    encryptionKey: randomBytes(32),
+    emailDelivery: {
+      async sendPasswordReset() {},
+      async sendEmailVerification() {},
+      async healthCheck() { return true; },
+    },
+  });
+
+  await assert.rejects(
+    service.completePasswordReset('r'.repeat(43), previousPassword),
+    error => error.code === 'PASSWORD_REUSE' && error.status === 409,
+  );
+  assert.equal(calls.some(sql => sql.startsWith('UPDATE identities')), false);
+  assert.equal(calls.at(-1), 'ROLLBACK');
+});
+
 test('password reset revokes refresh-token families as well as sessions and access tokens', async () => {
   const calls = [];
   const client = {
     async query(sql, values) {
       calls.push({ sql, values });
-      if (sql.includes('SELECT t.identity_id')) return { rows: [{ identity_id: 'mdi_test_identity' }], rowCount: 1 };
+      if (sql.includes('SELECT t.identity_id')) return { rows: [{ identity_id: 'mdi_test_identity', password_hash: await hashPassword('an older distinct password') }], rowCount: 1 };
       if (sql.startsWith('UPDATE identities')) return { rows: [{ id: 'mdi_test_identity' }], rowCount: 1 };
       return { rows: [], rowCount: 1 };
     },

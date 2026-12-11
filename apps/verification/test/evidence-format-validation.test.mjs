@@ -46,6 +46,25 @@ test('accepts complete bounded JPEG and rejects truncated or appended data', () 
   jpeg.fill(0);
 });
 
+test('accepts progressive multi-scan JPEG and rejects a malformed later scan marker', () => {
+  const rendered = spawnSync('convert', [
+    '-size', '16x16', 'gradient:white-black', '-interlace', 'Plane', '-quality', '80', 'jpeg:-',
+  ], { encoding: null, maxBuffer: 1024 * 1024 });
+  assert.equal(rendered.status, 0, 'ImageMagick progressive JPEG fixture renderer must succeed');
+  const progressive = rendered.stdout;
+  const scanMarkers = [];
+  for (let offset = 0; offset + 1 < progressive.length; offset += 1) {
+    if (progressive[offset] === 0xff && progressive[offset + 1] === 0xda) scanMarkers.push(offset);
+  }
+  assert.ok(scanMarkers.length > 1, 'fixture must contain multiple JPEG scans');
+  assert.equal(hasValidImageContainer(progressive, 'image/jpeg'), true);
+  const malformed = Buffer.from(progressive);
+  malformed.writeUInt16BE(1, scanMarkers[1] + 2);
+  assert.equal(hasValidImageContainer(malformed, 'image/jpeg'), false);
+  progressive.fill(0);
+  malformed.fill(0);
+});
+
 test('does not accept image bytes under a different media type', () => {
   const png = createSyntheticMrzPng();
   assert.equal(hasValidImageContainer(png, 'image/jpeg'), false);
@@ -136,7 +155,7 @@ function createPngWithChunks(chunks, colorType = 2) {
     PLTE: pngChunk('PLTE', palette),
     IDAT: pngChunk('IDAT', pixels),
     IEND: pngChunk('IEND', Buffer.alloc(0)),
-    tEXt: pngChunk('tEXt', Buffer.from('note\\0fixture')),
+    tEXt: pngChunk('tEXt', Buffer.from('note\0fixture')),
   };
   const png = Buffer.concat([signature, ...chunks.map((name) => standard[name])]);
   header.fill(0);
@@ -161,6 +180,15 @@ test('rejects duplicate headers and palettes, split IDAT and illegal palette use
   }
 });
 
+test('accepts legal PNG ancillary chunks on either side of the IDAT sequence', () => {
+  const beforeImageData = createPngWithChunks(['IHDR', 'tEXt', 'IDAT', 'IEND']);
+  const afterImageData = createPngWithChunks(['IHDR', 'IDAT', 'tEXt', 'IEND']);
+  assert.equal(hasValidImageContainer(beforeImageData, 'image/png'), true);
+  assert.equal(hasValidImageContainer(afterImageData, 'image/png'), true);
+  beforeImageData.fill(0);
+  afterImageData.fill(0);
+});
+
 test('reconstructs PNG scanlines using all five filter algorithms', () => {
   const png = createFilteredPng([0, 1, 2, 3, 4]);
   assert.equal(hasValidImageContainer(png, 'image/png'), true);
@@ -173,15 +201,21 @@ test('rejects PNG scanlines with an out-of-range filter byte', () => {
   png.fill(0);
 });
 
-function createIndexedPng(pixelIndex) {
+function createIndexedPng(pixelIndex, bitDepth = 1, paletteEntries = 1) {
+  const width = 9;
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(width, 0);
   header.writeUInt32BE(1, 4);
-  header[8] = 1;
+  header[8] = bitDepth;
   header[9] = 3;
-  const palette = Buffer.from([0, 0, 0]);
-  const raw = Buffer.from([0, (pixelIndex & 1) << 7]);
+  const palette = Buffer.alloc(paletteEntries * 3);
+  const rowBytes = Math.ceil(width * bitDepth / 8);
+  const raw = Buffer.alloc(rowBytes + 1);
+  const bitOffset = (width - 1) * bitDepth;
+  const byteOffset = 1 + (bitOffset >> 3);
+  const shift = 8 - bitDepth - (bitOffset & 7);
+  raw[byteOffset] = (pixelIndex & ((1 << bitDepth) - 1)) << shift;
   const compressed = deflateSync(raw);
   const png = Buffer.concat([
     signature,
@@ -197,13 +231,27 @@ function createIndexedPng(pixelIndex) {
   return png;
 }
 
-test('rejects indexed PNG pixels that reference palette entries outside PLTE', () => {
-  const valid = createIndexedPng(0);
-  const invalid = createIndexedPng(1);
-  assert.equal(hasValidImageContainer(valid, 'image/png'), true);
-  assert.equal(hasValidImageContainer(invalid, 'image/png'), false);
-  valid.fill(0);
-  invalid.fill(0);
+test('rejects indexed PNG pixels outside PLTE for every supported packed bit depth', () => {
+  for (const bitDepth of [1, 2, 4, 8]) {
+    const valid = createIndexedPng(0, bitDepth);
+    const invalid = createIndexedPng(1, bitDepth);
+    assert.equal(hasValidImageContainer(valid, 'image/png'), true, `valid ${bitDepth}-bit palette index`);
+    assert.equal(hasValidImageContainer(invalid, 'image/png'), false, `out-of-range ${bitDepth}-bit palette index`);
+    valid.fill(0);
+    invalid.fill(0);
+  }
+});
+
+test('enforces the indexed PNG palette-size limit for each packed bit depth', () => {
+  for (const bitDepth of [1, 2, 4, 8]) {
+    const maximum = 2 ** bitDepth;
+    const valid = createIndexedPng(0, bitDepth, maximum);
+    const oversized = createIndexedPng(0, bitDepth, maximum + 1);
+    assert.equal(hasValidImageContainer(valid, 'image/png'), true, `maximum ${maximum}-entry palette at ${bitDepth} bits`);
+    assert.equal(hasValidImageContainer(oversized, 'image/png'), false, `oversized palette at ${bitDepth} bits`);
+    valid.fill(0);
+    oversized.fill(0);
+  }
 });
 
 test('image container parsers remain total under deterministic malformed-input mutations', () => {

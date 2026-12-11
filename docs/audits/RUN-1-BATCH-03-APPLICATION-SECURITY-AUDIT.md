@@ -273,3 +273,41 @@ The HTTP/account-security regression suite now also verifies hashed email/token 
 **Exact source head:** `5d6761152c44ba300fcc0370bc86c3e2d407ea22`. Push workflow run #1025 (`46681716388`) completed successfully with all seven jobs passing: Identity Core tests (including PostgreSQL integration), service typecheck/tests, SDK, CLI, self-hosted container/Compose validation, secret/dependency/SBOM checks, and the production-release gate. The PR-triggered workflow for the same SHA was still running its aggregate release gate when this report was prepared. Earlier intermediate CI failures were caused by incomplete synthetic fixtures and test expectations while the conformance runner was being added; those were corrected, and the latest exact source head passes the complete push workflow. No local test execution is claimed.
 
 PR #44 remains draft and unmerged. Independent review remains outstanding. The account-security runner tests only synthetic fixtures; no customer-owned provider has been activated or qualified. WebAuthn cryptographic-origin/RP-ID/signature/counter checks and recovery-code issuance/consumption remain provider-specific qualification requirements. Production remains NOT APPROVED.
+
+
+## Finding B03-011 — Encoded delegated identity subjects bypassed control-character validation
+
+**Severity:** Low (input-validation consistency and downstream handling)
+
+### Evidence
+
+`customerIdentityId()` rejects NUL, C0 control characters and DEL when creating a delegated identity identifier. The inverse `decodeCustomerIdentityId()` previously checked canonical base64url encoding, tenant binding and subject length, but did not repeat that character restriction. The account-security adapter contained a separate decoder with the same gap. A caller able to submit a crafted `mdi_ext_` identifier could therefore pass a subject containing control characters to customer-provider lookup or account-security methods. This is not evidence of a cross-tenant authorization bypass; it is an inconsistent validation boundary that could produce unsafe downstream handling.
+
+### Remediation in PR #172
+
+- Both delegated identity decoders now reject NUL, C0 controls and DEL.
+- Regression tests verify malformed encoded subjects are rejected before provider methods are called.
+- Exact branch head at initial PR creation: `a49f75edaa9bc30374212d500a36fa39557479df`; documentation updates and their exact-head CI are pending.
+
+### Verification limits
+
+No local test execution is claimed. No live customer provider, database, infrastructure, secret or production environment was accessed. Batch 03 remains in progress; this finding does not complete the remaining session, tenant-isolation, HTTP hardening, federation and provider qualification scope.
+
+
+## 2026-12-08 — B03-011 merged and B03-012 identified
+
+### B03-011 disposition
+PR #172, `security(dii): reject control characters in delegated identity subjects`, merged to `main` at `183d3e0a2f315a821e87051f7504f7514e8e2ea7`. The exact PR head completed its three required GitHub Actions workflows successfully and had an approval before merge. Both delegated identity decoders now reject NUL, C0 controls and DEL before invoking customer provider methods. This supersedes the earlier text in this audit describing the finding as awaiting CI/merge.
+
+### Finding B03-012 — OIDC ID-token audience/authorized-party claim validation was incomplete
+
+**Severity:** Low (OIDC protocol validation consistency; requires a signed token from the configured identity provider)
+
+The built-in OIDC authorization-code provider previously checked that the configured client ID appeared in `aud`, and checked `azp` only when there were multiple audiences. It did not require every audience value to be a non-empty string, reject duplicate audience values, or reject an incorrect `azp` when a single audience was present. This accepted malformed or contradictory audience metadata from a signed ID token rather than enforcing the OIDC audience/authorized-party contract.
+
+**Candidate remediation in PR (pending):**
+- Require `aud` to be a non-empty string or a non-empty array of unique non-empty strings.
+- If `azp` is present, require it to equal the configured client ID; continue requiring it for multiple audiences.
+- Add synthetic RSA/JWKS regression tests for a valid single audience, non-string array members, incorrect single-audience `azp`, and missing multi-audience `azp`.
+
+No provider credentials, customer accounts, databases, infrastructure, production routes or deployment were used. The tests are synthetic and do not qualify a real customer identity provider. Exact-head CI and review are pending.

@@ -87,6 +87,16 @@ test('customer database authentication validates its versioned contract', () => 
   assert.throws(() => validateCustomerDatabaseAuthenticationProvider({ ...provider, sessionTtlSeconds: 10 }), /sessionTtlSeconds/);
 });
 
+test('customer database authentication adapts frozen provider objects without mutating them', () => {
+  const { provider } = fixture();
+  const frozenProvider = Object.freeze(provider);
+  const originalRevokeSession = Object.getOwnPropertyDescriptor(frozenProvider, 'revokeSession').value;
+  const services = createCustomerDatabaseAuthenticationServices({ provider: frozenProvider, tenantId: 'tenant-a' });
+
+  assert.equal(typeof services.authenticationService.login, 'function');
+  assert.equal(Object.getOwnPropertyDescriptor(frozenProvider, 'revokeSession').value, originalRevokeSession);
+});
+
 test('Identity verifies TradeMate-compatible scrypt hashes and stores only a token digest in customer storage', async () => {
   const { provider, password, sessions } = fixture();
   const services = createCustomerDatabaseAuthenticationServices({ provider, tenantId: 'tenant-a' });

@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+import net from 'node:net';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTradeMateDbEgressProxy } from '../deploy/staging/trademate-db-egress-proxy.mjs';
+import { createTradeMateDbEgressProxy, TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS } from '../deploy/staging/trademate-db-egress-proxy.mjs';
 
 const roleArn = 'arn:aws:iam::661406600284:role/MetaduskDIITradeMateKmsSignerRole';
 const issuer = 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc';
@@ -27,6 +29,7 @@ async function withProxy(t, fetchImpl, run) {
       DII_EGRESS_BIND_HOST: '127.0.0.1',
       IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN: roleArn,
       IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
+      IDENTITY_KMS_ALLOWED_KEY_IDS: 'synthetic-key-a,synthetic-key-b',
     },
     fetchImpl,
   });
@@ -114,3 +117,104 @@ test('DII egress proxy exposes a minimal liveness endpoint and rejects invalid r
     },
   }), /database destination is invalid/);
 });
+
+test('DII egress proxy forwards only signed, allowlisted KMS operations to the regional endpoint', async t => {
+  let call;
+  await withProxy(t, async (url, options) => {
+    call = { url: String(url), options };
+    return Response.json({ KeyMetadata: { KeyState: 'Enabled' } });
+  }, async base => {
+    const raw = JSON.stringify({ KeyId: 'synthetic-key-a' });
+    const payloadHash = createHash('sha256').update(raw).digest('hex');
+    const response = await fetch(base + '/kms', {
+      method: 'POST',
+      headers: {
+        authorization: 'AWS4-HMAC-SHA256 Credential=ASIA1234567890ABCDEF/20261208/eu-north-1/kms/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-target, Signature=' + 'a'.repeat(64),
+        'content-type': 'application/x-amz-json-1.1',
+        'x-amz-date': '20261208T120000Z',
+        'x-amz-target': 'TrentService.DescribeKey',
+        'x-amz-content-sha256': payloadHash,
+        'x-amz-security-token': 'synthetic-session-token',
+      },
+      body: raw,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { KeyMetadata: { KeyState: 'Enabled' } });
+    assert.equal(call.url, 'https://kms.eu-north-1.amazonaws.com/');
+    assert.equal(call.options.headers.authorization.startsWith('AWS4-HMAC-SHA256 Credential=ASIA'), true);
+    assert.equal(call.options.headers['x-amz-target'], 'TrentService.DescribeKey');
+    assert.equal(Buffer.from(call.options.body).toString(), raw);
+  });
+});
+
+test('DII egress proxy rejects unapproved KMS operations, keys and altered request bodies', async t => {
+  let calls = 0;
+  await withProxy(t, async () => { calls += 1; return Response.json({ ok: true }); }, async base => {
+    const send = async ({ operation = 'DescribeKey', keyId = 'synthetic-key-a', hashBody = true } = {}) => {
+      const raw = JSON.stringify({ KeyId: keyId });
+      const payloadHash = hashBody ? createHash('sha256').update(raw).digest('hex') : '0'.repeat(64);
+      return fetch(base + '/kms', {
+        method: 'POST',
+        headers: {
+          authorization: 'AWS4-HMAC-SHA256 Credential=ASIA1234567890ABCDEF/20261208/eu-north-1/kms/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-target, Signature=' + 'a'.repeat(64),
+          'content-type': 'application/x-amz-json-1.1',
+          'x-amz-date': '20261208T120000Z',
+          'x-amz-target': 'TrentService.' + operation,
+          'x-amz-content-sha256': payloadHash,
+          'x-amz-security-token': 'synthetic-session-token',
+        },
+        body: raw,
+      });
+    };
+    assert.equal((await send({ operation: 'CreateKey' })).status, 415);
+    assert.equal((await send({ keyId: 'not-allowlisted' })).status, 403);
+    assert.equal((await send({ hashBody: false })).status, 403);
+    assert.equal(calls, 0);
+  });
+});
+
+test('TradeMate DB egress idle timeout allows pg pools to retire idle connections first', async () => {
+  assert.equal(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS, 120000);
+  const upstreamSockets = [];
+  const proxy = createTradeMateDbEgressProxy({
+    env: {
+      AWS_REGION: 'eu-north-1',
+      TRADEMATE_RDS_HOST: 'trademate-db.cnoaequa8k6z.eu-north-1.rds.amazonaws.com',
+      TRADEMATE_RDS_PORT: '5432',
+      TRADEMATE_RDS_PROXY_PORT: '0',
+      IDENTITY_KMS_STS_PROXY_PORT: '0',
+      DII_EGRESS_BIND_HOST: '127.0.0.1',
+      IDENTITY_KMS_WEB_IDENTITY_ROLE_ARN: roleArn,
+      IDENTITY_AWS_WORKLOAD_ISSUER: issuer,
+      IDENTITY_KMS_ALLOWED_KEY_IDS: 'synthetic-key-a,synthetic-key-b',
+    },
+    connectImpl: () => {
+      const socket = new net.Socket();
+      upstreamSockets.push(socket);
+      return socket;
+    },
+  });
+  let client;
+  await proxy.listen();
+  try {
+    client = net.createConnection({ host: '127.0.0.1', port: proxy.databaseServer.address().port });
+    await new Promise((resolve, reject) => {
+      client.once('connect', resolve);
+      client.once('error', reject);
+    });
+    assert.equal(upstreamSockets.length, 1);
+    assert.equal(upstreamSockets[0].timeout, TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
+  } finally {
+    if (client) {
+      const closed = new Promise(resolve => client.once('close', resolve));
+      client.destroy();
+      await closed;
+    }
+    for (const socket of upstreamSockets) socket.destroy();
+    await Promise.race([
+      proxy.close(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Proxy cleanup timed out.')), 2000)),
+    ]);
+  }
+});
+

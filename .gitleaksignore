@@ -20,3 +20,10 @@ dedb4afcd5fca69cfb2e51569dd371d5d66ac2f3:apps/identity-core/test/managed-provide
 
 # Exact reviewed documentation false positive: prose describing webhook-secret test cases; no credential value is present.
 b9a569a826e1e120b6638008e5cf354f84284cd0:docs/providers/PERSONA-SANDBOX-ADAPTER-INTEGRATION-CONTRACT.md:generic-api-key:318
+60bc0bf4772b2f5ad60ad89cdd6120ec1ebd78bd:docs/providers/PERSONA-SANDBOX-ADAPTER-INTEGRATION-CONTRACT.md:generic-api-key:323
+
+# Exact reviewed false positive: public-only P-384 verification JWK (x/y coordinates only; no private d parameter).
+8d5c922701f045a185dfd6cbab1140246c661dad:apps/identity-core/deploy/bootstrap-trademate-customer-env.sh:generic-api-key:13
+
+# Exact reviewed false positive: public JWT audience identifier; it is only compared with the aud claim and is not signing or bearer secret material.
+e9d324ad63ccddadc7cfd5a4f677a6393d529044:apps/identity-core/deploy/bootstrap-trademate-customer-env.sh:generic-api-key:13
