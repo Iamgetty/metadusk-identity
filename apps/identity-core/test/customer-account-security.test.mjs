@@ -200,3 +200,13 @@ test('customer current-MFA verification fails closed on malformed provider respo
  }});
  await assert.rejects(s.verifyCurrentMfa(identity,'123456','totp'),{code:'INVALID_MFA_RESPONSE'});
 });
+
+
+test('account-security identity decoder rejects encoded control characters before provider calls', async () => {
+ let called=false;
+ const s=createCustomerAccountSecurityServices({provider:{async requestEmailVerification(){called=true}},tenantId:'tenant-a'});
+ const tenant=Buffer.from('tenant-a').toString('base64url');
+ const subject=Buffer.from('customer\u0000user').toString('base64url');
+ await assert.rejects(s.requestEmailVerification(`mdi_ext_${tenant}.${subject}`),{code:'INVALID_CUSTOMER_IDENTITY'});
+ assert.equal(called,false);
+});

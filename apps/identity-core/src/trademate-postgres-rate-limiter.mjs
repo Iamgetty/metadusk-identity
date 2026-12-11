@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createTradeMatePostgresTlsOptions } from './trademate-postgres-tls.mjs';
 import { Pool } from 'pg';
 
 const ACTIONS = new Set([
@@ -54,13 +55,19 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   }
   const pool = new PoolClass({
     connectionString,
-    ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) },
+    ssl: createTradeMatePostgresTlsOptions({ ca, servername: sslServername }),
     max: 4,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
     allowExitOnIdle: true,
     application_name: 'metadusk-identity-rate-limiter',
     onConnect: async client => { await client.query('SET ROLE trademate_identity'); },
+  });
+  // pg.Pool emits "error" for idle clients that lose their socket. Handle it
+  // so a transient disconnect does not crash the identity process.
+  pool.on?.('error', error => {
+    const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'UNKNOWN';
+    process.stderr.write(JSON.stringify({ event: 'trademate_identity_rate_limiter_pool_error', code }) + '\n');
   });
 
   const limiter = async ({ action, subject, requestContext } = {}) => {

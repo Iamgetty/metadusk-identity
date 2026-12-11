@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createTradeMatePostgresTlsOptions } from './trademate-postgres-tls.mjs';
 import { Pool } from 'pg';
 import { ALL_PERMISSIONS } from './permissions.mjs';
 import {
@@ -52,7 +53,7 @@ export async function createCustomerMetadataStore({ tenantId, env = process.env,
   const ca = await readFile(caPath, 'utf8');
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) throw new Error('TradeMate Identity database CA certificate is invalid.');
   const pool = new PoolClass({
-    connectionString, ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) }, max: 4,
+    connectionString, ssl: createTradeMatePostgresTlsOptions({ ca, servername: sslServername }), max: 4,
     connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, allowExitOnIdle: true,
     application_name: 'metadusk-identity-customer-metadata',
     onConnect: async client => { await client.query('SET ROLE trademate_identity'); },

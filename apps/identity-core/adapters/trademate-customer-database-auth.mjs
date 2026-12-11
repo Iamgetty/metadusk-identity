@@ -1,5 +1,6 @@
 import { createDecipheriv, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createTradeMatePostgresTlsOptions } from '../src/trademate-postgres-tls.mjs';
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const HEX_64 = /^[0-9a-f]{64}$/i;
@@ -114,12 +115,18 @@ export async function createCustomerDatabaseAuthenticationProvider({ tenantId, e
   const Pool = PoolClass ?? (await import('pg')).Pool;
   const pool = new Pool({
     connectionString,
-    ssl: { rejectUnauthorized: true, ca, ...(sslServername ? { servername: sslServername } : {}) },
+    ssl: createTradeMatePostgresTlsOptions({ ca, servername: sslServername }),
     max: 5,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
     application_name: 'metadusk-identity-customer-adapter',
     options: '-c role=trademate_identity',
+  });
+  // pg.Pool emits "error" for idle clients that lose their socket. Without a
+  // listener Node treats that event as unhandled and terminates the service.
+  pool.on?.('error', error => {
+    const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(error.code) ? error.code : 'UNKNOWN';
+    process.stderr.write(JSON.stringify({ event: 'trademate_customer_identity_pool_error', code }) + '\n');
   });
 
   const provider = {

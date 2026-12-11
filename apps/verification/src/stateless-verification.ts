@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateVerificationRequest, VerificationResult } from './contracts.js';
 import { CoverageUnavailableError, resolveCountryCoverage, type ApprovedProviderAdapter, type CountryCoverageRegistry } from './country-coverage.js';
-import { AsyncCallbackUnavailableError, executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
-import type { ProviderAdapter, ProviderAsyncSubmissionContext } from './provider-adapter.js';
+import { AsyncCallbackUnavailableError, AsyncVerificationStateUnavailableError, ProviderExecutionError, executeAsyncProviderSubmission, executeProviderCheck } from './provider-execution.js';
+import type { ProviderAdapter, ProviderAsyncCallbackContext, ProviderAsyncSubmissionContext } from './provider-adapter.js';
 import { validateCreateVerificationRequest, VerificationRequestValidationError } from './request-validation.js';
 import { aggregateNativeOutcome, executeNativeVerificationPipeline, type NativeVerificationStage } from './native-verification-pipeline.js';
 import { assertEngineQualificationScope, assertProductionEngineQualifications, type EngineQualificationRecord } from './engine-qualification.js';
 import { clearSensitiveMemory } from './sensitive-memory.js';
+import { createPersonaAttemptAccountReferenceId, createPersonaVerificationId } from './persona-verification-id.js';
 
 export interface StatelessVerificationOptions {
   /** Must come from a separately validated, trusted authorization context. */
@@ -18,8 +19,10 @@ export interface StatelessVerificationOptions {
   /** Optional local engines; face_match requests use these when all four stages are installed. */
   nativeVerificationStages?: readonly NativeVerificationStage[];
   nativeEngineQualifications?: readonly EngineQualificationRecord[];
-  /** Present only when MTS callback ingress, tenant registrations and callback key are configured. */
-  asyncCallback?: Omit<ProviderAsyncSubmissionContext['callback'], 'correlationId'>;
+  /** Encryption material for opaque asynchronous verification IDs; independent of callback delivery. */
+  asyncVerificationIdEncryption?: { stateEncryptionKey: Uint8Array; expiresAt: number };
+  /** Present only for providers that deliver results through callback ingress. */
+  asyncCallback?: { stateEncryptionKey: Uint8Array; expiresAt: number } & ProviderAsyncCallbackContext;
   now?: () => Date;
   signal?: AbortSignal;
 }
@@ -139,11 +142,53 @@ export async function executeStatelessVerification(
     };
 
     if (adapter.submitAsync) {
+      if (adapter.pollAsync) {
+        if (!options.asyncVerificationIdEncryption) throw new AsyncVerificationStateUnavailableError();
+        const inquiryReferenceId = createPersonaAttemptAccountReferenceId(
+          tenantId, request.subject.reference, request.correlationId ?? verificationId,
+        );
+        const providerRunId = await executeAsyncProviderSubmission(adapter, request, {
+          ...providerContext,
+          correlationId: request.correlationId ?? verificationId,
+          stateEncryptionKey: options.asyncVerificationIdEncryption.stateEncryptionKey,
+          expiresAt: options.asyncVerificationIdEncryption.expiresAt,
+        }, undefined, options.signal);
+        if (typeof providerRunId !== 'string' || !/^wfr_[A-Za-z0-9]+$/.test(providerRunId)) {
+          throw new ProviderExecutionError();
+        }
+        const opaqueVerificationId = createPersonaVerificationId(
+          options.asyncVerificationIdEncryption.stateEncryptionKey,
+          {
+            tenantId,
+            adapterKey: adapter.key,
+            workflowRunId: providerRunId,
+            inquiryReferenceId,
+            expiresAt: options.asyncVerificationIdEncryption.expiresAt,
+          },
+          createdAt.getTime(),
+        );
+        return {
+          id: opaqueVerificationId,
+          status: 'accepted',
+          countryCode: request.countryCode,
+          policyVersion: providerContext.policyVersion,
+          createdAt: createdAt.toISOString(),
+          updatedAt: createdAt.toISOString(),
+          checks: [],
+        };
+      }
       if (!request.correlationId) throw new VerificationRequestValidationError();
       if (!options.asyncCallback) throw new AsyncCallbackUnavailableError();
       await executeAsyncProviderSubmission(adapter, request, {
         ...providerContext,
-        callback: { ...options.asyncCallback, correlationId: request.correlationId },
+        correlationId: request.correlationId,
+        stateEncryptionKey: options.asyncCallback.stateEncryptionKey,
+        expiresAt: options.asyncCallback.expiresAt,
+        callback: {
+          mtsCallbackBaseUrl: options.asyncCallback.mtsCallbackBaseUrl,
+          allowedMtsCallbackHosts: options.asyncCallback.allowedMtsCallbackHosts,
+          tenantCallbackRegistry: options.asyncCallback.tenantCallbackRegistry,
+        },
       }, undefined, options.signal);
       return {
         id: verificationId,

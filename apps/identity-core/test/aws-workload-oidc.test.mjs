@@ -303,3 +303,73 @@ test('AWS workload OIDC uses only the fixed internal egress proxy when configure
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('AWS workload OIDC publishes previous public keys during signing-key rollover', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-overlap-'));
+  chmodSync(directory, 0o700);
+  try {
+    const currentPair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const previousPair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const keyPath = join(directory, 'signing-key.pem');
+    writeFileSync(keyPath, currentPair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const previousJwk = {
+      ...previousPair.publicKey.export({ format: 'jwk' }),
+      kid: 'aws-email-previous-key',
+      alg: 'ES384',
+      use: 'sig',
+    };
+    const service = createAwsWorkloadOidc({
+      env: {
+        IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+        IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+        IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+        IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+        IDENTITY_AWS_WORKLOAD_PREVIOUS_PUBLIC_KEYS_JSON: JSON.stringify([previousJwk]),
+      },
+    });
+    const keys = service.jwks().keys;
+    assert.equal(keys.length, 2);
+    assert.notEqual(keys[0].kid, keys[1].kid);
+    assert.equal(keys[1].kid, previousJwk.kid);
+    assert.equal(keys[1].x, previousJwk.x);
+    assert.equal(keys[1].y, previousJwk.y);
+    assert.equal('d' in keys[1], false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('AWS workload OIDC rejects private, duplicate, and malformed previous signing keys', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dii-aws-oidc-overlap-invalid-'));
+  chmodSync(directory, 0o700);
+  try {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+    const keyPath = join(directory, 'signing-key.pem');
+    writeFileSync(keyPath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o400 });
+    const base = {
+      IDENTITY_AWS_WORKLOAD_ISSUER: 'https://dii-aws-oidc.trademate.cfd/aws-email-oidc',
+      IDENTITY_AWS_WORKLOAD_SIGNING_PRIVATE_KEY_FILE: keyPath,
+      IDENTITY_AWS_WORKLOAD_ACCESS_AUD: 'a'.repeat(64),
+      IDENTITY_AWS_WORKLOAD_TOKEN_ENDPOINT: 'https://dii-aws-oidc-token.trademate.cfd/aws-email-oidc/token',
+    };
+    const publicJwk = {
+      ...pair.publicKey.export({ format: 'jwk' }),
+      kid: 'aws-email-duplicate-key',
+      alg: 'ES384',
+      use: 'sig',
+    };
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_PREVIOUS_PUBLIC_KEYS_JSON: '{invalid' },
+    }), /Previous AWS workload public keys are invalid/);
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_PREVIOUS_PUBLIC_KEYS_JSON: JSON.stringify([{ ...publicJwk, d: 'private' }]) },
+    }), /unique public ES384 JWKs/);
+    const service = createAwsWorkloadOidc({ env: base });
+    const activeKid = service.jwks().keys[0].kid;
+    assert.throws(() => createAwsWorkloadOidc({
+      env: { ...base, IDENTITY_AWS_WORKLOAD_PREVIOUS_PUBLIC_KEYS_JSON: JSON.stringify([{ ...publicJwk, kid: activeKid }]) },
+    }), /unique public ES384 JWKs/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -71,6 +71,30 @@ export interface TransactionVerificationContext {
   transactionHash?: string;
 }
 
+export interface IdentityProfileAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  region?: string;
+  postalCode?: string;
+  countryCode: string;
+}
+
+export interface IdentityProfileIdentifier {
+  type: string;
+  value: string;
+  issuingCountry: string;
+}
+
+export interface IdentityProfile {
+  givenName: string;
+  middleName?: string;
+  familyName: string;
+  dateOfBirth: string;
+  address?: IdentityProfileAddress;
+  identifiers?: readonly IdentityProfileIdentifier[];
+}
+
 export interface CreateVerificationRequest {
   kind: VerificationKind;
   /** Customer-generated opaque reference used only for asynchronous callback correlation. */
@@ -78,6 +102,8 @@ export interface CreateVerificationRequest {
   countryCode: string;
   subject: { reference: string; type: 'individual' | 'business' | 'transaction' };
   consent: { captured: boolean; capturedAt: string; noticeVersion: string };
+  /** Optional request-scoped profile for approved individual identity checks. Never persisted or returned. */
+  identityProfile?: IdentityProfile;
   /** Empty for reference-based checks, including customer-resolved government ID number checks; age, address, phone and email checks are also evidence-free. */
   evidence: readonly VerificationEvidence[];
   transaction?: TransactionVerificationContext;

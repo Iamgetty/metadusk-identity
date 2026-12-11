@@ -1,13 +1,16 @@
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 import { URLSearchParams } from 'node:url';
+
+export const TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS = 120_000;
 
 const required = (value, name) => {
   if (typeof value !== 'string' || !value.trim()) throw new TypeError(name + ' is required.');
   return value.trim();
 };
 
-export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = globalThis.fetch, connectImpl = net.createConnection } = {}) {
   const region = required(env.AWS_REGION, 'AWS_REGION');
   const rdsHost = required(env.TRADEMATE_RDS_HOST, 'TRADEMATE_RDS_HOST');
   const rdsPort = Number(env.TRADEMATE_RDS_PORT || '5432');
@@ -18,6 +21,12 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
   const bindHost = env.DII_EGRESS_BIND_HOST || '0.0.0.0';
   const MAX_STS_BODY = 16 * 1024;
   const MAX_STS_RESPONSE = 64 * 1024;
+  const MAX_KMS_BODY = 16 * 1024;
+  const MAX_KMS_RESPONSE = 64 * 1024;
+  const allowedKmsKeyIds = new Set((env.IDENTITY_KMS_ALLOWED_KEY_IDS || '').split(',').map(value => value.trim()).filter(Boolean));
+  if (allowedKmsKeyIds.size > 12 || [...allowedKmsKeyIds].some(value => value.length > 512)) {
+    throw new TypeError('DII KMS key allowlist is invalid.');
+  }
 
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region) || !/^[A-Za-z0-9.-]{1,253}$/.test(rdsHost) ||
       !rdsHost.endsWith('.rds.amazonaws.com') || !Number.isInteger(rdsPort) || rdsPort !== 5432 ||
@@ -35,11 +44,12 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
     throw new TypeError('DII workload issuer is invalid.');
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  if (typeof connectImpl !== 'function') throw new TypeError('A database connection implementation is required.');
 
   const databaseServer = net.createServer(client => {
-    const upstream = net.createConnection({ host: rdsHost, port: rdsPort });
-    client.setTimeout(30000);
-    upstream.setTimeout(30000);
+    const upstream = connectImpl({ host: rdsHost, port: rdsPort });
+    client.setTimeout(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
+    upstream.setTimeout(TRADEMATE_DB_EGRESS_IDLE_TIMEOUT_MS);
     client.on('timeout', () => client.destroy());
     upstream.on('timeout', () => upstream.destroy());
     client.on('error', () => upstream.destroy());
@@ -57,6 +67,102 @@ export function createTradeMateDbEgressProxy({ env = process.env, fetchImpl = gl
     if (request.method === 'GET' && request.url === '/live') {
       response.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
       response.end('ok');
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/kms') {
+      const contentType = String(request.headers['content-type'] || '').toLowerCase();
+      const target = String(request.headers['x-amz-target'] || '');
+      const operation = target.startsWith('TrentService.') ? target.slice('TrentService.'.length) : '';
+      const allowedOperations = new Set(['DescribeKey', 'GetPublicKey', 'ListResourceTags', 'Sign']);
+      if (!contentType.startsWith('application/x-amz-json-1.1') || !allowedOperations.has(operation)) {
+        response.writeHead(415, { 'cache-control': 'no-store' });
+        response.end();
+        return;
+      }
+      const authorization = String(request.headers.authorization || '');
+      const amzDate = String(request.headers['x-amz-date'] || '');
+      const payloadHash = String(request.headers['x-amz-content-sha256'] || '');
+      const sessionToken = String(request.headers['x-amz-security-token'] || '');
+      const authMatch = /^AWS4-HMAC-SHA256 Credential=ASIA[A-Z0-9]{16}\/(\d{8})\/([a-z]{2}-[a-z]+-\d)\/kms\/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-target, Signature=[a-f0-9]{64}$/.exec(authorization);
+      if (!authMatch || authMatch[2] !== region || !/^\d{8}T\d{6}Z$/.test(amzDate) ||
+          authMatch[1] !== amzDate.slice(0, 8) || !/^([a-f0-9]{64})$/.test(payloadHash) ||
+          !sessionToken || sessionToken.length > 4096 || authorization.length > 4096) {
+        response.writeHead(403, { 'cache-control': 'no-store' });
+        response.end();
+        return;
+      }
+      const chunks = [];
+      let length = 0;
+      try {
+        for await (const chunk of request) {
+          length += chunk.length;
+          if (length > MAX_KMS_BODY) {
+            response.writeHead(413, { 'cache-control': 'no-store' });
+            response.end();
+            return;
+          }
+          chunks.push(chunk);
+        }
+        const raw = Buffer.concat(chunks);
+        if (createHash('sha256').update(raw).digest('hex') !== payloadHash) {
+          response.writeHead(403, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+        let input;
+        try { input = JSON.parse(raw.toString('utf8')); }
+        catch {
+          response.writeHead(400, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+        const fields = Object.keys(input || {}).sort();
+        const expectedFields = operation === 'Sign'
+          ? ['KeyId', 'Message', 'MessageType', 'SigningAlgorithm']
+          : ['KeyId'];
+        if (!input || fields.join(',') !== expectedFields.sort().join(',') ||
+            typeof input.KeyId !== 'string' || !allowedKmsKeyIds.has(input.KeyId)) {
+          response.writeHead(403, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+        if (operation === 'Sign' &&
+            (input.MessageType !== 'RAW' || input.SigningAlgorithm !== 'ED25519_SHA_512' ||
+             typeof input.Message !== 'string' || input.Message.length > 8192 ||
+             !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.Message))) {
+          response.writeHead(400, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+        const upstream = await fetchImpl('https://kms.' + region + '.amazonaws.com/', {
+          method: 'POST',
+          headers: {
+            authorization,
+            'content-type': 'application/x-amz-json-1.1',
+            'x-amz-date': amzDate,
+            'x-amz-target': target,
+            'x-amz-content-sha256': payloadHash,
+            'x-amz-security-token': sessionToken,
+          },
+          body: raw,
+          signal: AbortSignal.timeout(8000),
+          redirect: 'error',
+        });
+        const body = await upstream.text();
+        if (body.length > MAX_KMS_RESPONSE) {
+          response.writeHead(502, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+        response.writeHead(upstream.status, {
+          'content-type': upstream.headers.get('content-type') || 'application/x-amz-json-1.1',
+          'cache-control': 'no-store',
+        });
+        response.end(body);
+      } catch {
+        if (!response.headersSent) response.writeHead(502, { 'cache-control': 'no-store' });
+        response.end();
+      }
       return;
     }
     if (request.method !== 'POST' || request.url !== '/sts/AssumeRoleWithWebIdentity') {
