@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPublicResolverAddress, PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
+import { buildResolverRequestTarget, isPublicResolverAddress, PinnedHttpsResolverTransport } from './pinned-https-resolver-transport.js';
 
 test('rejects private, loopback, link-local and special-use IPv4 destinations', () => {
   for (const address of ['127.0.0.1', '10.0.0.1', '172.16.0.1', '192.168.1.1', '192.31.196.1', '192.52.193.1', '192.175.48.1', '169.254.169.254', '100.64.0.1', '198.18.0.1', '224.0.0.1']) {
@@ -74,4 +74,9 @@ test('rejects unsafe Persona request headers before DNS resolution', async () =>
     }),
   );
   assert.equal(lookupCalled, false);
+});
+
+test('preserves query strings in exact resolver request targets for POST and GET', () => {
+  const url = new URL('https://resolver.customer.example/v1/mts/source?tenant=alpha&version=2');
+  assert.equal(buildResolverRequestTarget(url), '/v1/mts/source?tenant=alpha&version=2');
 });
