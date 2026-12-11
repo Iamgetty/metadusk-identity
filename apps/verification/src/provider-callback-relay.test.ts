@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto';
 import { createSmileIdSignature } from './smile-id-auth.js';
 import {
   createMtsCallbackStateToken,
+  createPinnedCallbackLookup,
   createMtsProviderCallbackUrl,
   CustomerCallbackDeliveryError,
   isPublicCallbackAddress,
@@ -51,6 +52,27 @@ function stateToken() {
     expiresAt: now + 60_000,
   }, now);
 }
+
+test('pinned callback DNS lookup supports Node scalar and all-results callback overloads', () => {
+  const lookup = createPinnedCallbackLookup('customer.example.com', { address: '8.8.8.8', family: 4 });
+  const scalar = lookup as unknown as (hostname: string, options: unknown,
+    callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => void;
+  scalar('customer.example.com', {}, (error, address, family) => {
+    assert.equal(error, null);
+    assert.equal(address, '8.8.8.8');
+    assert.equal(family, 4);
+  });
+  const all = lookup as unknown as (hostname: string, options: unknown,
+    callback: (...args: unknown[]) => void) => void;
+  all('customer.example.com', { all: true }, (error, addresses) => {
+    assert.equal(error, null);
+    assert.deepEqual(addresses, [{ address: '8.8.8.8', family: 4 }]);
+  });
+  all('unexpected.example.com', { all: true }, (error, addresses) => {
+    assert.equal((error as NodeJS.ErrnoException).code, 'ENOTFOUND');
+    assert.deepEqual(addresses, []);
+  });
+});
 
 test('callback egress rejects private, reserved and non-IPv4 destinations', () => {
   for (const address of [

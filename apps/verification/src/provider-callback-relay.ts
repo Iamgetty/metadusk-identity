@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { request as httpsRequest } from 'node:https';
+import { request as httpsRequest, type RequestOptions } from 'node:https';
 import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { normalizeSmileIdCallback } from './smile-id-callback.js';
 
@@ -200,6 +200,28 @@ export function isPublicCallbackAddress(address: string): boolean {
   return true;
 }
 
+/** Pins HTTPS callback DNS while supporting Node's scalar and all-results lookup overloads. */
+export function createPinnedCallbackLookup(
+  expectedHostname: string,
+  selected: { address: string; family: number },
+): NonNullable<RequestOptions['lookup']> {
+  return ((hostname: string, options: unknown,
+    callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
+    const wantsAll = typeof options === 'object' && options !== null &&
+      'all' in options && (options as { all?: unknown }).all === true;
+    const complete = callback as unknown as (...args: unknown[]) => void;
+    if (hostname.toLowerCase() !== expectedHostname.toLowerCase()) {
+      const error = new Error('Unexpected callback hostname') as NodeJS.ErrnoException;
+      error.code = 'ENOTFOUND';
+      if (wantsAll) complete(error, []);
+      else callback(error, '', 0);
+      return;
+    }
+    if (wantsAll) complete(null, [{ address: selected.address, family: selected.family }]);
+    else callback(null, selected.address, selected.family);
+  }) as NonNullable<RequestOptions['lookup']>;
+}
+
 /** HTTPS transport pins DNS resolution to a vetted public address to resist rebinding. */
 async function postPinnedCallback(
   url: URL,
@@ -220,7 +242,7 @@ async function postPinnedCallback(
       path: url.pathname,
       servername: url.hostname,
       headers: { ...headers, 'content-length': String(body.byteLength) },
-      lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
+      lookup: createPinnedCallbackLookup(url.hostname, selected),
       signal,
       timeout: MAX_CALLBACK_TIMEOUT_MS,
     }, response => {
