@@ -233,10 +233,13 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
         workflowId: 'wfl_SyntheticWorkflow123',
         workflowVersionId: 'wfv_SyntheticVersion123',
         accountReferenceField: 'mts_account_reference',
-        fields: { givenName: 'name_first', familyName: 'name_last', dateOfBirth: 'birthdate' },
-        required: ['givenName','familyName','dateOfBirth'],
-        evidenceFields: { government_id_front: 'id_front_photo', government_id_back: 'id_back_photo' },
-        requiredEvidence: ['government_id_front'],
+        countryCodeField: 'country_code',
+        idClassField: 'selected_id_class',
+        supportedIdClasses: ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'],
+        fields: {},
+        required: [],
+        evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
+        requiredEvidence: ['government_id_front','government_id_back','selfie_center','selfie_left','selfie_right'],
         productIds: ['kyc'],
         assuranceLevels: ['standard'],
       }],
@@ -250,6 +253,42 @@ test('composes custom-UI Persona Workflow adapters with document evidence disabl
     assert.equal(adapters[0]?.status, 'disabled');
     assert.deepEqual(adapters[0]?.countryCodes, ['NG']);
     assert.deepEqual(adapters[0]?.capabilities.verificationKinds, ['government_id']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('enables Persona only when both protected config and explicit sandbox runtime flag are enabled', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mts-persona-workflow-runtime-'));
+  try {
+    const path = join(directory, 'persona-workflow.json');
+    writeFileSync(path, JSON.stringify({
+      environment: 'sandbox',
+      enabled: true,
+      countries: [{
+        countryCode: 'NG',
+        workflowId: 'wfl_SyntheticWorkflow123',
+        workflowVersionId: 'wfv_SyntheticVersion123',
+        accountReferenceField: 'mts_account_reference',
+        countryCodeField: 'country_code',
+        idClassField: 'selected_id_class',
+        supportedIdClasses: ['Passport','Driver’s Licence','Voter’s Card','National ID','Passport Card','Permanent Resident Card','Non-Citizen Travel Documents','Visa','Work Permit'],
+        fields: {},
+        required: [],
+        evidenceFields: { government_id_front: 'front_photo', government_id_back: 'back_photo', selfie_center: 'center_photo', selfie_left: 'left_photo', selfie_right: 'right_photo' },
+        requiredEvidence: ['government_id_front','government_id_back','selfie_center','selfie_left','selfie_right'],
+        productIds: ['kyc'],
+        assuranceLevels: ['standard'],
+      }],
+    }), { mode: 0o600 });
+    chmodSync(path, 0o600);
+    const adapters = loadPersonaWorkflowAdaptersFromEnv({
+      METADUSK_PERSONA_WORKFLOW_CONFIG_FILE: path,
+      METADUSK_PERSONA_WORKFLOW_ENABLED: 'true',
+    }, 'persona_sandbox_' + 'x'.repeat(40), 'itmpl_SyntheticTemplate123');
+    assert.equal(adapters.length, 1);
+    assert.equal(adapters[0]?.status, 'enabled');
+    assert.equal(adapters[0]?.adapterKey, 'persona-workflow-ng');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

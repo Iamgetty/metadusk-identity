@@ -22,6 +22,9 @@ export interface PersonaWorkflowCountryFieldMapping {
   workflowVersionId: string;
   inquiryTemplateId: string;
   accountReferenceField: string;
+  countryCodeField: string;
+  idClassField: string;
+  supportedIdClasses: readonly string[];
   fields: Readonly<Partial<Record<PersonaWorkflowIdentityAttribute, string>>>;
   required: readonly PersonaWorkflowIdentityAttribute[];
   evidenceFields: Readonly<Partial<Record<VerificationEvidenceType, string>>>;
@@ -46,7 +49,7 @@ const ATTRIBUTES: readonly PersonaWorkflowIdentityAttribute[] = [
   'addressCity','addressRegion','addressPostalCode','addressCountryCode','identifierValue',
 ];
 const EVIDENCE_TYPES: readonly VerificationEvidenceType[] = [
-  'government_id_front','government_id_back','selfie','business_registration',
+  'government_id_front','government_id_back','selfie','selfie_center','selfie_left','selfie_right','business_registration',
 ];
 const KINDS: readonly VerificationKind[] = ['government_id'];
 const PRODUCT = /^[a-z][a-z0-9-]{1,63}$/;
@@ -84,15 +87,20 @@ export function buildPersonaWorkflowInput(
   evidence: readonly VerificationEvidence[],
   accountReferenceId: string,
   mapping: PersonaWorkflowCountryFieldMapping,
+  selectedIdClass: string,
 ): PersonaWorkflowRunInput {
   if (!mapping || !isMtsInitialLaunchCountry(mapping.countryCode) ||
       !/^wfl_[A-Za-z0-9]+$/.test(mapping.workflowId) ||
       !/^wfv_[A-Za-z0-9]+$/.test(mapping.workflowVersionId) ||
       !/^itmpl_[A-Za-z0-9]+$/.test(mapping.inquiryTemplateId) ||
-      !FIELD.test(mapping.accountReferenceField) ||
+      !FIELD.test(mapping.accountReferenceField) || !FIELD.test(mapping.countryCodeField) || !FIELD.test(mapping.idClassField) ||
+      !Array.isArray(mapping.supportedIdClasses) || mapping.supportedIdClasses.length < 1 || mapping.supportedIdClasses.length > 32 ||
+      mapping.supportedIdClasses.some(value => typeof value !== 'string' || value.length < 2 || value.length > 64) ||
+      new Set(mapping.supportedIdClasses).size !== mapping.supportedIdClasses.length ||
+      typeof selectedIdClass !== 'string' || !mapping.supportedIdClasses.includes(selectedIdClass) ||
       !/^[A-Za-z0-9_-]{40,128}$/.test(accountReferenceId) ||
       !mapping.fields || !mapping.evidenceFields ||
-      !Array.isArray(mapping.required) || mapping.required.length < 1 ||
+      !Array.isArray(mapping.required) ||
       mapping.required.some(key => !ATTRIBUTES.includes(key)) ||
       new Set(mapping.required).size !== mapping.required.length ||
       !Array.isArray(mapping.requiredEvidence) || mapping.requiredEvidence.length < 1 ||
@@ -106,11 +114,12 @@ export function buildPersonaWorkflowInput(
   const profileEntries = Object.entries(mapping.fields) as [PersonaWorkflowIdentityAttribute, string][];
   const evidenceEntries = Object.entries(mapping.evidenceFields) as [VerificationEvidenceType, string][];
   const allFields = [...profileEntries, ...evidenceEntries];
-  if (profileEntries.length < 3 || profileEntries.length > ATTRIBUTES.length ||
+  if (profileEntries.length > ATTRIBUTES.length ||
       profileEntries.some(([key, field]) => !ATTRIBUTES.includes(key) || !FIELD.test(field)) ||
       evidenceEntries.length < 1 || evidenceEntries.some(([key, field]) =>
         !EVIDENCE_TYPES.includes(key) || !FIELD.test(field)) ||
-      new Set([...allFields.map(([, field]) => field), mapping.accountReferenceField]).size !== allFields.length + 1 ||
+      new Set([...allFields.map(([, field]) => field), mapping.accountReferenceField, mapping.countryCodeField, mapping.idClassField]).size !== allFields.length + 3 ||
+      [...allFields.map(([, field]) => field), mapping.accountReferenceField, mapping.countryCodeField, mapping.idClassField].includes('mts_callback_state') ||
       mapping.required.some(key => !Object.prototype.hasOwnProperty.call(mapping.fields, key)) ||
       mapping.requiredEvidence.some(key => !Object.prototype.hasOwnProperty.call(mapping.evidenceFields, key))) {
     throw new Error('The configured Persona Workflow fields are unavailable.');
@@ -143,6 +152,8 @@ export function buildPersonaWorkflowInput(
     .update('metadusk-persona-no-callback-state-v1\0')
     .update(accountReferenceId)
     .digest('hex');
+  fields[mapping.countryCodeField] = mapping.countryCode;
+  fields[mapping.idClassField] = selectedIdClass;
   fields[mapping.accountReferenceField] = accountReferenceId;
   for (const item of evidence) {
     const field = mapping.evidenceFields[item.type as VerificationEvidenceType]!;
@@ -195,7 +206,8 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
         request.countryCode !== mapping.countryCode || !request.identityProfile) {
       throw new Error('The submitted identity profile is not supported.');
     }
-    const preview = buildPersonaWorkflowInput(request.identityProfile, request.evidence, 'B'.repeat(43), mapping);
+    if (!request.selectedIdClass) throw new Error('The selected government ID class is unavailable.');
+    const preview = buildPersonaWorkflowInput(request.identityProfile, request.evidence, 'B'.repeat(43), mapping, request.selectedIdClass);
     clearSensitiveMemory(preview);
   };
   const adapter: ProviderAdapter & {
@@ -215,7 +227,7 @@ export function createPersonaWorkflowAdapter(options: PersonaWorkflowAdapterOpti
       if (status !== 'enabled') throw new Error('Persona verification is unavailable.');
       validateRequest(request);
       const accountReferenceId = createPersonaAttemptAccountReferenceId(context.tenantId, request.subject.reference, context.correlationId);
-      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, accountReferenceId, mapping);
+      const workflowInput = buildPersonaWorkflowInput(request.identityProfile!, request.evidence, accountReferenceId, mapping, request.selectedIdClass!);
       try {
         return await options.submitWorkflow(workflowInput, signal);
       } finally {

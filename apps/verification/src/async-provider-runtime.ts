@@ -5,7 +5,7 @@ import type { SmileIdConfiguration } from './smile-id-auth.js';
 import { createSmileIdWebApiAdapter } from './smile-id-webapi-adapter.js';
 import type { RuntimeProviderAdapter } from './provider-runtime-registry.js';
 import { resolveTenantCallbackTarget, type TenantCallbackRegistry, type TenantCallbackRegistration } from './tenant-callback-configuration.js';
-import type { VerificationKind, VerificationEvidenceType } from './contracts.js';
+import { GOVERNMENT_ID_CLASSES, type VerificationKind, type VerificationEvidenceType } from './contracts.js';
 import type { AfricanCountryCode } from './country-coverage.js';
 import { createPersonaInquiryPollClient } from './persona-inquiry-poll-client.js';
 import { createPersonaWorkflowAdapter, type PersonaWorkflowCountryFieldMapping } from './persona-workflow-adapter.js';
@@ -258,9 +258,14 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   }
   const root = exactRecord(readProtectedJsonFile(path, 'Persona Workflow configuration'),
     ['environment', 'enabled', 'countries'], 'Persona Workflow configuration');
-  if (root.environment !== 'sandbox' || root.enabled !== false ||
+  const enabledValue = env.METADUSK_PERSONA_WORKFLOW_ENABLED ?? 'false';
+  if (enabledValue !== 'true' && enabledValue !== 'false') {
+    throw new Error('METADUSK_PERSONA_WORKFLOW_ENABLED must be true or false.');
+  }
+  if (root.environment !== 'sandbox' || typeof root.enabled !== 'boolean' ||
+      root.enabled !== (enabledValue === 'true') ||
       !Array.isArray(root.countries) || root.countries.length < 1 || root.countries.length > 8) {
-    throw new Error('Persona Workflow configuration is invalid or attempts to activate an unqualified route.');
+    throw new Error('Persona Workflow configuration is invalid or the protected and runtime activation gates do not agree.');
   }
   const client = createPersonaWorkflowRunClient({ apiKey, environment: 'sandbox' });
   const inquiryPollClient = createPersonaInquiryPollClient({ apiKey, environment: 'sandbox' });
@@ -269,16 +274,20 @@ export function loadPersonaWorkflowAdaptersFromEnv(
   const adapters: RuntimeProviderAdapter[] = [];
   const attributes = ['givenName','middleName','familyName','dateOfBirth','addressLine1',
     'addressLine2','addressCity','addressRegion','addressPostalCode','addressCountryCode','identifierValue'] as const;
-  const evidenceTypes = ['government_id_front','government_id_back','selfie','business_registration'] as const;
+  const evidenceTypes = ['government_id_front','government_id_back','selfie','selfie_center','selfie_left','selfie_right','business_registration'] as const;
   for (const raw of root.countries) {
     const item = exactRecord(raw,
-      ['countryCode','workflowId','workflowVersionId','accountReferenceField','fields','required','evidenceFields','requiredEvidence',
+      ['countryCode','workflowId','workflowVersionId','accountReferenceField','countryCodeField','idClassField','supportedIdClasses','fields','required','evidenceFields','requiredEvidence',
         'identifierType','productIds','assuranceLevels'],
       'Persona Workflow country configuration');
     if (typeof item.countryCode !== 'string' || !COUNTRY_CODES.has(item.countryCode) || seen.has(item.countryCode) ||
         typeof item.workflowId !== 'string' || !/^wfl_[A-Za-z0-9]+$/.test(item.workflowId) ||
         typeof item.workflowVersionId !== 'string' || !/^wfv_[A-Za-z0-9]+$/.test(item.workflowVersionId) ||
         typeof item.accountReferenceField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.accountReferenceField) ||
+        typeof item.countryCodeField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.countryCodeField) ||
+        typeof item.idClassField !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(item.idClassField) ||
+        !Array.isArray(item.supportedIdClasses) || item.supportedIdClasses.length < 1 || item.supportedIdClasses.length > 32 ||
+        !item.supportedIdClasses.every(value => typeof value === 'string' && (GOVERNMENT_ID_CLASSES as readonly string[]).includes(value)) || new Set(item.supportedIdClasses).size !== item.supportedIdClasses.length ||
         !Array.isArray(item.productIds) || !Array.isArray(item.assuranceLevels) ||
         !Array.isArray(item.required) || !Array.isArray(item.requiredEvidence) ||
         !item.fields || typeof item.fields !== 'object' || Array.isArray(item.fields) ||
@@ -315,6 +324,9 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       workflowVersionId: item.workflowVersionId,
       inquiryTemplateId,
       accountReferenceField: item.accountReferenceField,
+      countryCodeField: item.countryCodeField,
+      idClassField: item.idClassField,
+      supportedIdClasses: item.supportedIdClasses as string[],
       fields,
       required: item.required as PersonaWorkflowCountryFieldMapping['required'],
       evidenceFields,
@@ -325,7 +337,7 @@ export function loadPersonaWorkflowAdaptersFromEnv(
       countryMapping: mapping,
       productIds: item.productIds as string[],
       assuranceLevels: item.assuranceLevels as string[],
-      status: 'disabled',
+      status: enabledValue === 'true' ? 'enabled' : 'disabled',
       adapterKey: 'persona-workflow-' + item.countryCode.toLowerCase(),
       submitWorkflow: async (input, signal) => {
         const versions = await versionClient.list(input.workflowId, signal);
