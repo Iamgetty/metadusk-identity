@@ -1,4 +1,4 @@
-import { VERIFICATION_KINDS, type CreateVerificationRequest, type VerificationEvidence } from './contracts.js';
+import { GOVERNMENT_ID_CLASSES, VERIFICATION_KINDS, type CreateVerificationRequest, type GovernmentIdClass, type VerificationEvidence } from './contracts.js';
 import { validateEvidenceInIsolatedProcess } from './evidence-validation-process.js';
 import { validatePassportChipBundle } from './passport-chip-validation.js';
 import { getProductCapability } from './product-capabilities.js';
@@ -11,7 +11,7 @@ export class VerificationRequestValidationError extends Error {
   }
 }
 
-const MAX_EVIDENCE_ITEMS = 4;
+const MAX_EVIDENCE_ITEMS = 7;
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024;
 const MAX_EVIDENCE_BASE64_LENGTH = Math.ceil(MAX_EVIDENCE_BYTES / 3) * 4;
 const MAX_TOTAL_EVIDENCE_BYTES = 10 * 1024 * 1024;
@@ -19,7 +19,7 @@ const MAX_SUBJECT_REFERENCE = 128;
 const MAX_NOTICE_VERSION = 64;
 const MAX_FUTURE_CONSENT_SKEW_MS = 5 * 60 * 1000;
 const KINDS: ReadonlySet<string> = new Set(VERIFICATION_KINDS);
-const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'business_registration']);
+const EVIDENCE_TYPES = new Set(['government_id_front', 'government_id_back', 'selfie', 'selfie_center', 'selfie_left', 'selfie_right', 'business_registration']);
 const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const TRANSACTION_KINDS = new Set(['transaction_monitoring', 'travel_rule']);
 const PERSONAL_IDENTITY_KINDS = new Set(['age_verification', 'address_verification', 'phone_verification', 'email_verification']);
@@ -28,6 +28,10 @@ const EVIDENCE_FREE_KINDS = new Set(['age_verification', 'address_verification',
 /** Whether a verification kind is part of a product's implemented request contract. */
 export function isVerificationKindSupportedByProduct(productId: string, kind: string): boolean {
   return getProductCapability(productId)?.supportedVerificationKinds.includes(kind) ?? false;
+}
+
+function isGovernmentIdClass(value: unknown): value is GovernmentIdClass {
+  return typeof value === 'string' && (GOVERNMENT_ID_CLASSES as readonly string[]).includes(value);
 }
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
@@ -85,7 +89,7 @@ function validEvidence(value: unknown): value is VerificationEvidence {
       typeof value.type !== 'string' || !EVIDENCE_TYPES.has(value.type) ||
       typeof value.mediaType !== 'string' || !MEDIA_TYPES.has(value.mediaType) ||
       typeof value.data !== 'string') return false;
-  if (value.type === 'selfie' && value.mediaType === 'application/pdf') return false;
+  if ((value.type === 'selfie' || value.type === 'selfie_center' || value.type === 'selfie_left' || value.type === 'selfie_right') && value.mediaType === 'application/pdf') return false;
   if (!hasDeclaredFileSignature(value.data, value.mediaType)) return false;
   return true;
 }
@@ -104,10 +108,11 @@ export async function validateCreateVerificationRequest(
   signal?: AbortSignal,
 ): Promise<CreateVerificationRequest> {
   if (!plainRecord(value) ||
-      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip', 'correlationId', 'identityProfile']) ||
+      !hasOnlyKeys(value, ['kind', 'countryCode', 'subject', 'consent', 'evidence', 'transaction', 'passportChip', 'correlationId', 'identityProfile', 'selectedIdClass']) ||
       typeof value.kind !== 'string' || !KINDS.has(value.kind) ||
       (productId !== undefined && !isVerificationKindSupportedByProduct(productId, value.kind)) ||
       typeof value.countryCode !== 'string' || !/^[A-Z]{2}$/.test(value.countryCode) ||
+      (value.selectedIdClass !== undefined && !isGovernmentIdClass(value.selectedIdClass)) ||
       (value.correlationId !== undefined && (typeof value.correlationId !== 'string' ||
         !/^[A-Za-z0-9._:-]{1,128}$/.test(value.correlationId))) ||
       !plainRecord(value.subject) ||
@@ -131,6 +136,7 @@ export async function validateCreateVerificationRequest(
   }
 
   let identityProfile: CreateVerificationRequest['identityProfile'];
+  if (value.selectedIdClass !== undefined && value.kind !== 'government_id') throw new VerificationRequestValidationError();
   if (value.identityProfile !== undefined) {
     if (value.subject.type !== 'individual' || value.kind !== 'government_id') throw new VerificationRequestValidationError();
     try {
@@ -207,6 +213,7 @@ export async function validateCreateVerificationRequest(
   return {
     kind: value.kind as CreateVerificationRequest['kind'],
     ...(typeof value.correlationId === 'string' ? { correlationId: value.correlationId } : {}),
+    ...(isGovernmentIdClass(value.selectedIdClass) ? { selectedIdClass: value.selectedIdClass } : {}),
     countryCode: value.countryCode,
     subject: { reference: value.subject.reference, type: value.subject.type as 'individual' | 'business' | 'transaction' },
     consent: {
