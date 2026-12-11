@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createTradeMatePostgresTlsOptions } from './trademate-postgres-tls.mjs';
 import { Pool } from 'pg';
 
-const ACTIONS = new Set([
+export const TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS = Object.freeze([
   'authentication_login',
   'authentication_mfa',
   'password_reset_request',
@@ -17,16 +17,38 @@ const ACTIONS = new Set([
   'mfa_enrollment_confirm',
   'mfa_disable_challenge',
   'mfa_disable',
+  'mfa_login',
+  'password_change',
+  'organisation_session_list',
+  'organisation_session_revoke',
+  'session_revoke_all',
+  'account_deletion_request',
+  'account_deletion_cancel',
 ]);
 
-export function customerRateLimitSubjectDigest(subject, requestContext = {}) {
+const ACTIONS = new Set(TRADEMATE_POSTGRES_RATE_LIMIT_ACTIONS);
+
+function decodeHmacKey(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
+    throw new TypeError('TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY must be a 32-byte base64url key.');
+  }
+  const key = Buffer.from(value, 'base64url');
+  if (key.length !== 32 || key.toString('base64url') !== value) {
+    key.fill(0);
+    throw new TypeError('TradeMate Identity rate-limit HMAC key is invalid.');
+  }
+  return key;
+}
+
+export function customerRateLimitSubjectDigest(subject, requestContext = {}, key) {
+  if (!Buffer.isBuffer(key) || key.length !== 32) throw new TypeError('A 32-byte customer-owned rate-limit HMAC key is required.');
   const stableSubject = typeof subject === 'string' && subject.length > 0
     ? subject
     : typeof requestContext.ipAddress === 'string' && requestContext.ipAddress.length > 0
       ? 'ip:' + requestContext.ipAddress
       : null;
   if (!stableSubject || stableSubject.length > 1024) return null;
-  return createHash('sha256').update(stableSubject, 'utf8').digest('hex');
+  return createHmac('sha256', key).update(stableSubject, 'utf8').digest('hex');
 }
 
 /**
@@ -53,16 +75,23 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
   if (!ca.includes('-----BEGIN CERTIFICATE-----')) {
     throw new Error('TradeMate Identity database CA certificate is invalid.');
   }
-  const pool = new PoolClass({
-    connectionString,
-    ssl: createTradeMatePostgresTlsOptions({ ca, servername: sslServername }),
-    max: 4,
-    connectionTimeoutMillis: 5000,
-    idleTimeoutMillis: 10000,
-    allowExitOnIdle: true,
-    application_name: 'metadusk-identity-rate-limiter',
-    onConnect: async client => { await client.query('SET ROLE trademate_identity'); },
-  });
+  const hmacKey = decodeHmacKey(env.TRADEMATE_IDENTITY_RATE_LIMIT_HMAC_KEY);
+  let pool;
+  try {
+    pool = new PoolClass({
+      connectionString,
+      ssl: createTradeMatePostgresTlsOptions({ ca, servername: sslServername }),
+      max: 4,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 10000,
+      allowExitOnIdle: true,
+      application_name: 'metadusk-identity-rate-limiter',
+      onConnect: async client => { await client.query('SET ROLE trademate_identity'); },
+    });
+  } catch (error) {
+    hmacKey.fill(0);
+    throw error;
+  }
   // pg.Pool emits "error" for idle clients that lose their socket. Handle it
   // so a transient disconnect does not crash the identity process.
   pool.on?.('error', error => {
@@ -72,7 +101,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
 
   const limiter = async ({ action, subject, requestContext } = {}) => {
     if (!ACTIONS.has(action)) return false;
-    const subjectHash = customerRateLimitSubjectDigest(subject, requestContext);
+    const subjectHash = customerRateLimitSubjectDigest(subject, requestContext, hmacKey);
     if (!subjectHash) return false;
     const result = await pool.query(
       'SELECT trademate_private.consume_customer_identity_rate_limit($1, $2) AS allowed',
@@ -87,7 +116,7 @@ export async function createAccountSecurityRateLimiter({ env = process.env, Pool
     );
     return result.rowCount === 1 && result.rows[0].available === true;
   };
-  limiter.close = () => pool.end();
+  limiter.close = async () => { hmacKey.fill(0); await pool.end(); };
   return limiter;
 }
 
