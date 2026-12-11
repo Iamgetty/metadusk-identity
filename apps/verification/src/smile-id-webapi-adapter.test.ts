@@ -41,7 +41,14 @@ const context = {
   verificationId: 'verification-opaque-01',
   policyVersion: 'ng-kyc-v1',
   requestedAt: '2026-12-04T10:00:00.000Z',
-  callback,
+  correlationId: callback.correlationId,
+  stateEncryptionKey: callback.stateEncryptionKey,
+  expiresAt: callback.expiresAt,
+  callback: {
+    mtsCallbackBaseUrl: callback.mtsCallbackBaseUrl,
+    allowedMtsCallbackHosts: callback.allowedMtsCallbackHosts,
+    tenantCallbackRegistry: callback.tenantCallbackRegistry,
+  },
 };
 
 test('constructs sandbox-only adapters disabled by default', () => {

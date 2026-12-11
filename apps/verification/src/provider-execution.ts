@@ -4,6 +4,13 @@ import { OperationAbortedError, runWithTimeout } from './operation-timeout.js';
 
 export const DEFAULT_PROVIDER_CHECK_TIMEOUT_MS = 20_000;
 
+export class AsyncVerificationStateUnavailableError extends Error {
+  constructor() {
+    super('Asynchronous verification state protection is not configured for this service instance.');
+    this.name = 'AsyncVerificationStateUnavailableError';
+  }
+}
+
 export class AsyncCallbackUnavailableError extends Error {
   constructor() {
     super('Asynchronous verification callbacks are not configured for this service instance.');
@@ -208,16 +215,16 @@ export async function executeAsyncProviderSubmission(
   context: ProviderAsyncSubmissionContext,
   timeoutMs = 60_000,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string | void> {
   assertAdapterSupports(adapter, request.countryCode, request.kind);
   if (typeof adapter.submitAsync !== 'function') throw new ProviderExecutionError();
 
   try {
-    await runWithTimeout(async (operationSignal) => {
+    return await runWithTimeout(async (operationSignal) => {
       if (operationSignal.aborted) throw new OperationAbortedError();
       await adapter.validateEvidence(request, operationSignal);
       if (operationSignal.aborted) throw new OperationAbortedError();
-      await adapter.submitAsync!(request, context, operationSignal);
+      return await adapter.submitAsync!(request, context, operationSignal);
     }, timeoutMs, undefined, signal);
   } catch (error) {
     if (error instanceof OperationAbortedError || error instanceof ProviderEvidenceValidationError) throw error;

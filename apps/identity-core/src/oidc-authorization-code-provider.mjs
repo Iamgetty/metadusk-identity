@@ -119,7 +119,10 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
       throw fail('OIDC ID token signature is invalid.', 'INVALID_OIDC_TOKEN');
     }
     const now = Math.floor(Date.now() / 1000), audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (claims.iss !== issuer || !audience.includes(clientId) ||
+    const validAudience = audience.length > 0 && audience.every(value => typeof value === 'string' && value.length > 0) &&
+      new Set(audience).size === audience.length;
+    if (!validAudience || claims.iss !== issuer || !audience.includes(clientId) ||
+        (claims.azp !== undefined && claims.azp !== clientId) ||
         (audience.length > 1 && claims.azp !== clientId) ||
         !Number.isInteger(claims.exp) || claims.exp <= now ||
         !Number.isInteger(claims.iat) || claims.iat > now + 60 ||

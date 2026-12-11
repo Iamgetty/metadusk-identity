@@ -57,8 +57,10 @@ test('TradeMate database provider enforces verify-full TLS and uses the shared c
   await writeFile(caPath, ca, { mode: 0o600 });
   let poolConfig;
   let poolClosed = false;
+  let poolErrorHandler;
   class FakePool {
     constructor(config) { poolConfig = config; }
+    on(event, handler) { assert.equal(event, 'error'); poolErrorHandler = handler; }
     async query(sql) {
       assert.equal(sql, 'SELECT 1 AS healthy');
       return { rows: [{ healthy: 1 }] };
@@ -87,6 +89,7 @@ test('TradeMate database provider enforces verify-full TLS and uses the shared c
     assert.equal(poolConfig.ssl.servername, 'trademate-db.example.test');
     assert.equal(poolConfig.options, '-c role=trademate_identity');
     assert.equal(poolConfig.max, 5);
+    assert.equal(typeof poolErrorHandler, 'function');
     assert.equal(await provider.healthCheck({ tenantId: 'trademate-sandbox' }), true);
     assert.equal(await provider.healthCheck({ tenantId: 'another-tenant' }), false);
     await provider.close();
