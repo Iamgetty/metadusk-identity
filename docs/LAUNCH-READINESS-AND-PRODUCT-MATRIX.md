@@ -1,6 +1,6 @@
 # Metadusk Identity — complete platform launch scope
 
-**Decision:** Launch Metadusk Identity as a standalone Metadusk platform before beginning any TradeMate integration. TradeMate, PharmaCore, Deukleinz and other products will be customers/integrators after the platform has passed its own launch gates.
+**Decision (reconciled 2026-12-12):** Metadusk Identity remains a standalone, provider-neutral platform. TradeMate is the selected first DII customer for customer-specific integration and qualification under issue #182; this does not authorize production deployment, provider activation, MTS verification, or a general platform launch. DII and MTS retain separate release gates. Other products integrate only under their own approved customer and release scope.
 
 This document is the release scope and evidence matrix. It deliberately distinguishes a product catalogue entry, an implemented code path, a qualified capability and a generally available service. Those are not interchangeable.
 
@@ -100,7 +100,7 @@ The repository currently describes these as selectable catalogue releases, not l
 - Deploy only to an approved cost-bounded environment after actual account/plan costs and free allowances are confirmed.
 - Keep any product/country route disabled until its own acceptance gates pass.
 - Start with synthetic/internal tenants; then enable external customer onboarding only after release approval.
-- Keep TradeMate integration out of this phase. It begins after Metadusk Identity has passed its own platform launch gates.
+- Treat TradeMate as the selected first DII customer, not as a reason to weaken the platform's generic contracts or release gates. Customer-specific qualification is governed by issue #182 and remains read-only against production; no production integration, route enablement or provider activation is implied by this roadmap. MTS remains separately gated.
 
 ## 6. Current blockers and verified constraints
 
@@ -112,9 +112,9 @@ The repository currently describes these as selectable catalogue releases, not l
 - AWS free-tier eligibility and remaining allowance have not been proven for the target account. The existing Cloudflare Identity Worker usage model was reported as Standard, and billing-plan access was unavailable. No infrastructure should be provisioned until zero-cost eligibility is established or a separate cost approval is given.
 - CI success is evidence of code checks only; it is not production approval.
 
-## 7. TradeMate integration boundary
+## 7. TradeMate first-customer integration boundary
 
-TradeMate integration starts only after the standalone platform launch is accepted. TradeMate will then integrate using published Metadusk Identity APIs/SDKs and, separately, the Verification Platform's KYC/KYB APIs. Persona retirement is a TradeMate project after Metadusk's KYC/KYB products are actually available and qualified. Do not make TradeMate-specific adapters or database assumptions a prerequisite for the generic Metadusk Identity launch.
+TradeMate is the selected first DII customer. Its customer-specific provider and configuration qualification is tracked under issue #182 and must use the generic, published Metadusk Identity contracts rather than introduce TradeMate-specific assumptions into the platform core. The selection does not itself authorize production deployment, live provider activation, production state changes, or MTS verification. DII and MTS acceptance remain separate. TradeMate's use of MTS KYC/KYB and any Persona retirement remain gated until those products and their provider/country coverage are independently qualified. Do not make TradeMate-specific adapters or database assumptions a prerequisite for the generic Metadusk Identity architecture.
 
 ## Launch decision rule
 
