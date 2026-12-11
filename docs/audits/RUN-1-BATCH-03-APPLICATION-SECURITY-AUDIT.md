@@ -311,3 +311,29 @@ The built-in OIDC authorization-code provider previously checked that the config
 - Add synthetic RSA/JWKS regression tests for a valid single audience, non-string array members, incorrect single-audience `azp`, and missing multi-audience `azp`.
 
 No provider credentials, customer accounts, databases, infrastructure, production routes or deployment were used. The tests are synthetic and do not qualify a real customer identity provider. Exact-head CI and review are pending.
+
+
+## 2026-12-08 — Circle 1 Batch 03 first-half disposition
+
+The first-half Batch 03 implementation and regression scope for Circle 1 is complete on `main`. This disposition supersedes the earlier pending statements for B03-011 and B03-012 and historical candidate-only descriptions where they conflict with merged state.
+
+### Merged implementation
+- PR #172 — B03-011 delegated identity subject control-character validation — merged as `183d3e0a2f315a821e87051f7504f7514e8e2ea7`.
+- PR #173 — B03-012 OIDC audience and authorized-party claim validation — merged as `3ab22a02eb0210f983e77d9c24dffc2bb39d0a9a`.
+- PR #175 — durable OIDC client-version invalidation and stale refresh-token-family revocation — merged as `074aa2e9e8d3ffb96ecc14750531436600d9b831`.
+- PR #176 — session-creation/suspension race regression, cross-organisation session-administration denial, duplicate OAuth form rejection and invalid OAuth content-type rejection — merged as `425116cacafb7db54a22523a2680f4f35090ab7e`. Exact tested source head: `9041b17625e844f1a72031a0bb873fb6e5ee4495`.
+
+### Exact-head verification
+- PR #176 Verification Platform CI run `48121372146` completed successfully, including Identity Core tests, service tests/typecheck, SDK and CLI tests, container/Compose validation, MTS isolated-image qualification, parser seccomp checks, dependency/SBOM checks and the production-release gate.
+- PR #176 GitHub-hosted staging runtime smoke run `48121372102` completed successfully, including first-party PostgreSQL account-security integration and synthetic provider runtime/HTTP smoke.
+- PR #176 dedicated DII signer Worker configuration validation run `48121372173` completed successfully; validation did not deploy the Worker.
+- PR #175 exact-head runs `48119741110`, `48119741352` and `48119741433` completed successfully. PR #173 exact-head CI and approval were completed before merge.
+- No local test execution is claimed. Evidence is GitHub-hosted CI and synthetic staging only.
+
+### Circle 1 boundary and limits
+- Circle 1 includes the already-integrated Batch 1 and Batch 2 work plus the first-half Batch 03 security implementation and regression work described above.
+- The merged work preserves DII database-free/delegated operation and optional customer-owned database operation; it does not introduce a mandatory Metadusk-owned database.
+- This is not a declaration that all of Batch 03, the full Run 1 security audit, independent penetration testing, live customer-provider qualification, privacy/legal acceptance, operational recovery qualification, or production launch gates are complete.
+- No production deployment, public route activation, live customer provider credential use, AWS/Cloudflare infrastructure mutation, MTS policy relaxation, or paid infrastructure was performed.
+
+**Circle 1 status: COMPLETED (source integration and exact-head CI/staging evidence). Production launch remains separately gated.**
