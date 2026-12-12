@@ -276,6 +276,8 @@ test('password reset revokes refresh-token families as well as sessions and acce
   assert.equal(calls.some(({ sql }) => sql.includes('UPDATE oauth_refresh_tokens SET revoked_at')), true);
   assert.equal(calls.some(({ sql }) => sql.includes('INSERT INTO oauth_token_revocations')), true);
   assert.equal(calls.some(({ sql }) => sql.includes('UPDATE identity_sessions SET revoked_at')), true);
+  assert.equal(calls.some(({ sql }) => sql.includes('DELETE FROM oauth_pending_consents WHERE identity_id=$1')), true);
+  assert.equal(calls.some(({ sql }) => sql.includes('DELETE FROM oauth_authorization_codes WHERE identity_id=$1 AND redeemed_at IS NULL')), true);
 });
 
 
