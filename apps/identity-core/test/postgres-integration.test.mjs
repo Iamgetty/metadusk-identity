@@ -487,3 +487,53 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     await admin.end();
   }
 });
+
+
+test('customer metadata service-identity rotation cannot overwrite a concurrent revocation', {
+  skip: !connectionString ? 'Set IDENTITY_TEST_DATABASE_URL to a dedicated disposable PostgreSQL database.' : false,
+}, async () => {
+  const admin = await createPostgresPool({ connectionString });
+  const role = 'dii_service_race_' + randomBytes(4).toString('hex');
+  const password = randomBytes(32).toString('hex');
+  const tenantId = 'service-race-' + randomBytes(8).toString('hex');
+  let runtime = null, store = null;
+  try {
+    await admin.query(CUSTOMER_POSTGRES_METADATA_SCHEMA);
+    await admin.query('CREATE ROLE ' + role + " LOGIN PASSWORD '" + password + "' NOSUPERUSER NOBYPASSRLS");
+    await admin.query('GRANT USAGE ON SCHEMA public TO ' + role);
+    await admin.query('GRANT SELECT ON dii_customer_metadata_tenant_access TO ' + role);
+    await admin.query('GRANT SELECT, INSERT, UPDATE, DELETE ON dii_customer_metadata TO ' + role);
+    await admin.query('INSERT INTO dii_customer_metadata_tenant_access(db_role,tenant_id) VALUES ($1,$2)', [role, tenantId]);
+    const runtimeUrl = new URL(connectionString);
+    runtimeUrl.username = role;
+    runtimeUrl.password = password;
+    runtime = await createPostgresPool({ connectionString: runtimeUrl.href });
+    store = await createPostgresCustomerMetadataStore({ tenantId, pool: runtime });
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const created = await store.serviceIdentities.create({
+        organisationId: 'synthetic-organisation',
+        name: 'Concurrent rotation test ' + attempt,
+        scopes: ['identity:read'],
+      });
+      const serviceId = created.serviceIdentity.id;
+      const [rotation, revocation] = await Promise.all([
+        store.serviceIdentities.rotate(serviceId, 'synthetic-organisation'),
+        store.serviceIdentities.revoke(serviceId, 'synthetic-organisation'),
+      ]);
+      assert.equal(revocation, true);
+      assert.equal((await store.serviceIdentities.find(serviceId)).status, 'revoked',
+        'a concurrent credential rotation must never restore an active service identity');
+      assert.equal(await store.serviceIdentities.authenticate(serviceId, created.clientSecret), null);
+      if (rotation) assert.equal(await store.serviceIdentities.authenticate(serviceId, rotation.clientSecret), null);
+    }
+  } finally {
+    if (store) await store.close().catch(() => {});
+    else if (runtime) await runtime.end().catch(() => {});
+    await admin.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1", [tenantId]).catch(() => {});
+    await admin.query('DELETE FROM dii_customer_metadata_tenant_access WHERE db_role=$1', [role]).catch(() => {});
+    await admin.query('DROP OWNED BY ' + role).catch(() => {});
+    await admin.query('DROP ROLE IF EXISTS ' + role).catch(() => {});
+    await admin.end();
+  }
+});
