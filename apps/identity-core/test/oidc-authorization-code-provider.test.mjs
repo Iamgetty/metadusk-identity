@@ -7,6 +7,9 @@ const issuer = 'https://issuer.example.test';
 const clientId = 'dii-test-client';
 const tenantId = 'dii-test-tenant';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const jsonResponse = value => new Response(JSON.stringify(value), {
+  status: 200, headers: { 'content-type': 'application/json' },
+});
 
 function fixture(audience, azp) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -32,24 +35,24 @@ function fixture(audience, azp) {
   };
   const fetchImpl = async (url, options = {}) => {
     if (String(url).includes('.well-known/openid-configuration')) {
-      return { ok: true, json: async () => ({
+      return jsonResponse({
         issuer, authorization_endpoint: issuer + '/authorize',
         token_endpoint: issuer + '/token', jwks_uri: issuer + '/jwks',
         userinfo_endpoint: issuer + '/userinfo',
         response_types_supported: ['code'], code_challenge_methods_supported: ['S256'],
-      }) };
+      });
     }
-    if (String(url) === issuer + '/jwks') return { ok: true, json: async () => ({ keys: [jwk] }) };
+    if (String(url) === issuer + '/jwks') return jsonResponse({ keys: [jwk] });
     if (String(url) === issuer + '/token') {
       claims.nonce = savedNonce;
       const header = b64({ alg: 'RS256', kid: 'test-key', typ: 'JWT' });
       const payload = b64(claims);
       const input = header + '.' + payload;
       const signature = sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url');
-      return { ok: true, json: async () => ({
+      return jsonResponse({
         token_type: 'Bearer', access_token: 'synthetic-access-token',
         expires_in: 600, id_token: input + '.' + signature,
-      }) };
+      });
     }
     if (String(url) === issuer + '/userinfo') {
       return { ok: true, json: async () => ({ sub: 'synthetic-subject' }) };
