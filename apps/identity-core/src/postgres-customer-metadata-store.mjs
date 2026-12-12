@@ -244,14 +244,53 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const row = rows[0]; return row && verifySecret(row.secret_hash, secret) ? row.payload : null;
     },
     async rotate(serviceId, orgId) {
-      const record = await get('serviceIdentities', serviceId); if (!record || record.organisationId !== orgId || record.status !== 'active') return null;
-      const secret = randomBytes(32).toString('base64url'); record.tokenVersion = (record.tokenVersion ?? 1) + 1;
-      await put('serviceIdentities', serviceId, record, { ownerId: orgId, secretHash: digest(secret) });
-      return { serviceIdentity: record, clientSecret: secret };
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+        const { rows } = await client.query(
+          "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3 FOR UPDATE",
+          [tenant, serviceId, orgId],
+        );
+        const record = rows[0]?.payload;
+        if (!record || record.organisationId !== orgId || record.status !== 'active') {
+          await client.query('COMMIT');
+          return null;
+        }
+        const secret = randomBytes(32).toString('base64url');
+        const rotated = { ...record, tokenVersion: (record.tokenVersion ?? 1) + 1, updatedAt: new Date().toISOString() };
+        await client.query(
+          "UPDATE dii_customer_metadata SET payload=$4::jsonb,secret_hash=$5,updated_at=now() WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3",
+          [tenant, serviceId, orgId, JSON.stringify(rotated), digest(secret)],
+        );
+        await client.query('COMMIT');
+        return { serviceIdentity: rotated, clientSecret: secret };
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
     },
     async revoke(serviceId, orgId) {
-      const record = await get('serviceIdentities', serviceId); if (!record || record.organisationId !== orgId) return false;
-      record.status = 'revoked'; await put('serviceIdentities', serviceId, record, { ownerId: orgId }); return true;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+        const { rows } = await client.query(
+          "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3 FOR UPDATE",
+          [tenant, serviceId, orgId],
+        );
+        const record = rows[0]?.payload;
+        if (!record || record.organisationId !== orgId || record.status !== 'active') {
+          await client.query('COMMIT');
+          return false;
+        }
+        const revoked = { ...record, status: 'revoked', updatedAt: new Date().toISOString() };
+        await client.query(
+          "UPDATE dii_customer_metadata SET payload=$4::jsonb,secret_hash=NULL,updated_at=now() WHERE tenant_id=$1 AND namespace='serviceIdentities' AND record_id=$2 AND owner_id=$3",
+          [tenant, serviceId, orgId, JSON.stringify(revoked)],
+        );
+        await client.query('COMMIT');
+        return true;
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
     },
   };
   const federation = {
