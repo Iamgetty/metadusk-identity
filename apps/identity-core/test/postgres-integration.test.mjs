@@ -432,6 +432,7 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
       redirectUris: ['https://client.example.test/callback'], scopes: ['openid'],
     });
     const clientId = created.application.clientId;
+    await providerA.oauthState.saveConsent('synthetic-owner', clientId, ['openid']);
     assert.equal((await providerA.applications.find(clientId)).clientId, clientId);
     assert.equal(await providerB.applications.find(clientId), null);
     const bypass = await runtime.query("SELECT record_id FROM dii_customer_metadata WHERE record_id=$1", [clientId]);
@@ -439,7 +440,7 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
 
     const code = randomBytes(32), codeRecord = {
       identityId: 'synthetic-owner', clientId, redirectUri: 'https://client.example.test/callback',
-      codeChallenge: 'synthetic-pkce-challenge', expiresAt: Math.floor(Date.now()/1000) + 300,
+      scopes: ['openid'], codeChallenge: 'synthetic-pkce-challenge', expiresAt: Math.floor(Date.now()/1000) + 300,
     };
     await providerA.oauthState.createAuthorizationCode(code, codeRecord);
     const redemptions = await Promise.all([
@@ -480,6 +481,14 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     assert.equal(replay.status, 'replay');
 
     await providerA.oauthState.revokeConsent('synthetic-owner', clientId);
+    await assert.rejects(
+      providerA.oauthState.createAuthorizationCode(randomBytes(32), {
+        identityId: 'synthetic-owner', clientId, redirectUri: 'https://client.example.test/callback',
+        scopes: ['openid'], codeChallenge: 'synthetic-pkce-challenge',
+        expiresAt: now + 300,
+      }),
+      { code: 'INVALID_CONSENT' },
+    );
     await assert.rejects(
       providerA.oauthState.recordIssuedToken('post-revoke-issued-' + randomBytes(8).toString('hex'),
         'synthetic-owner', clientId, now + 600),
