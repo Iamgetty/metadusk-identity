@@ -5,6 +5,11 @@ import type { CustomerSourceResolverTransport } from './customer-source-resolver
 
 export type ResolverDnsLookup = (hostname: string) => Promise<readonly { address: string; family: number }[]>;
 
+/** Preserve the complete allowlisted request target for both HTTP methods. */
+export function buildResolverRequestTarget(url: URL): string {
+  return url.pathname + url.search;
+}
+
 function ipv4IsPublic(address: string): boolean {
   if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(address)) return false;
   const parts = address.split('.').map(Number);
@@ -169,7 +174,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
         protocol: 'https:',
         hostname: url.hostname,
         port: 443,
-        path: url.pathname,
+        path: buildResolverRequestTarget(url),
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -237,7 +242,7 @@ export class PinnedHttpsResolverTransport implements CustomerSourceResolverTrans
     const pinnedLookup = createPinnedLookup(url.hostname, selected);
     return await new Promise<Response>((resolve, reject) => {
       const req = httpsRequest({
-        protocol: 'https:', hostname: url.hostname, port: 443, path: url.pathname + url.search,
+        protocol: 'https:', hostname: url.hostname, port: 443, path: buildResolverRequestTarget(url),
         method: 'GET', headers: { accept: 'application/json', connection: 'close', ...extraHeaders },
         agent: false, servername: url.hostname, lookup: pinnedLookup, maxHeaderSize: 8 * 1024,
       }, incoming => {
