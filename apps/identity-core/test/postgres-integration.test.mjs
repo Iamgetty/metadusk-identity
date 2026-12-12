@@ -529,6 +529,33 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     assert.equal(refreshResult.status === 'rejected' || refreshRaceRevoked === true, true,
       'concurrent refresh-token creation and consent revocation must never leave an active access token');
 
+    await providerA.oauthState.saveConsent('synthetic-owner', clientId, ['openid', 'offline_access']);
+    const rotatingHash = randomBytes(32);
+    const rotatedHash = randomBytes(32);
+    await providerA.oauthState.createRefreshToken({
+      tokenHash: rotatingHash, familyId: 'consent-rotation-family-' + randomBytes(8).toString('hex'),
+      identityId: 'synthetic-owner', clientId, scopes: ['openid', 'offline_access'],
+      authTime: now, expiresAt: now + 3600,
+    });
+    const [rotationResult, rotationRevokeResult] = await Promise.all([
+      providerA.oauthState.rotateRefreshToken({
+        tokenHash: rotatingHash, newTokenHash: rotatedHash, expiresAt: now + 3600,
+        now, expectedClientId: clientId, expectedClientVersion: 1, requestedScopes: null,
+      }),
+      providerA.oauthState.revokeConsent('synthetic-owner', clientId),
+    ]);
+    assert.equal(rotationRevokeResult, true);
+    if (rotationResult.status === 'rotated') {
+      const afterRevokeRotation = await providerA.oauthState.rotateRefreshToken({
+        tokenHash: rotatedHash, newTokenHash: randomBytes(32), expiresAt: now + 3600,
+        now, expectedClientId: clientId, expectedClientVersion: 1, requestedScopes: null,
+      });
+      assert.notEqual(afterRevokeRotation.status, 'rotated',
+        'a rotated refresh-token family must not remain usable after concurrent consent revocation');
+    } else {
+      assert.equal(rotationResult.status, 'consent_revoked');
+    }
+
   } finally {
     if (providerA) await providerA.close().catch(() => {});
     else if (runtime) await runtime.end().catch(() => {});
