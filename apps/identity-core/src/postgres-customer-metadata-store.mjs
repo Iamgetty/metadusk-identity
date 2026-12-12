@@ -130,7 +130,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
     // A transaction-scoped advisory lock also covers the no-row-yet case,
     // where SELECT ... FOR UPDATE cannot serialize a first grant against revoke.
     await client.query(
-      'SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array($1,$2,$3)::text,0))',
+      'SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array($1::text,$2::text,$3::text)::text,0))',
       [tenant, identityId, clientId],
     );
   };
