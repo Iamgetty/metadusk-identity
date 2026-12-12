@@ -6,6 +6,45 @@ const fail = (message, code, status = 400) => Object.assign(new Error(message), 
 const SESSION = /^[A-Za-z0-9_-]{43}$/;
 const STATE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER = /^[A-Za-z0-9_-]{43,128}$/;
+const MAX_OIDC_PROVIDER_RESPONSE_BYTES = 256 * 1024;
+
+async function readJsonResponse(response) {
+  const declaredLength = response.headers?.get('content-length');
+  if (declaredLength !== null && declaredLength !== undefined &&
+      (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_OIDC_PROVIDER_RESPONSE_BYTES)) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error('OIDC provider response exceeds the permitted size.');
+  }
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    throw new Error('OIDC provider response body is unavailable.');
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_OIDC_PROVIDER_RESPONSE_BYTES) {
+        value.fill(0);
+        await reader.cancel();
+        throw new Error('OIDC provider response exceeds the permitted size.');
+      }
+      chunks.push(Buffer.from(value));
+      value.fill(0);
+    }
+    const payload = Buffer.concat(chunks, totalBytes);
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload));
+    } finally {
+      payload.fill(0);
+    }
+  } finally {
+    for (const chunk of chunks) chunk.fill(0);
+    try { reader.releaseLock(); } catch { /* best-effort stream cleanup */ }
+  }
+}
 const secureUrl = (value, name) => {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new TypeError(name + ' must be an HTTPS URL without credentials or fragment.');
@@ -56,6 +95,14 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
     if (typeof stateStore?.[method] !== 'function') throw new TypeError('Durable customer OIDC state store is missing ' + method + '().');
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  const requestJson = async (url, options) => {
+    const result = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000), redirect: 'error' });
+    if (!result.ok) {
+      await result.body?.cancel().catch(() => undefined);
+      throw fail('OIDC provider request failed.', 'OIDC_PROVIDER_UNAVAILABLE', 503);
+    }
+    return readJsonResponse(result);
+  };
   const encryptionKey = decodeKey(env.IDENTITY_OIDC_SESSION_ENCRYPTION_KEY);
   const allowedScopes = new Set((env.IDENTITY_OIDC_SCOPES ?? 'openid profile email').split(/\s+/).filter(Boolean));
   if (!allowedScopes.has('openid') || allowedScopes.size > 16 || [...allowedScopes].some(scope => !/^[A-Za-z0-9:_-]{1,64}$/.test(scope))) {
@@ -63,9 +110,7 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   }
   const discoveryBase = issuer.endsWith('/') ? issuer : issuer + '/';
   const discoveryUrl = new URL('.well-known/openid-configuration', discoveryBase).href;
-  const response = await fetchImpl(discoveryUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
-  if (!response.ok) throw new Error('OIDC discovery endpoint is unavailable.');
-  const metadata = await response.json();
+  const metadata = await requestJson(discoveryUrl, { headers: { accept: 'application/json' } });
   if (metadata.issuer !== issuer || !metadata.authorization_endpoint || !metadata.token_endpoint ||
       !metadata.jwks_uri || !metadata.userinfo_endpoint || !Array.isArray(metadata.response_types_supported) ||
       !metadata.response_types_supported.includes('code') || !Array.isArray(metadata.code_challenge_methods_supported) ||
@@ -79,11 +124,6 @@ export async function createOidcAuthorizationCodeProvider({ env = process.env, s
   const revocationEndpoint = metadata.revocation_endpoint ? secureUrl(metadata.revocation_endpoint, 'OIDC revocation endpoint') : null;
   const introspectionEndpoint = metadata.introspection_endpoint ? secureUrl(metadata.introspection_endpoint, 'OIDC introspection endpoint') : null;
   let jwksCache = null, jwksLoadedAt = 0;
-  const requestJson = async (url, options) => {
-    const result = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000), redirect: 'error' });
-    if (!result.ok) throw fail('OIDC provider request failed.', 'OIDC_PROVIDER_UNAVAILABLE', 503);
-    return result.json();
-  };
   const getJwks = async (force = false) => {
     if (!force && jwksCache && Date.now() - jwksLoadedAt < 300000) return jwksCache;
     const value = await requestJson(jwksUri, { headers: { accept: 'application/json' } });
