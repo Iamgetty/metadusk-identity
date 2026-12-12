@@ -329,40 +329,34 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
     async getConsent(identityId, clientId) { const v = await get('consents', identityId + ':' + clientId); return v?.scopes ?? []; },
     async saveConsent(identityId, clientId, scopes) {
       if (!safe(identityId) || !safe(clientId)) throw fail('A valid identity and client are required.', 'INVALID_CONSENT');
-      const requested = validateScopes(scopes);
-      const client = await pool.connect();
+      const requested = validateScopes(scopes), client = await pool.connect();
       try {
         await client.query('BEGIN');
         await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+        // Serialize both existing-row and first-grant cases against every other
+        // grant/revoke for this tenant, identity and client.
         await lockConsentMutation(client, identityId, clientId);
         const key = identityId + ':' + clientId;
-        const payload = { identityId, clientId, scopes: requested, grantedAt: new Date().toISOString() };
         const { rows } = await client.query(
+          "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='consents' AND record_id=$2 FOR UPDATE",
+          [tenant, key],
+        );
+        const previous = rows[0]?.payload;
+        const payload = {
+          identityId,
+          clientId,
+          scopes: [...new Set([...(previous?.scopes ?? []), ...requested])],
+          grantedAt: previous?.grantedAt ?? new Date().toISOString(),
+        };
+        await client.query(
           `INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,payload)
            VALUES($1,'consents',$2,$3::jsonb)
-           ON CONFLICT(tenant_id,namespace,record_id) DO UPDATE SET
-             payload=jsonb_build_object(
-               'identityId',EXCLUDED.payload->>'identityId',
-               'clientId',EXCLUDED.payload->>'clientId',
-               'scopes',(
-                 SELECT COALESCE(jsonb_agg(value ORDER BY first_ordinal),'[]'::jsonb)
-                 FROM (
-                   SELECT value,MIN(ordinality) AS first_ordinal
-                   FROM jsonb_array_elements_text(
-                     COALESCE(dii_customer_metadata.payload->'scopes','[]'::jsonb)
-                     || EXCLUDED.payload->'scopes'
-                   ) WITH ORDINALITY AS requested_scope(value,ordinality)
-                   GROUP BY value
-                 ) AS merged_scopes
-               ),
-               'grantedAt',COALESCE(dii_customer_metadata.payload->>'grantedAt',EXCLUDED.payload->>'grantedAt')
-             ),
-             updated_at=now()
-           RETURNING payload`,
+           ON CONFLICT(tenant_id,namespace,record_id) DO UPDATE
+             SET payload=EXCLUDED.payload,updated_at=now()`,
           [tenant, key, JSON.stringify(payload)],
         );
         await client.query('COMMIT');
-        return rows[0].payload;
+        return payload;
       } catch (error) { await client.query('ROLLBACK'); throw error; }
       finally { client.release(); }
     },
