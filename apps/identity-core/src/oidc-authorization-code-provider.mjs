@@ -11,7 +11,7 @@ const MAX_OIDC_PROVIDER_RESPONSE_BYTES = 256 * 1024;
 async function readJsonResponse(response) {
   const declaredLength = response.headers?.get('content-length');
   if (declaredLength !== null && declaredLength !== undefined &&
-      (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_OIDC_PROVIDER_RESPONSE_BYTES)) {
+      (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_OIDC_PROVIDER_RESPONSE_BYTES)) {
     await response.body?.cancel().catch(() => undefined);
     throw new Error('OIDC provider response exceeds the permitted size.');
   }
