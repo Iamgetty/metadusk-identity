@@ -337,7 +337,7 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
           await lockConsent(client, record.identityId, record.clientId, record.scopes);
         } catch (error) {
           if (error?.code === 'INVALID_CONSENT') {
-            await client.query('DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace=\'authorizationCodes\' AND record_id=$2', [tenant, recordId]);
+            await client.query("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2", [tenant, recordId]);
             await client.query('COMMIT');
             return null;
           }
