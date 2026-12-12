@@ -505,6 +505,21 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     assert.equal(recordResult.status === 'rejected' || raceRevoked === true, true,
       'concurrent token issuance and consent revocation must never leave an active token');
 
+    await providerA.oauthState.saveConsent('synthetic-owner', clientId, ['openid', 'offline_access']);
+    const refreshRaceJti = 'consent-refresh-race-' + randomBytes(8).toString('hex');
+    const [refreshResult, refreshRevokeResult] = await Promise.allSettled([
+      providerA.oauthState.createRefreshToken({
+        tokenHash: randomBytes(32), familyId: 'consent-refresh-family-' + randomBytes(8).toString('hex'),
+        identityId: 'synthetic-owner', clientId, scopes: ['openid', 'offline_access'],
+        authTime: now, expiresAt: now + 3600, jti: refreshRaceJti, accessExpiresAt: now + 600,
+      }),
+      providerA.oauthState.revokeConsent('synthetic-owner', clientId),
+    ]);
+    assert.equal(refreshRevokeResult.status, 'fulfilled');
+    const refreshRaceRevoked = await providerA.oauthState.isTokenRevoked(refreshRaceJti);
+    assert.equal(refreshResult.status === 'rejected' || refreshRaceRevoked === true, true,
+      'concurrent refresh-token creation and consent revocation must never leave an active access token');
+
   } finally {
     if (providerA) await providerA.close().catch(() => {});
     else if (runtime) await runtime.end().catch(() => {});
