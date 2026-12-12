@@ -480,7 +480,20 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     });
     assert.equal(replay.status, 'replay');
 
+    const revokedCodeHash = randomBytes(32);
+    await providerA.oauthState.createAuthorizationCode(revokedCodeHash, {
+      identityId: 'synthetic-owner', clientId, redirectUri: 'https://client.example.test/callback',
+      scopes: ['openid'], codeChallenge: 'synthetic-pkce-challenge',
+      expiresAt: now + 300,
+    });
     await providerA.oauthState.revokeConsent('synthetic-owner', clientId);
+    assert.equal(
+      await providerA.oauthState.redeemAuthorizationCode(
+        revokedCodeHash, clientId, 'https://client.example.test/callback', 'synthetic-pkce-challenge',
+      ),
+      null,
+      'an authorization code must not redeem after consent revocation',
+    );
     await assert.rejects(
       providerA.oauthState.createAuthorizationCode(randomBytes(32), {
         identityId: 'synthetic-owner', clientId, redirectUri: 'https://client.example.test/callback',
