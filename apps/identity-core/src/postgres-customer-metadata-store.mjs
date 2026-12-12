@@ -417,7 +417,31 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
         await client.query('BEGIN');
         await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
         const key = digest(tokenHash), nextKey = digest(newTokenHash);
-        const { rows } = await client.query("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE", [tenant, key]);
+        const candidate = await client.query(
+          "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2",
+          [tenant, key],
+        );
+        const candidateRecord = candidate.rows[0]?.payload;
+        if (!candidateRecord || candidateRecord.clientId !== expectedClientId) {
+          await client.query('COMMIT');
+          return { status: 'invalid' };
+        }
+        try {
+          // Acquire the consent lock before the refresh-token row lock. Consent
+          // revocation uses the same lock order, preventing issuance/revocation
+          // deadlocks and ensuring a rotated family cannot outlive revoked consent.
+          await lockConsent(client, candidateRecord.identityId, candidateRecord.clientId, candidateRecord.scopes);
+        } catch (error) {
+          if (error?.code === 'INVALID_CONSENT') {
+            await client.query('COMMIT');
+            return { status: 'consent_revoked' };
+          }
+          throw error;
+        }
+        const { rows } = await client.query(
+          "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='refreshTokens' AND record_id=$2 FOR UPDATE",
+          [tenant, key],
+        );
         const prior = rows[0]?.payload;
         if (!prior || prior.clientId !== expectedClientId) { await client.query('COMMIT'); return { status: 'invalid' }; }
         if ((prior.clientVersion ?? 1) !== expectedClientVersion) {
