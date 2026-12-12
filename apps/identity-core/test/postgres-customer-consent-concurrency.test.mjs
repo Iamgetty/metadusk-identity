@@ -47,6 +47,12 @@ test('customer PostgreSQL consent grants are atomic under concurrent grants and 
       store.oauthState.saveConsent(identityId, clientId, ['openid']),
       store.oauthState.saveConsent(identityId, clientId, ['profile']),
     ]);
+    const persisted = await admin.query(
+      "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='consents' AND record_id=$2",
+      [tenantId, identityId + ':' + clientId],
+    );
+    assert.equal(persisted.rows.length, 1, 'concurrent consent grants must persist a consent row');
+    assert.deepEqual(new Set(persisted.rows[0].payload.scopes), new Set(['openid', 'profile']));
     assert.deepEqual(new Set(await store.oauthState.getConsent(identityId, clientId)),
       new Set(['openid', 'profile']));
     assert.deepEqual(new Set(first.scopes.concat(second.scopes)),
