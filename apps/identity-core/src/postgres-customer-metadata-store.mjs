@@ -298,14 +298,59 @@ export async function createPostgresCustomerMetadataStore({ tenantId, env = proc
       const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='pending' AND record_id=$2 AND owner_id=$3 AND expires_at>now() RETURNING payload", [tenant, Buffer.from(key).toString('hex'), identityId]);
       return rows[0]?.payload ?? null;
     },
-    async createAuthorizationCode(key, record) { return put('authorizationCodes', Buffer.from(key).toString('hex'), record, { ownerId: record.identityId, expiresAt: record.expiresAt }); },
+    async createAuthorizationCode(key, record) {
+      if (!record || typeof record !== 'object' || !safe(record.identityId) || !safe(record.clientId) ||
+          !Array.isArray(record.scopes) || !Number.isSafeInteger(record.expiresAt) || record.expiresAt <= 0) {
+        throw fail('Authorization-code metadata is invalid.', 'INVALID_AUTHORIZATION_CODE');
+      }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+        await lockConsent(client, record.identityId, record.clientId, record.scopes);
+        await client.query(
+          "INSERT INTO dii_customer_metadata(tenant_id,namespace,record_id,owner_id,payload,expires_at) VALUES($1,'authorizationCodes',$2,$3,$4::jsonb,to_timestamp($5))",
+          [tenant, Buffer.from(key).toString('hex'), record.identityId, JSON.stringify(record), record.expiresAt],
+        );
+        await client.query('COMMIT');
+        return record;
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
+    },
     async getAuthorizationCodeChallenge(key, clientId, redirectUri) {
       const { rows } = await q("SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND expires_at>now()", [tenant, Buffer.from(key).toString('hex'), clientId, redirectUri]);
       return rows[0]?.payload?.codeChallenge ?? null;
     },
     async redeemAuthorizationCode(key, clientId, redirectUri, expectedChallenge) {
-      const { rows } = await q("DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND payload->>'codeChallenge'=$5 AND expires_at>now() RETURNING payload", [tenant, Buffer.from(key).toString('hex'), clientId, redirectUri, expectedChallenge]);
-      return rows[0]?.payload ?? null;
+      const recordId = Buffer.from(key).toString('hex');
+      const candidate = await q(
+        "SELECT payload FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND payload->>'codeChallenge'=$5 AND expires_at>now()",
+        [tenant, recordId, clientId, redirectUri, expectedChallenge],
+      );
+      const record = candidate.rows[0]?.payload;
+      if (!record) return null;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+        try {
+          await lockConsent(client, record.identityId, record.clientId, record.scopes);
+        } catch (error) {
+          if (error?.code === 'INVALID_CONSENT') {
+            await client.query('DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace=\'authorizationCodes\' AND record_id=$2', [tenant, recordId]);
+            await client.query('COMMIT');
+            return null;
+          }
+          throw error;
+        }
+        const { rows } = await client.query(
+          "DELETE FROM dii_customer_metadata WHERE tenant_id=$1 AND namespace='authorizationCodes' AND record_id=$2 AND payload->>'clientId'=$3 AND payload->>'redirectUri'=$4 AND payload->>'codeChallenge'=$5 AND expires_at>now() RETURNING payload",
+          [tenant, recordId, clientId, redirectUri, expectedChallenge],
+        );
+        await client.query('COMMIT');
+        return rows[0]?.payload ?? null;
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
     },
     async recordIssuedToken(jti, identityId, clientId, expiresAt, familyIdOrContext = null, scopes = undefined) {
       const familyId = familyIdOrContext && typeof familyIdOrContext === 'object' ? null : familyIdOrContext;
