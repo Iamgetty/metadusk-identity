@@ -55,7 +55,7 @@ function fixture(audience, azp) {
       });
     }
     if (String(url) === issuer + '/userinfo') {
-      return { ok: true, json: async () => ({ sub: 'synthetic-subject' }) };
+      return jsonResponse({ sub: 'synthetic-subject' });
     }
     throw new Error('Unexpected synthetic OIDC request.');
   };
@@ -100,4 +100,28 @@ test('OIDC ID token rejects an incorrect azp even when aud contains only this cl
 test('OIDC ID token requires azp to identify this client for multiple audiences', async () => {
   const f = fixture([clientId, 'another-audience']);
   await assert.rejects(runCallback(f), { code: 'INVALID_OIDC_TOKEN' });
+});
+
+
+test('OIDC provider discovery response is rejected when its declared body exceeds the limit', async () => {
+  const f = fixture(clientId);
+  const bytes = 256 * 1024 + 1;
+  f.fetchImpl = async () => new Response('x'.repeat(bytes), {
+    status: 200,
+    headers: { 'content-length': String(bytes) },
+  });
+  await assert.rejects(
+    createOidcAuthorizationCodeProvider(f),
+    /OIDC provider response exceeds the permitted size/,
+  );
+});
+
+test('OIDC provider response stream is bounded even when content length is absent', async () => {
+  const f = fixture(clientId);
+  const bytes = 256 * 1024 + 1;
+  f.fetchImpl = async () => new Response('x'.repeat(bytes), { status: 200 });
+  await assert.rejects(
+    createOidcAuthorizationCodeProvider(f),
+    /OIDC provider response exceeds the permitted size/,
+  );
 });
