@@ -456,9 +456,10 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
     ]);
     assert.equal(consumptions.filter(Boolean).length, 1);
 
+    const now = Math.floor(Date.now() / 1000);
+    await providerA.oauthState.saveConsent('synthetic-owner', clientId, ['openid', 'offline_access']);
     const refreshTokenHash = randomBytes(32), familyId = 'refresh-family-' + randomBytes(8).toString('hex');
     const issuedJti = 'refresh-version-issued-' + randomBytes(8).toString('hex');
-    const now = Math.floor(Date.now() / 1000);
     await providerA.oauthState.createRefreshToken({
       tokenHash: refreshTokenHash, familyId, identityId: 'synthetic-owner', clientId,
       scopes: ['openid', 'offline_access'], authTime: now, expiresAt: now + 3600,
@@ -477,6 +478,33 @@ test('customer metadata adapter enforces RLS and atomic single-use state on Post
       now, expectedClientId: clientId, expectedClientVersion: 1, requestedScopes: null,
     });
     assert.equal(replay.status, 'replay');
+
+    await providerA.oauthState.revokeConsent('synthetic-owner', clientId);
+    await assert.rejects(
+      providerA.oauthState.recordIssuedToken('post-revoke-issued-' + randomBytes(8).toString('hex'),
+        'synthetic-owner', clientId, now + 600),
+      { code: 'INVALID_CONSENT' },
+    );
+    await assert.rejects(
+      providerA.oauthState.createRefreshToken({
+        tokenHash: randomBytes(32), familyId: 'post-revoke-family-' + randomBytes(8).toString('hex'),
+        identityId: 'synthetic-owner', clientId, scopes: ['openid', 'offline_access'],
+        authTime: now, expiresAt: now + 3600,
+      }),
+      { code: 'INVALID_CONSENT' },
+    );
+
+    await providerA.oauthState.saveConsent('synthetic-owner', clientId, ['openid']);
+    const raceJti = 'consent-race-issued-' + randomBytes(8).toString('hex');
+    const [recordResult, revokeResult] = await Promise.allSettled([
+      providerA.oauthState.recordIssuedToken(raceJti, 'synthetic-owner', clientId, now + 600, null, ['openid']),
+      providerA.oauthState.revokeConsent('synthetic-owner', clientId),
+    ]);
+    assert.equal(revokeResult.status, 'fulfilled');
+    const raceRevoked = await providerA.oauthState.isTokenRevoked(raceJti);
+    assert.equal(recordResult.status === 'rejected' || raceRevoked === true, true,
+      'concurrent token issuance and consent revocation must never leave an active token');
+
   } finally {
     if (providerA) await providerA.close().catch(() => {});
     else if (runtime) await runtime.end().catch(() => {});
